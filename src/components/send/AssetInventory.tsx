@@ -16,6 +16,7 @@ interface AssetInventoryProps {
   onStandardSelect: (id: string | null, isTest: boolean | null) => void;
   targetAmountStr: string;
   onTargetAmountChange: (val: string) => void;
+  maxAvailableAmount?: string;
   selection: Map<string, string>;
   onVoucherToggle: (v: VoucherSummary) => void;
   onAmountChange: (id: string, amt: string, max: string) => void;
@@ -35,6 +36,7 @@ export function AssetInventory({
   onStandardSelect,
   targetAmountStr,
   onTargetAmountChange,
+  maxAvailableAmount,
   selection,
   onVoucherToggle,
   onAmountChange,
@@ -85,6 +87,8 @@ export function AssetInventory({
                   value={targetAmountStr}
                   onChange={(e) => onTargetAmountChange(e.target.value)}
                   type="number"
+                  min="0"
+                  max={maxAvailableAmount || undefined}
                   step="any"
                   placeholder="0.00"
                   className="py-4 px-5 rounded-2xl font-black text-2xl tracking-tighter"

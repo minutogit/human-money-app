@@ -21,6 +21,14 @@ pub struct FrontendWotSummaryDto {
     pub rated_contacts_count: usize,
     pub verified_humans_count: usize,
     pub close_confidants_count: usize,
+    #[serde(default)]
+    pub friends_count: usize,
+    #[serde(default)]
+    pub acquaintances_count: usize,
+    #[serde(default)]
+    pub extended_reachable_count: usize,
+    #[serde(default)]
+    pub reachable_network_count: usize,
     pub imported_peer_lists_count: usize,
     pub own_list_version: Option<u64>,
     pub own_list_max_hops: u8,

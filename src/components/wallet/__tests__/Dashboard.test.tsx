@@ -191,7 +191,7 @@ describe('Dashboard Component', () => {
         });
     });
 
-    it('hides net balance toggle and user ID pill in simple mode', async () => {
+    it('hides net balance toggle and omits duplicate top identity header in simple mode', async () => {
         render(
             <UiModeProvider initialMode="simple">
                 <Dashboard />
@@ -204,6 +204,7 @@ describe('Dashboard Component', () => {
 
         expect(screen.queryByText('dashboard.modeNet')).not.toBeInTheDocument();
         expect(screen.queryByTestId('tech-id')).not.toBeInTheDocument();
+        expect(screen.queryByText('Alice')).not.toBeInTheDocument();
     });
 
     it('shows balance breakdown popover when clicking the info button', async () => {
@@ -246,21 +247,18 @@ describe('Dashboard Component', () => {
         });
     });
 
-    it('provides copyable TechId in expert mode', async () => {
+    it('omits duplicate TechId and profile header pill even in expert mode because Sidebar shows identity', async () => {
         render(
             <UiModeProvider initialMode="expert">
                 <Dashboard />
             </UiModeProvider>
         );
         await waitFor(() => {
-            expect(screen.getByTestId('tech-id-value')).toHaveTextContent('did:key:own');
-            expect(screen.getByTestId('tech-id-copy')).toBeInTheDocument();
+            expect(screen.getByText(/700[.,]00/)).toBeInTheDocument();
         });
 
-        fireEvent.click(screen.getByTestId('tech-id-copy'));
-        await waitFor(() => {
-            expect(writeText).toHaveBeenCalledWith('did:key:own');
-        });
+        expect(screen.queryByTestId('tech-id')).not.toBeInTheDocument();
+        expect(screen.queryByText('Alice')).not.toBeInTheDocument();
     });
 
     it('renders primary action bar at the top with send, receive, and create buttons', async () => {
@@ -395,7 +393,12 @@ describe('Dashboard Component', () => {
         firstRender.unmount();
 
         vi.mocked(contactService.getContacts).mockResolvedValue([
-            { did: 'did:key:contact1', name: 'Bob', isFavorite: false } as never,
+            {
+                did: 'did:key:contact1',
+                profile: { id: 'did:key:contact1', firstName: 'Bob' },
+                tags: [],
+                addedAt: '2024-01-01T00:00:00Z',
+            },
         ]);
         vi.mocked(marketService.getSyncOverviewStatus).mockResolvedValue({
             connectedCount: 1,

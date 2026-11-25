@@ -93,7 +93,17 @@ export function TransactionHistoryRow({
                                     className="font-semibold text-[9px] bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.2 rounded flex items-center gap-1"
                                 >
                                     <span>📦</span>
-                                    <span>{t('history.postWaitingForPickup', 'In Ablage')}</span>
+                                    <span>{t('history.postWaitingForPickup', 'Im Sync-Dienst')}</span>
+                                </span>
+                            )}
+                            {isSent && !isUnacknowledged && record.acknowledgedAt != null && (
+                                <span
+                                    data-testid="acknowledged-payment-badge"
+                                    title={formatDateTime(new Date(record.acknowledgedAt * 1000).toISOString())}
+                                    className="font-semibold text-[9px] bg-emerald-50 text-emerald-800 border border-emerald-200 px-1.5 py-0.2 rounded flex items-center gap-1"
+                                >
+                                    <span>✓</span>
+                                    <span>{t('history.postAcknowledgedBadge', 'Eingebucht')}</span>
                                 </span>
                             )}
                         </div>
@@ -146,6 +156,7 @@ export function TransactionHistoryRow({
                 <TransactionDetailsModal
                     record={record}
                     events={events}
+                    isUnacknowledged={isUnacknowledged}
                     isSavingBundle={isSavingBundle}
                     bundleFeedback={bundleFeedback}
                     isRedepositing={isRedepositing}

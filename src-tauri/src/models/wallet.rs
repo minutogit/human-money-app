@@ -196,6 +196,8 @@ pub struct TransactionRecord {
     pub bundle_id: String,
     pub notes: Option<String>,
     pub sender_profile_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acknowledged_at: Option<u64>,
 }
 
 /// Canonical persisted outgoing transfer bundle bytes keyed by `bundle_id`.

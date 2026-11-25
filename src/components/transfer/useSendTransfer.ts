@@ -12,7 +12,13 @@ import { usePrivacyDetection } from '../../hooks/usePrivacyDetection';
 import { useRateLimitCooldown } from '../../hooks/useRateLimitCooldown';
 import { logger } from '../../utils/log';
 import { translateError, stringifyError } from '../../utils/errorHelper';
-import { formatAmount, getDecimalFractionLength } from '../../utils/format';
+import {
+    formatAmount,
+    formatScaledBigInt,
+    getDecimalFractionLength,
+    parseDecimalToScaledBigInt,
+    sumExactDecimalStrings,
+} from '../../utils/format';
 import { readFromClipboard } from '../../utils/clipboard';
 import { parseHumocoInput } from '../../utils/humocoUri';
 import {
@@ -39,6 +45,74 @@ export interface UseSendTransferParams {
     initialVoucherId?: string;
     initialNote?: string;
     initialPaymentUri?: string;
+}
+
+function getVoucherStatusName(v: VoucherSummary): string {
+    return typeof v.status === 'string' ? v.status : Object.keys(v.status)[0] || '';
+}
+
+function trimCanonicalDecimal(value: string): string {
+    if (!value.includes('.')) return value;
+    return value.replace(/(\.\d*?[1-9])0+$/, '$1').replace(/\.0+$/, '');
+}
+
+function computeMaxAvailableForClass(
+    vouchers: VoucherSummary[],
+    standardUuid: string | null,
+    isTest: boolean | null,
+    precision: number,
+): { exact: string; scaled: bigint; scale: number } | null {
+    const active = vouchers.filter((v) => {
+        if (getVoucherStatusName(v).toLowerCase() !== 'active') return false;
+        if (standardUuid && v.voucherStandardUuid !== standardUuid) return false;
+        return true;
+    });
+    if (active.length === 0) return null;
+
+    const effectiveIsTest =
+        isTest !== null
+            ? Boolean(isTest)
+            : active.some((v) => !v.isTestVoucher)
+              ? false
+              : Boolean(active[0]?.isTestVoucher);
+
+    const matching = active.filter((v) => Boolean(v.isTestVoucher) === effectiveIsTest);
+    if (matching.length === 0) return null;
+
+    const sum = sumExactDecimalStrings(matching.map((v) => v.currentAmount));
+    const sumScaled = parseDecimalToScaledBigInt(sum.exact, sum.scale) ?? 0n;
+    const capScale = Math.max(0, precision);
+    let cappedScaled = sumScaled;
+    if (sum.scale > capScale) {
+        cappedScaled = sumScaled / 10n ** BigInt(sum.scale - capScale);
+    } else if (sum.scale < capScale) {
+        cappedScaled = sumScaled * 10n ** BigInt(capScale - sum.scale);
+    }
+    if (cappedScaled <= 0n) return null;
+
+    return {
+        exact: trimCanonicalDecimal(formatScaledBigInt(cappedScaled, capScale)),
+        scaled: cappedScaled,
+        scale: capScale,
+    };
+}
+
+function clampTargetAmountToBalance(
+    rawAmount: string,
+    maxAvailable: { exact: string; scaled: bigint; scale: number } | null,
+): string {
+    if (!maxAvailable || !rawAmount.trim()) return rawAmount;
+    const normalized = rawAmount.trim().replace(',', '.');
+    if (!/^\d+(?:\.\d+)?$/.test(normalized)) return rawAmount;
+    const inputFrac = getDecimalFractionLength(normalized, false);
+    const cmpScale = Math.max(maxAvailable.scale, inputFrac);
+    const inputScaled = parseDecimalToScaledBigInt(normalized, cmpScale);
+    if (inputScaled === null) return rawAmount;
+    const maxAtCmpScale =
+        cmpScale > maxAvailable.scale
+            ? maxAvailable.scaled * 10n ** BigInt(cmpScale - maxAvailable.scale)
+            : maxAvailable.scaled;
+    return inputScaled > maxAtCmpScale ? maxAvailable.exact : rawAmount;
 }
 
 export function useSendTransfer({
@@ -106,6 +180,26 @@ export function useSendTransfer({
                 : null,
         [state.selectedStandardId, standardIdToUuidMap],
     );
+
+    const maxAvailableForSelectedClass = useMemo(() => {
+        const effUuid =
+            selectedStandardUuid ??
+            (activeAssetClasses.find((c) => !c.isTestVoucher) || activeAssetClasses[0])?.standardUuid ??
+            null;
+        const effIsTest =
+            state.selectedStandardId !== null
+                ? state.selectedIsTest
+                : (activeAssetClasses.find((c) => !c.isTestVoucher) || activeAssetClasses[0])?.isTestVoucher ?? null;
+        const precision = effUuid ? (uuidToPrecisionMap.get(effUuid) ?? 4) : 4;
+        return computeMaxAvailableForClass(availableVouchers, effUuid, effIsTest, precision);
+    }, [
+        availableVouchers,
+        selectedStandardUuid,
+        state.selectedStandardId,
+        state.selectedIsTest,
+        activeAssetClasses,
+        uuidToPrecisionMap,
+    ]);
 
     const currentDraftKey = useMemo(
         () =>
@@ -371,7 +465,7 @@ export function useSendTransfer({
         setSelectionMode('auto');
         setConfirmedSnapshot(null);
         invalidatePreview();
-        dispatch({ type: 'SET_TARGET_AMOUNT', amount: valStr });
+
         let effectiveStdId = state.selectedStandardId;
         let effectiveIsTest = state.selectedIsTest;
 
@@ -384,7 +478,16 @@ export function useSendTransfer({
 
         const effUuid = effectiveStdId ? standardIdToUuidMap.get(effectiveStdId) || effectiveStdId : null;
         const previewPrecision = effUuid ? (uuidToPrecisionMap.get(effUuid) ?? 4) : 4;
-        const parsedPreview = parseStrictPositiveDecimal(valStr, previewPrecision);
+        const maxAvail = computeMaxAvailableForClass(
+            availableVouchers,
+            effUuid,
+            effectiveIsTest,
+            previewPrecision,
+        );
+        const effectiveValStr = clampTargetAmountToBalance(valStr, maxAvail);
+
+        dispatch({ type: 'SET_TARGET_AMOUNT', amount: effectiveValStr });
+        const parsedPreview = parseStrictPositiveDecimal(effectiveValStr, previewPrecision);
         if (!parsedPreview) {
             clearSelection();
             return;
@@ -397,7 +500,7 @@ export function useSendTransfer({
             if (match) {
                 const nextDraftKey = buildSendDraftKey({
                     recipientId: state.recipientId,
-                    targetAmountStr: valStr,
+                    targetAmountStr: effectiveValStr,
                     standardUuid: effUuid,
                     isTest: effectiveIsTest,
                 });
@@ -434,15 +537,30 @@ export function useSendTransfer({
                 dispatch({ type: 'SET_FEEDBACK', msg: t('transfer.paymentRequestStandardMissing', { name: res.missingStandardName }) });
                 return true;
             }
+            const nextStdId = res.standardId !== undefined ? res.standardId : state.selectedStandardId;
+            const nextIsTest =
+                res.standardId !== undefined
+                    ? (res.isTest ?? (res.standardId ? false : null))
+                    : state.selectedIsTest;
             if (res.standardId !== undefined) {
-                const nextIsTest = res.isTest ?? (res.standardId ? false : null);
                 if (res.standardId !== state.selectedStandardId || nextIsTest !== state.selectedIsTest) {
                     clearSelection();
                 }
                 dispatch({ type: 'SET_STANDARD', id: res.standardId, isTest: nextIsTest, preserveAmount: Boolean(res.amount) });
             }
-            dispatch({ type: 'SET_TARGET_AMOUNT', amount: res.amount ?? '' });
-            if (!res.amount) {
+            const nextStdUuid = nextStdId ? standardIdToUuidMap.get(nextStdId) || nextStdId : null;
+            const nextPrecision = nextStdUuid ? (uuidToPrecisionMap.get(nextStdUuid) ?? 4) : 4;
+            const maxAvail = computeMaxAvailableForClass(
+                availableVouchers,
+                nextStdUuid,
+                nextIsTest,
+                nextPrecision,
+            );
+            const clampedRequestAmount = res.amount
+                ? clampTargetAmountToBalance(res.amount, maxAvail)
+                : '';
+            dispatch({ type: 'SET_TARGET_AMOUNT', amount: clampedRequestAmount });
+            if (!clampedRequestAmount) {
                 clearSelection();
             }
             if (paymentSuccessTimerRef.current) {
@@ -455,7 +573,7 @@ export function useSendTransfer({
             }, 3500);
             return true;
         },
-        [standardIdToUuidMap, voucherStandards, state.selectedStandardId, state.selectedIsTest, clearSelection, invalidatePreview, t],
+        [standardIdToUuidMap, uuidToPrecisionMap, availableVouchers, voucherStandards, state.selectedStandardId, state.selectedIsTest, clearSelection, invalidatePreview, t],
     );
 
     useEffect(() => {
@@ -693,6 +811,7 @@ export function useSendTransfer({
         isReconcilingL2, hasPublishedCard, sendCardOverride, setSendCardOverride,
         selectedMap, selectionStats, currentPlan, detectedPrivacy,
         isResolvingCard, isPreviewPending, confirmedSnapshot, closeConfirm,
+        maxAvailableAmount: maxAvailableForSelectedClass?.exact,
         setRecipient, clearRecipient,
         applyPaymentRequest, handlePastePaymentRequest, handleApplyRawCode, handleTargetAmountChange,
         handleVoucherToggle: (v: VoucherSummary) => {

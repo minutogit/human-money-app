@@ -19,6 +19,10 @@ export interface WotSummaryDto {
     ratedContactsCount: number;
     verifiedHumansCount: number;
     closeConfidantsCount: number;
+    friendsCount?: number;
+    acquaintancesCount?: number;
+    extendedReachableCount?: number;
+    reachableNetworkCount?: number;
     importedPeerListsCount: number;
     ownListVersion?: number | null;
     ownListMaxHops?: number;

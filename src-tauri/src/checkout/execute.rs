@@ -753,6 +753,7 @@ fn commit_confirmed_checkout(
                         .filter(|s| !s.is_empty())
                         .map(str::to_string),
                     sender_profile_name: res.header.sender_profile_name.clone(),
+                    acknowledged_at: None,
                 };
                 let (blobs, next_hist) =
                     crate::state::prepare_receive_history_companion(&baseline_history, record)

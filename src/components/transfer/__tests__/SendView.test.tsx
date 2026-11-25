@@ -1193,5 +1193,35 @@ amount_decimal_places = 4`,
     expect(screen.queryByText(/1 Vouchers Selected/i)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Send Vouchers/i })).toBeDisabled();
   });
+
+  it('caps targetAmountStr to available balance when typed amount exceeds balance', async () => {
+    render(<UiModeProvider initialMode="simple"><SendView /></UiModeProvider>);
+
+    const amountInput = (await screen.findByPlaceholderText('0.00')) as HTMLInputElement;
+    expect(amountInput.getAttribute('max')).toBe('100');
+
+    fireEvent.change(amountInput, { target: { value: '250' } });
+
+    expect(amountInput).toHaveValue(100);
+    await waitFor(() => {
+      expect(screen.getByText(/1 Vouchers Selected/i)).toBeInTheDocument();
+    });
+  });
+
+  it('ignores unitless amount in humoco://pay URI when no standard or unit is specified', async () => {
+    render(<UiModeProvider initialMode="expert"><SendView /></UiModeProvider>);
+    const recipientInput = await screen.findByRole('textbox', { name: /User ID/i });
+
+    const unitlessPayUri = 'humoco://pay?to=did:key:z6MkuRecipient99999999999999999999&amount=15&note=Spende';
+    fireEvent.change(recipientInput, { target: { value: unitlessPayUri } });
+
+    await waitFor(() => {
+      expect(recipientInput).toHaveValue('did:key:z6MkuRecipient99999999999999999999');
+    });
+
+    const amountInput = document.getElementById('target-amount') as HTMLInputElement;
+    expect(amountInput.value).toBe('');
+    expect(screen.getByPlaceholderText(/note or reference/i)).toHaveValue('Spende');
+  });
 });
 

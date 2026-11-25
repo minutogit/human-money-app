@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Buffer } from 'node:buffer';
+import type { TFunction } from 'i18next';
 import {
   buildContactUri,
   parseContactCard,
@@ -474,23 +475,31 @@ describe('humocoUri Utilities', () => {
       const uriOnly = buildPaymentRequestUri({ to: sampleDid, amount: '7', unit: 'Minuto', isTest: true });
       expect(uriOnly).toBe(`humoco://pay?to=${encodeURIComponent(sampleDid)}&amount=7&unit=Minuto&test=true`);
 
+      const fakeT = ((_k: string, opts?: { defaultValue?: string }) => {
+        const map: Record<string, string> = {
+          'transfer.paymentRequestText.heading': 'Payment Request:',
+          'transfer.paymentRequestText.recipient': 'To',
+          'transfer.paymentRequestText.currency': 'Unit',
+        };
+        return map[_k] ?? opts?.defaultValue ?? _k;
+      }) as TFunction;
       const unitOnlyText = buildPaymentRequestText(
         { to: sampleDid, name: 'Bob', unit: 'Taler' },
-        ((_k: string, opts?: { defaultValue?: string }) => {
-          const map: Record<string, string> = {
-            'transfer.paymentRequestText.heading': 'Payment Request:',
-            'transfer.paymentRequestText.recipient': 'To',
-            'transfer.paymentRequestText.currency': 'Unit',
-          };
-          return map[_k] ?? opts?.defaultValue ?? _k;
-        }) as never
+        fakeT,
       );
       expect(unitOnlyText).toContain('Payment Request:');
       expect(unitOnlyText).toContain(`To: Bob (${sampleDid})`);
       expect(unitOnlyText).toContain('Unit: Taler');
 
-      const amountOnlyText = buildPaymentRequestText({ to: sampleDid, amount: 42 });
-      expect(amountOnlyText).toContain('Betrag: 42\n');
+      const unitlessAmountUri = buildPaymentRequestUri({ to: sampleDid, amount: 42, note: 'Spende' });
+      expect(unitlessAmountUri).toBe(
+        `humoco://pay?to=${encodeURIComponent(sampleDid)}&note=Spende`
+      );
+      expect(unitlessAmountUri).not.toContain('amount=');
+
+      const unitlessAmountText = buildPaymentRequestText({ to: sampleDid, amount: 42 });
+      expect(unitlessAmountText).not.toContain('Betrag:');
+      expect(unitlessAmountText).not.toContain('amount=42');
 
       expect(parsePaymentRequest(`humoco://pay?to=${encodeURIComponent(sampleDid)}&test=1`)?.isTest).toBe(true);
       expect(parsePaymentRequest(`humoco://pay?to=${encodeURIComponent(sampleDid)}&test=false`)?.isTest).toBe(false);

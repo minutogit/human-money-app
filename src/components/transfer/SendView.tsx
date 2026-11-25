@@ -259,6 +259,7 @@ export function SendView({
                         onStandardSelect={flow.handleStandardSelect}
                         targetAmountStr={state.targetAmountStr}
                         onTargetAmountChange={flow.handleTargetAmountChange}
+                        maxAvailableAmount={flow.maxAvailableAmount}
                         selection={flow.selectedMap}
                         onVoucherToggle={flow.handleVoucherToggle}
                         onAmountChange={flow.handleAmountChange}

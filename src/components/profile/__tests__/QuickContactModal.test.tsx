@@ -325,4 +325,48 @@ describe('QuickContactModal Component', () => {
         });
         expect(screen.queryByText('Sync available')).not.toBeInTheDocument();
     });
+
+    it('switches to Scan & Paste tab and routes recognized humoco://pay deep links', async () => {
+        vi.mocked(profileService.getMyQuickContact).mockResolvedValueOnce({
+            did: 'did:key:z6MkpTHR8VNsBxYqzFoH1oMrY',
+            name: 'Alice',
+            syncUrls: [],
+            uri: 'humoco://contact?did=did%3Akey%3Az6MkpTHR8VNsBxYqzFoH1oMrY',
+            qrSvg: '<svg></svg>',
+        });
+        const onClose = vi.fn();
+        const dispatched: string[] = [];
+        const onDeepLink = (ev: Event) => {
+            dispatched.push((ev as CustomEvent<string>).detail);
+        };
+        window.addEventListener('humoco:deeplink', onDeepLink);
+
+        try {
+            render(
+                <QuickContactModal
+                    isOpen={true}
+                    onClose={onClose}
+                />
+            );
+
+            fireEvent.click(await screen.findByTestId('quick-modal-mode-receive'));
+            expect(screen.getByTestId('quick-modal-scan-qr-btn')).toBeInTheDocument();
+            expect(screen.getByTestId('quick-modal-select-file-btn')).toBeInTheDocument();
+
+            const textarea = screen.getByTestId('header-paste-textarea');
+            fireEvent.change(textarea, {
+                target: { value: 'Bitte zahlen: humoco://pay?to=did:key:z6MkuT52y5aBqB9R5e6v18c8P4h5M8Z7v&amount=12&unit=Taler&std=FreeTaler' },
+            });
+            fireEvent.click(screen.getByTestId('header-paste-submit-btn'));
+
+            await waitFor(() => {
+                expect(onClose).toHaveBeenCalledTimes(1);
+            });
+            expect(dispatched).toEqual([
+                'humoco://pay?to=did:key:z6MkuT52y5aBqB9R5e6v18c8P4h5M8Z7v&amount=12&unit=Taler&std=FreeTaler',
+            ]);
+        } finally {
+            window.removeEventListener('humoco:deeplink', onDeepLink);
+        }
+    });
 });

@@ -36,6 +36,7 @@ export function ReceivePaymentRequestCard({
         }
     }, [reqStandardId, voucherStandards]);
 
+    const hasCurrencySelected = Boolean(reqStandardId);
     const selectedReqStandard = reqStandardId
         ? voucherStandards.find((s) => s.id === reqStandardId)
         : undefined;
@@ -52,7 +53,7 @@ export function ReceivePaymentRequestCard({
         standardUuid: reqStdUuid,
         standardName: selectedReqStandard?.displayName,
         unit: reqUnit,
-        amount: reqAmount.trim() || undefined,
+        amount: hasCurrencySelected && reqAmount.trim() ? reqAmount.trim() : undefined,
         note: reqNote.trim() || undefined,
         isTest: reqIsTest,
     };
@@ -116,8 +117,15 @@ export function ReceivePaymentRequestCard({
                             {t('transfer.requestPayment.selectStandard')}
                         </label>
                         <select
+                            data-testid="payment-request-standard-select"
                             value={reqStandardId}
-                            onChange={(e) => setReqStandardId(e.target.value)}
+                            onChange={(e) => {
+                                const nextId = e.target.value;
+                                setReqStandardId(nextId);
+                                if (!nextId) {
+                                    setReqAmount('');
+                                }
+                            }}
                             className="w-full bg-white border border-theme-subtle rounded-xl px-4 py-2.5 text-theme-secondary text-sm font-medium focus:outline-none focus:ring-2 focus:ring-theme-primary/20 shadow-sm"
                         >
                             {voucherStandards.length !== 1 && (
@@ -139,12 +147,18 @@ export function ReceivePaymentRequestCard({
                                 {t('transfer.requestPayment.amount')} ({t('common.optional')})
                             </label>
                             <Input
+                                data-testid="payment-request-amount-input"
                                 type="number"
                                 min="0"
                                 step="any"
-                                value={reqAmount}
+                                disabled={!hasCurrencySelected}
+                                value={hasCurrencySelected ? reqAmount : ''}
                                 onChange={(e) => setReqAmount(e.target.value)}
-                                placeholder="z. B. 15"
+                                placeholder={
+                                    hasCurrencySelected
+                                        ? t('transfer.requestPayment.amountPlaceholder', 'z. B. 15')
+                                        : t('transfer.requestPayment.selectCurrencyFirstPlaceholder', 'Erst Währung wählen')
+                                }
                                 className="text-sm font-medium"
                             />
                         </div>

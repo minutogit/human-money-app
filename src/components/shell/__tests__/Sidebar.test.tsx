@@ -250,4 +250,23 @@ describe('Sidebar Component', () => {
         expect(mockNavigate).toHaveBeenCalledWith({ view: 'bug_report' });
         expect(mockSetSidebarOpen).toHaveBeenCalledTimes(2);
     });
+
+    it('renders single-line middle-truncated DID in sidebar and UiModeToggle in footer', async () => {
+        const longDid = 'did:key:z6MkuT52y5aBqB9R5e6v18c8P4h5M8Z7vAbCdEfGhIjKlMnOpQrSt';
+        vi.mocked(profileService.getUserId).mockResolvedValueOnce(longDid);
+
+        render(
+            <UiModeProvider initialMode="expert">
+                <Sidebar openClaimsCount={0} />
+            </UiModeProvider>
+        );
+
+        await waitFor(() => {
+            expect(screen.getByTestId('sidebar-user-id')).toBeInTheDocument();
+        });
+        const idNode = screen.getByTestId('tech-id-value');
+        expect(idNode).toHaveTextContent('did:key:z6Mk…OpQrSt');
+        expect(idNode).toHaveAttribute('title', longDid);
+        expect(screen.getByTestId('ui-mode-toggle')).toBeInTheDocument();
+    });
 });

@@ -300,9 +300,14 @@ export function buildPaymentRequestUri(params: PaymentRequestParams): string {
   const cleanStdUuid = params.standardUuid?.trim();
   const cleanStdName = params.standardName?.trim();
   const cleanNote = params.note?.trim();
-  const amountStr = params.amount !== undefined && params.amount !== null && String(params.amount).trim() !== ''
-    ? String(params.amount).trim()
-    : undefined;
+  const hasCurrencySpec = Boolean(cleanStdUuid || cleanStdName || cleanUnit);
+  const amountStr =
+    hasCurrencySpec &&
+    params.amount !== undefined &&
+    params.amount !== null &&
+    String(params.amount).trim() !== ''
+      ? String(params.amount).trim()
+      : undefined;
 
   const searchParams = new URLSearchParams();
   if (cleanTo) searchParams.set('to', cleanTo);
@@ -322,10 +327,17 @@ export function buildPaymentRequestText(params: PaymentRequestParams, t?: TFunct
   const cleanTo = (params.to || '').trim();
   const cleanName = params.name?.trim();
   const cleanUnit = params.unit?.trim();
+  const cleanStdUuid = params.standardUuid?.trim();
+  const cleanStdName = params.standardName?.trim();
   const cleanNote = params.note?.trim();
-  const amountStr = params.amount !== undefined && params.amount !== null && String(params.amount).trim() !== ''
-    ? String(params.amount).trim()
-    : undefined;
+  const hasCurrencySpec = Boolean(cleanStdUuid || cleanStdName || cleanUnit);
+  const amountStr =
+    hasCurrencySpec &&
+    params.amount !== undefined &&
+    params.amount !== null &&
+    String(params.amount).trim() !== ''
+      ? String(params.amount).trim()
+      : undefined;
 
   const uri = buildPaymentRequestUri(params);
 

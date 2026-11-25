@@ -50,6 +50,7 @@ export interface TransactionRecord {
     bundleId?: string;
     notes?: string;
     senderProfileName?: string;
+    acknowledgedAt?: number | null;
     involvedSourcesDetails?: InvolvedVoucherInfo[];
 }
 

@@ -83,11 +83,15 @@ export function useTransactionHistory() {
                 })
                 .catch(() => {});
         };
+        const handlePostInboxUpdated = () => {
+            loadPostSummary();
+            void fetchHistory();
+        };
         loadPostSummary();
-        window.addEventListener(APP_EVENTS.POST_INBOX_UPDATED, loadPostSummary);
+        window.addEventListener(APP_EVENTS.POST_INBOX_UPDATED, handlePostInboxUpdated);
         return () => {
             active = false;
-            window.removeEventListener(APP_EVENTS.POST_INBOX_UPDATED, loadPostSummary);
+            window.removeEventListener(APP_EVENTS.POST_INBOX_UPDATED, handlePostInboxUpdated);
         };
     }, [t]);
 

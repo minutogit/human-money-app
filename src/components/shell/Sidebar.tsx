@@ -12,6 +12,7 @@ import { stringifyError } from '../../utils/errorHelper';
 import { openOwnProfileEditor } from '../../utils/syncEvents';
 import { Disclosure } from '../ui/Disclosure';
 import { TechId } from '../ui/TechId';
+import { UiModeToggle } from '../ui/UiModeToggle';
 import { UserAvatar } from '../ui/UserAvatar';
 import { 
   LayoutDashboard, 
@@ -215,7 +216,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ openClaimsCount }) => {
                 name={displayProfileName || profileName || t('common.guest')}
               />
             </div>
-            <div className="flex flex-col min-w-0">
+            <div className="flex flex-col min-w-0 flex-1">
               <h2 className="text-sm font-bold text-theme-secondary truncate flex items-center gap-1.5">
                 {(displayProfileName || profileName) || (hasCachedSession ? t('auth.loggedIn') : t('auth.sessionLocked'))}
                 {!hasCachedSession && (displayProfileName || profileName) && (
@@ -253,11 +254,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ openClaimsCount }) => {
               )}
               {isExpert && userId && (
                 <div
-                  className="mt-1"
+                  className="mt-1 min-w-0 max-w-full"
                   data-testid="sidebar-user-id"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <TechId value={userId} kind="did" compact />
+                  <TechId value={userId} kind="did" compact truncateMiddle />
                 </div>
               )}
             </div>
@@ -502,7 +503,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ openClaimsCount }) => {
             <span className="text-sm">{t('auth.logout')}</span>
           </button>
 
-          <div className="pt-4 text-center">
+          <div className="pt-2 flex flex-col items-center gap-2">
+            <UiModeToggle variant="compact" />
             <span className="text-[10px] font-medium text-theme-placeholder bg-theme-subtle/30 px-2 py-1 rounded-full">
               {t('common.version', { version: appVersion })}
             </span>

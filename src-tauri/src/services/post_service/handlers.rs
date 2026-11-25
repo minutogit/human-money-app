@@ -109,8 +109,7 @@ pub(crate) async fn dispatch_post_payload(
         )),
         PayloadType::TrustAssertion => as_outcome(handle_trust_assertion(ctx, post_state, stats)),
         PayloadType::Generic(ref s) if s == PAYLOAD_POST_RECEIPT_V1 => {
-            handle_post_receipt(ctx, post_state, stats);
-            PostDispatchOutcome::Handled
+            as_outcome(handle_post_receipt(ctx, post_state, stats))
         }
         PayloadType::Generic(ref s) if s == PAYLOAD_MARKET_INQUIRY_V1 => {
             handle_market_inquiry(ctx, post_state, stats);
@@ -259,6 +258,7 @@ pub(crate) fn commit_post_transaction_bundle(
                 bundle_id: result.header.bundle_id.clone(),
                 notes,
                 sender_profile_name: result.header.sender_profile_name.clone(),
+                acknowledged_at: None,
             };
             let (mut blobs, next_hist) =
                 crate::state::prepare_receive_history_companion(&baseline_history, record)
@@ -934,42 +934,111 @@ fn handle_post_receipt(
     ctx: &PostEnvelopeContext<'_>,
     post_state: &mut StoredPostState,
     stats: &mut PostDispatchStats,
-) {
+) -> bool {
     let receipt = match serde_json::from_slice::<PostDeliveryReceipt>(ctx.decrypted_bytes) {
         Ok(r) => r,
         Err(e) => {
             stats
                 .errors
                 .push(format!("Failed to parse PostDeliveryReceipt: {}", e));
-            return;
+            return true;
         }
     };
     if let Err(e) = validate_post_delivery_receipt(&receipt) {
         stats
             .errors
             .push(format!("Invalid delivery receipt: {}", e));
-        return;
+        return true;
     }
-    let mut removed = 0usize;
-    post_state.outbox_entries.retain(|e| {
-        let matches_sender = are_dids_equal(&e.recipient_did, ctx.sender_did);
-        let matches_msg = e.msg_id == receipt.acknowledged_msg_id
-            || e.tag16_hex == receipt.acknowledged_tag16_hex;
+
+    let mut matched_indices: Vec<usize> = Vec::new();
+    let mut acked_bundle_ids: Vec<String> = Vec::new();
+    for (idx, entry) in post_state.outbox_entries.iter().enumerate() {
+        let matches_sender = are_dids_equal(&entry.recipient_did, ctx.sender_did);
+        let matches_msg = entry.msg_id == receipt.acknowledged_msg_id
+            || entry.tag16_hex == receipt.acknowledged_tag16_hex;
         if matches_sender && matches_msg {
-            removed += 1;
-            super::push_pruned_outbox_tag16(
-                &mut post_state.pruned_outbox_tag16s,
-                e.tag16_hex.clone(),
-            );
-            false
-        } else {
-            true
+            matched_indices.push(idx);
+            if let Some(ref bid) = entry.bundle_id {
+                if !bid.trim().is_empty() && !acked_bundle_ids.iter().any(|existing| existing == bid)
+                {
+                    acked_bundle_ids.push(bid.clone());
+                }
+            }
         }
-    });
+    }
+
+    if !acked_bundle_ids.is_empty() {
+        let acked_ts = super::clamp_post_ts(receipt.received_at, ctx.now_secs);
+        match ctx.state.with_session(ctx.session, |service| {
+            let mut history = match ctx.state.load_history_from_disk(service, ctx.password) {
+                Ok(h) => h,
+                Err(e) => {
+                    return Ok(Err(format!(
+                        "Failed to load transaction history for receipt ack: {}",
+                        e
+                    )));
+                }
+            };
+            let mut modified = false;
+            for record in &mut history {
+                if record.direction == "sent"
+                    && acked_bundle_ids.iter().any(|bid| bid == &record.bundle_id)
+                {
+                    let next_ts = record
+                        .acknowledged_at
+                        .map_or(acked_ts, |prev| prev.min(acked_ts));
+                    if record.acknowledged_at != Some(next_ts) {
+                        record.acknowledged_at = Some(next_ts);
+                        modified = true;
+                    }
+                }
+            }
+            if modified {
+                if let Err(e) = ctx.state.save_history(service, history, ctx.password) {
+                    return Ok(Err(format!(
+                        "Failed to save transaction history for receipt ack: {}",
+                        e
+                    )));
+                }
+            }
+            Ok(Ok(()))
+        }) {
+            Ok(Some(Ok(()))) => {}
+            Ok(Some(Err(msg))) => {
+                stats.errors.push(msg);
+                return false;
+            }
+            Ok(None) => {
+                stats.errors.push(
+                    "Session not active while persisting delivery receipt acknowledgement"
+                        .to_string(),
+                );
+                return false;
+            }
+            Err(e) => {
+                stats.errors.push(format!(
+                    "Failed to acquire session while persisting delivery receipt acknowledgement: {}",
+                    e.message
+                ));
+                return false;
+            }
+        }
+    }
+
+    let removed = matched_indices.len();
+    for idx in matched_indices.into_iter().rev() {
+        let removed_entry = post_state.outbox_entries.remove(idx);
+        super::push_pruned_outbox_tag16(
+            &mut post_state.pruned_outbox_tag16s,
+            removed_entry.tag16_hex,
+        );
+    }
     if removed > 0 {
         stats.imported_receipts += removed;
         stats.pruned_boxes += removed;
     }
+    true
 }
 
 fn handle_market_inquiry(

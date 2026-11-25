@@ -935,4 +935,34 @@ describe('AddressBook Component', () => {
     });
     expect(screen.getByText(/John Doe/i)).toBeInTheDocument();
   });
+
+  it('renders trust circle size and calm mini-graphic from WoT summary', async () => {
+    (invoke as Mock).mockImplementation((cmd: string) => {
+      if (cmd === 'get_contacts') return Promise.resolve(mockContacts);
+      if (cmd === 'get_wot_summary') {
+        return Promise.resolve({
+          ratedContactsCount: 2,
+          verifiedHumansCount: 0,
+          closeConfidantsCount: 1,
+          friendsCount: 1,
+          acquaintancesCount: 0,
+          extendedReachableCount: 5,
+          reachableNetworkCount: 7,
+          importedPeerListsCount: 2,
+          ownListVersion: 1,
+          ownListMaxHops: 2,
+          providerFiltersCount: 0,
+        });
+      }
+      return Promise.resolve(undefined);
+    });
+
+    render(<AddressBook onBack={mockOnBack} />);
+
+    expect(await screen.findByTestId('wot-trust-circle-card')).toBeInTheDocument();
+    expect(screen.getByTestId('wot-mini-graphic')).toBeInTheDocument();
+    expect(screen.getByTestId('wot-trust-circle-total')).toHaveTextContent(/7/);
+    expect(screen.getByTestId('wot-trust-circle-direct')).toHaveTextContent(/2/);
+    expect(screen.getByTestId('wot-trust-circle-extended')).toHaveTextContent(/\+5/);
+  });
 });

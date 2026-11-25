@@ -136,6 +136,24 @@ describe('UI Mode Primitives', () => {
         expect(screen.getByTestId('tech-id-value')).toHaveTextContent(sampleDid);
     });
 
+    it('renders single-line middle-truncated TechId in expert mode with full tooltip and copies full value', () => {
+        const longDid = 'did:key:z6MkuSampleUserIdentifierALICE1';
+
+        render(
+            <UiModeProvider initialMode="expert">
+                <TechId value={longDid} kind="did" compact truncateMiddle />
+            </UiModeProvider>
+        );
+
+        const valueEl = screen.getByTestId('tech-id-value');
+        expect(valueEl).toHaveTextContent('did:key:z6Mk…ALICE1');
+        expect(valueEl).toHaveAttribute('title', longDid);
+        expect(valueEl).toHaveClass('whitespace-nowrap');
+
+        fireEvent.click(valueEl);
+        expect(copyToClipboard).toHaveBeenCalledWith(longDid);
+    });
+
     it('shows presets + custom badge in simple mode and custom controls in expert mode in PresetOrCustom', () => {
         const handlePresetChange = vi.fn();
         const presets = [

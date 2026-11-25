@@ -12,6 +12,7 @@ import { SegmentedTabs } from '../ui/SegmentedTabs';
 import { GuardianSetupModal } from '../auth/GuardianSetupModal';
 import { QuickContactModal } from '../profile/QuickContactModal';
 import { WotNetworkOptionsPanel } from '../wot/WotNetworkOptionsPanel';
+import { WotTrustCircleCard } from '../wot/WotTrustCircleCard';
 import ContactDialog from './ContactDialog';
 import { AddContactModal } from './AddContactModal';
 import { ContactListItem } from './ContactListItem';
@@ -72,6 +73,11 @@ const AddressBook: React.FC<AddressBookProps> = ({
 
     const contactsSection = (
         <>
+            <WotTrustCircleCard
+                wotSummary={state.wotSummary}
+                contactsCount={state.contacts.length}
+            />
+
             <SearchFilterBar
                 value={state.searchQuery}
                 onChange={state.setSearchQuery}
@@ -296,6 +302,7 @@ const AddressBook: React.FC<AddressBookProps> = ({
             <QuickContactModal
                 isOpen={state.isQuickContactModalOpen}
                 onClose={() => state.setIsQuickContactModalOpen(false)}
+                onNavigate={state.navigation?.navigate}
             />
 
             <WotTrustPackageModals

@@ -175,6 +175,7 @@ fn create_and_record_transfer_bundle(
         bundle_id: bundle_res.bundle_id.clone(),
         notes: None,
         sender_profile_name: Some("Alice".to_string()),
+        acknowledged_at: None,
     };
     state
         .record_outgoing_transactions_with_batch(
@@ -594,7 +595,7 @@ async fn test_dual_delivery_payment_and_receipt_idempotency_sst_v4() {
         offline_import_attempt
     );
 
-    // 4. Alice syncs receipt and prunes acknowledged outbox entry.
+    // 4. Alice syncs receipt, persists `acknowledged_at` on sent TransactionRecord, and prunes outbox.
     let alice_sync = sync_post_channels_impl(
         None,
         None,
@@ -608,6 +609,16 @@ async fn test_dual_delivery_payment_and_receipt_idempotency_sst_v4() {
     assert_eq!(alice_sync.pruned_boxes, 1);
     let post_state_alice_final = load_post_state(&fix.alice_state, Some(password)).unwrap();
     assert!(post_state_alice_final.outbox_entries.is_empty());
+
+    let alice_history = fix.alice_state.get_hydrated_history().unwrap();
+    let sent_record = alice_history
+        .iter()
+        .find(|r| r.direction == "sent" && r.bundle_id == bundle_id)
+        .expect("sent TransactionRecord must exist in Alice history");
+    assert!(
+        sent_record.acknowledged_at.is_some(),
+        "PostDeliveryReceipt must persist acknowledged_at on sent TransactionRecord"
+    );
 }
 
 #[tokio::test]

@@ -1,13 +1,10 @@
 // src/components/wallet/Dashboard.tsx
 import { useState } from 'react';
-import { UserCircle } from 'lucide-react';
 import { useContactResolver } from '../../hooks/useContactResolver';
 import { IntegrityReportModal } from './IntegrityReportModal';
 import { RecoveryRehearsalModal } from '../auth/RecoveryRehearsalModal';
 import { FirstStepsChecklist } from './FirstStepsChecklist';
 import { PageLayout } from '../ui/PageLayout';
-import { Advanced } from '../ui/Advanced';
-import { TechId } from '../ui/TechId';
 import { useDashboardData } from './dashboard/useDashboardData';
 import { DashboardActionsGrid } from './dashboard/DashboardActionsGrid';
 import { DashboardBanners } from './dashboard/DashboardBanners';
@@ -22,30 +19,7 @@ export function Dashboard() {
     const [showRehearsalModal, setShowRehearsalModal] = useState(false);
 
     return (
-        <PageLayout
-            customHeader={
-                <header className="flex-shrink-0 sticky top-0 z-20 px-4 sm:px-6 py-2.5 glass-panel border-b-0 rounded-b-3xl mb-5">
-                    <div className="flex flex-wrap items-center justify-between gap-3 text-[10px] sm:text-xs font-bold text-theme-light">
-                        <div className="flex items-center gap-3 min-w-0">
-                            <span className="relative flex h-2 w-2 shrink-0">
-                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75" />
-                                <span className="relative inline-flex rounded-full h-2 w-2 bg-green-500" />
-                            </span>
-                            <div className="flex items-center gap-1.5 px-2 py-1 bg-white/50 rounded-full border border-theme-subtle/30 shadow-inner-soft min-w-0">
-                                <UserCircle size={12} className="text-theme-primary shrink-0" />
-                                <span className="text-theme-secondary truncate">{data.profileName}</span>
-                            </div>
-                        </div>
-
-                        <Advanced>
-                            <div className="flex items-center gap-2 shrink-0">
-                                <TechId value={data.userId} kind="did" />
-                            </div>
-                        </Advanced>
-                    </div>
-                </header>
-            }
-        >
+        <PageLayout>
             <div className="max-w-5xl mx-auto space-y-6 pb-24 md:pb-8">
                 <DashboardActionsGrid
                     balances={data.balances}

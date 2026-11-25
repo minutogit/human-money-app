@@ -475,4 +475,61 @@ describe('TransactionHistoryView', () => {
         });
         expect(writeFile).not.toHaveBeenCalled();
     });
+
+    it('shows acknowledged badge and detail timestamp on sent Sync payments once PostDeliveryReceipt was recorded', async () => {
+        const ackedTs = 1795600000;
+        vi.mocked(transferService.getHistory).mockResolvedValue([
+            {
+                id: 'tx-sent-acked',
+                direction: 'sent',
+                senderId: 'did:key:zMe',
+                recipientId: 'did:key:z6MkpTHR',
+                timestamp: '2026-11-20T10:00:00.000Z',
+                summableAmounts: { Minuto: '25.00' },
+                countableItems: {},
+                involvedVouchers: ['v-1'],
+                bundleId: 'bundle-acked-1',
+                acknowledgedAt: ackedTs,
+            },
+            {
+                id: 'tx-sent-pending',
+                direction: 'sent',
+                senderId: 'did:key:zMe',
+                recipientId: 'did:key:z6MkpTHR',
+                timestamp: '2026-11-21T10:00:00.000Z',
+                summableAmounts: { Minuto: '10.00' },
+                countableItems: {},
+                involvedVouchers: ['v-2'],
+                bundleId: 'bundle-pending-2',
+            },
+        ]);
+        const { postService } = await import('../../../services/postService');
+        const postSummarySpy = vi.spyOn(postService, 'getPostInboxSummary').mockResolvedValueOnce({
+            pendingSignRequests: [],
+            pendingWotHandshakes: [],
+            pendingTolerancePayments: [],
+            inquiries: [],
+            unsupportedMessages: [],
+            unacknowledgedPayments: ['bundle-pending-2'],
+        });
+
+        try {
+            renderWithMode('simple');
+
+            expect(await screen.findByTestId('acknowledged-payment-badge')).toHaveTextContent(
+                'history.postAcknowledgedBadge',
+            );
+            expect(screen.getByTestId('unacknowledged-payment-badge')).toHaveTextContent(
+                'history.postWaitingForPickup',
+            );
+
+            // Expanding the acknowledged row shows the booked detail notice
+            fireEvent.click(screen.getByTestId('acknowledged-payment-badge'));
+            expect(await screen.findByTestId('acknowledged-payment-detail')).toHaveTextContent(
+                'history.postAcknowledgedAt',
+            );
+        } finally {
+            postSummarySpy.mockRestore();
+        }
+    });
 });

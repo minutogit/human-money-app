@@ -3,6 +3,7 @@ import type { TFunction } from 'i18next';
 import { transferService, CreateBundleResult } from '../../services/transferService';
 import { runPostSyncPass } from '../../sync/syncBridge';
 import { parsePaymentRequest } from '../../utils/humocoUri';
+import { parseStandardInfo } from '../../hooks/useParsedStandards';
 import { logger } from '../../utils/log';
 import { stringifyError, translateError } from '../../utils/errorHelper';
 import type { ProtectActionFn } from '../../utils/fileIo';
@@ -166,14 +167,25 @@ export function resolvePaymentRequestInput(
             (s) => s.displayName?.toLowerCase() === parsed.standardName?.toLowerCase(),
         );
         if (found) matchedStandardId = found.id;
+    } else if (parsed.unit) {
+        const unitLower = parsed.unit.toLowerCase();
+        const foundByUnit = voucherStandards.find((s) => {
+            const info = parseStandardInfo(s);
+            return (
+                info.unit?.toLowerCase() === unitLower ||
+                s.displayName?.toLowerCase() === unitLower
+            );
+        });
+        if (foundByUnit) matchedStandardId = foundByUnit.id;
     }
 
-    if (!matchedStandardId && (parsed.standardUuid || parsed.standardName)) {
+    const hasCurrencyDescriptor = Boolean(parsed.standardUuid || parsed.standardName || parsed.unit);
+    if (!matchedStandardId && hasCurrencyDescriptor) {
         return {
             matched: true,
             to: parsed.to,
             note: parsed.note,
-            missingStandardName: parsed.standardName || parsed.standardUuid,
+            missingStandardName: parsed.standardName || parsed.unit || parsed.standardUuid,
         };
     }
 
@@ -183,7 +195,8 @@ export function resolvePaymentRequestInput(
         note: parsed.note,
         standardId: matchedStandardId ?? currentSelectedStandardId,
         isTest: matchedStandardId ? (parsed.isTest ?? false) : parsed.isTest,
-        amount: parsed.amount,
+        // Ignore unitless amounts when no currency/standard was specified in the payment request
+        amount: hasCurrencyDescriptor && matchedStandardId ? parsed.amount : undefined,
     };
 }
 

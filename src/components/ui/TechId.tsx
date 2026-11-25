@@ -14,6 +14,7 @@ export interface TechIdProps {
     label?: string;
     copyable?: boolean;
     compact?: boolean;
+    truncateMiddle?: boolean;
     className?: string;
 }
 
@@ -23,10 +24,16 @@ export function formatShortFingerprint(value: string): string {
     return `…${trimmed.slice(-6)}`;
 }
 
+export function formatMiddleTruncatedId(value: string, headLen = 12, tailLen = 6): string {
+    const trimmed = value.trim();
+    if (trimmed.length <= headLen + tailLen + 1) return trimmed;
+    return `${trimmed.slice(0, headLen)}…${trimmed.slice(-tailLen)}`;
+}
+
 /**
  * Displays technical identifiers safely per UI mode:
  * - Simple mode: compact Identicon (or #) + last-6 fingerprint + copy button (no raw did:key leak in DOM).
- * - Expert mode: full monospace identifier + copy button.
+ * - Expert mode: full monospace identifier (or middle-truncated single-line with full tooltip when `truncateMiddle` is set) + copy button.
  */
 export const TechId: React.FC<TechIdProps> = ({
     value,
@@ -34,6 +41,7 @@ export const TechId: React.FC<TechIdProps> = ({
     label,
     copyable = true,
     compact = false,
+    truncateMiddle = false,
     className = '',
 }) => {
     const { t } = useTranslation();
@@ -73,6 +81,7 @@ export const TechId: React.FC<TechIdProps> = ({
                     ? 'gap-1 rounded-md px-1.5 py-0 text-[10px]'
                     : 'gap-1.5 rounded-lg px-2 py-0.5 text-xs'
             } ${className}`}
+            title={isExpert && truncateMiddle ? value : undefined}
             data-testid="tech-id"
             data-mode={isExpert ? 'expert' : 'simple'}
         >
@@ -91,14 +100,27 @@ export const TechId: React.FC<TechIdProps> = ({
             )}
 
             {isExpert ? (
-                <code
-                    className={`font-mono text-theme-secondary break-all select-all ${
-                        compact ? 'text-[9px] leading-tight' : 'text-[11px]'
-                    }`}
-                    data-testid="tech-id-value"
-                >
-                    {value}
-                </code>
+                truncateMiddle ? (
+                    <code
+                        title={value}
+                        onClick={copyable ? handleCopy : undefined}
+                        className={`font-mono text-theme-secondary whitespace-nowrap truncate ${
+                            copyable ? 'cursor-pointer hover:text-theme-primary' : ''
+                        } ${compact ? 'text-[9px] leading-tight' : 'text-[11px]'}`}
+                        data-testid="tech-id-value"
+                    >
+                        {formatMiddleTruncatedId(value)}
+                    </code>
+                ) : (
+                    <code
+                        className={`font-mono text-theme-secondary break-all select-all ${
+                            compact ? 'text-[9px] leading-tight' : 'text-[11px]'
+                        }`}
+                        data-testid="tech-id-value"
+                    >
+                        {value}
+                    </code>
+                )
             ) : (
                 <span
                     className={`font-mono font-semibold text-theme-secondary ${

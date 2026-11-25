@@ -33,15 +33,33 @@ fn summary_from_register(reg: &humoco_wot::TrustRegister) -> FrontendWotSummaryD
     let rated_contacts_count = reg.own_contacts.values().filter(|e| e.level >= 1).count();
     let verified_humans_count = reg.own_contacts.values().filter(|e| e.level == 0).count();
     let close_confidants_count = reg.own_contacts.values().filter(|e| e.level == 3).count();
+    let friends_count = reg.own_contacts.values().filter(|e| e.level == 2).count();
+    let acquaintances_count = reg.own_contacts.values().filter(|e| e.level == 1).count();
     let imported_peer_lists_count = reg.raw_list_store.len();
     let own_list_version = reg.own_signed_list.as_ref().map(|l| l.v);
     let own_list_max_hops = reg.policy.own_list_max_hops;
     let provider_filters_count = reg.provider_filters.len();
 
+    let max_depth = reg.policy.max_eval_depth.max(1);
+    let graph = reg.get_or_build_graph_cache();
+    let distances = graph.shortest_distances_from_self();
+    let extended_reachable_count = distances
+        .values()
+        .filter(|&&dist| dist >= 2 && dist <= max_depth)
+        .count();
+    let reachable_network_count = distances
+        .values()
+        .filter(|&&dist| dist >= 1 && dist <= max_depth)
+        .count();
+
     FrontendWotSummaryDto {
         rated_contacts_count,
         verified_humans_count,
         close_confidants_count,
+        friends_count,
+        acquaintances_count,
+        extended_reachable_count,
+        reachable_network_count,
         imported_peer_lists_count,
         own_list_version,
         own_list_max_hops,
@@ -2106,5 +2124,84 @@ mod tests {
         assert_eq!(err.code, "error.sync.responseTooLarge");
 
         server.await.unwrap();
+    }
+
+    #[test]
+    fn test_wot_summary_computes_direct_and_extended_network_reach() {
+        let dir = TempDirGuard::new("wot_summary_reach");
+        let pw = "TestPassword123!";
+        let mut alice_svc = crate::test_support::setup_test_app(
+            &dir.path().join("alice"),
+            "Alice",
+            ALICE_PHRASE,
+            pw,
+        );
+        alice_svc.unlock_session(pw, 3600).unwrap();
+        let alice_state = create_test_state(alice_svc);
+        let alice_did = alice_state
+            .service
+            .lock()
+            .unwrap()
+            .with_wallet(|w| w.get_user_id().to_string())
+            .unwrap();
+
+        let mut bob_svc =
+            crate::test_support::setup_test_app(&dir.path().join("bob"), "Bob", BOB_PHRASE, pw);
+        bob_svc.unlock_session(pw, 3600).unwrap();
+        let bob_state = create_test_state(bob_svc);
+        let bob_did = bob_state
+            .service
+            .lock()
+            .unwrap()
+            .with_wallet(|w| w.get_user_id().to_string())
+            .unwrap();
+
+        let charlie_sk = ed25519_dalek::SigningKey::from_bytes(&[12u8; 32]);
+        let charlie_did =
+            human_money_core::crypto::create_user_id(&charlie_sk.verifying_key(), None).unwrap();
+        let dave_sk = ed25519_dalek::SigningKey::from_bytes(&[13u8; 32]);
+        let dave_did =
+            human_money_core::crypto::create_user_id(&dave_sk.verifying_key(), None).unwrap();
+        let eve_sk = ed25519_dalek::SigningKey::from_bytes(&[14u8; 32]);
+        let eve_did =
+            human_money_core::crypto::create_user_id(&eve_sk.verifying_key(), None).unwrap();
+
+        {
+            let mut s = bob_state.service.lock().unwrap();
+            bob_state
+                .save_contact(&mut s, make_contact(&charlie_did, "Charlie", 2, 2), Some(pw))
+                .unwrap();
+            bob_state
+                .save_contact(&mut s, make_contact(&dave_did, "Dave", 1, 2), Some(pw))
+                .unwrap();
+        }
+        let bob_pkg = export_wot_package_impl(
+            Some(alice_did),
+            None,
+            None,
+            Some(pw.to_string()),
+            &bob_state,
+        )
+        .unwrap();
+
+        {
+            let mut s = alice_state.service.lock().unwrap();
+            alice_state
+                .save_contact(&mut s, make_contact(&bob_did, "Bob", 2, 2), Some(pw))
+                .unwrap();
+            alice_state
+                .save_contact(&mut s, make_contact(&eve_did, "Eve", 0, 0), Some(pw))
+                .unwrap();
+        }
+        import_wot_package_impl(bob_pkg, None, Some(pw.to_string()), &alice_state).unwrap();
+
+        let summary = get_wot_summary_impl(&alice_state).unwrap();
+        assert_eq!(summary.rated_contacts_count, 1);
+        assert_eq!(summary.verified_humans_count, 1);
+        assert_eq!(summary.friends_count, 1);
+        assert_eq!(summary.close_confidants_count, 0);
+        assert_eq!(summary.acquaintances_count, 0);
+        assert_eq!(summary.extended_reachable_count, 2);
+        assert_eq!(summary.reachable_network_count, 3);
     }
 }

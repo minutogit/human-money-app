@@ -45,6 +45,7 @@ export const HISTORY_EVENT_ICONS: Record<WalletEventKind, React.ElementType> = {
 interface TransactionDetailsModalProps {
     record: TransactionRecord;
     events: WalletEvent[];
+    isUnacknowledged?: boolean;
     isSavingBundle: boolean;
     bundleFeedback?: string;
     isRedepositing: boolean;
@@ -60,6 +61,7 @@ interface TransactionDetailsModalProps {
 export function TransactionDetailsModal({
     record,
     events,
+    isUnacknowledged = false,
     isSavingBundle,
     bundleFeedback,
     isRedepositing,
@@ -140,6 +142,19 @@ export function TransactionDetailsModal({
                                 {t('history.verified')}
                             </span>
                         </div>
+                        {isSent && !isUnacknowledged && record.acknowledgedAt != null && (
+                            <p
+                                data-testid="acknowledged-payment-detail"
+                                className="text-[11px] font-semibold text-emerald-800 mt-1.5"
+                            >
+                                ✓{' '}
+                                {t('history.postAcknowledgedAt', {
+                                    date: formatDateTime(
+                                        new Date(record.acknowledgedAt * 1000).toISOString(),
+                                    ),
+                                })}
+                            </p>
+                        )}
                     </div>
 
                     {isSent && record.bundleData && record.bundleData.length > 0 && (

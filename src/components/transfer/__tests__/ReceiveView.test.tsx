@@ -412,4 +412,43 @@ amount_decimal_places = 4`,
     fireEvent.click(screen.getByTitle(/common\.back|Back|Zurück/i));
     expect(mockOnBack).toHaveBeenCalledTimes(1);
   });
+
+  it('disables and clears payment request amount when Any Currency is selected', async () => {
+    const secondStandard: VoucherStandardInfo = {
+      id: 'minuto_v1',
+      displayName: 'Minuto',
+      content: 'name = "Minuto"\nunit = "Minuten"\namount_decimal_places = 2',
+    };
+    (invoke as Mock).mockImplementation((cmd: string) => {
+      if (cmd === 'get_voucher_standards') return Promise.resolve([...mockStandards, secondStandard]);
+      if (cmd === 'get_app_config') return Promise.resolve(mockConfig);
+      if (cmd === 'get_user_id') return Promise.resolve('did:key:z6MkuT52y5aBqB9R5e6v18c8P4h5M8Z7v');
+      if (cmd === 'encode_text_qr_svg') return Promise.resolve('<svg data-testid="mock-qr-svg"></svg>');
+      if (cmd === 'get_user_profile') return Promise.resolve(null);
+      return Promise.resolve(undefined);
+    });
+
+    render(<UiModeProvider initialMode="expert"><ReceiveView onBack={mockOnBack} onReceiveSuccess={mockOnReceiveSuccess} /></UiModeProvider>);
+
+    const select = await screen.findByTestId('payment-request-standard-select') as HTMLSelectElement;
+    const amountInput = screen.getByTestId('payment-request-amount-input') as HTMLInputElement;
+
+    // Default: "Any Currency" -> amount disabled and empty
+    expect(select.value).toBe('');
+    expect(amountInput).toBeDisabled();
+    expect(amountInput.value).toBe('');
+
+    // Pick FreeTaler -> amount enabled, can type 25, URI contains amount=25
+    fireEvent.change(select, { target: { value: 'freetaler_v1' } });
+    expect(amountInput).not.toBeDisabled();
+    fireEvent.change(amountInput, { target: { value: '25' } });
+    expect(amountInput.value).toBe('25');
+    expect(screen.getByText(/amount=25/)).toBeInTheDocument();
+
+    // Switch back to "Any Currency" -> amount disabled, cleared, and omitted from URI/text
+    fireEvent.change(select, { target: { value: '' } });
+    expect(amountInput).toBeDisabled();
+    expect(amountInput.value).toBe('');
+    expect(screen.queryByText(/amount=25/)).not.toBeInTheDocument();
+  });
 });
