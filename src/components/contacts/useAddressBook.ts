@@ -186,7 +186,7 @@ export function useAddressBook({
 
     useEffect(() => {
         loadContacts();
-        postService.syncPostChannels().catch(() => {});
+        postService.syncPostChannels(undefined, undefined, { respectCooldown: true }).catch(() => {});
         const onDropUpdated = (e: Event) => {
             const custom = e as CustomEvent<FrontendSyncOverviewStatus | undefined>;
             if (custom.detail) {

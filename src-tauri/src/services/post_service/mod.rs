@@ -9,16 +9,13 @@ use log::warn;
 
 use crate::models::{FrontendError, FrontendSyncDescriptor};
 use crate::services::common::{are_dids_equal, SyncIdentityContext};
-use crate::services::sync_endpoints::{
-    canonical_drop_pub_hex, is_endpoint_revoked, sanitize_untrusted_sync_descriptors,
-};
+use crate::services::sync_endpoints::{is_endpoint_revoked, sanitize_untrusted_sync_descriptors};
 use crate::session::SessionToken;
 use crate::settings::SecurityPolicy;
 use crate::state::{
     merge_btree_map_3way, AppState, PostOutboxEntry, StoredPostState, MARKET_CARD_STORE_KEY,
     MARKET_POST_STATE_KEY,
 };
-use crate::sync_client;
 
 mod handlers;
 pub mod inbox_poller;
@@ -28,7 +25,7 @@ mod tests;
 
 pub use inbox_poller::{
     confirm_pending_post_payment_impl, dismiss_pending_post_item_impl, get_post_inbox_summary_impl,
-    mark_inquiry_read_impl, sync_post_channels_impl,
+    mark_inquiry_read_impl, sync_post_channels_impl, sync_post_channels_with_options_impl,
 };
 #[cfg(test)]
 pub use outbox::send_wot_handshake_via_post_impl;
@@ -323,6 +320,30 @@ pub(crate) fn merge_post_state_with_service(
             &mut working.slot_etags_by_write_url,
             &latest.slot_etags_by_write_url,
         );
+        merge_btree_map_3way(
+            &baseline.read_index_etags,
+            &mut working.read_index_etags,
+            &latest.read_index_etags,
+        );
+        merge_btree_map_3way(
+            &baseline.read_index_last_modified,
+            &mut working.read_index_last_modified,
+            &latest.read_index_last_modified,
+        );
+        merge_btree_map_3way(
+            &baseline.read_slot_etags,
+            &mut working.read_slot_etags,
+            &latest.read_slot_etags,
+        );
+        if working.last_senders_fingerprint == baseline.last_senders_fingerprint
+            && latest.last_senders_fingerprint != baseline.last_senders_fingerprint
+        {
+            working.last_senders_fingerprint = latest.last_senders_fingerprint.clone();
+        }
+        working.last_poll_at = match (working.last_poll_at, latest.last_poll_at) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        };
         let now_secs = chrono::Utc::now().timestamp().max(0) as u64;
         prune_expired_processed_msg_ids(&mut working.processed_msg_ids, now_secs);
         merge_btree_map_3way(
@@ -440,82 +461,48 @@ pub(crate) fn save_post_state(
     save_post_state_with_service(state, &mut service, post_state, password)
 }
 
+/// Collects up to 3 active readable Sync endpoints for our own identity in canonical priority
+/// order (`Own > Contact > Public`, respecting custom priority and paused syncs).
+pub(crate) fn collect_own_reply_syncs_with_own(
+    security_policy: &SecurityPolicy,
+    own_sync: Option<&FrontendSyncDescriptor>,
+    my_prefix: Option<&str>,
+) -> Vec<FrontendSyncDescriptor> {
+    crate::services::sync_endpoints::resolve_active_prioritized_sync_descriptors(
+        security_policy,
+        own_sync,
+        &[],
+        my_prefix,
+        Some("post"),
+        Some(humoco_market::MAX_CARD_DROPS),
+    )
+}
+
 /// Collects all readable Sync endpoints for our own identity so peers know where to send replies.
 pub(crate) fn collect_own_reply_syncs(
     security_policy: &SecurityPolicy,
     my_prefix: Option<&str>,
 ) -> Vec<FrontendSyncDescriptor> {
-    let mut reply_syncs = Vec::new();
-    for d in &security_policy.market_selected_syncs {
-        if !is_endpoint_revoked(&d.status) && !d.read_url.is_empty() {
-            reply_syncs.push(d.clone());
-        }
-    }
-    for pd in &security_policy.public_syncs {
-        if pd.enabled
-            && !is_endpoint_revoked(&pd.status)
-            && !pd.read_url.is_empty()
-            && pd.authorized_channels.iter().any(|c| c == "post")
-        {
-            let Ok(clean_access_pk) = canonical_drop_pub_hex(&pd.access_pubkey) else {
-                continue;
-            };
-            let Ok(slot_id) = humoco_market::format_slot_id(&clean_access_pk, my_prefix) else {
-                continue;
-            };
-            let Ok(clean_drop_pub) = canonical_drop_pub_hex(&pd.drop_pub) else {
-                continue;
-            };
-            let write_url = pd.write_url.trim().to_string();
-            let read_url = pd.read_url.trim().to_string();
-            if sync_client::validate_sync_url(&write_url).is_err()
-                || sync_client::validate_sync_read_url(&read_url).is_err()
-            {
-                continue;
-            }
-            reply_syncs.push(FrontendSyncDescriptor {
-                write_url,
-                read_url,
-                slot_id: Some(slot_id),
-                drop_pub: clean_drop_pub,
-                last_seen_at: None,
-                last_error_at: None,
-                fail_count: 0,
-                status: "active".to_string(),
-                last_probed_at: None,
-                ..Default::default()
-            });
-        }
-    }
-    reply_syncs
+    collect_own_reply_syncs_with_own(security_policy, None, my_prefix)
 }
 
-/// Collects all own writable Post Sync drop targets from user security policy.
-pub(crate) fn collect_post_upload_targets(
+/// Collects up to 3 active writable Post Sync drop targets in canonical priority order.
+pub(crate) fn collect_post_upload_targets_with_own(
     security_policy: &SecurityPolicy,
+    own_sync: Option<&FrontendSyncDescriptor>,
+    my_prefix: Option<&str>,
 ) -> Vec<humoco_market::DropDescriptor> {
-    let mut targets = Vec::new();
-    for d in &security_policy.market_selected_syncs {
-        if !is_endpoint_revoked(&d.status) && !d.write_url.is_empty() {
-            targets.push(d.clone().into());
-        }
-    }
-    for pd in &security_policy.public_syncs {
-        if pd.enabled
-            && !is_endpoint_revoked(&pd.status)
-            && !pd.write_url.is_empty()
-            && (pd.authorized_channels.is_empty()
-                || pd.authorized_channels.iter().any(|c| c == "post"))
-        {
-            targets.push(humoco_market::DropDescriptor {
-                write_url: pd.write_url.clone(),
-                read_url: pd.read_url.clone(),
-                slot_id: Some(pd.access_pubkey.clone()),
-                drop_pub: pd.drop_pub.clone(),
-            });
-        }
-    }
-    targets
+    crate::services::sync_endpoints::resolve_active_prioritized_sync_descriptors(
+        security_policy,
+        own_sync,
+        &[],
+        my_prefix,
+        Some("post"),
+        Some(humoco_market::MAX_CARD_DROPS),
+    )
+    .into_iter()
+    .map(Into::into)
+    .collect()
 }
 
 /// Loads identity, signing context, and own reply sync descriptors under `service -> security_policy`.
@@ -531,7 +518,22 @@ pub(crate) fn load_post_signing_context_for_service(
     let security_policy = state
         .get_or_load_security_policy(service, password)
         .map_err(FrontendError::from)?;
-    let own_reply_syncs = collect_own_reply_syncs(&security_policy, sync_ctx.my_prefix.as_deref());
+    let own_sync_fe = state
+        .get_or_load_own_sync_descriptor(service, password)
+        .ok()
+        .flatten()
+        .map(|d| {
+            let mut fe: FrontendSyncDescriptor = d.into();
+            if fe.status.trim().is_empty() || fe.status.eq_ignore_ascii_case("unverified") {
+                fe.status = "active".to_string();
+            }
+            fe
+        });
+    let own_reply_syncs = collect_own_reply_syncs_with_own(
+        &security_policy,
+        own_sync_fe.as_ref(),
+        sync_ctx.my_prefix.as_deref(),
+    );
     Ok(PostSigningContext {
         identity,
         sync_ctx,

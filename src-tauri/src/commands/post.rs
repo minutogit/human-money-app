@@ -9,7 +9,8 @@ use crate::services::post_service::{
     accept_wot_handshake_impl, confirm_pending_post_payment_impl, deposit_transfer_to_post_impl,
     dismiss_pending_post_item_impl, get_post_inbox_summary_impl, mark_inquiry_read_impl,
     reply_detached_signature_via_post_impl, send_market_inquiry_message_via_post_impl,
-    send_market_inquiry_via_post_impl, send_signing_request_via_post_impl, sync_post_channels_impl,
+    send_market_inquiry_via_post_impl, send_signing_request_via_post_impl,
+    sync_post_channels_with_options_impl,
 };
 use crate::state::AppState;
 
@@ -147,8 +148,17 @@ pub fn get_post_inbox_summary(
 pub async fn sync_post_channels(
     app: tauri::AppHandle,
     is_wifi: Option<bool>,
+    respect_cooldown: Option<bool>,
     password: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<FrontendPostSyncResult, FrontendError> {
-    sync_post_channels_impl(Some(&app), is_wifi, None, password, &state).await
+    sync_post_channels_with_options_impl(
+        Some(&app),
+        is_wifi,
+        None,
+        respect_cooldown.unwrap_or(false),
+        password,
+        &state,
+    )
+    .await
 }

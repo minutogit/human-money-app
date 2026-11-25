@@ -154,6 +154,10 @@ pub struct SecurityPolicy {
     pub market_selected_syncs: Vec<crate::models::FrontendSyncDescriptor>,
     #[serde(default)]
     pub public_syncs: Vec<StoredPublicSync>,
+    #[serde(default)]
+    pub sync_priority_urls: Vec<String>,
+    #[serde(default)]
+    pub disabled_sync_urls: std::collections::BTreeSet<String>,
 }
 
 impl Default for SecurityPolicy {
@@ -169,6 +173,8 @@ impl Default for SecurityPolicy {
             lock_trust_by_admin_pub: BTreeMap::new(),
             market_selected_syncs: Vec::new(),
             public_syncs: Vec::new(),
+            sync_priority_urls: Vec::new(),
+            disabled_sync_urls: std::collections::BTreeSet::new(),
         }
     }
 }

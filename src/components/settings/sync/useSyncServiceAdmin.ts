@@ -26,7 +26,8 @@ import {
     SyncFeedback,
     SyncProbeResult,
     buildChannelSettings,
-    isSameSyncEndpoint,
+    getSyncEndpointKey,
+    mergeUnifiedSyncEntries,
     normalizeHostQuotas,
     resolveNormalizedSyncUrl,
     useSessionDraft,
@@ -426,6 +427,117 @@ export function useSyncServiceAdmin({ config, onConfigUpdated }: UseSyncServiceA
         }
     };
 
+    const unifiedSyncs = mergeUnifiedSyncEntries(discoveredDrops, configuredPublicDrops);
+    const hasCustomPriority =
+        Boolean(config?.securityPolicy.syncPriorityUrls?.length) ||
+        unifiedSyncs.some((d) => Boolean(d.hasCustomPriority));
+
+    const buildSelectedContactDescriptors = (entries: FrontendDiscoveredSync[]): FrontendSyncDescriptor[] => {
+        const selected: FrontendSyncDescriptor[] = [];
+        for (const item of entries) {
+            const st = item.status || item.descriptor.status;
+            const kind = item.kind || 'contact';
+            if (kind === 'own' || kind === 'public') continue;
+            if (item.isPaused || st === 'revoked' || st === 'pending_auth') continue;
+            if (!item.descriptor.writeUrl?.trim() || !item.descriptor.readUrl?.trim() || !item.descriptor.dropPub?.trim()) {
+                continue;
+            }
+            if ((item.isSelected || item.activeRank != null || item.isAuthorized) && selected.length < 3) {
+                selected.push(item.descriptor);
+            }
+        }
+        return selected;
+    };
+
+    const persistSyncOrderAndPauses = async (
+        nextEntries: FrontendDiscoveredSync[],
+        priorityUrls: string[] | undefined,
+        disabledUrls: string[],
+    ) => {
+        const selectedDescriptors = buildSelectedContactDescriptors(nextEntries);
+        await protectAction(async (pwd) => {
+            await marketService.setSelectedUploadSyncs(selectedDescriptors, pwd || undefined, {
+                priorityUrls,
+                disabledUrls,
+            });
+        }, protectCommandOptions('set_selected_upload_syncs'));
+        const freshCfg = await settingsService.getConfig().catch(() => null);
+        if (freshCfg) {
+            if (Array.isArray(freshCfg.securityPolicy.publicSyncs)) {
+                setConfiguredPublicDrops(freshCfg.securityPolicy.publicSyncs);
+            }
+            onConfigUpdated?.(freshCfg);
+        }
+        await refreshDiscoveredDrops();
+        scheduleBackupPass();
+    };
+
+    const collectDisabledKeys = (entries: FrontendDiscoveredSync[]): string[] => {
+        const keys = new Set<string>(
+            (config?.securityPolicy.disabledSyncUrls || []).map((u) => u.trim().replace(/\/+$/, '').toLowerCase()).filter(Boolean)
+        );
+        for (const item of entries) {
+            const key = getSyncEndpointKey(item.descriptor);
+            if (!key) continue;
+            if (item.isPaused) {
+                keys.add(key);
+            } else {
+                keys.delete(key);
+            }
+        }
+        return Array.from(keys);
+    };
+
+    const handleMoveSync = async (index: number, direction: -1 | 1) => {
+        const targetIndex = index + direction;
+        if (index < 0 || targetIndex < 0 || index >= unifiedSyncs.length || targetIndex >= unifiedSyncs.length) {
+            return;
+        }
+        const reordered = [...unifiedSyncs];
+        const [moved] = reordered.splice(index, 1);
+        reordered.splice(targetIndex, 0, moved);
+        const priorityUrls = reordered
+            .map((item) => getSyncEndpointKey(item.descriptor))
+            .filter(Boolean);
+        try {
+            await persistSyncOrderAndPauses(reordered, priorityUrls, collectDisabledKeys(reordered));
+        } catch (err) {
+            setFeedback({ type: 'error', message: translateError(err, t) });
+        }
+    };
+
+    const handleToggleSyncPause = async (entry: FrontendDiscoveredSync) => {
+        try {
+            const targetKey = getSyncEndpointKey(entry.descriptor);
+            const nextPaused = !entry.isPaused;
+            const currentDisabled = new Set(collectDisabledKeys(unifiedSyncs));
+            if (nextPaused) {
+                if (targetKey) currentDisabled.add(targetKey);
+            } else if (targetKey) {
+                currentDisabled.delete(targetKey);
+            }
+            const nextEntries = unifiedSyncs.map((item) =>
+                getSyncEndpointKey(item.descriptor) === targetKey
+                    ? { ...item, isPaused: nextPaused }
+                    : item
+            );
+            const currentPriority = hasCustomPriority
+                ? unifiedSyncs.map((item) => getSyncEndpointKey(item.descriptor)).filter(Boolean)
+                : undefined;
+            await persistSyncOrderAndPauses(nextEntries, currentPriority, Array.from(currentDisabled));
+        } catch (err) {
+            setFeedback({ type: 'error', message: translateError(err, t) });
+        }
+    };
+
+    const handleResetSyncPriority = async () => {
+        try {
+            await persistSyncOrderAndPauses(unifiedSyncs, [], collectDisabledKeys(unifiedSyncs));
+        } catch (err) {
+            setFeedback({ type: 'error', message: translateError(err, t) });
+        }
+    };
+
     const handleProbeContactSyncs = () =>
         runAction(setIsProbingContacts, async () => {
             await marketService.probeContactSyncs(true);
@@ -437,46 +549,7 @@ export function useSyncServiceAdmin({ config, onConfigUpdated }: UseSyncServiceA
         });
 
     const handleToggleDiscoveredDrop = async (discovered: FrontendDiscoveredSync) => {
-        try {
-            const currentSelected = discoveredDrops.filter((d) => d.isSelected).map((d) => d.descriptor);
-            const isCurrentlySelected = discovered.isSelected;
-            let descriptorToActivate = discovered.descriptor;
-
-            const currentStatus = discovered.status || discovered.descriptor.status;
-            if (!isCurrentlySelected && currentStatus !== 'active' && currentStatus !== 'deprecating') {
-                setIsProbingContacts(true);
-                try {
-                    await marketService.probeContactSyncs(true);
-                    const fresh = await refreshDiscoveredDrops();
-                    const match = fresh.find((d) => isSameSyncEndpoint(d.descriptor, discovered.descriptor));
-                    const freshStatus = match ? (match.status || match.descriptor.status) : undefined;
-                    if (!match || (freshStatus !== 'active' && freshStatus !== 'deprecating')) {
-                        setFeedback({
-                            type: 'info',
-                            message: t('settings.syncStatusPendingAuthDesc', 'Dieser Dienst wartet noch auf die Freigabe durch den Kontakt.'),
-                        });
-                        return;
-                    }
-                    descriptorToActivate = match.descriptor;
-                } finally {
-                    setIsProbingContacts(false);
-                }
-            }
-
-            const updatedList: FrontendSyncDescriptor[] = isCurrentlySelected
-                ? currentSelected.filter((d) => !isSameSyncEndpoint(d, discovered.descriptor))
-                : [...currentSelected.filter((d) => !isSameSyncEndpoint(d, descriptorToActivate)), descriptorToActivate];
-
-            await protectAction(async (pwd) => {
-                await marketService.setSelectedUploadSyncs(updatedList, pwd || undefined);
-            }, protectCommandOptions('set_selected_upload_syncs'));
-            await refreshDiscoveredDrops();
-            if (!isCurrentlySelected) {
-                scheduleBackupPass();
-            }
-        } catch (err) {
-            setFeedback({ type: 'error', message: translateError(err, t) });
-        }
+        await handleToggleSyncPause(discovered);
     };
 
     const handleCopyRustConfig = (useWizardPolicy: boolean) =>
@@ -548,7 +621,7 @@ export function useSyncServiceAdmin({ config, onConfigUpdated }: UseSyncServiceA
 
     return {
         isLoading, feedback, setFeedback,
-        discoveredDrops, configuredPublicDrops,
+        discoveredDrops, configuredPublicDrops, unifiedSyncs, hasCustomPriority,
         inputUrl, setInputUrl, isProbing, isProbingContacts, probeResult,
         cooldownSeconds, isCoolingDown,
         channelSettings, updateChannelSetting,
@@ -560,6 +633,7 @@ export function useSyncServiceAdmin({ config, onConfigUpdated }: UseSyncServiceA
         isCopyingRustConfig, isUpdatingPolicy, isDeletingAdmin, isRevokingServer,
         handleProbeAndAdd, handleTogglePublicDrop, handleRemovePublicSync, handleAdoptReplacementUrl,
         handleCheckPublicDropAuth, handleProbeContactSyncs, handleToggleDiscoveredDrop,
+        handleMoveSync, handleToggleSyncPause, handleResetSyncPriority,
         handleCopyRustConfig, handleUpdateHostPolicy, handleDeleteHost, handleRevokeServer,
     };
 }

@@ -58,9 +58,7 @@ pub(crate) fn get_wallet_master_seed(
     Ok(zeroize::Zeroizing::new(signing_key.to_bytes()))
 }
 
-pub(crate) use crate::services::sync_endpoints::{
-    canonical_drop_pub_hex, is_endpoint_revoked, normalize_sync_url,
-};
+pub(crate) use crate::services::sync_endpoints::{canonical_drop_pub_hex, normalize_sync_url};
 
 /// Unifies direct public-sync and stealth drop-channel signing across `sync`, `post`, and `backup`.
 pub(crate) struct DropChannelSigner<'a> {
@@ -173,87 +171,39 @@ pub(crate) fn load_all_standard_tomls(
     map
 }
 
-/// Collects active, non-revoked, URL-validated backup sync descriptors in deterministic priority
-/// order (`own` -> `market_selected_syncs` -> `public_syncs`), deduplicated by normalized `write_url`.
+/// Collects active, non-revoked, non-paused URL-validated backup sync descriptors in deterministic
+/// priority order (`sync_priority_urls` if customized, else `own` -> `market_selected_syncs` ->
+/// `public_syncs`), deduplicated by normalized `write_url`.
 pub(crate) fn collect_backup_sync_targets(
     security_policy: &crate::settings::SecurityPolicy,
     own_sync_descriptor: Option<&humoco_market::DropDescriptor>,
     user_prefix: Option<&str>,
     max_count: Option<usize>,
 ) -> Vec<humoco_market::DropDescriptor> {
+    let own_fe: Option<crate::models::FrontendSyncDescriptor> = own_sync_descriptor.map(|d| {
+        let mut fe: crate::models::FrontendSyncDescriptor = d.clone().into();
+        if fe.status.trim().is_empty() || fe.status.eq_ignore_ascii_case("unverified") {
+            fe.status = "active".to_string();
+        }
+        fe
+    });
+    let resolved = crate::services::sync_endpoints::resolve_active_prioritized_sync_descriptors(
+        security_policy,
+        own_fe.as_ref(),
+        &[],
+        user_prefix,
+        Some("backup"),
+        max_count,
+    );
     let mut targets = Vec::new();
     let mut seen_write_urls = std::collections::HashSet::new();
-
-    let mut try_push = |mut desc: humoco_market::DropDescriptor| {
-        if let Some(cap) = max_count {
-            if targets.len() >= cap {
-                return;
-            }
-        }
-        let write_trimmed = desc.write_url.trim();
-        let read_trimmed = desc.read_url.trim();
-        if crate::sync_client::validate_sync_url(write_trimmed).is_err()
-            || crate::sync_client::validate_sync_read_url(read_trimmed).is_err()
-        {
-            return;
-        }
-        let Ok(clean_drop_pub) = canonical_drop_pub_hex(&desc.drop_pub) else {
-            return;
-        };
-        let slot_id = match desc
-            .slot_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            Some(sid) => {
-                if humoco_market::parse_slot_id(sid).is_err() {
-                    return;
-                }
-                Some(sid.to_string())
-            }
-            None => None,
-        };
-        let norm_write = normalize_sync_url(write_trimmed);
+    for d in resolved {
+        let norm_write = normalize_sync_url(&d.write_url);
         if norm_write.is_empty() || !seen_write_urls.insert(norm_write) {
-            return;
-        }
-        desc.write_url = write_trimmed.to_string();
-        desc.read_url = read_trimmed.to_string();
-        desc.drop_pub = clean_drop_pub;
-        desc.slot_id = slot_id;
-        targets.push(desc);
-    };
-
-    if let Some(own) = own_sync_descriptor {
-        try_push(own.clone());
-    }
-
-    for sd in &security_policy.market_selected_syncs {
-        if is_endpoint_revoked(&sd.status) {
             continue;
         }
-        try_push(sd.clone().into());
+        targets.push(d.into());
     }
-
-    for pd in &security_policy.public_syncs {
-        if !pd.enabled || is_endpoint_revoked(&pd.status) {
-            continue;
-        }
-        let Ok(clean_access_pk) = canonical_drop_pub_hex(&pd.access_pubkey) else {
-            continue;
-        };
-        let Ok(slot_id) = humoco_market::format_slot_id(&clean_access_pk, user_prefix) else {
-            continue;
-        };
-        try_push(humoco_market::DropDescriptor {
-            write_url: pd.write_url.clone(),
-            read_url: pd.read_url.clone(),
-            slot_id: Some(slot_id),
-            drop_pub: pd.drop_pub.clone(),
-        });
-    }
-
     targets
 }
 

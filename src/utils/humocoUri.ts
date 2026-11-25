@@ -151,7 +151,7 @@ function compactSyncUrlForUri(raw: string): string {
 }
 
 /**
- * Builds a canonical humoco://contact URI with optional name and up to 2 compact sync URLs.
+ * Builds a canonical humoco://contact URI with optional name and up to 3 compact sync URLs.
  */
 export function buildContactUri({ did, name, syncUrls }: ContactCardParams): string {
   const cleanDid = did.trim();
@@ -168,7 +168,7 @@ export function buildContactUri({ did, name, syncUrls }: ContactCardParams): str
       .filter(s => s.length > 0 && hasAllowedSyncSchemeOrHost(s))
       .map(compactSyncUrlForUri)
       .filter(Boolean)
-      .slice(0, 2);
+      .slice(0, 3);
     for (const url of valid) {
       params.append('sync', url);
     }
@@ -243,7 +243,7 @@ export function parseContactCard(input: string): ParsedContactCard | null {
         .filter(s => s.length > 0 && hasAllowedSyncSchemeOrHost(s))
         .map(s => normalizeSyncUrlInput(s))
         .filter(Boolean)
-        .slice(0, 2);
+        .slice(0, 3);
 
       if (did && isValidUserIdFormat(did)) {
         return {

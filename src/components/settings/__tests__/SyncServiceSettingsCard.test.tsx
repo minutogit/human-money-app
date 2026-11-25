@@ -944,4 +944,102 @@ describe('SyncServiceSettingsCard Component', () => {
         });
         expect(screen.queryByText('raw session error')).not.toBeInTheDocument();
     });
+
+    it('renders unified priority badges, reorders entries, pauses #1, and resets custom priority', async () => {
+        const cfg = createDefaultConfig();
+        const mkDrop = (
+            url: string,
+            label: string,
+            rank: number | null,
+            isPaused = false,
+            hasCustomPriority = false,
+        ): FrontendDiscoveredSync => ({
+            descriptor: {
+                readUrl: `${url}/d`,
+                writeUrl: `${url}/sync.php`,
+                dropPub: 'a'.repeat(64),
+                status: 'active',
+                failCount: 0,
+            },
+            isAuthorized: true,
+            isSelected: rank !== null,
+            sourceLabel: label,
+            status: 'active',
+            kind: label === 'Own' ? 'own' : 'contact',
+            trustLevel: label === 'Own' ? null : 3,
+            isPaused,
+            activeRank: rank,
+            hasCustomPriority,
+        });
+
+        vi.mocked(marketService.discoverAvailableSyncs).mockResolvedValue([
+            mkDrop('https://own.example', 'Own', 1, false, true),
+            mkDrop('https://alice.example', 'Alice', 2, false, true),
+            mkDrop('https://bob.example', 'Bob', 3, false, true),
+            mkDrop('https://carol.example', 'Carol', null, false, true),
+        ]);
+        const setSelectedMock = vi.fn().mockResolvedValue([]);
+        (marketService as unknown as Record<string, unknown>).setSelectedUploadSyncs = setSelectedMock;
+
+        render(
+            <SyncServiceSettingsCard
+                config={cfg}
+                onConfigUpdated={vi.fn()}
+            />
+        );
+
+        await waitFor(() => {
+            expect(screen.getByText('#1 Active')).toBeInTheDocument();
+            expect(screen.getByText('#2 Active')).toBeInTheDocument();
+            expect(screen.getByText('#3 Active (Reserve)')).toBeInTheDocument();
+            expect(screen.getByText('Ready (Standby)')).toBeInTheDocument();
+        });
+
+        // Reorder Alice up above Own
+        const aliceRow = screen.getByTestId('unified-sync-row-1');
+        fireEvent.click(within(aliceRow).getByRole('button', { name: /Move up/i }));
+
+        await waitFor(() => {
+            expect(setSelectedMock).toHaveBeenCalledWith(
+                expect.arrayContaining([
+                    expect.objectContaining({ writeUrl: 'https://alice.example/sync.php' }),
+                ]),
+                'mock-wallet-pw',
+                expect.objectContaining({
+                    priorityUrls: [
+                        'https://alice.example/sync.php',
+                        'https://own.example/sync.php',
+                        'https://bob.example/sync.php',
+                        'https://carol.example/sync.php',
+                    ],
+                }),
+            );
+        });
+
+        // Pause #1 Own -> Own URL added to disabledUrls
+        const ownRow = screen.getByTestId('unified-sync-row-0');
+        fireEvent.click(within(ownRow).getByRole('button', { name: /^Pause$/i }));
+
+        await waitFor(() => {
+            expect(setSelectedMock).toHaveBeenCalledWith(
+                expect.any(Array),
+                'mock-wallet-pw',
+                expect.objectContaining({
+                    disabledUrls: ['https://own.example/sync.php'],
+                }),
+            );
+        });
+
+        // Reset custom priority -> priorityUrls: []
+        fireEvent.click(screen.getByTestId('reset-sync-priority-btn'));
+        await waitFor(() => {
+            expect(setSelectedMock).toHaveBeenCalledWith(
+                expect.any(Array),
+                'mock-wallet-pw',
+                expect.objectContaining({
+                    priorityUrls: [],
+                }),
+            );
+        });
+    });
 });

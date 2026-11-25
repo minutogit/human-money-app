@@ -175,10 +175,12 @@ export const postService = {
 
     syncPostChannels: async (
         isWifi?: boolean,
-        password?: string
+        password?: string,
+        options?: { respectCooldown?: boolean }
     ): Promise<FrontendPostSyncResult> => {
         const res = await invoke<FrontendPostSyncResult>("sync_post_channels", {
             isWifi: typeof isWifi === 'boolean' ? isWifi : detectIsWifiConnection(),
+            respectCooldown: options?.respectCooldown,
             password: password || undefined,
         });
         if (!res) {

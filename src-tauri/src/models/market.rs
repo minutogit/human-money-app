@@ -729,6 +729,22 @@ pub struct FrontendDiscoveredSync {
     pub source_label: String,
     #[serde(default = "default_sync_status")]
     pub status: String,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trust_level: Option<u8>,
+    #[serde(default)]
+    pub is_paused: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_rank: Option<u8>,
+    #[serde(default)]
+    pub has_custom_priority: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub register_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access_pubkey: Option<String>,
+    #[serde(default)]
+    pub authorized_channels: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]

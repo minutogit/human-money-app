@@ -133,6 +133,8 @@ export interface SecurityPolicy {
     lockTrustByAdminPub?: Record<string, boolean>;
     marketSelectedSyncs: FrontendSyncDescriptor[];
     publicSyncs: StoredPublicSync[];
+    syncPriorityUrls?: string[];
+    disabledSyncUrls?: string[];
 }
 
 export type WalletSyncAlertKind =

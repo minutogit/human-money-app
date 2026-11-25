@@ -22,8 +22,7 @@ use crate::state::{AppState, StoredPostState};
 use crate::sync_client::{self as sync_client, PutSlotOutcome};
 
 use super::{
-    collect_own_reply_syncs, collect_post_upload_targets, enqueue_post_envelope,
-    inquiry_rate_limit_key, load_post_signing_context_for_service,
+    enqueue_post_envelope, inquiry_rate_limit_key, load_post_signing_context_for_service,
     load_post_signing_context_for_session, load_post_state_for_session,
     load_post_state_with_service, lookup_counterparty_syncs, merge_and_save_post_state,
     merge_post_state_with_service, resolve_counterparty_info_for_session, scoped_processed_msg_key,
@@ -241,7 +240,22 @@ fn collect_flush_context(
                     .map_err(|e| {
                         FrontendError::from(format!("Failed to load security policy: {}", e))
                     })?;
-                let mut targets = collect_post_upload_targets(&security_policy);
+                let own_sync_fe = state
+                    .get_or_load_own_sync_descriptor(service, password)
+                    .ok()
+                    .flatten()
+                    .map(|d| {
+                        let mut fe: FrontendSyncDescriptor = d.into();
+                        if fe.status.trim().is_empty() {
+                            fe.status = "active".to_string();
+                        }
+                        fe
+                    });
+                let mut targets = super::collect_post_upload_targets_with_own(
+                    &security_policy,
+                    own_sync_fe.as_ref(),
+                    id_ctx.my_prefix.as_deref(),
+                );
                 let own_write_urls: std::collections::HashSet<String> = targets
                     .iter()
                     .map(|d| normalize_sync_url(&d.write_url))
@@ -252,6 +266,45 @@ fn collect_flush_context(
                     String,
                     std::collections::HashSet<String>,
                 > = std::collections::HashMap::new();
+                let mut recipient_health_by_write_url: std::collections::HashMap<String, (u8, u32)> =
+                    std::collections::HashMap::new();
+                let mut note_descriptor_health = |d: &FrontendSyncDescriptor| {
+                    let norm = normalize_sync_url(&d.write_url);
+                    if norm.is_empty() {
+                        return;
+                    }
+                    let tier: u8 = if (d.status == "active" || d.status == "deprecating")
+                        && d.fail_count == 0
+                    {
+                        0
+                    } else if d.status == "active" || d.status == "deprecating" || d.status == "unverified" || d.status.is_empty() {
+                        1
+                    } else {
+                        2
+                    };
+                    let cand = (tier, d.fail_count);
+                    recipient_health_by_write_url
+                        .entry(norm)
+                        .and_modify(|prev| {
+                            if cand < *prev {
+                                *prev = cand;
+                            }
+                        })
+                        .or_insert(cand);
+                };
+                for d in extra_recipient_syncs {
+                    note_descriptor_health(d);
+                }
+                for req in &post_state.pending_sign_requests {
+                    for d in &req.reply_syncs {
+                        note_descriptor_health(d);
+                    }
+                }
+                for inq in &post_state.inquiries {
+                    for d in &inq.reply_syncs {
+                        note_descriptor_health(d);
+                    }
+                }
 
                 let extra_trimmed = extra_recipient_did.map(str::trim).filter(|s| !s.is_empty());
                 let mut exact_matched_recipients = std::collections::HashSet::new();
@@ -291,6 +344,11 @@ fn collect_flush_context(
                     .collect();
 
                 let contacts = state.load_contacts(service, password)?;
+                for c in &contacts {
+                    for d in &c.syncs {
+                        note_descriptor_health(d);
+                    }
+                }
                 let card_store = crate::state::load_encrypted_json_opt::<humoco_market::CardStore>(
                     service,
                     crate::state::MARKET_CARD_STORE_KEY,
@@ -478,6 +536,13 @@ fn collect_flush_context(
                         }
                     }
                 }
+                recipient_targets.sort_by_key(|t| {
+                    let norm = normalize_sync_url(&t.write_url);
+                    recipient_health_by_write_url
+                        .get(&norm)
+                        .copied()
+                        .unwrap_or((1, 0))
+                });
                 recipient_targets.extend(own_targets);
                 let deduped_targets = recipient_targets;
 
@@ -500,7 +565,9 @@ fn select_prioritized_entries_for_target(
     post_state: &StoredPostState,
     flush_ctx: &FlushContext,
     is_own_target: bool,
+    is_recipient_target: bool,
     target_recipient_dids: Option<&std::collections::HashSet<String>>,
+    recipient_uploaded_counts_by_tag: &std::collections::HashMap<[u8; 16], usize>,
 ) -> Vec<PostBoxEntry> {
     let mut small: Vec<&crate::state::PostOutboxEntry> = Vec::new();
     let mut large: Vec<&crate::state::PostOutboxEntry> = Vec::new();
@@ -513,12 +580,22 @@ fn select_prioritized_entries_for_target(
         {
             continue;
         }
+        let recipient_delivered = recipient_uploaded_counts_by_tag
+            .get(&entry.entry.tag16)
+            .copied()
+            .unwrap_or(0);
         if !is_own_target {
             if let Some(recipients) = target_recipient_dids {
                 if !recipients.contains(entry.recipient_did.trim()) {
                     continue;
                 }
             }
+            if recipient_delivered >= 2 {
+                continue;
+            }
+        } else if is_recipient_target && recipient_delivered >= 2 {
+            // Skip duplicate uploads on shared own/reserve targets once >= 2 recipient targets succeeded.
+            continue;
         }
         if entry.entry.ciphertext.len() >= 131_072 {
             large.push(entry);
@@ -838,13 +915,16 @@ async fn flush_post_slots_with_scope(
             .get(&norm_url)
             .or_else(|| post_state.slot_etags_by_write_url.get(&sync_desc.write_url))
             .cloned();
+        let remove_tags = collect_remove_tags_for_flush(post_state, &flush_ctx);
         let target_entries = select_prioritized_entries_for_target(
             post_state,
             &flush_ctx,
             is_own_target,
+            is_recipient_target,
             flush_ctx.recipient_dids_by_write_url.get(&norm_url),
+            &recipient_uploaded_counts_by_tag,
         );
-        if target_entries.is_empty() && !is_own_target {
+        if target_entries.is_empty() && (!is_own_target || (is_recipient_target && remove_tags.is_empty())) {
             continue;
         }
 
@@ -878,7 +958,6 @@ async fn flush_post_slots_with_scope(
             );
         }
 
-        let remove_tags = collect_remove_tags_for_flush(post_state, &flush_ctx);
         if state.is_origin_cooling_down(&sync_desc.write_url, std::time::Instant::now()) {
             errors.push(format!(
                 "Upload to {} deferred: server origin cooling down after HTTP 429",
@@ -1458,8 +1537,20 @@ pub(crate) async fn send_wot_handshake_via_post_with_session(
                 let security_policy = state
                     .get_or_load_security_policy(service, pw)
                     .map_err(FrontendError::from)?;
-                let reply_syncs = collect_own_reply_syncs(
+                let own_sync_fe = state
+                    .get_or_load_own_sync_descriptor(service, pw)
+                    .ok()
+                    .flatten()
+                    .map(|d| {
+                        let mut fe: FrontendSyncDescriptor = d.into();
+                        if fe.status.trim().is_empty() {
+                            fe.status = "active".to_string();
+                        }
+                        fe
+                    });
+                let reply_syncs = super::collect_own_reply_syncs_with_own(
                     &security_policy,
+                    own_sync_fe.as_ref(),
                     human_money_core::crypto::get_prefix_from_user_id(&my_did),
                 );
                 let now_secs = sync_client::current_unix_timestamp();

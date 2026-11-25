@@ -27,10 +27,28 @@ pub const SYNC_BACKUP_DEBOUNCE: Duration = Duration::from_secs(30);
 
 pub const POST_INITIAL_DELAY: Duration = Duration::from_secs(1);
 pub const POST_PERIODIC_INTERVAL: Duration = Duration::from_secs(90);
+pub const POST_IDLE_INTERVAL: Duration = Duration::from_secs(300);
+pub const POST_BACKGROUND_INTERVAL: Duration = Duration::from_secs(30 * 60);
+pub const POST_IDLE_ROUNDS_THRESHOLD: u32 = 5;
 
 pub const MARKET_INITIAL_DELAY: Duration = Duration::from_secs(2);
 pub const MARKET_PERIODIC_INTERVAL: Duration = Duration::from_secs(20 * 60);
+pub const MARKET_BACKGROUND_INTERVAL: Duration = Duration::from_secs(60 * 60);
 pub const MARKET_UPLOAD_DEBOUNCE: Duration = Duration::from_secs(3);
+
+pub const SYNC_JITTER_FACTOR_BP: u32 = 1000; // +-10%
+
+pub(crate) fn jitter_duration(base: Duration, factor_bp: u32) -> Duration {
+    use rand::Rng;
+    if base.is_zero() || factor_bp == 0 {
+        return base;
+    }
+    let bp = factor_bp.min(5000) as i64;
+    let delta_bp = rand::thread_rng().gen_range(-bp..=bp);
+    let scaled_millis =
+        ((base.as_millis() as i128).saturating_mul(10_000i128 + i128::from(delta_bp))) / 10_000i128;
+    Duration::from_millis(scaled_millis.max(0) as u64)
+}
 
 /// Pure schedule state machine for the central background sync coordinator.
 #[derive(Debug, Clone, Default)]
@@ -46,6 +64,9 @@ pub(crate) struct CoordinatorSchedule {
     pub sync_backup_no_targets: bool,
     pub next_post_at: Option<Instant>,
     pub post_deferred_for_wifi: bool,
+    pub post_respect_cooldown: bool,
+    pub post_idle_rounds: u32,
+    pub was_visible: bool,
     pub next_sync_members_at: Option<Instant>,
     pub next_market_at: Option<Instant>,
     pub next_market_force_upload: bool,
@@ -66,6 +87,9 @@ impl CoordinatorSchedule {
         self.sync_backup_no_targets = false;
         self.next_post_at = Some(now + POST_INITIAL_DELAY);
         self.post_deferred_for_wifi = false;
+        self.post_respect_cooldown = false;
+        self.post_idle_rounds = 0;
+        self.was_visible = true;
         self.next_sync_members_at = None;
         self.next_market_at = Some(now + MARKET_INITIAL_DELAY);
         self.next_market_force_upload = false;
@@ -85,11 +109,76 @@ impl CoordinatorSchedule {
         self.sync_backup_no_targets = false;
         self.next_post_at = None;
         self.post_deferred_for_wifi = false;
+        self.post_respect_cooldown = false;
+        self.post_idle_rounds = 0;
+        self.was_visible = true;
         self.next_sync_members_at = None;
         self.next_market_at = None;
         self.next_market_force_upload = false;
         self.market_deferred_for_wifi = false;
         self.lock_refresh_done = false;
+    }
+
+    pub fn compute_post_base_interval(&self, is_visible: bool, has_pending_outbox: bool) -> Duration {
+        if !is_visible {
+            if has_pending_outbox {
+                POST_PERIODIC_INTERVAL
+            } else {
+                POST_BACKGROUND_INTERVAL
+            }
+        } else if self.post_idle_rounds >= POST_IDLE_ROUNDS_THRESHOLD && !has_pending_outbox {
+            POST_IDLE_INTERVAL
+        } else {
+            POST_PERIODIC_INTERVAL
+        }
+    }
+
+    pub fn compute_market_base_interval(&self, is_visible: bool) -> Duration {
+        if is_visible {
+            MARKET_PERIODIC_INTERVAL
+        } else {
+            MARKET_BACKGROUND_INTERVAL
+        }
+    }
+
+    pub fn record_post_round_outcome(
+        &mut self,
+        had_activity: bool,
+        is_visible: bool,
+        has_pending_outbox: bool,
+        now: Instant,
+        apply_jitter: bool,
+    ) -> Duration {
+        if had_activity || has_pending_outbox {
+            self.post_idle_rounds = 0;
+        } else {
+            self.post_idle_rounds = self.post_idle_rounds.saturating_add(1);
+        }
+        let base = self.compute_post_base_interval(is_visible, has_pending_outbox);
+        let delay = if apply_jitter {
+            jitter_duration(base, SYNC_JITTER_FACTOR_BP)
+        } else {
+            base
+        };
+        self.next_post_at = Some(now + delay);
+        delay
+    }
+
+    pub fn update_visibility(&mut self, is_visible: bool, now: Instant) -> bool {
+        let became_visible = !self.was_visible && is_visible;
+        self.was_visible = is_visible;
+        if became_visible {
+            self.post_idle_rounds = 0;
+            self.post_respect_cooldown = true;
+            self.next_post_at = Some(now);
+            let max_market_at = now + MARKET_PERIODIC_INTERVAL;
+            if let Some(prev) = self.next_market_at {
+                if prev > max_market_at {
+                    self.next_market_at = Some(max_market_at);
+                }
+            }
+        }
+        became_visible
     }
 
     pub fn promote_wifi_deferred(&mut self, is_online: bool, is_wifi: bool, now: Instant) {
@@ -135,6 +224,8 @@ impl CoordinatorSchedule {
             );
         }
         if wake.post {
+            self.post_idle_rounds = 0;
+            self.post_respect_cooldown = false;
             self.next_post_at = Some(now);
         }
         if wake.sync_members {
@@ -241,6 +332,7 @@ async fn run_coordinator_loop(app: tauri::AppHandle) {
         }
 
         let (ctrl, pending_wake) = state.take_sync_coordinator_snapshot();
+        schedule.update_visibility(ctrl.is_visible, now);
         if !pending_wake.is_empty() {
             schedule.apply_wake(pending_wake, now);
         }
@@ -354,11 +446,13 @@ async fn run_coordinator_loop(app: tauri::AppHandle) {
         let ctrl = state.sync_control_snapshot();
         let now_post = Instant::now();
         if ctrl.is_online && schedule.next_post_at.is_some_and(|t| now_post >= t) {
-            schedule.next_post_at = Some(now_post + POST_PERIODIC_INTERVAL);
-            if let Ok(res) = post_service::sync_post_channels_impl(
+            let respect_cooldown = std::mem::take(&mut schedule.post_respect_cooldown);
+            let mut had_activity = false;
+            if let Ok(res) = post_service::sync_post_channels_with_options_impl(
                 Some(&app),
                 Some(ctrl.is_wifi),
                 None,
+                respect_cooldown,
                 None,
                 &state,
             )
@@ -377,6 +471,7 @@ async fn run_coordinator_loop(app: tauri::AppHandle) {
                         || res.new_inquiries > 0
                         || res.new_inquiry_messages > 0
                         || res.new_tolerance_payments > 0;
+                    had_activity = has_backup_changes;
                     if has_backup_changes {
                         schedule.apply_wake(
                             SyncWakeRequest {
@@ -390,6 +485,21 @@ async fn run_coordinator_loop(app: tauri::AppHandle) {
                     }
                     let _ = app.emit("humoco://post-synced", &res);
                 }
+            }
+            if is_session_active_for_generation(&state, generation) {
+                let post_ctrl = state.sync_control_snapshot();
+                let has_pending_outbox = state
+                    .lock_service()
+                    .ok()
+                    .and_then(|s| state.read_cache_slot_for_service(&s, |c| &c.post_state))
+                    .is_some_and(|ps| !ps.outbox_entries.is_empty());
+                schedule.record_post_round_outcome(
+                    had_activity,
+                    post_ctrl.is_visible,
+                    has_pending_outbox,
+                    Instant::now(),
+                    true,
+                );
             }
         }
 
@@ -430,7 +540,13 @@ async fn run_coordinator_loop(app: tauri::AppHandle) {
         if ctrl.is_online && schedule.next_market_at.is_some_and(|t| now_market >= t) {
             let force_upload = schedule.next_market_force_upload;
             schedule.next_market_force_upload = false;
-            schedule.next_market_at = Some(now_market + MARKET_PERIODIC_INTERVAL);
+            schedule.next_market_at = Some(
+                now_market
+                    + jitter_duration(
+                        schedule.compute_market_base_interval(ctrl.is_visible),
+                        SYNC_JITTER_FACTOR_BP,
+                    ),
+            );
             if let Ok(res) = sync_engine::sync_market_channels_with_options(
                 Some(ctrl.is_wifi),
                 Some(force_upload),
@@ -846,5 +962,53 @@ mod tests {
         assert_eq!(sched.earliest_due(true), Some(t1 + Duration::from_secs(2)));
         sched.next_sync_members_at = Some(t1 + Duration::from_secs(1));
         assert_eq!(sched.earliest_due(true), Some(t1 + Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn wave2_coordinator_visibility_idle_backoff_and_jitter_invariants() {
+        let t0 = Instant::now();
+        let mut sched = CoordinatorSchedule::default();
+        sched.reset_for_session(1, t0);
+        assert!(sched.was_visible);
+        assert_eq!(sched.post_idle_rounds, 0);
+
+        // 1. 5 consecutive empty foreground rounds stretch 90s -> 300s
+        for round in 1..POST_IDLE_ROUNDS_THRESHOLD {
+            let d = sched.record_post_round_outcome(false, true, false, t0, false);
+            assert_eq!(sched.post_idle_rounds, round);
+            assert_eq!(d, POST_PERIODIC_INTERVAL);
+        }
+        let d5 = sched.record_post_round_outcome(false, true, false, t0, false);
+        assert_eq!(sched.post_idle_rounds, POST_IDLE_ROUNDS_THRESHOLD);
+        assert_eq!(d5, POST_IDLE_INTERVAL);
+
+        // Activity resets idle stretch back to 90s
+        let d_active = sched.record_post_round_outcome(true, true, false, t0, false);
+        assert_eq!(sched.post_idle_rounds, 0);
+        assert_eq!(d_active, POST_PERIODIC_INTERVAL);
+
+        // Pending outbox also keeps fast 90s even in background
+        assert_eq!(sched.compute_post_base_interval(false, false), POST_BACKGROUND_INTERVAL);
+        assert_eq!(sched.compute_post_base_interval(false, true), POST_PERIODIC_INTERVAL);
+        assert_eq!(sched.compute_market_base_interval(true), MARKET_PERIODIC_INTERVAL);
+        assert_eq!(sched.compute_market_base_interval(false), MARKET_BACKGROUND_INTERVAL);
+
+        // 2. Becoming visible from background triggers immediate PoST wake with cooldown respect
+        let t_bg = t0 + Duration::from_secs(10);
+        assert!(!sched.update_visibility(false, t_bg));
+        sched.next_market_at = Some(t_bg + MARKET_BACKGROUND_INTERVAL);
+        let t_fg = t0 + Duration::from_secs(20);
+        assert!(sched.update_visibility(true, t_fg));
+        assert!(sched.post_respect_cooldown);
+        assert_eq!(sched.next_post_at, Some(t_fg));
+        assert_eq!(sched.next_market_at, Some(t_fg + MARKET_PERIODIC_INTERVAL));
+
+        // 3. +-10% jitter stays strictly inside [0.9 * base, 1.1 * base]
+        let base = Duration::from_secs(300);
+        for _ in 0..64 {
+            let j = jitter_duration(base, SYNC_JITTER_FACTOR_BP);
+            assert!(j >= Duration::from_secs(270), "jitter below -10%: {:?}", j);
+            assert!(j <= Duration::from_secs(330), "jitter above +10%: {:?}", j);
+        }
     }
 }

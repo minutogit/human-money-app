@@ -295,6 +295,622 @@ pub(crate) fn sanitize_untrusted_frontend_sync_descriptors(
     out
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum SyncEndpointKind {
+    Own,
+    Contact,
+    Public,
+}
+
+impl SyncEndpointKind {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Own => "own",
+            Self::Contact => "contact",
+            Self::Public => "public",
+        }
+    }
+
+    pub(crate) fn auto_tier(self) -> u8 {
+        match self {
+            Self::Own => 0,
+            Self::Contact => 1,
+            Self::Public => 2,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct ResolvedSyncCandidate {
+    pub descriptor: FrontendSyncDescriptor,
+    pub kind: SyncEndpointKind,
+    pub source_label: String,
+    pub trust_level: Option<u8>,
+    pub status: String,
+    pub is_authorized: bool,
+    pub is_paused: bool,
+    pub is_selected: bool,
+    pub active_rank: Option<u8>,
+    pub register_url: Option<String>,
+    pub access_pubkey: Option<String>,
+    pub authorized_channels: Vec<String>,
+    pub norm_key: String,
+    pub public_enabled: bool,
+    pub source_order: usize,
+}
+
+fn normalized_url_aliases(d: &FrontendSyncDescriptor) -> Vec<String> {
+    let mut aliases = Vec::with_capacity(2);
+    let w = normalize_sync_url(&d.write_url);
+    if !w.is_empty() {
+        aliases.push(w);
+    }
+    let r = normalize_sync_url(&d.read_url);
+    if !r.is_empty() && !aliases.contains(&r) {
+        aliases.push(r);
+    }
+    aliases
+}
+
+fn find_custom_priority_pos(
+    priority_urls: &[String],
+    descriptor: &FrontendSyncDescriptor,
+) -> Option<usize> {
+    if priority_urls.is_empty() {
+        return None;
+    }
+    let aliases = normalized_url_aliases(descriptor);
+    priority_urls.iter().position(|raw| {
+        let norm = normalize_sync_url(raw);
+        !norm.is_empty() && aliases.iter().any(|a| a == &norm)
+    })
+}
+
+fn is_url_in_disabled_set(
+    disabled_set: &std::collections::HashSet<String>,
+    descriptor: &FrontendSyncDescriptor,
+) -> bool {
+    if disabled_set.is_empty() {
+        return false;
+    }
+    normalized_url_aliases(descriptor)
+        .iter()
+        .any(|a| disabled_set.contains(a))
+}
+
+fn is_valid_usable_descriptor(d: &FrontendSyncDescriptor) -> bool {
+    let write_trimmed = d.write_url.trim();
+    let read_trimmed = d.read_url.trim();
+    if sync_client::validate_sync_url(write_trimmed).is_err()
+        || sync_client::validate_sync_read_url(read_trimmed).is_err()
+    {
+        return false;
+    }
+    if canonical_drop_pub_hex(&d.drop_pub).is_err() {
+        return false;
+    }
+    if let Some(sid) = d
+        .slot_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        if humoco_market::parse_slot_id(sid).is_err() {
+            return false;
+        }
+    }
+    true
+}
+
+/// Canonical unified resolver combining `own_sync`, `policy.market_selected_syncs`, optional
+/// contact/card descriptors, and `policy.public_syncs`, sorted by `policy.sync_priority_urls`
+/// (when present) or Auto-Order (`Own > Contact (WoT 3..1, healthy, recent) > Public`),
+/// assigning `active_rank` (`Some(1..=3)`) to the top 3 non-paused, authorized, non-revoked endpoints.
+pub(crate) fn resolve_all_sync_candidates(
+    policy: &crate::settings::SecurityPolicy,
+    own_sync: Option<&FrontendSyncDescriptor>,
+    contact_entries: &[(FrontendSyncDescriptor, Option<u8>, String)],
+    my_prefix: Option<&str>,
+) -> Vec<ResolvedSyncCandidate> {
+    let disabled_set: std::collections::HashSet<String> = policy
+        .disabled_sync_urls
+        .iter()
+        .map(|u| normalize_sync_url(u))
+        .filter(|u| !u.is_empty())
+        .collect();
+
+    let mut ordered_keys: Vec<String> = Vec::new();
+    let mut map: std::collections::HashMap<String, ResolvedSyncCandidate> =
+        std::collections::HashMap::new();
+    let mut next_source_order: usize = 0;
+
+    let find_existing_key = |ordered: &[String],
+                             entries: &std::collections::HashMap<String, ResolvedSyncCandidate>,
+                             desc: &FrontendSyncDescriptor|
+     -> Option<String> {
+        let k = sync_endpoint_key(desc);
+        if !k.is_empty() && entries.contains_key(&k) {
+            return Some(k);
+        }
+        ordered
+            .iter()
+            .find(|existing_k| {
+                entries
+                    .get(*existing_k)
+                    .is_some_and(|c| descriptors_overlap(&c.descriptor, desc))
+            })
+            .cloned()
+    };
+
+    let merge_descriptor_status =
+        |existing: &mut ResolvedSyncCandidate, incoming: &FrontendSyncDescriptor| {
+            if is_endpoint_revoked(&incoming.status)
+                || (incoming.status.eq_ignore_ascii_case("deprecating")
+                    && !is_endpoint_revoked(&existing.status))
+            {
+                existing.descriptor.status = incoming.status.clone();
+                existing.descriptor.sunset_at = incoming.sunset_at;
+                existing.descriptor.revocation_reason = incoming.revocation_reason.clone();
+                existing.descriptor.replacement = incoming.replacement.clone();
+            } else if (existing.descriptor.status.is_empty()
+                || existing.descriptor.status == "unverified")
+                && !incoming.status.is_empty()
+                && incoming.status != "unverified"
+            {
+                existing.descriptor.status = incoming.status.clone();
+            }
+            if existing.descriptor.write_url.trim().is_empty()
+                && !incoming.write_url.trim().is_empty()
+            {
+                existing.descriptor.write_url = incoming.write_url.clone();
+            }
+            if existing.descriptor.read_url.trim().is_empty()
+                && !incoming.read_url.trim().is_empty()
+            {
+                existing.descriptor.read_url = incoming.read_url.clone();
+            }
+            if existing.descriptor.drop_pub.trim().is_empty()
+                && !incoming.drop_pub.trim().is_empty()
+            {
+                existing.descriptor.drop_pub = incoming.drop_pub.clone();
+            }
+            existing.descriptor.last_seen_at = match (
+                existing.descriptor.last_seen_at,
+                incoming.last_seen_at,
+            ) {
+                (Some(a), Some(b)) => Some(a.max(b)),
+                (a, b) => a.or(b),
+            };
+        };
+
+    // 1. Own Sync (highest default tier = 0)
+    if let Some(own) = own_sync {
+        if !own.write_url.trim().is_empty() && !own.read_url.trim().is_empty() {
+            let mut desc = own.clone();
+            if desc.status.trim().is_empty() || desc.status.eq_ignore_ascii_case("unverified") {
+                desc.status = "active".to_string();
+            }
+            let norm_key = sync_endpoint_key(&desc);
+            if !norm_key.is_empty() {
+                let status = desc.status.clone();
+                let is_revoked = is_endpoint_revoked(&status);
+                let is_paused = !is_revoked && is_url_in_disabled_set(&disabled_set, &desc);
+                let is_authorized = status == "active" || status == "deprecating";
+                ordered_keys.push(norm_key.clone());
+                map.insert(
+                    norm_key.clone(),
+                    ResolvedSyncCandidate {
+                        descriptor: desc,
+                        kind: SyncEndpointKind::Own,
+                        source_label: "Eigener Sync-Dienst".to_string(),
+                        trust_level: None,
+                        status,
+                        is_authorized,
+                        is_paused,
+                        is_selected: false,
+                        active_rank: None,
+                        register_url: None,
+                        access_pubkey: None,
+                        authorized_channels: vec![
+                            "post".to_string(),
+                            "card".to_string(),
+                            "wot".to_string(),
+                            "backup".to_string(),
+                            "media".to_string(),
+                        ],
+                        norm_key,
+                        public_enabled: true,
+                        source_order: {
+                            let idx = next_source_order;
+                            next_source_order += 1;
+                            idx
+                        },
+                    },
+                );
+            }
+        }
+    }
+
+    // 2. Contact / Card / Manually selected descriptors
+    for (raw_desc, trust_level, label) in contact_entries {
+        let mut desc = raw_desc.clone();
+        if desc.status.trim().is_empty() {
+            desc.status = "unverified".to_string();
+        }
+        let norm_key = sync_endpoint_key(&desc);
+        if norm_key.is_empty() {
+            continue;
+        }
+        if let Some(existing_key) = find_existing_key(&ordered_keys, &map, &desc) {
+            if let Some(existing) = map.get_mut(&existing_key) {
+                merge_descriptor_status(existing, &desc);
+                existing.trust_level = match (existing.trust_level, *trust_level) {
+                    (Some(a), Some(b)) => Some(a.max(b)),
+                    (a, b) => a.or(b),
+                };
+                if existing.kind == SyncEndpointKind::Contact
+                    && !label.trim().is_empty()
+                    && (existing.source_label.is_empty()
+                        || existing.source_label == "Visitenkarte"
+                        || existing.source_label == "Ausgewählter Sync-Dienst")
+                {
+                    existing.source_label = label.clone();
+                }
+            }
+        } else {
+            let status = desc.status.clone();
+            let is_revoked = is_endpoint_revoked(&status);
+            let is_paused = !is_revoked && is_url_in_disabled_set(&disabled_set, &desc);
+            let is_authorized =
+                (status == "active" || status == "deprecating") && is_valid_usable_descriptor(&desc);
+            ordered_keys.push(norm_key.clone());
+            map.insert(
+                norm_key.clone(),
+                ResolvedSyncCandidate {
+                    descriptor: desc,
+                    kind: SyncEndpointKind::Contact,
+                    source_label: if label.trim().is_empty() {
+                        "Kontakt".to_string()
+                    } else {
+                        label.clone()
+                    },
+                    trust_level: *trust_level,
+                    status,
+                    is_authorized,
+                    is_paused,
+                    is_selected: false,
+                    active_rank: None,
+                    register_url: None,
+                    access_pubkey: None,
+                    authorized_channels: Vec::new(),
+                    norm_key,
+                    public_enabled: true,
+                    source_order: {
+                        let idx = next_source_order;
+                        next_source_order += 1;
+                        idx
+                    },
+                },
+            );
+        }
+    }
+
+    // 3. Previously persisted selected syncs
+    for sel in &policy.market_selected_syncs {
+        let mut desc = sel.clone();
+        if desc.status.trim().is_empty() {
+            desc.status = "active".to_string();
+        }
+        let norm_key = sync_endpoint_key(&desc);
+        if norm_key.is_empty() {
+            continue;
+        }
+        if let Some(existing_key) = find_existing_key(&ordered_keys, &map, &desc) {
+            if let Some(existing) = map.get_mut(&existing_key) {
+                merge_descriptor_status(existing, &desc);
+                existing.is_selected = true;
+            }
+        } else {
+            let status = desc.status.clone();
+            let is_revoked = is_endpoint_revoked(&status);
+            let is_paused = !is_revoked && is_url_in_disabled_set(&disabled_set, &desc);
+            let is_authorized =
+                (status == "active" || status == "deprecating") && is_valid_usable_descriptor(&desc);
+            ordered_keys.push(norm_key.clone());
+            map.insert(
+                norm_key.clone(),
+                ResolvedSyncCandidate {
+                    descriptor: desc,
+                    kind: SyncEndpointKind::Contact,
+                    source_label: "Ausgewählter Sync-Dienst".to_string(),
+                    trust_level: None,
+                    status,
+                    is_authorized,
+                    is_paused,
+                    is_selected: true,
+                    active_rank: None,
+                    register_url: None,
+                    access_pubkey: None,
+                    authorized_channels: Vec::new(),
+                    norm_key,
+                    public_enabled: true,
+                    source_order: {
+                        let idx = next_source_order;
+                        next_source_order += 1;
+                        idx
+                    },
+                },
+            );
+        }
+    }
+
+    // 4. Public syncs
+    for pd in &policy.public_syncs {
+        let clean_write = pd.write_url.trim().to_string();
+        let clean_read = pd.read_url.trim().to_string();
+        let clean_drop_pub = canonical_drop_pub_hex(&pd.drop_pub).unwrap_or_else(|_| pd.drop_pub.clone());
+        let slot_id = canonical_drop_pub_hex(&pd.access_pubkey)
+            .ok()
+            .and_then(|pk| humoco_market::format_slot_id(&pk, my_prefix).ok());
+        let raw_status = if pd.status.trim().is_empty() {
+            if pd.enabled && (!pd.authorized_channels.is_empty() || pd.status.is_empty()) {
+                "active".to_string()
+            } else {
+                "pending_auth".to_string()
+            }
+        } else {
+            pd.status.clone()
+        };
+        let mut desc = FrontendSyncDescriptor {
+            write_url: clean_write,
+            read_url: clean_read,
+            slot_id,
+            drop_pub: clean_drop_pub,
+            last_seen_at: None,
+            last_error_at: None,
+            fail_count: 0,
+            status: raw_status.clone(),
+            last_probed_at: None,
+            sunset_at: pd.sunset_at,
+            revocation_reason: pd.revocation_reason.clone(),
+            replacement: pd.replacement.clone(),
+        };
+        let norm_key = sync_endpoint_key(&desc);
+        if norm_key.is_empty() {
+            continue;
+        }
+        let is_revoked = is_endpoint_revoked(&raw_status);
+        let is_pending = raw_status.eq_ignore_ascii_case("pending_auth")
+            || (!pd.enabled
+                && pd.authorized_channels.is_empty()
+                && !is_revoked
+                && !raw_status.eq_ignore_ascii_case("active"));
+        let is_paused = !is_revoked && !is_pending && (is_url_in_disabled_set(&disabled_set, &desc) || !pd.enabled);
+        let is_authorized = !is_revoked && !is_pending && is_valid_usable_descriptor(&desc);
+        if is_pending && raw_status != "pending_auth" {
+            desc.status = "pending_auth".to_string();
+        }
+        let host_label = url::Url::parse(&desc.write_url)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_string))
+            .unwrap_or_else(|| "Öffentlicher Sync-Dienst".to_string());
+
+        if let Some(existing_key) = find_existing_key(&ordered_keys, &map, &desc) {
+            if let Some(existing) = map.get_mut(&existing_key) {
+                if existing.kind != SyncEndpointKind::Own && desc.slot_id.is_some() {
+                    existing.kind = SyncEndpointKind::Public;
+                    existing.source_label = host_label;
+                }
+                if existing.descriptor.slot_id.is_none() {
+                    existing.descriptor.slot_id = desc.slot_id.clone();
+                }
+                merge_descriptor_status(existing, &desc);
+                existing.register_url = pd.register_url.clone();
+                existing.access_pubkey = Some(pd.access_pubkey.clone());
+                existing.authorized_channels = pd.authorized_channels.clone();
+                existing.public_enabled = pd.enabled;
+                existing.is_paused = existing.is_paused || is_paused;
+                existing.is_authorized = !is_endpoint_revoked(&existing.descriptor.status)
+                    && !is_pending
+                    && is_valid_usable_descriptor(&existing.descriptor);
+            }
+        } else {
+            let final_status = desc.status.clone();
+            ordered_keys.push(norm_key.clone());
+            map.insert(
+                norm_key.clone(),
+                ResolvedSyncCandidate {
+                    descriptor: desc,
+                    kind: SyncEndpointKind::Public,
+                    source_label: host_label,
+                    trust_level: None,
+                    status: final_status,
+                    is_authorized,
+                    is_paused,
+                    is_selected: false,
+                    active_rank: None,
+                    register_url: pd.register_url.clone(),
+                    access_pubkey: Some(pd.access_pubkey.clone()),
+                    authorized_channels: pd.authorized_channels.clone(),
+                    norm_key,
+                    public_enabled: pd.enabled,
+                    source_order: {
+                        let idx = next_source_order;
+                        next_source_order += 1;
+                        idx
+                    },
+                },
+            );
+        }
+    }
+
+    // Recompute normalized status fields after merges and sort deterministically.
+    let mut items: Vec<ResolvedSyncCandidate> = ordered_keys
+        .into_iter()
+        .filter_map(|k| map.remove(&k))
+        .map(|mut c| {
+            c.status = if c.descriptor.status.is_empty() {
+                "unverified".to_string()
+            } else {
+                c.descriptor.status.clone()
+            };
+            c.descriptor.status = c.status.clone();
+            let is_revoked = is_endpoint_revoked(&c.status);
+            c.is_paused = !is_revoked
+                && (c.is_paused || is_url_in_disabled_set(&disabled_set, &c.descriptor));
+            c.is_authorized = match c.kind {
+                SyncEndpointKind::Public => {
+                    let is_pending = c.status.eq_ignore_ascii_case("pending_auth")
+                        || (!c.public_enabled
+                            && c.authorized_channels.is_empty()
+                            && !is_revoked
+                            && !c.status.eq_ignore_ascii_case("active"));
+                    !is_revoked
+                        && !is_pending
+                        && c.descriptor.slot_id.is_some()
+                        && is_valid_usable_descriptor(&c.descriptor)
+                }
+                SyncEndpointKind::Own => {
+                    !is_revoked
+                        && (c.status == "active" || c.status == "deprecating")
+                        && is_valid_usable_descriptor(&c.descriptor)
+                }
+                SyncEndpointKind::Contact => {
+                    !is_revoked
+                        && (c.status == "active" || c.status == "deprecating")
+                        && is_valid_usable_descriptor(&c.descriptor)
+                }
+            };
+            c
+        })
+        .collect();
+
+    let is_sort_usable = |c: &ResolvedSyncCandidate| -> bool {
+        if is_endpoint_revoked(&c.status) || !is_valid_usable_descriptor(&c.descriptor) {
+            return false;
+        }
+        if c.kind == SyncEndpointKind::Public && c.descriptor.slot_id.is_none() {
+            return false;
+        }
+        c.is_authorized
+            || (c.kind != SyncEndpointKind::Public
+                && c.is_selected
+                && !c.status.eq_ignore_ascii_case("pending_auth"))
+    };
+
+    items.sort_by(|a, b| {
+        let rev_a = is_endpoint_revoked(&a.status);
+        let rev_b = is_endpoint_revoked(&b.status);
+        if rev_a != rev_b {
+            return rev_a.cmp(&rev_b);
+        }
+
+        let cust_a = find_custom_priority_pos(&policy.sync_priority_urls, &a.descriptor);
+        let cust_b = find_custom_priority_pos(&policy.sync_priority_urls, &b.descriptor);
+        match (cust_a, cust_b) {
+            (Some(pa), Some(pb)) => return pa.cmp(&pb),
+            (Some(_), None) => return std::cmp::Ordering::Less,
+            (None, Some(_)) => return std::cmp::Ordering::Greater,
+            (None, None) => {}
+        }
+
+        let unusable_a = !is_sort_usable(a) && !a.is_paused;
+        let unusable_b = !is_sort_usable(b) && !b.is_paused;
+        if unusable_a != unusable_b {
+            return unusable_a.cmp(&unusable_b);
+        }
+
+        a.kind
+            .auto_tier()
+            .cmp(&b.kind.auto_tier())
+            .then_with(|| b.trust_level.unwrap_or(0).cmp(&a.trust_level.unwrap_or(0)))
+            .then_with(|| {
+                b.descriptor
+                    .last_seen_at
+                    .unwrap_or(0)
+                    .cmp(&a.descriptor.last_seen_at.unwrap_or(0))
+            })
+            .then_with(|| b.is_selected.cmp(&a.is_selected))
+            .then_with(|| a.source_order.cmp(&b.source_order))
+            .then_with(|| a.norm_key.cmp(&b.norm_key))
+    });
+
+    let mut next_rank: u8 = 1;
+    // Pass 1: healthy authorized endpoints
+    for item in &mut items {
+        if !item.is_paused
+            && item.is_authorized
+            && !is_endpoint_revoked(&item.status)
+            && next_rank <= 3
+        {
+            item.active_rank = Some(next_rank);
+            next_rank += 1;
+        }
+    }
+    // Pass 2 (Anti-Flapping): keep already-selected usable slots in Top-3 if healthy slots < 3
+    if next_rank <= 3 {
+        for item in &mut items {
+            if next_rank > 3 {
+                break;
+            }
+            if item.active_rank.is_none()
+                && item.is_selected
+                && !item.is_paused
+                && !is_endpoint_revoked(&item.status)
+                && !item.status.eq_ignore_ascii_case("pending_auth")
+                && is_valid_usable_descriptor(&item.descriptor)
+            {
+                item.active_rank = Some(next_rank);
+                next_rank += 1;
+            }
+        }
+    }
+
+    items
+}
+
+/// Resolves the canonical active upload/drop/reply sync descriptors in priority order
+/// (`Own > Contact > Public`, or `policy.sync_priority_urls` when customized), excluding paused
+/// (`disabled_sync_urls`) and revoked entries, optionally filtering public syncs by `channel`,
+/// and capping to `max_count`.
+pub(crate) fn resolve_active_prioritized_sync_descriptors(
+    policy: &crate::settings::SecurityPolicy,
+    own_sync: Option<&FrontendSyncDescriptor>,
+    contact_entries: &[(FrontendSyncDescriptor, Option<u8>, String)],
+    my_prefix: Option<&str>,
+    channel_filter: Option<&str>,
+    max_count: Option<usize>,
+) -> Vec<FrontendSyncDescriptor> {
+    let candidates = resolve_all_sync_candidates(policy, own_sync, contact_entries, my_prefix);
+    let mut out = Vec::new();
+    for c in candidates {
+        if let Some(cap) = max_count {
+            if out.len() >= cap {
+                break;
+            }
+        }
+        let usable = (c.is_authorized
+            || (c.kind != SyncEndpointKind::Public
+                && c.is_selected
+                && !c.status.eq_ignore_ascii_case("pending_auth")))
+            && (c.kind != SyncEndpointKind::Public || c.descriptor.slot_id.is_some())
+            && is_valid_usable_descriptor(&c.descriptor);
+        if c.is_paused || is_endpoint_revoked(&c.status) || !usable {
+            continue;
+        }
+        if let Some(ch) = channel_filter {
+            if c.kind == SyncEndpointKind::Public
+                && !c.authorized_channels.is_empty()
+                && !c.authorized_channels.iter().any(|x| x == ch)
+            {
+                continue;
+            }
+        }
+        out.push(c.descriptor);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -768,5 +1384,118 @@ mod tests {
             sanitized[1].replacement.is_none(),
             "invalid replacement must be stripped while retaining outer descriptor"
         );
+    }
+
+    #[test]
+    fn test_resolve_auto_top3_priority_pause_and_custom_order_invariants() {
+        let own_pk = test_ed25519_pub_hex(0x11);
+        let alice_pk = test_ed25519_pub_hex(0x22);
+        let bob_pk = test_ed25519_pub_hex(0x33);
+        let pub_pk = test_ed25519_pub_hex(0x44);
+        let access_pk = test_ed25519_pub_hex(0x55);
+
+        let own = FrontendSyncDescriptor {
+            write_url: "https://own.example.org/sync.php".to_string(),
+            read_url: "https://own.example.org/d".to_string(),
+            drop_pub: own_pk,
+            status: "active".to_string(),
+            ..Default::default()
+        };
+        let alice_wot3 = FrontendSyncDescriptor {
+            write_url: "https://alice.example.org/sync.php".to_string(),
+            read_url: "https://alice.example.org/d".to_string(),
+            drop_pub: alice_pk,
+            status: "active".to_string(),
+            last_seen_at: Some(100),
+            ..Default::default()
+        };
+        let bob_wot1 = FrontendSyncDescriptor {
+            write_url: "https://bob.example.org/sync.php".to_string(),
+            read_url: "https://bob.example.org/d".to_string(),
+            drop_pub: bob_pk,
+            status: "active".to_string(),
+            last_seen_at: Some(500),
+            ..Default::default()
+        };
+        let pub_sync = crate::settings::StoredPublicSync {
+            write_url: "https://public.example.org/sync.php".to_string(),
+            read_url: "https://public.example.org/d".to_string(),
+            drop_pub: pub_pk,
+            access_pubkey: access_pk,
+            enabled: true,
+            authorized_channels: vec!["post".to_string(), "card".to_string(), "backup".to_string()],
+            status: "active".to_string(),
+            ..Default::default()
+        };
+
+        let mut policy = crate::settings::SecurityPolicy {
+            public_syncs: vec![pub_sync],
+            ..Default::default()
+        };
+        let contacts = vec![
+            (bob_wot1.clone(), Some(1), "Bob".to_string()),
+            (alice_wot3.clone(), Some(3), "Alice".to_string()),
+        ];
+
+        // 1. Default Auto-Order: Own (#1) > WoT-3 Contact (#2) > WoT-1 Contact (#3 Reserve) > Public (Standby)
+        let resolved = resolve_all_sync_candidates(&policy, Some(&own), &contacts, Some("pc"));
+        assert_eq!(resolved.len(), 4);
+        assert_eq!(resolved[0].norm_key, "https://own.example.org/sync.php");
+        assert_eq!(resolved[0].active_rank, Some(1));
+        assert_eq!(resolved[1].norm_key, "https://alice.example.org/sync.php");
+        assert_eq!(resolved[1].active_rank, Some(2));
+        assert_eq!(resolved[2].norm_key, "https://bob.example.org/sync.php");
+        assert_eq!(resolved[2].active_rank, Some(3));
+        assert_eq!(resolved[3].norm_key, "https://public.example.org/sync.php");
+        assert_eq!(resolved[3].active_rank, None);
+
+        // 2. Pausing #1 promotes Public #4 into #3 Reserve while preserving paused #1 order position
+        policy
+            .disabled_sync_urls
+            .insert("https://own.example.org/sync.php".to_string());
+        let paused_res = resolve_all_sync_candidates(&policy, Some(&own), &contacts, Some("pc"));
+        assert!(paused_res[0].is_paused);
+        assert_eq!(paused_res[0].active_rank, None);
+        assert_eq!(paused_res[1].active_rank, Some(1));
+        assert_eq!(paused_res[2].active_rank, Some(2));
+        assert_eq!(paused_res[3].norm_key, "https://public.example.org/sync.php");
+        assert_eq!(paused_res[3].active_rank, Some(3));
+
+        // 3. Unpausing #1 restores Own back to #1 and pushes Public back to Standby
+        policy.disabled_sync_urls.clear();
+        let resumed_res = resolve_all_sync_candidates(&policy, Some(&own), &contacts, Some("pc"));
+        assert_eq!(resumed_res[0].norm_key, "https://own.example.org/sync.php");
+        assert_eq!(resumed_res[0].active_rank, Some(1));
+        assert_eq!(resumed_res[3].active_rank, None);
+
+        // 4. Custom priority promotes Public to #1 and clearing sync_priority_urls resets Auto-Order
+        policy.sync_priority_urls = vec![
+            "https://public.example.org/sync.php".to_string(),
+            "https://bob.example.org/sync.php".to_string(),
+        ];
+        let custom_top = resolve_active_prioritized_sync_descriptors(
+            &policy,
+            Some(&own),
+            &contacts,
+            Some("pc"),
+            Some("post"),
+            Some(3),
+        );
+        assert_eq!(custom_top[0].write_url, "https://public.example.org/sync.php");
+        assert_eq!(custom_top[1].write_url, "https://bob.example.org/sync.php");
+        assert_eq!(custom_top[2].write_url, "https://own.example.org/sync.php");
+
+        policy.sync_priority_urls.clear();
+        let reset_top = resolve_active_prioritized_sync_descriptors(
+            &policy,
+            Some(&own),
+            &contacts,
+            Some("pc"),
+            Some("post"),
+            Some(3),
+        );
+        assert_eq!(reset_top[0].write_url, "https://own.example.org/sync.php");
+        assert_eq!(reset_top[1].write_url, "https://alice.example.org/sync.php");
+        assert_eq!(reset_top[2].write_url, "https://bob.example.org/sync.php");
     }
 }

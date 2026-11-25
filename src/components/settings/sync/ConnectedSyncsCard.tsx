@@ -12,6 +12,11 @@ import {
     Copy,
     Check,
     ExternalLink,
+    ArrowUp,
+    ArrowDown,
+    Pause,
+    Play,
+    RotateCcw,
 } from 'lucide-react';
 import { FrontendDiscoveredSync, StoredPublicSync } from '../../../types';
 import { normalizeSyncUrlInput } from '../../../utils/humocoUri';
@@ -30,11 +35,15 @@ import {
     collectRevokedNotices,
     getDiscoveredDropBadge,
     isSafeExternalSyncUrl,
+    isSameSyncEndpoint,
+    mergeUnifiedSyncEntries,
 } from './syncHelpers';
 
 export interface ConnectedSyncsCardProps {
     discoveredDrops: FrontendDiscoveredSync[];
     configuredPublicDrops: StoredPublicSync[];
+    unifiedSyncs?: FrontendDiscoveredSync[];
+    hasCustomPriority?: boolean;
     inputUrl: string;
     onInputUrlChange: (val: string) => void;
     isProbing: boolean;
@@ -49,8 +58,11 @@ export interface ConnectedSyncsCardProps {
     ) => void;
     onProbeAndAdd: () => void;
     onProbeContactSyncs: () => void;
-    onToggleDiscoveredDrop: (drop: FrontendDiscoveredSync) => void;
-    onTogglePublicDrop: (drop: StoredPublicSync) => void;
+    onToggleDiscoveredDrop?: (drop: FrontendDiscoveredSync) => void;
+    onTogglePublicDrop?: (drop: StoredPublicSync) => void;
+    onMoveSync?: (index: number, direction: -1 | 1) => void;
+    onToggleSyncPause?: (drop: FrontendDiscoveredSync) => void;
+    onResetSyncPriority?: () => void;
     onRemovePublicSync: (writeUrl: string, deleteRemote: boolean) => Promise<boolean>;
     onCheckPublicDropAuth: (drop: StoredPublicSync) => void;
     onAdoptReplacementUrl?: (url: string) => void;
@@ -62,11 +74,13 @@ export interface ConnectedSyncsCardProps {
 }
 
 /**
- * Renders channel settings, manual sync URL probing, contact-discovered drops, and public sync targets.
+ * Renders channel settings, manual sync URL probing, and one unified ordered sync priority list.
  */
 export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
     discoveredDrops,
     configuredPublicDrops,
+    unifiedSyncs: unifiedSyncsProp,
+    hasCustomPriority = false,
     inputUrl,
     onInputUrlChange,
     isProbing,
@@ -80,6 +94,9 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
     onProbeContactSyncs,
     onToggleDiscoveredDrop,
     onTogglePublicDrop,
+    onMoveSync,
+    onToggleSyncPause,
+    onResetSyncPriority,
     onRemovePublicSync,
     onCheckPublicDropAuth,
     onAdoptReplacementUrl,
@@ -133,6 +150,30 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
         if (!pendingPublicDelete || isDeletingPublicDrop) return;
         const ok = await onRemovePublicSync(pendingPublicDelete.writeUrl, deletePublicRemoteData);
         if (ok) setPendingPublicDelete(null);
+    };
+
+    const unifiedList = unifiedSyncsProp ?? mergeUnifiedSyncEntries(discoveredDrops, configuredPublicDrops);
+    const showResetPriority =
+        hasCustomPriority || unifiedList.some((d) => Boolean(d.hasCustomPriority));
+
+    const resolveMatchingPublicSync = (entry: FrontendDiscoveredSync): StoredPublicSync | null => {
+        const matched = (configuredPublicDrops || []).find((p) =>
+            isSameSyncEndpoint(p, entry.descriptor)
+        );
+        if (matched) return matched;
+        if (entry.kind === 'public') {
+            return {
+                writeUrl: entry.descriptor.writeUrl,
+                readUrl: entry.descriptor.readUrl,
+                dropPub: entry.descriptor.dropPub,
+                registerUrl: entry.registerUrl ?? null,
+                accessPubkey: entry.accessPubkey || '',
+                enabled: !entry.isPaused && entry.isAuthorized,
+                authorizedChannels: entry.authorizedChannels || [],
+                status: entry.status || entry.descriptor.status,
+            };
+        }
+        return null;
     };
 
     return (
@@ -235,19 +276,24 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
                 )}
             </div>
 
-            {/* Discovered Friend Drops */}
-            <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                    <h4 className="text-xs font-bold text-theme-secondary uppercase tracking-wider flex items-center gap-1.5">
-                        <Users size={14} className="text-theme-primary" />
-                        <span>{t('settings.syncDiscoveredTitle')}</span>
-                    </h4>
+            {/* Unified Ordered Sync Priority List */}
+            <div className="space-y-3" data-testid="unified-sync-priority-list">
+                <div className="flex items-start justify-between gap-2">
+                    <div>
+                        <h4 className="text-xs font-bold text-theme-secondary uppercase tracking-wider flex items-center gap-1.5">
+                            <Users size={14} className="text-theme-primary" />
+                            <span>{t('settings.syncPriorityListTitle')}</span>
+                        </h4>
+                        <p className="text-[11px] text-theme-light mt-0.5 leading-snug">
+                            {t('settings.syncPriorityListDesc')}
+                        </p>
+                    </div>
                     <Button
                         size="xs"
                         variant="outline"
                         disabled={isProbingContacts}
                         onClick={onProbeContactSyncs}
-                        className="text-[11px] h-7 px-2 flex items-center gap-1"
+                        className="text-[11px] h-7 px-2 flex items-center gap-1 shrink-0"
                         data-testid="probe-contact-syncs-btn"
                     >
                         <RefreshCw size={12} className={isProbingContacts ? 'animate-spin' : ''} />
@@ -255,147 +301,199 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
                     </Button>
                 </div>
 
-                {(discoveredDrops || []).length === 0 ? (
+                {showResetPriority && onResetSyncPriority && (
+                    <div className="flex justify-end">
+                        <button
+                            type="button"
+                            onClick={onResetSyncPriority}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-theme-primary hover:underline"
+                            data-testid="reset-sync-priority-btn"
+                        >
+                            <RotateCcw size={11} />
+                            <span>{t('settings.syncPriorityReset')}</span>
+                        </button>
+                    </div>
+                )}
+
+                {unifiedList.length === 0 ? (
                     <div className="p-4 bg-bg-app rounded-2xl border border-theme-subtle text-xs text-theme-light text-center leading-relaxed">
-                        {t('settings.syncDiscoveredEmpty')}
+                        {t('settings.syncPriorityListEmpty')}
                     </div>
                 ) : (
                     <div className="space-y-2">
-                        {(discoveredDrops || []).map((drop, idx) => {
+                        {unifiedList.map((drop, idx) => {
                             const { status, badgeColor, statusText, statusTooltip } = getDiscoveredDropBadge(drop, t);
                             const displayUrl = drop.descriptor.writeUrl || drop.descriptor.readUrl;
+                            const matchingPublic = resolveMatchingPublicSync(drop);
+                            const isPublic = drop.kind === 'public' || matchingPublic !== null;
+                            const isOwn = drop.kind === 'own';
+                            const isChecking = matchingPublic ? checkingPublicUrl === matchingPublic.writeUrl : false;
+                            const isCopied = matchingPublic ? copiedPublicKeyUrl === matchingPublic.writeUrl : false;
+                            const registerUrl = matchingPublic?.registerUrl ?? drop.registerUrl;
+                            const hasRegisterUrl = isSafeExternalSyncUrl(registerUrl);
+                            const kindLabel = isOwn
+                                ? t('settings.syncBadgeKindOwn')
+                                : isPublic
+                                ? t('settings.syncBadgeKindPublic')
+                                : t('settings.syncBadgeKindContact');
+                            const canPauseToggle = status !== 'revoked' && status !== 'pending_auth';
+                            const titleLabel =
+                                isOwn || isPublic
+                                    ? drop.sourceLabel || displayUrl
+                                    : t('settings.syncServiceOf', { name: drop.sourceLabel || displayUrl });
 
                             return (
                                 <div
                                     key={drop.descriptor.writeUrl || drop.descriptor.readUrl || idx}
-                                    className="p-3 bg-white dark:bg-slate-900 rounded-xl border border-theme-subtle flex items-center justify-between gap-3 text-xs"
+                                    data-testid={`unified-sync-row-${idx}`}
+                                    className={`p-3 bg-white dark:bg-slate-900 rounded-xl border border-theme-subtle space-y-2 text-xs ${
+                                        drop.isPaused ? 'opacity-75' : ''
+                                    }`}
                                 >
-                                    <div className="flex items-center gap-2.5 min-w-0">
-                                        <input
-                                            type="checkbox"
-                                            checked={drop.isSelected}
-                                            onChange={() => onToggleDiscoveredDrop(drop)}
-                                            className="rounded border-theme-subtle text-theme-primary focus:ring-theme-primary cursor-pointer"
-                                            title={
-                                                status === 'active'
-                                                    ? t('settings.syncActivateTooltip', 'Für Synchronisation aktivieren')
-                                                    : t('settings.syncStatusPendingAuth', 'Wartet auf Freigabe durch Kontakt')
-                                            }
-                                        />
-                                        <div className="min-w-0">
-                                            <div className="flex items-center gap-1.5 min-w-0">
-                                                <span className="font-bold text-theme-primary truncate block">
-                                                    {t('settings.syncServiceOf', { name: drop.sourceLabel || displayUrl })}
+                                    <div className="flex items-start justify-between gap-2">
+                                        <div className="min-w-0 flex-1">
+                                            <div className="flex items-center flex-wrap gap-1.5 min-w-0">
+                                                <span className="font-bold text-theme-primary truncate">
+                                                    {titleLabel}
                                                 </span>
-                                                {drop.isSelected && status === 'active' && (
-                                                    <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 shrink-0">
-                                                        {t('settings.syncStatusConnected', 'Verbunden')}
+                                                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 text-[10px] font-semibold">
+                                                    {kindLabel}
+                                                </span>
+                                                {typeof drop.trustLevel === 'number' && drop.trustLevel > 0 && (
+                                                    <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300 text-[10px] font-semibold">
+                                                        {t('settings.syncBadgeTrustLevel', { level: drop.trustLevel })}
                                                     </span>
                                                 )}
+                                                <span
+                                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${badgeColor}`}
+                                                    title={statusTooltip}
+                                                >
+                                                    {statusText}
+                                                </span>
                                             </div>
-                                            <span className="font-mono text-[10px] text-theme-light truncate block">{displayUrl}</span>
+                                            <span className="font-mono text-[10px] text-theme-light truncate block mt-0.5">
+                                                {displayUrl}
+                                            </span>
+                                            {matchingPublic && (matchingPublic.authorizedChannels || []).length > 0 && (
+                                                <span className="text-[10px] text-theme-light block mt-0.5">
+                                                    {t('settings.syncPublicChannelsLabel', {
+                                                        channels: (matchingPublic.authorizedChannels || []).join(', '),
+                                                    })}
+                                                </span>
+                                            )}
+                                            {matchingPublic && (matchingPublic.authorizedChannels || []).length === 0 && (
+                                                <span className="text-[10px] text-theme-light block mt-0.5">
+                                                    {t('settings.syncPublicPendingKey')}
+                                                </span>
+                                            )}
+                                        </div>
+
+                                        <div className="flex items-center gap-1 shrink-0">
+                                            {onMoveSync && (
+                                                <>
+                                                    <button
+                                                        type="button"
+                                                        disabled={idx === 0}
+                                                        onClick={() => onMoveSync(idx, -1)}
+                                                        className="p-1 rounded text-theme-light hover:text-theme-primary hover:bg-bg-app disabled:opacity-30 disabled:pointer-events-none"
+                                                        title={t('settings.syncMoveUp')}
+                                                        aria-label={t('settings.syncMoveUp')}
+                                                    >
+                                                        <ArrowUp size={13} />
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        disabled={idx === unifiedList.length - 1}
+                                                        onClick={() => onMoveSync(idx, 1)}
+                                                        className="p-1 rounded text-theme-light hover:text-theme-primary hover:bg-bg-app disabled:opacity-30 disabled:pointer-events-none"
+                                                        title={t('settings.syncMoveDown')}
+                                                        aria-label={t('settings.syncMoveDown')}
+                                                    >
+                                                        <ArrowDown size={13} />
+                                                    </button>
+                                                </>
+                                            )}
+                                            {canPauseToggle && (onToggleSyncPause || onToggleDiscoveredDrop || onTogglePublicDrop) && (
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={() => {
+                                                        if (onToggleSyncPause) {
+                                                            onToggleSyncPause(drop);
+                                                        } else if (matchingPublic && onTogglePublicDrop) {
+                                                            onTogglePublicDrop(matchingPublic);
+                                                        } else if (onToggleDiscoveredDrop) {
+                                                            onToggleDiscoveredDrop(drop);
+                                                        }
+                                                    }}
+                                                    className="text-[11px] h-7 px-2 gap-1"
+                                                >
+                                                    {drop.isPaused ? <Play size={11} /> : <Pause size={11} />}
+                                                    <span>
+                                                        {drop.isPaused
+                                                            ? t('settings.syncResumeBtn')
+                                                            : t('settings.syncPauseBtn')}
+                                                    </span>
+                                                </Button>
+                                            )}
+                                            {matchingPublic && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        onClearDeletePublicDropError?.();
+                                                        setDeletePublicRemoteData(true);
+                                                        setPendingPublicDelete(matchingPublic);
+                                                    }}
+                                                    className="text-theme-placeholder hover:text-rose-600 p-1 rounded transition-colors"
+                                                    title={t('common.delete')}
+                                                    aria-label={t('common.delete')}
+                                                >
+                                                    <Trash2 size={14} />
+                                                </button>
+                                            )}
                                         </div>
                                     </div>
-                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${badgeColor}`} title={statusTooltip}>
-                                        {statusText}
-                                    </span>
-                                </div>
-                            );
-                        })}
-                    </div>
-                )}
-            </div>
 
-            {/* Configured Public / Manual Drops */}
-            <div className="space-y-3 pt-2 border-t border-theme-subtle/50">
-                <h4 className="text-xs font-bold text-theme-secondary uppercase tracking-wider flex items-center gap-1.5">
-                    <Globe size={14} className="text-theme-primary" />
-                    <span>{t('settings.syncPublicTitle')}</span>
-                </h4>
-
-                {(configuredPublicDrops || []).length === 0 ? (
-                    <p className="text-xs text-theme-light">{t('settings.syncPublicEmpty')}</p>
-                ) : (
-                    <div className="space-y-2">
-                        {(configuredPublicDrops || []).map((drop, idx) => {
-                            const isChecking = checkingPublicUrl === drop.writeUrl;
-                            const isCopied = copiedPublicKeyUrl === drop.writeUrl;
-                            const hasRegisterUrl = isSafeExternalSyncUrl(drop.registerUrl);
-
-                            return (
-                                <div key={drop.writeUrl || idx} className="p-3 bg-white rounded-xl border border-theme-subtle space-y-2 text-xs">
-                                    <div className="flex items-center justify-between gap-3">
-                                        <div className="min-w-0">
-                                            <span className="font-mono text-xs text-theme-primary truncate block">{drop.writeUrl}</span>
-                                            <span className="text-[10px] text-theme-light block">
-                                                {(drop.authorizedChannels || []).length > 0
-                                                    ? t('settings.syncPublicChannelsLabel', {
-                                                          channels: (drop.authorizedChannels || []).join(', '),
-                                                      })
-                                                    : t('settings.syncPublicPendingKey')}
-                                            </span>
-                                        </div>
-                                        <div className="flex items-center gap-2 shrink-0">
+                                    {matchingPublic && (
+                                        <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-theme-subtle/40">
+                                            {hasRegisterUrl && (
+                                                <Button
+                                                    type="button"
+                                                    variant="primary"
+                                                    size="sm"
+                                                    onClick={() => handleOpenRegister(matchingPublic)}
+                                                    className="gap-1.5 text-[11px] h-7 px-2.5"
+                                                >
+                                                    <ExternalLink size={12} />
+                                                    <span>{t('settings.syncPublicOpenRegister')}</span>
+                                                </Button>
+                                            )}
+                                            {matchingPublic.accessPubkey && (
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={() => handleCopyKey(matchingPublic)}
+                                                    className="gap-1.5 text-[11px] h-7 px-2.5"
+                                                >
+                                                    {isCopied ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
+                                                    <span>{t('settings.syncPublicCopyKey')}</span>
+                                                </Button>
+                                            )}
                                             <Button
                                                 type="button"
                                                 variant="outline"
                                                 size="sm"
-                                                onClick={() => onTogglePublicDrop(drop)}
-                                                className="text-[11px] h-7 px-2"
-                                            >
-                                                {drop.enabled ? t('settings.syncPublicDisable') : t('settings.syncPublicEnable')}
-                                            </Button>
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    onClearDeletePublicDropError?.();
-                                                    setDeletePublicRemoteData(true);
-                                                    setPendingPublicDelete(drop);
-                                                }}
-                                                className="text-theme-placeholder hover:text-rose-600 p-1 rounded transition-colors"
-                                                title={t('common.delete')}
-                                                aria-label={t('common.delete')}
-                                            >
-                                                <Trash2 size={15} />
-                                            </button>
-                                        </div>
-                                    </div>
-
-                                    <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-theme-subtle/40">
-                                        {hasRegisterUrl && (
-                                            <Button
-                                                type="button"
-                                                variant="primary"
-                                                size="sm"
-                                                onClick={() => handleOpenRegister(drop)}
+                                                onClick={() => onCheckPublicDropAuth(matchingPublic)}
+                                                disabled={isChecking}
                                                 className="gap-1.5 text-[11px] h-7 px-2.5"
                                             >
-                                                <ExternalLink size={12} />
-                                                <span>{t('settings.syncPublicOpenRegister')}</span>
+                                                <RefreshCw size={12} className={isChecking ? 'animate-spin' : ''} />
+                                                <span>{t('settings.syncPublicCheckAuth')}</span>
                                             </Button>
-                                        )}
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            size="sm"
-                                            onClick={() => handleCopyKey(drop)}
-                                            className="gap-1.5 text-[11px] h-7 px-2.5"
-                                        >
-                                            {isCopied ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
-                                            <span>{t('settings.syncPublicCopyKey')}</span>
-                                        </Button>
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            size="sm"
-                                            onClick={() => onCheckPublicDropAuth(drop)}
-                                            disabled={isChecking}
-                                            className="gap-1.5 text-[11px] h-7 px-2.5"
-                                        >
-                                            <RefreshCw size={12} className={isChecking ? 'animate-spin' : ''} />
-                                            <span>{t('settings.syncPublicCheckAuth')}</span>
-                                        </Button>
-                                    </div>
+                                        </div>
+                                    )}
                                 </div>
                             );
                         })}

@@ -13,7 +13,7 @@ use crate::models::{
 };
 use crate::services::common::{canonical_drop_pub_hex, get_wallet_master_seed, normalize_sync_url};
 use crate::services::market_service::{
-    build_card_drops, load_own_market_profile_state, rebuild_and_sign_own_card_with_drops,
+    load_own_market_profile_state, rebuild_and_sign_own_card_with_drops,
 };
 use crate::session::{AuthorizedSession, SessionToken};
 use crate::settings::SecurityPolicy;
@@ -123,9 +123,20 @@ pub(crate) fn build_resigned_own_card_profile_for_policy(
         })
         .ok()
         .flatten();
-    let drops = build_card_drops(
-        &policy.market_selected_syncs,
-        &policy.public_syncs,
+    let own_sync_fe = state
+        .get_or_load_own_sync_descriptor(service, password)
+        .ok()
+        .flatten()
+        .map(|d| {
+            let mut fe: FrontendSyncDescriptor = d.into();
+            if fe.status.trim().is_empty() {
+                fe.status = "active".to_string();
+            }
+            fe
+        });
+    let drops = crate::services::market_service::build_card_drops_for_policy(
+        policy,
+        own_sync_fe.as_ref(),
         my_prefix.as_deref(),
     );
     let now_unix = sync_client::current_unix_timestamp();

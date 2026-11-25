@@ -124,16 +124,23 @@ pub async fn probe_contact_syncs(
 #[tauri::command]
 pub async fn set_selected_upload_syncs(
     syncs: Vec<FrontendSyncDescriptor>,
+    priority_urls: Option<Vec<String>>,
+    disabled_urls: Option<Vec<String>>,
     password: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<Vec<FrontendSyncDescriptor>, FrontendError> {
-    let saved = sync_engine::set_selected_upload_syncs_impl(syncs, password, &state).await?;
-    if !saved.is_empty() {
-        state.wake_sync_coordinator(crate::state::SyncWakeRequest {
-            sync_backup: true,
-            ..Default::default()
-        });
-    }
+    let saved = sync_engine::set_selected_upload_syncs_with_options_impl(
+        syncs,
+        priority_urls,
+        disabled_urls,
+        password,
+        &state,
+    )
+    .await?;
+    state.wake_sync_coordinator(crate::state::SyncWakeRequest {
+        sync_backup: true,
+        ..Default::default()
+    });
     Ok(saved)
 }
 

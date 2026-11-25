@@ -94,6 +94,8 @@ export function isSafeExternalSyncUrl(raw?: string | null): raw is string {
 
 const normalizeEndpointUrl = (u?: string) => (u || '').trim().replace(/\/+$/, '').toLowerCase();
 
+export { normalizeEndpointUrl };
+
 /**
  * Checks whether two sync descriptors share either their write or read endpoint URL.
  */
@@ -110,6 +112,81 @@ export const isSameSyncEndpoint = (
         (Boolean(aRead) && Boolean(bRead) && aRead === bRead)
     );
 };
+
+export function getSyncEndpointKey(desc: { writeUrl?: string; readUrl?: string }): string {
+    return normalizeEndpointUrl(desc.writeUrl) || normalizeEndpointUrl(desc.readUrl);
+}
+
+/**
+ * Builds the single unified sync list by enriching discovered backend items with public-sync
+ * metadata and appending any fallback configured public drops missing from a mocked response.
+ */
+export function mergeUnifiedSyncEntries(
+    discoveredDrops: FrontendDiscoveredSync[],
+    configuredPublicDrops: StoredPublicSync[]
+): FrontendDiscoveredSync[] {
+    const list: FrontendDiscoveredSync[] = (discoveredDrops || []).map((item) => {
+        const matchingPub = (configuredPublicDrops || []).find((pub) =>
+            isSameSyncEndpoint(item.descriptor, pub)
+        );
+        if (!matchingPub) {
+            return item;
+        }
+        return {
+            ...item,
+            kind: item.kind || 'public',
+            registerUrl: item.registerUrl ?? matchingPub.registerUrl ?? null,
+            accessPubkey: item.accessPubkey ?? matchingPub.accessPubkey,
+            authorizedChannels:
+                item.authorizedChannels ?? matchingPub.authorizedChannels ?? [],
+        };
+    });
+
+    for (const pub of configuredPublicDrops || []) {
+        if (list.some((item) => isSameSyncEndpoint(item.descriptor, pub))) {
+            continue;
+        }
+        const status =
+            pub.status ||
+            ((pub.authorizedChannels || []).length > 0 ? 'active' : 'pending_auth');
+        const isPending =
+            status === 'pending_auth' ||
+            (!pub.enabled && (pub.authorizedChannels || []).length === 0 && status !== 'revoked');
+        const isRevoked = status === 'revoked';
+        const isPaused = !isPending && !isRevoked && !pub.enabled;
+        const isAuthorized = !isPending && !isRevoked;
+        let host = pub.writeUrl;
+        try {
+            host = new URL(pub.writeUrl).hostname || pub.writeUrl;
+        } catch {
+            // keep writeUrl fallback
+        }
+        list.push({
+            descriptor: {
+                writeUrl: pub.writeUrl,
+                readUrl: pub.readUrl,
+                dropPub: pub.dropPub,
+                failCount: 0,
+                status,
+                sunsetAt: pub.sunsetAt,
+                revocationReason: pub.revocationReason,
+                replacement: pub.replacement,
+            },
+            isAuthorized,
+            isSelected: false,
+            sourceLabel: host,
+            status,
+            kind: 'public',
+            isPaused,
+            activeRank: null,
+            registerUrl: pub.registerUrl ?? null,
+            accessPubkey: pub.accessPubkey,
+            authorizedChannels: pub.authorizedChannels || [],
+        });
+    }
+
+    return list;
+}
 
 export function getSessionDraft(key: string): string {
     try {
@@ -194,7 +271,7 @@ export function collectRevokedNotices(
 }
 
 /**
- * Resolves badge classes, label, and tooltip for a discovered contact sync drop.
+ * Resolves badge classes, label, and tooltip for an entry in the unified sync priority list.
  */
 export function getDiscoveredDropBadge(drop: FrontendDiscoveredSync, t: TFunction) {
     const status = drop.status || drop.descriptor.status || 'unverified';
@@ -202,14 +279,13 @@ export function getDiscoveredDropBadge(drop: FrontendDiscoveredSync, t: TFunctio
     let statusText = t('settings.syncStatusUnverified', 'Noch nicht geprüft');
     let statusTooltip: string | undefined;
 
-    if (status === 'active') {
-        if (drop.isSelected) {
-            badgeColor = 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300';
-            statusText = t('settings.syncStatusConnected', 'Verbunden');
-        } else {
-            badgeColor = 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/20 dark:text-emerald-300 dark:border-emerald-800';
-            statusText = t('settings.syncStatusActiveInactive', 'Bereit (nicht aktiviert)');
-        }
+    if (status === 'revoked') {
+        badgeColor = 'bg-rose-100 text-rose-800 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800';
+        statusText = t('settings.syncStatusRevoked', 'Geschlossen');
+        statusTooltip = drop.descriptor.revocationReason || undefined;
+    } else if (drop.isPaused) {
+        badgeColor = 'bg-slate-100 text-slate-700 border border-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700';
+        statusText = t('settings.syncStatusPaused', 'Pausiert');
     } else if (status === 'pending_auth') {
         badgeColor = 'bg-amber-100 text-amber-800 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800';
         statusText = t('settings.syncStatusPendingAuthBadge', 'Erreichbar, nicht freigeschaltet');
@@ -226,10 +302,20 @@ export function getDiscoveredDropBadge(drop: FrontendDiscoveredSync, t: TFunctio
             ? t('settings.syncStatusDeprecatingDate', { date: dateStr, defaultValue: `Schließt am ${dateStr}` })
             : t('settings.syncStatusDeprecating', 'Wird bald geschlossen');
         statusTooltip = drop.descriptor.revocationReason || undefined;
-    } else if (status === 'revoked') {
-        badgeColor = 'bg-rose-100 text-rose-800 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800';
-        statusText = t('settings.syncStatusRevoked', 'Geschlossen');
-        statusTooltip = drop.descriptor.revocationReason || undefined;
+    } else if (status === 'active') {
+        if (drop.activeRank === 1 || drop.activeRank === 2) {
+            badgeColor = 'bg-emerald-100 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800';
+            statusText = t('settings.syncRankActiveBadge', { rank: drop.activeRank, defaultValue: `#${drop.activeRank} Aktiv` });
+        } else if (drop.activeRank === 3) {
+            badgeColor = 'bg-sky-100 text-sky-800 border border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800';
+            statusText = t('settings.syncRankReserveBadge', '#3 Aktiv (Reserve)');
+        } else if (drop.isSelected) {
+            badgeColor = 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300';
+            statusText = t('settings.syncStatusConnected', 'Verbunden');
+        } else {
+            badgeColor = 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/20 dark:text-emerald-300 dark:border-emerald-800';
+            statusText = t('settings.syncStatusStandby', 'Bereit (Nachrücker)');
+        }
     }
 
     return { status, badgeColor, statusText, statusTooltip };

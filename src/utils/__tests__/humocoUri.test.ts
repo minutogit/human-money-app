@@ -69,12 +69,28 @@ describe('humocoUri Utilities', () => {
       expect(result).toEqual({ did: sampleDid, name: undefined, syncUrls: undefined });
     });
 
-    it('limits parsed sync URLs to maximum 2 and filters non-http(s)', () => {
-      const raw = `humoco://contact?did=${encodeURIComponent(sampleDid)}&sync=ftp://bad.com&sync=sync1.org&sync=http://127.0.0.1:8080&sync=sync3.org`;
+    it('limits parsed sync URLs to maximum 3 and filters non-http(s)', () => {
+      const raw = `humoco://contact?did=${encodeURIComponent(sampleDid)}&sync=ftp://bad.com&sync=sync1.org&sync=http://127.0.0.1:8080&sync=sync3.org&sync=sync4.org`;
       const result = parseContactCard(raw);
       expect(result?.syncUrls).toEqual([
         'https://sync1.org/sync.php',
         'http://127.0.0.1:8080/sync.php',
+        'https://sync3.org/sync.php',
+      ]);
+
+      const uri = buildContactUri({
+        did: sampleDid,
+        syncUrls: [
+          'https://s1.example/sync.php',
+          'https://s2.example/sync.php',
+          'https://s3.example/sync.php',
+          'https://s4.example/sync.php',
+        ],
+      });
+      expect(parseContactCard(uri)?.syncUrls).toEqual([
+        'https://s1.example/sync.php',
+        'https://s2.example/sync.php',
+        'https://s3.example/sync.php',
       ]);
     });
 
@@ -509,7 +525,7 @@ describe('humocoUri Utilities', () => {
         syncUrls: ['ftp://bad.example', 'javascript:alert(1)', 'https://s1.example/sync.php', 'https://s2.example', 'https://s3.example'],
       });
       expect(contactUri).toBe(
-        `humoco://contact?did=${encodeURIComponent(sampleDid)}&sync=s1.example&sync=s2.example`
+        `humoco://contact?did=${encodeURIComponent(sampleDid)}&sync=s1.example&sync=s2.example&sync=s3.example`
       );
 
       expect(extractHumocoDeepLink('Hier:\u200B\u00A0humoco://kit?data=abc123!')).toBe('humoco://kit?data=abc123');

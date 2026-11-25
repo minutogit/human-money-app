@@ -35,7 +35,7 @@ impl AppState {
         let mut contacts: Vec<FrontendContact> = address_book.contacts.into_values().collect();
         for c in contacts.iter_mut() {
             enrich_contact_with_wot(c, wot_opt.as_ref());
-            c.syncs.truncate(2);
+            c.syncs.truncate(humoco_market::MAX_CARD_DROPS);
         }
         contacts.sort_by(|a, b| {
             let name_a = a.profile.first_name.as_deref().unwrap_or("");
@@ -219,7 +219,7 @@ impl AppState {
         // For new contacts, if contact.syncs is empty, populate from CardStore if a card exists.
         if is_existing {
             contact.syncs = merge_contact_syncs(&[], &contact.syncs);
-            contact.syncs.truncate(2);
+            contact.syncs.truncate(humoco_market::MAX_CARD_DROPS);
         } else {
             let card_syncs: Vec<crate::models::FrontendSyncDescriptor> =
                 match self.load_card_store_or_cached(service, password) {
@@ -243,7 +243,7 @@ impl AppState {
             all_syncs.extend(contact.syncs);
             all_syncs.extend(card_syncs);
             contact.syncs = merge_contact_syncs(&[], &all_syncs);
-            contact.syncs.truncate(2);
+            contact.syncs.truncate(humoco_market::MAX_CARD_DROPS);
         }
 
         // Synchronize TrustRegister if wallet is unlocked (skip for own subaccounts: self-trust is forbidden)
@@ -1055,7 +1055,7 @@ pub fn merge_contact_syncs(
                 target.last_error_at = d.last_error_at;
                 target.fail_count = d.fail_count;
             }
-        } else if res.len() < 2 {
+        } else if res.len() < humoco_market::MAX_CARD_DROPS {
             res.push(d.clone());
         }
     };

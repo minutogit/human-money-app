@@ -148,6 +148,7 @@ describe('ContactDialog Component', () => {
     const didInput = screen.getByPlaceholderText(/did:key:z\.\.\.|Enter User ID|Benutzer-ID/i);
     fireEvent.change(didInput, { target: { value: 'did:key:zNewContact' } });
 
+    fireEvent.click(screen.getByTestId('contact-syncs-edit-toggle'));
     const syncInput = screen.getByPlaceholderText(/https:\/\/sync-server\./i);
     fireEvent.change(syncInput, { target: { value: 'https://new-sync.example.com/sync.php' } });
 
@@ -209,6 +210,7 @@ describe('ContactDialog Component', () => {
 
     expect(screen.getByText('sync1.example.com')).toBeInTheDocument();
 
+    fireEvent.click(screen.getByTestId('contact-syncs-edit-toggle'));
     // Click trash button
     const deleteBtn = screen.getByTitle(/contacts\.syncDelete|Remove|Entfernen/i);
     fireEvent.click(deleteBtn);
@@ -263,6 +265,7 @@ describe('ContactDialog Component', () => {
       </UiModeProvider>
     );
 
+    fireEvent.click(screen.getByTestId('contact-syncs-edit-toggle'));
     const syncInput = screen.getByPlaceholderText(/https:\/\/sync-server\./i);
     fireEvent.change(syncInput, { target: { value: 'https://sync1.example.com/sync.php' } });
 
@@ -273,7 +276,7 @@ describe('ContactDialog Component', () => {
     expect(marketService.probePublicSync).not.toHaveBeenCalled();
   });
 
-  it('enforces limit of max 2 sync services', () => {
+  it('enforces limit of max 3 sync services', () => {
     const existing: Contact = {
       did: 'did:key:z12345',
       profile: { id: 'did:key:z12345' },
@@ -289,6 +292,11 @@ describe('ContactDialog Component', () => {
           readUrl: 'https://sync2.example.com/sync.php',
           writeUrl: 'https://sync2.example.com/sync.php',
           dropPub: 'Pub2',
+        },
+        {
+          readUrl: 'https://sync3.example.com/sync.php',
+          writeUrl: 'https://sync3.example.com/sync.php',
+          dropPub: 'Pub3',
         },
       ],
     };
@@ -306,9 +314,13 @@ describe('ContactDialog Component', () => {
 
     expect(screen.getByText('sync1.example.com')).toBeInTheDocument();
     expect(screen.getByText('sync2.example.com')).toBeInTheDocument();
+    expect(screen.getByText('sync3.example.com')).toBeInTheDocument();
+    expect(screen.getByText(/#3 Reserve|#3 Reserva|#3 Réserve|#3 Riserva/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('contact-syncs-edit-toggle'));
 
     // Input field should not be present; limit message shown
-    expect(screen.getByText(/contacts\.syncMaxReached|Maximal 2 Sync-Ablagen erlaubt|Maximum 2 sync services allowed/i)).toBeInTheDocument();
+    expect(screen.getByText(/contacts\.syncMaxReached|Maximal 3 Sync-Dienste erlaubt|Maximum 3 sync services allowed/i)).toBeInTheDocument();
     expect(screen.queryByPlaceholderText(/https:\/\/sync-server\./i)).not.toBeInTheDocument();
   });
 
@@ -499,6 +511,7 @@ describe('ContactDialog Component', () => {
       </UiModeProvider>
     );
 
+    fireEvent.click(screen.getByTestId('contact-syncs-edit-toggle'));
     const syncInput = screen.getByPlaceholderText(/https:\/\/sync-server\./i);
     fireEvent.change(syncInput, { target: { value: 'https://broken.example.com/sync.php' } });
     const probeBtn = screen.getByRole('button', { name: /contacts\.syncProbeAndAdd|Prüfen & Hinzufügen|Probe & Add/i });

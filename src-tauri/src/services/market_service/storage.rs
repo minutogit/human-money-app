@@ -9,19 +9,30 @@ pub(crate) fn load_drops_from_settings(
     selected_override: Option<&[FrontendSyncDescriptor]>,
     password: Option<&str>,
 ) -> Result<Vec<humoco_market::DropDescriptor>, FrontendError> {
-    let security_policy = state
+    let mut security_policy = state
         .get_or_load_security_policy(service, password)
         .map_err(FrontendError::from)?;
+    let own_sync_fe = state
+        .get_or_load_own_sync_descriptor(service, password)?
+        .map(|d| {
+            let mut fe: FrontendSyncDescriptor = d.into();
+            if fe.status.trim().is_empty() {
+                fe.status = "active".to_string();
+            }
+            fe
+        });
     let my_prefix = service
         .with_wallet_and_identity(|_w, id| {
             human_money_core::crypto::get_prefix_from_user_id(&id.user_id).map(|s| s.to_string())
         })
         .ok()
         .flatten();
-    let selected = selected_override.unwrap_or(&security_policy.market_selected_syncs);
-    Ok(build_card_drops(
-        selected,
-        &security_policy.public_syncs,
+    if let Some(sel) = selected_override {
+        security_policy.market_selected_syncs = sel.to_vec();
+    }
+    Ok(build_card_drops_for_policy(
+        &security_policy,
+        own_sync_fe.as_ref(),
         my_prefix.as_deref(),
     ))
 }

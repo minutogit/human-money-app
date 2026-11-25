@@ -15,6 +15,7 @@ pub use admin::{
 pub(crate) use card_sync::probe_contact_syncs_with_session;
 pub use card_sync::{
     discover_available_syncs_impl, probe_contact_syncs_impl, set_selected_upload_syncs_impl,
+    set_selected_upload_syncs_with_options_impl,
 };
 pub use channel_reader::{probe_public_sync_impl, remove_public_sync_impl, save_public_sync_impl};
 pub use wot_sync::preview_contact_trust_change_impl;

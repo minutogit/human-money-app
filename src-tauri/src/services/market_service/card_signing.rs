@@ -1,8 +1,8 @@
 use super::storage::*;
 use crate::models::{FieldAudience, FrontendError, FrontendSyncDescriptor, StoredOwnMarketProfile};
+#[cfg(test)]
 use crate::settings::StoredPublicSync;
 use crate::state::AppState;
-use crate::sync_client;
 use human_money_core::app_service::AppService;
 
 pub struct ShareArtifacts {
@@ -51,92 +51,36 @@ pub fn build_share_artifacts(
     })
 }
 
+pub(crate) fn build_card_drops_for_policy(
+    security_policy: &crate::settings::SecurityPolicy,
+    own_sync: Option<&FrontendSyncDescriptor>,
+    my_prefix: Option<&str>,
+) -> Vec<humoco_market::DropDescriptor> {
+    crate::services::sync_endpoints::resolve_active_prioritized_sync_descriptors(
+        security_policy,
+        own_sync,
+        &[],
+        my_prefix,
+        Some("card"),
+        Some(humoco_market::MAX_CARD_DROPS),
+    )
+    .into_iter()
+    .map(Into::into)
+    .collect()
+}
+
+#[cfg(test)]
 pub(crate) fn build_card_drops(
     selected_syncs: &[FrontendSyncDescriptor],
     public_syncs: &[StoredPublicSync],
     my_prefix: Option<&str>,
 ) -> Vec<humoco_market::DropDescriptor> {
-    use crate::services::sync_endpoints::{
-        canonical_drop_pub_hex, is_endpoint_revoked, normalize_sync_url,
+    let policy = crate::settings::SecurityPolicy {
+        market_selected_syncs: selected_syncs.to_vec(),
+        public_syncs: public_syncs.to_vec(),
+        ..Default::default()
     };
-
-    let mut seen_urls = std::collections::HashSet::new();
-    let mut drops: Vec<humoco_market::DropDescriptor> = Vec::new();
-
-    for d in selected_syncs {
-        if is_endpoint_revoked(&d.status) {
-            continue;
-        }
-        let write_trimmed = d.write_url.trim();
-        let read_trimmed = d.read_url.trim();
-        if sync_client::validate_sync_url(write_trimmed).is_err()
-            || sync_client::validate_sync_read_url(read_trimmed).is_err()
-        {
-            continue;
-        }
-        let Ok(clean_drop_pub) = canonical_drop_pub_hex(&d.drop_pub) else {
-            continue;
-        };
-        let slot_id = match d
-            .slot_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            Some(sid) => {
-                if humoco_market::parse_slot_id(sid).is_err() {
-                    continue;
-                }
-                Some(sid.to_string())
-            }
-            None => None,
-        };
-        let norm = normalize_sync_url(write_trimmed);
-        if norm.is_empty() || !seen_urls.insert(norm) {
-            continue;
-        }
-        drops.push(humoco_market::DropDescriptor {
-            write_url: write_trimmed.to_string(),
-            read_url: read_trimmed.to_string(),
-            slot_id,
-            drop_pub: clean_drop_pub,
-        });
-    }
-
-    for pd in public_syncs {
-        if !pd.enabled || is_endpoint_revoked(&pd.status) {
-            continue;
-        }
-        let write_trimmed = pd.write_url.trim();
-        let read_trimmed = pd.read_url.trim();
-        if sync_client::validate_sync_url(write_trimmed).is_err()
-            || sync_client::validate_sync_read_url(read_trimmed).is_err()
-        {
-            continue;
-        }
-        let Ok(clean_drop_pub) = canonical_drop_pub_hex(&pd.drop_pub) else {
-            continue;
-        };
-        let Ok(clean_access_pk) = canonical_drop_pub_hex(&pd.access_pubkey) else {
-            continue;
-        };
-        let Ok(slot_id) = humoco_market::format_slot_id(&clean_access_pk, my_prefix) else {
-            continue;
-        };
-        let norm = normalize_sync_url(write_trimmed);
-        if norm.is_empty() || !seen_urls.insert(norm) {
-            continue;
-        }
-        drops.push(humoco_market::DropDescriptor {
-            write_url: write_trimmed.to_string(),
-            read_url: read_trimmed.to_string(),
-            slot_id: Some(slot_id),
-            drop_pub: clean_drop_pub,
-        });
-    }
-
-    drops.truncate(humoco_market::MAX_CARD_DROPS);
-    drops
+    build_card_drops_for_policy(&policy, None, my_prefix)
 }
 
 pub(crate) fn sign_unpublish_tombstone_card(

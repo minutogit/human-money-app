@@ -257,10 +257,13 @@ export const marketService = {
 
     setSelectedUploadSyncs: async (
         syncs: FrontendSyncDescriptor[],
-        password?: string
+        password?: string,
+        options?: { priorityUrls?: string[]; disabledUrls?: string[] }
     ): Promise<FrontendSyncDescriptor[]> => {
         return await invoke<FrontendSyncDescriptor[]>("set_selected_upload_syncs", {
             syncs,
+            priorityUrls: options?.priorityUrls,
+            disabledUrls: options?.disabledUrls,
             password: password || undefined,
         });
     },

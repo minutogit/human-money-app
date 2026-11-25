@@ -3345,3 +3345,448 @@ fn test_post_time_window_clamp_and_tombstone_cap_invariants() {
     assert!(tombstones.contains("tag-0005"));
     assert!(tombstones.contains(&format!("tag-{:04}", MAX_PRUNED_OUTBOX_TAG16S + 4)));
 }
+
+#[tokio::test]
+async fn wave2_post_outbox_2_active_plus_reserve_and_failover() {
+    let dir_guard = TempDirGuard(temp_test_dir("wave2_post_2plus1_reserve"));
+    let password = "TestPassword123!";
+
+    let alice_state = create_test_state(setup_test_app(
+        &dir_guard.0.join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    ));
+    let bob_state = create_test_state(setup_test_app(
+        &dir_guard.0.join("bob"),
+        "Bob",
+        BOB_PHRASE,
+        password,
+    ));
+    let bob_did = wallet_user_id(&bob_state);
+
+    let pk1 = crate::test_support::test_ed25519_pub_hex(0x31);
+    let pk2 = crate::test_support::test_ed25519_pub_hex(0x32);
+    let pk3 = crate::test_support::test_ed25519_pub_hex(0x33);
+
+    let mut s1 = MockSyncServer::start("b1".to_string(), pk1.clone()).await;
+    let s2 = MockSyncServer::start("b2".to_string(), pk2.clone()).await;
+    let s3 = MockSyncServer::start("b3".to_string(), pk3.clone()).await;
+
+    let alice_sk = {
+        let s = alice_state.service.lock().unwrap();
+        s.with_wallet_and_identity(|_, id| id.signing_key.clone())
+            .unwrap()
+    };
+    for (srv, pk) in [(&s1, &pk1), (&s2, &pk2), (&s3, &pk3)] {
+        let stealth = humoco_market::derive_member_stealth_pubkey(&alice_sk, pk).unwrap();
+        srv.members.lock().unwrap().push(stealth);
+    }
+
+    let bob_syncs = vec![
+        make_sync_desc(&format!("{}/sync.php", s1.base_url), &s1, &pk1, &pk1, None),
+        make_sync_desc(&format!("{}/sync.php", s2.base_url), &s2, &pk2, &pk2, None),
+        make_sync_desc(&format!("{}/sync.php", s3.base_url), &s3, &pk3, &pk3, None),
+    ];
+    save_test_contact(&alice_state, &bob_did, "Bob", Some(3), bob_syncs, password);
+
+    let (_std_toml, std_map) = load_freetaler_std_map();
+    let alice_did = wallet_user_id(&alice_state);
+    let local_id_1 = create_freetaler_voucher(&alice_state, &alice_did, "100.00", None, password);
+    let local_id_2 = create_freetaler_voucher(&alice_state, &alice_did, "100.00", None, password);
+    let (bundle_id_1, _) =
+        create_and_record_transfer_bundle(&alice_state, &bob_did, &local_id_1, "10.00", &std_map, password);
+
+    // Enqueue first message -> only #1 and #2 should receive PUT requests; #3 Reserve is skipped cleanly.
+    deposit_transfer_to_post_impl(
+        bundle_id_1,
+        Some(password.to_string()),
+        &alice_state,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(s1.slots.lock().unwrap().len(), 1, "#1 active must receive slot");
+    assert_eq!(s2.slots.lock().unwrap().len(), 1, "#2 active must receive slot");
+    assert_eq!(
+        s3.slots.lock().unwrap().len(),
+        0,
+        "#3 reserve must NOT receive upload when #1 and #2 already succeeded"
+    );
+
+    // Simulate #1 going down and queue second transfer -> #2 and #3 Reserve must both succeed!
+    s1._shutdown_tx
+        .take()
+        .expect("s1 shutdown channel must exist")
+        .send(())
+        .expect("s1 shutdown send must succeed");
+    let (bundle_id_2, _) =
+        create_and_record_transfer_bundle(&alice_state, &bob_did, &local_id_2, "10.00", &std_map, password);
+    let res2 = deposit_transfer_to_post_impl(
+        bundle_id_2,
+        Some(password.to_string()),
+        &alice_state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(res2.deposited_to, 2, "failover to #2 + #3 reserve must still yield 2 deliveries");
+    assert_eq!(s2.slots.lock().unwrap().len(), 1);
+    assert_eq!(
+        s3.slots.lock().unwrap().len(),
+        1,
+        "#3 reserve must take over seamlessly when #1 fails"
+    );
+}
+
+struct CountingPostTestServer {
+    base_url: String,
+    index_req_count: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    index_304_count: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    slot_get_count: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    fail_slot_get: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    handle: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for CountingPostTestServer {
+    fn drop(&mut self) {
+        self.handle.abort();
+    }
+}
+
+async fn spawn_counting_post_server(slot_id: String, slot_bytes: Vec<u8>) -> CountingPostTestServer {
+    use std::sync::{
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        Arc, Mutex,
+    };
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let base_url = format!("http://127.0.0.1:{}", port);
+
+    let index_req_count = Arc::new(AtomicUsize::new(0));
+    let index_304_count = Arc::new(AtomicUsize::new(0));
+    let slot_get_count = Arc::new(AtomicUsize::new(0));
+    let fail_slot_get = Arc::new(AtomicBool::new(false));
+    let current_etag = Arc::new(Mutex::new("idx-v1".to_string()));
+    let slot_bytes_arc = Arc::new(slot_bytes);
+    let slot_path = format!("/d/{}.post.bin", slot_id);
+
+    let (irc, i3c, sgc, fsg) = (
+        index_req_count.clone(),
+        index_304_count.clone(),
+        slot_get_count.clone(),
+        fail_slot_get.clone(),
+    );
+    let handle = tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            let (irc, i3c, sgc, fsg, ce, sb, sp, sid) = (
+                irc.clone(),
+                i3c.clone(),
+                sgc.clone(),
+                fsg.clone(),
+                current_etag.clone(),
+                slot_bytes_arc.clone(),
+                slot_path.clone(),
+                slot_id.clone(),
+            );
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 8192];
+                let Ok(n) = stream.read(&mut buf).await else {
+                    return;
+                };
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or("");
+                let if_none_match = req.lines().find_map(|l| {
+                    let (k, v) = l.split_once(':')?;
+                    k.eq_ignore_ascii_case("if-none-match")
+                        .then(|| v.trim().to_string())
+                });
+                let resp: Vec<u8> = if path == "/d/index.json" {
+                    irc.fetch_add(1, Ordering::SeqCst);
+                    let et = ce.lock().unwrap().clone();
+                    let quoted = format!("\"{}\"", et);
+                    if if_none_match.as_deref() == Some(quoted.as_str()) {
+                        i3c.fetch_add(1, Ordering::SeqCst);
+                        format!(
+                            "HTTP/1.1 304 Not Modified\r\nETag: {}\r\nContent-Length: 0\r\n\r\n",
+                            quoted
+                        )
+                        .into_bytes()
+                    } else {
+                        let body = format!(
+                            "[{{\"id\":\"{}\",\"prefix\":null,\"channel\":\"post\",\"mtime\":1700000000,\"size\":{}}}]",
+                            sid,
+                            sb.len()
+                        );
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nETag: {}\r\nLast-Modified: Wed, 01 Jan 2025 00:00:00 GMT\r\nContent-Length: {}\r\n\r\n{}",
+                            quoted,
+                            body.len(),
+                            body
+                        )
+                        .into_bytes()
+                    }
+                } else if path == sp {
+                    sgc.fetch_add(1, Ordering::SeqCst);
+                    if fsg.load(Ordering::SeqCst) {
+                        b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n".to_vec()
+                    } else {
+                        let mut hdr = format!(
+                            "HTTP/1.1 200 OK\r\nETag: \"slot-v1\"\r\nContent-Length: {}\r\n\r\n",
+                            sb.len()
+                        )
+                        .into_bytes();
+                        hdr.extend_from_slice(&sb);
+                        hdr
+                    }
+                } else {
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_vec()
+                };
+                stream.write_all(&resp).await.expect("test mock HTTP write must succeed");
+            });
+        }
+    });
+
+    CountingPostTestServer {
+        base_url,
+        index_req_count,
+        index_304_count,
+        slot_get_count,
+        fail_slot_get,
+        handle,
+    }
+}
+
+fn build_charlie_handshake_slot(
+    charlie_state: &AppState,
+    charlie_did: &str,
+    bob_state: &AppState,
+    bob_did: &str,
+    password: &str,
+    drop_pk: &str,
+) -> (String, Vec<u8>) {
+    let (charlie_id, charlie_seed) = {
+        let s = charlie_state.service.lock().unwrap();
+        let id = s.with_wallet_and_identity(|_, id| id.clone()).unwrap();
+        let ctx = crate::services::common::SyncIdentityContext::from_service(&s, Some(password))
+            .unwrap();
+        (id, ctx.master_seed)
+    };
+    let slot_id =
+        humoco_market::derive_member_stealth_pubkey(&charlie_id.signing_key, drop_pk).unwrap();
+    let bob_vk = {
+        let s = bob_state.service.lock().unwrap();
+        s.with_wallet_and_identity(|_, id| id.signing_key.verifying_key())
+            .unwrap()
+    };
+    let payload = humoco_market::WotHandshakeAssertion {
+        sender_did: charlie_did.to_string(),
+        sender_name: Some("Charlie".to_string()),
+        proposed_level: 1,
+        wot_sync_json: "{}".to_string(),
+        reply_requested: false,
+        created_at: crate::sync_client::current_unix_timestamp(),
+    };
+    let container_bytes = super::seal_post_container_bytes(
+        &charlie_id,
+        bob_did,
+        human_money_core::models::secure_container::PayloadType::TrustAssertion,
+        &payload,
+        "wot_handshake",
+    )
+    .unwrap();
+    let env = humoco_market::PostEnvelope {
+        msg_id: "hs-charlie-1".to_string(),
+        sender_did: charlie_did.to_string(),
+        created_at: crate::sync_client::current_unix_timestamp(),
+        container_bytes,
+        reply_drops: Vec::new(),
+    };
+    let box_entry = humoco_market::seal_post_box(&charlie_id.signing_key, &bob_vk, &env).unwrap();
+    (
+        slot_id,
+        humoco_market::encode_post_slot(&charlie_seed, &[box_entry], DROP_POST_MAX_BYTES).unwrap(),
+    )
+}
+
+#[tokio::test]
+async fn wave2_post_inbox_etag_non_commit_on_slot_error_and_304_invalidation_on_new_sender() {
+    use std::sync::atomic::Ordering;
+
+    let dir_guard = TempDirGuard(temp_test_dir("wave2_post_inbox_etag_inval"));
+    let password = "TestPassword123!";
+    let bob_state = create_test_state(setup_test_app(&dir_guard.0.join("bob"), "Bob", BOB_PHRASE, password));
+    let alice_state = create_test_state(setup_test_app(&dir_guard.0.join("alice"), "Alice", ALICE_PHRASE, password));
+    let charlie_state = create_test_state(setup_test_app(
+        &dir_guard.0.join("charlie"),
+        "Charlie",
+        crate::test_support::CHARLIE_PHRASE,
+        password,
+    ));
+    let alice_did = wallet_user_id(&alice_state);
+    let bob_did = wallet_user_id(&bob_state);
+    let charlie_did = wallet_user_id(&charlie_state);
+    let drop_pk = crate::test_support::test_ed25519_pub_hex(0x41);
+
+    let (charlie_slot_id, handshake_bytes) = build_charlie_handshake_slot(
+        &charlie_state,
+        &charlie_did,
+        &bob_state,
+        &bob_did,
+        password,
+        &drop_pk,
+    );
+    let srv = spawn_counting_post_server(charlie_slot_id, handshake_bytes).await;
+    srv.fail_slot_get.store(true, Ordering::SeqCst);
+
+    let alice_desc = FrontendSyncDescriptor {
+        write_url: format!("{}/sync.php", srv.base_url),
+        read_url: format!("{}/d", srv.base_url),
+        drop_pub: drop_pk,
+        status: "active".to_string(),
+        ..Default::default()
+    };
+    save_test_contact(&bob_state, &alice_did, "Alice", Some(2), vec![alice_desc], password);
+
+    let norm_read = format!("{}/d", srv.base_url);
+    let res1 = sync_post_channels_impl(None, None, None, Some(password.to_string()), &bob_state)
+        .await
+        .unwrap();
+    assert!(!res1.errors.is_empty());
+    let ps1 = super::load_post_state(&bob_state, Some(password)).unwrap();
+    assert!(!ps1.read_index_etags.contains_key(&norm_read));
+    assert_eq!(ps1.last_senders_fingerprint, None);
+
+    srv.fail_slot_get.store(false, Ordering::SeqCst);
+    let res2 = sync_post_channels_impl(None, None, None, Some(password.to_string()), &bob_state)
+        .await
+        .unwrap();
+    assert!(res2.errors.is_empty(), "errors: {:?}", res2.errors);
+    assert_eq!(res2.new_wot_handshakes, 0);
+    let ps2 = super::load_post_state(&bob_state, Some(password)).unwrap();
+    assert_eq!(ps2.read_index_etags.get(&norm_read).map(String::as_str), Some("idx-v1"));
+    assert_eq!(ps2.last_senders_fingerprint.as_ref().map(String::len), Some(64));
+
+    let slots_before = srv.slot_get_count.load(Ordering::SeqCst);
+    let res304 = sync_post_channels_impl(None, None, None, Some(password.to_string()), &bob_state)
+        .await
+        .unwrap();
+    assert!(res304.errors.is_empty());
+    assert_eq!(srv.index_304_count.load(Ordering::SeqCst), 1);
+    assert_eq!(srv.slot_get_count.load(Ordering::SeqCst), slots_before);
+
+    save_test_contact(&bob_state, &charlie_did, "Charlie", None, vec![], password);
+    let res4 = sync_post_channels_impl(None, None, None, Some(password.to_string()), &bob_state)
+        .await
+        .unwrap();
+    assert_eq!(srv.index_304_count.load(Ordering::SeqCst), 1);
+    assert!(res4.errors.is_empty(), "errors: {:?}", res4.errors);
+    assert_eq!(res4.new_wot_handshakes, 1);
+}
+
+#[tokio::test]
+async fn wave2_post_cooldown_skips_inbox_poll_without_blocking_outbox() {
+    use std::sync::atomic::Ordering;
+
+    let dir_guard = TempDirGuard(temp_test_dir("wave2_post_cooldown_outbox"));
+    let password = "TestPassword123!";
+    let bob_state = create_test_state(setup_test_app(&dir_guard.0.join("bob"), "Bob", BOB_PHRASE, password));
+    let alice_state = create_test_state(setup_test_app(&dir_guard.0.join("alice"), "Alice", ALICE_PHRASE, password));
+    let alice_did = wallet_user_id(&alice_state);
+    let bob_did = wallet_user_id(&bob_state);
+    let drop_pk = crate::test_support::test_ed25519_pub_hex(0x43);
+
+    let srv = spawn_counting_post_server("00".repeat(32), Vec::new()).await;
+    let own_server = MockSyncServer::start("own".to_string(), drop_pk.clone()).await;
+    let (bob_sk, alice_vk) = {
+        let sb = bob_state.service.lock().unwrap();
+        let sa = alice_state.service.lock().unwrap();
+        (
+            sb.with_wallet_and_identity(|_, id| id.signing_key.clone()).unwrap(),
+            sa.with_wallet_and_identity(|_, id| id.signing_key.verifying_key()).unwrap(),
+        )
+    };
+    let bob_stealth = humoco_market::derive_member_stealth_pubkey(&bob_sk, &drop_pk).unwrap();
+    own_server.members.lock().unwrap().push(bob_stealth);
+
+    let alice_desc = FrontendSyncDescriptor {
+        write_url: format!("{}/sync.php", srv.base_url),
+        read_url: format!("{}/d", srv.base_url),
+        drop_pub: drop_pk.clone(),
+        status: "active".to_string(),
+        ..Default::default()
+    };
+    let bob_own_desc = FrontendSyncDescriptor {
+        write_url: format!("{}/sync.php", own_server.base_url),
+        read_url: format!("{}/{}", own_server.base_url, own_server.data_dir),
+        drop_pub: drop_pk,
+        status: "active".to_string(),
+        ..Default::default()
+    };
+    {
+        let mut s = bob_state.service.lock().unwrap();
+        bob_state
+            .mutate_security_policy(&mut s, Some(password), |p| {
+                p.market_selected_syncs = vec![bob_own_desc];
+            })
+            .unwrap();
+    }
+    save_test_contact(&bob_state, &alice_did, "Alice", Some(2), vec![alice_desc], password);
+
+    let init = sync_post_channels_impl(None, None, None, Some(password.to_string()), &bob_state)
+        .await
+        .unwrap();
+    assert!(init.errors.is_empty());
+
+    {
+        let mut ps = super::load_post_state(&bob_state, Some(password)).unwrap();
+        let out_box = humoco_market::seal_post_box(
+            &bob_sk,
+            &alice_vk,
+            &humoco_market::PostEnvelope {
+                msg_id: "outbox-during-cooldown".to_string(),
+                sender_did: bob_did,
+                created_at: crate::sync_client::current_unix_timestamp(),
+                container_bytes: vec![1, 2, 3],
+                reply_drops: Vec::new(),
+            },
+        )
+        .unwrap();
+        ps.outbox_entries.push(crate::state::PostOutboxEntry {
+            recipient_did: alice_did,
+            msg_id: "outbox-during-cooldown".to_string(),
+            tag16_hex: hex::encode(out_box.tag16),
+            bundle_id: None,
+            created_at: crate::sync_client::current_unix_timestamp(),
+            message_class: crate::state::OutboxMessageClass::ValueTransfer,
+            entry: out_box,
+        });
+        super::save_post_state(&bob_state, &ps, Some(password)).unwrap();
+    }
+
+    let idx_before = srv.index_req_count.load(Ordering::SeqCst);
+    let res = sync_post_channels_with_options_impl(
+        None,
+        None,
+        None,
+        true,
+        Some(password.to_string()),
+        &bob_state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(res.polled_syncs, 0);
+    assert_eq!(srv.index_req_count.load(Ordering::SeqCst), idx_before);
+    assert_eq!(res.uploaded_to, 1);
+    assert_eq!(own_server.slots.lock().unwrap().len(), 1);
+}

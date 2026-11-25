@@ -2501,3 +2501,206 @@ async fn s07_f1_reconcile_restored_wallet_blocks_clear_when_fork_alert_with_offl
         "S07-F1: ForkDetected seal lock must NOT be cleared while offline voucher is exposed"
     );
 }
+
+async fn setup_3way_backup_harness(
+    dir_tag: &str,
+    password: &str,
+) -> (
+    TempDirGuard,
+    crate::AppState,
+    crate::test_support::MockSyncServer,
+    crate::test_support::MockSyncServer,
+    crate::test_support::MockSyncServer,
+    String,
+) {
+    use crate::test_support::{
+        create_test_state, setup_test_app as setup_sync_test_app, MockSyncServer, ALICE_PHRASE,
+    };
+    use rand::{rngs::OsRng, RngCore};
+
+    let base_dir = temp_test_dir(dir_tag);
+    let service = setup_sync_test_app(&base_dir.join("wallet"), "Alice", ALICE_PHRASE, password);
+    let state = create_test_state(service);
+
+    let pk1 = crate::test_support::test_ed25519_pub_hex(0x61);
+    let pk2 = crate::test_support::test_ed25519_pub_hex(0x62);
+    let pk3 = crate::test_support::test_ed25519_pub_hex(0x63);
+
+    let m1 = MockSyncServer::start("bkp1".to_string(), pk1.clone()).await;
+    let m2 = MockSyncServer::start("bkp2".to_string(), pk2.clone()).await;
+    let m3 = MockSyncServer::start("bkp3".to_string(), pk3.clone()).await;
+
+    let my_ed_sk = {
+        let s = state.service.lock().unwrap();
+        s.with_wallet_and_identity(|_, id| id.signing_key.clone())
+            .unwrap()
+    };
+    for (srv, pk) in [(&m1, &pk1), (&m2, &pk2), (&m3, &pk3)] {
+        let stealth = humoco_market::derive_member_stealth_pubkey(&my_ed_sk, pk).unwrap();
+        srv.members.lock().unwrap().push(stealth);
+    }
+
+    {
+        let mut s = state.service.lock().unwrap();
+        state
+            .mutate_security_policy(&mut s, Some(password), |policy| {
+                policy.sync_backup_enabled = true;
+                policy.market_selected_syncs = vec![
+                    crate::models::FrontendSyncDescriptor {
+                        write_url: format!("{}/sync.php", m1.base_url),
+                        read_url: format!("{}/bkp1", m1.base_url),
+                        drop_pub: pk1,
+                        status: "active".to_string(),
+                        ..Default::default()
+                    },
+                    crate::models::FrontendSyncDescriptor {
+                        write_url: format!("{}/sync.php", m2.base_url),
+                        read_url: format!("{}/bkp2", m2.base_url),
+                        drop_pub: pk2,
+                        status: "active".to_string(),
+                        ..Default::default()
+                    },
+                    crate::models::FrontendSyncDescriptor {
+                        write_url: format!("{}/sync.php", m3.base_url),
+                        read_url: format!("{}/bkp3", m3.base_url),
+                        drop_pub: pk3,
+                        status: "active".to_string(),
+                        ..Default::default()
+                    },
+                ];
+            })
+            .unwrap();
+
+        let mut big_random = vec![0u8; 150 * 1024];
+        OsRng.fill_bytes(&mut big_random);
+        s.save_encrypted_data("large_wallet_data", &big_random, Some(password))
+            .unwrap();
+    }
+
+    let seal_hash = {
+        let s = state.service.lock().unwrap();
+        s.get_current_seal()
+            .ok()
+            .flatten()
+            .and_then(|seal| seal.compute_hash().ok())
+            .unwrap_or_default()
+    };
+    (base_dir, state, m1, m2, m3, seal_hash)
+}
+
+#[tokio::test]
+async fn wave2_backup_3way_base_convergence_prevents_delta_ping_pong() {
+    let password = "TestPassword123!";
+    let (_base_dir, state, m1, m2, m3, _seal) =
+        setup_3way_backup_harness("wave2_backup_3way_converge", password).await;
+
+    let r1 = super::sync_backup_with_standards_impl(
+        Some(password.to_string()),
+        None,
+        HashMap::new(),
+        &state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(r1.uploaded_to, 3, "errors: {:?}", r1.errors);
+
+    // Wipe m3's remote Base + mutate local state -> m3 forces Base; ALL 3 converge onto new base_sha256
+    m3.slots.lock().unwrap().clear();
+    m3.etags.lock().unwrap().clear();
+    {
+        let mut s = state.service.lock().unwrap();
+        s.save_encrypted_data("after_wipe_delta", b"step-2", Some(password))
+            .unwrap();
+    }
+    let r2 = super::sync_backup_with_standards_impl(
+        Some(password.to_string()),
+        None,
+        HashMap::new(),
+        &state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(r2.uploaded_to, 3, "errors: {:?}", r2.errors);
+
+    {
+        let mut s = state.service.lock().unwrap();
+        let st = crate::state::load_local_sidecar_json_or_default::<crate::state::StoredBackupSyncState>(
+            &mut s,
+            crate::state::BACKUP_SYNC_STATE_KEY,
+            Some(password),
+        )
+        .unwrap();
+        let k1 = crate::services::common::normalize_sync_url(&format!("{}/sync.php", m1.base_url));
+        let k2 = crate::services::common::normalize_sync_url(&format!("{}/sync.php", m2.base_url));
+        let k3 = crate::services::common::normalize_sync_url(&format!("{}/sync.php", m3.base_url));
+        let sha1 = st.mirrors_by_write_url[&k1].base_manifest_sha256.clone();
+        let sha2 = st.mirrors_by_write_url[&k2].base_manifest_sha256.clone();
+        let sha3 = st.mirrors_by_write_url[&k3].base_manifest_sha256.clone();
+        assert_eq!(sha1, sha2, "m1 & m2 must converge onto identical base_sha256");
+        assert_eq!(sha2, sha3, "m2 & m3 must converge onto identical base_sha256");
+    }
+
+    // Round 3 uses compact Delta cleanly without Base ping-pong
+    {
+        let mut s = state.service.lock().unwrap();
+        s.save_encrypted_data("delta_after_converge", b"step-3", Some(password))
+            .unwrap();
+    }
+    let r3 = super::sync_backup_with_standards_impl(
+        Some(password.to_string()),
+        None,
+        HashMap::new(),
+        &state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(r3.uploaded_to, 3, "errors: {:?}", r3.errors);
+    assert!(r3.padded_bytes < 131_072);
+}
+
+#[tokio::test]
+async fn wave2_backup_mirror3_head_error_keeps_backup_dirty() {
+    let password = "TestPassword123!";
+    let (_base_dir, state, _m1, _m2, mut m3, _seal) =
+        setup_3way_backup_harness("wave2_backup_m3_head_err", password).await;
+
+    let r1 = super::sync_backup_with_standards_impl(
+        Some(password.to_string()),
+        None,
+        HashMap::new(),
+        &state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(r1.uploaded_to, 3);
+
+    m3._shutdown_tx
+        .take()
+        .expect("m3 shutdown channel must exist")
+        .send(())
+        .expect("m3 shutdown send must succeed");
+    {
+        let mut s = state.service.lock().unwrap();
+        s.save_encrypted_data("mirror3_down_mut", b"step-4", Some(password))
+            .unwrap();
+        let mut lc = state.get_or_load_internal_lifecycle(&mut s, Some(password)).unwrap();
+        lc.backup_dirty = true;
+        state.save_internal_lifecycle(&mut s, lc, Some(password)).unwrap();
+    }
+    let r2 = super::sync_backup_with_standards_impl(
+        Some(password.to_string()),
+        None,
+        HashMap::new(),
+        &state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(r2.uploaded_to, 2);
+    assert!(!r2.errors.is_empty());
+    let mut s = state.service.lock().unwrap();
+    let lc = state.get_or_load_internal_lifecycle(&mut s, Some(password)).unwrap();
+    assert!(
+        lc.backup_dirty,
+        "backup_dirty must remain true when Mirror #3 fails HEAD capability probe"
+    );
+}

@@ -214,7 +214,7 @@ export function useDashboardData() {
         };
 
         loadPostInbox();
-        postService.syncPostChannels().catch(() => {});
+        postService.syncPostChannels(undefined, undefined, { respectCooldown: true }).catch(() => {});
         window.addEventListener(APP_EVENTS.POST_INBOX_UPDATED, handlePostInboxUpdated);
         return () => {
             mountedRef.current = false;

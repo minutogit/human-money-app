@@ -12,7 +12,8 @@ mod tests;
 pub use ads::*;
 pub use card_signing::*;
 pub(crate) use card_signing::{
-    build_card_drops, bump_own_card_version_for_eviction, prepare_own_card_max_hops_for_write,
+    build_card_drops_for_policy, bump_own_card_version_for_eviction,
+    prepare_own_card_max_hops_for_write,
 };
 pub use media::*;
 pub use notices::*;

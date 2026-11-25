@@ -100,6 +100,16 @@ pub struct StoredPostState {
     pub replied_sign_request_ids: std::collections::BTreeSet<String>,
     #[serde(default)]
     pub pruned_outbox_tag16s: std::collections::BTreeSet<String>,
+    #[serde(default)]
+    pub read_index_etags: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub read_index_last_modified: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub read_slot_etags: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_senders_fingerprint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_poll_at: Option<u64>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]

@@ -2038,7 +2038,7 @@ fn s11_f2_build_card_drops_filters_revoked_and_invalid_keys() {
             ..Default::default()
         },
     ];
-    let drops = build_card_drops(
+    let drops = super::card_signing::build_card_drops(
         &[revoked_selected, bad_drop_pub_selected, active_selected],
         &public_syncs,
         Some("laden"),

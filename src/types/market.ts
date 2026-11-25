@@ -282,6 +282,14 @@ export interface FrontendDiscoveredSync {
     isSelected: boolean;
     sourceLabel: string;
     status?: SyncEndpointStatus | string;
+    kind?: 'own' | 'contact' | 'public' | string;
+    trustLevel?: number | null;
+    isPaused?: boolean;
+    activeRank?: number | null;
+    hasCustomPriority?: boolean;
+    registerUrl?: string | null;
+    accessPubkey?: string | null;
+    authorizedChannels?: string[];
 }
 
 export type MarketSyncStatus =

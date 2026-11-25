@@ -1447,7 +1447,7 @@ fn test_external_sibling_prefixes_keep_separate_syncs_and_mirror_trust() {
         .unwrap());
     let after_card = fx.state.load_contacts(&mut service, Some(password)).unwrap();
     assert_eq!(after_card.iter().find(|c| c.did == fx.bob_laden).unwrap().syncs.len(), 1);
-    assert_eq!(after_card.iter().find(|c| c.did == fx.bob_privat).unwrap().syncs.len(), 2);
+    assert_eq!(after_card.iter().find(|c| c.did == fx.bob_privat).unwrap().syncs.len(), 3);
 }
 
 #[test]
