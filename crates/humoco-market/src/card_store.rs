@@ -265,16 +265,22 @@ fn accept_envelope_inner(
                 };
                 true
             } else if card.payload.v == ext.card.payload.v && card.jws == ext.card.jws {
+                let prev_disclosures = ext.card.disclosures.len();
+                let prev_hops = ext.hops;
                 if !merge(&mut ext.card, card.clone()) {
                     return AcceptOutcome::Invalid(
                         "Merged SD card violates card invariants".to_string(),
                     );
                 }
-                ext.hops = if ext.hops == 0 {
+                let next_hops = if ext.hops == 0 {
                     effective_hops
                 } else {
                     ext.hops.min(effective_hops)
                 };
+                if ext.card.disclosures.len() == prev_disclosures && next_hops == prev_hops {
+                    return AcceptOutcome::IgnoredStale;
+                }
+                ext.hops = next_hops;
                 ext.card_wire = crate::sd_card::render_wire(&ext.card, ext.hops, WireFilter::Full)
                     .unwrap_or_else(|| ext.card_wire.clone());
                 false

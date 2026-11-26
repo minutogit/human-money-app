@@ -109,6 +109,7 @@ pub async fn sync_market_channels_with_options(
             polled_syncs: 0,
             decrypted_slots: 0,
             imported_cards: 0,
+            applied_tombstones: 0,
             new_ads: 0,
             imported_wot_lists: 0,
             errors: Vec::new(),
@@ -123,6 +124,7 @@ pub async fn sync_market_channels_with_options(
     let mut polled_syncs = 0;
     let mut decrypted_slots = 0;
     let mut imported_cards = 0;
+    let mut applied_tombstones = 0;
     let mut new_ads = 0;
     let mut imported_wot_lists = 0;
     let now_secs = sync_client::current_unix_timestamp();
@@ -145,6 +147,7 @@ pub async fn sync_market_channels_with_options(
             polled_syncs: 0,
             decrypted_slots: 0,
             imported_cards: 0,
+            applied_tombstones: 0,
             new_ads: 0,
             imported_wot_lists: 0,
             errors: err_tracker.errors,
@@ -300,7 +303,7 @@ pub async fn sync_market_channels_with_options(
                 .as_mut()
                 .expect("address book preloaded for card bundle commit");
             for (read_url, bundle) in decoded_card_bundles {
-                let (c_cnt, a_cnt) = card_sync::import_decrypted_card_bundle(
+                let (c_cnt, t_cnt, a_cnt) = card_sync::import_decrypted_card_bundle(
                     bundle,
                     &read_url,
                     now_secs,
@@ -312,6 +315,7 @@ pub async fn sync_market_channels_with_options(
                     &mut address_book_changed,
                 );
                 imported_cards += c_cnt;
+                applied_tombstones += t_cnt;
                 new_ads += a_cnt;
             }
             next_card_store = Some(fresh_store);
@@ -448,6 +452,7 @@ pub async fn sync_market_channels_with_options(
             polled_syncs: 0,
             decrypted_slots: 0,
             imported_cards: 0,
+            applied_tombstones: 0,
             new_ads: 0,
             imported_wot_lists: 0,
             errors: Vec::new(),
@@ -468,6 +473,7 @@ pub async fn sync_market_channels_with_options(
         polled_syncs,
         decrypted_slots,
         imported_cards,
+        applied_tombstones,
         new_ads,
         imported_wot_lists,
         errors: err_tracker.errors,
@@ -1721,7 +1727,7 @@ pub(crate) mod tests {
                 first_name: Some(format!("Maker-{}", seed_byte)),
                 last_name: Some(format!("V{}", v)),
             },
-            1,
+            3,
         ));
         for idx in 0..item_count {
             let mut entropy = [0u8; 24];
@@ -1735,7 +1741,7 @@ pub(crate) mod tests {
                     pricing: Some("10 M/h".to_string()),
                     is_remote: idx % 2 == 0,
                 }),
-                1,
+                3,
             ));
         }
 
@@ -2520,7 +2526,8 @@ pub(crate) mod tests {
             .await
             .unwrap();
         assert_eq!(eve_r2.status, MarketSyncStatus::Completed);
-        assert!(eve_r2.imported_cards >= 1);
+        assert_eq!(eve_r2.imported_cards, 0);
+        assert!(eve_r2.applied_tombstones >= 1);
         assert!(eve_r2.errors.iter().all(|e| e.contains("HTTP 403")));
         let eve_view_near = get_market_view_impl(Some(password.to_string()), &eve_state).unwrap();
         assert!(!eve_view_near.people.iter().any(|p| p.did == can_alice));
@@ -2528,7 +2535,9 @@ pub(crate) mod tests {
 
         assert!(sync_market_ok(&bob_state, false, password).await.imported_cards >= 1);
         assert!(sync_market_ok(&bob_state, true, password).await.uploaded_to >= 1);
-        assert!(sync_market_ok(&carol_state, false, password).await.imported_cards >= 1);
+        let carol_r2 = sync_market_ok(&carol_state, false, password).await;
+        assert_eq!(carol_r2.imported_cards, 0);
+        assert!(carol_r2.applied_tombstones >= 1);
         assert!(!get_market_view_impl(Some(password.to_string()), &carol_state)
             .unwrap()
             .people
@@ -2544,7 +2553,9 @@ pub(crate) mod tests {
         set_card_published_impl(false, Some(password.to_string()), &alice_state).await.unwrap();
         assert!(sync_market_ok(&alice_state, false, password).await.uploaded_to >= 1);
         assert!(!server.slots.lock().unwrap().keys().any(|k| k.ends_with(".media")));
-        assert!(sync_market_ok(&bob_state, false, password).await.imported_cards >= 1);
+        let bob_unpub = sync_market_ok(&bob_state, false, password).await;
+        assert_eq!(bob_unpub.imported_cards, 0);
+        assert!(bob_unpub.applied_tombstones >= 1);
         assert!(!get_market_view_impl(Some(password.to_string()), &bob_state)
             .unwrap()
             .people
@@ -2587,7 +2598,7 @@ pub(crate) mod tests {
                     first_name: Some(format!("Card-V{}", v)),
                     last_name: None,
                 },
-                1,
+                3,
             )],
             sk,
         )
@@ -3338,7 +3349,7 @@ pub(crate) mod tests {
         let mut sync_state = StoredSyncState::default();
         let mut address_book = crate::models::FrontendAddressBook::default();
         let mut contacts_changed = false;
-        let (accepted_cnt, _) = super::card_sync::import_decrypted_card_bundle(
+        let (accepted_cnt, _, _) = super::card_sync::import_decrypted_card_bundle(
             opened_forwarded,
             "https://bob.example/d",
             now,
@@ -3395,7 +3406,7 @@ pub(crate) mod tests {
             .unwrap()
             .unwrap();
         let mut store_hop1 = humoco_market::CardStore::default();
-        let (rejected_cnt, _) = super::card_sync::import_decrypted_card_bundle(
+        let (rejected_cnt, _, _) = super::card_sync::import_decrypted_card_bundle(
             opened_hop1,
             "https://bob.example/d",
             now,
@@ -3426,7 +3437,7 @@ pub(crate) mod tests {
             "unexpected error: {tamper_err:?}"
         );
         let mut store_tampered = humoco_market::CardStore::default();
-        let (tampered_cnt, _) = super::card_sync::import_decrypted_card_bundle(
+        let (tampered_cnt, _, _) = super::card_sync::import_decrypted_card_bundle(
             tampered_spoof_did,
             "https://evil.example/d",
             now,
@@ -3599,5 +3610,341 @@ pub(crate) mod tests {
         let active_no_pw = get_sync_overview_status_impl(None, &state).unwrap();
         assert_eq!(active_no_pw.friend_syncs, 3);
         assert_eq!(active_no_pw.connected_count, 5);
+    }
+
+    async fn setup_wave3_two_user_pair(
+        dir_tag: &str,
+        password: &str,
+    ) -> (TempDirGuard, AppState, AppState, MockSyncServer, FrontendSyncDescriptor, String) {
+        let dir = TempDirGuard(temp_test_dir(dir_tag));
+        let alice_state = create_test_state(setup_test_app(&dir.0.join("alice"), "Alice", ALICE_PHRASE, password));
+        let bob_state = create_test_state(setup_test_app(&dir.0.join("bob"), "Bob", BOB_PHRASE, password));
+        let alice_did = wallet_did(&alice_state);
+        let bob_did = wallet_did(&bob_state);
+        let can_alice = canonicalize_did(&alice_did).unwrap();
+
+        let policy_dto = Some(FrontendMemberPolicyDto {
+            direct_min: 1,
+            hop2_enabled: true,
+            bridge_min: 1,
+            hop2_min: 1,
+        });
+        let (_draft, server, fin) =
+            setup_finalized_server(&alice_state, password, policy_dto, Some(300), None).await;
+        for st in [&alice_state, &bob_state] {
+            select_sync_target(st, password, fin.descriptor.clone(), Some(true));
+        }
+        save_contact_for(&alice_state, password, make_contact(bob_did, "Bob", 2, vec![]));
+        save_contact_for(&bob_state, password, make_contact(alice_did, "Alice", 2, vec![]));
+
+        save_my_market_profile_impl(
+            FrontendSaveMyMarketProfileRequest {
+                profile: FrontendUserProfile { first_name: Some("Alice".into()), ..Default::default() },
+                visibility: CardFieldVisibility::default(),
+                skills: vec![],
+                max_hops: 2,
+                validity_years: 1,
+                allow_inquiries: true,
+                published: Some(true),
+            },
+            Some(password.to_string()),
+            &alice_state,
+        )
+        .unwrap();
+        upsert_ad_impl(
+            FrontendAdInput {
+                id: None,
+                kind: humoco_market::AdKind::Offer,
+                title: "Sourdough Bread".to_string(),
+                text: None,
+                pricing: Some("5 M".to_string()),
+                duration_days: 90,
+                allow_inquiries: true,
+                is_remote: false,
+                image_webp_data_uri: None,
+                event_at: None,
+                event_all_day: false,
+                published: Some(true),
+            },
+            Some(password.to_string()),
+            &alice_state,
+        )
+        .unwrap();
+        assert!(sync_market_ok(&alice_state, true, password).await.uploaded_to >= 1);
+        (dir, alice_state, bob_state, server, fin.descriptor, can_alice)
+    }
+
+    #[tokio::test]
+    async fn wave3_two_user_echo_suppressed() {
+        let password = "TestPassword123!";
+        let (_dir, alice_state, bob_state, _server, desc, can_alice) =
+            setup_wave3_two_user_pair("wave3_two_user_echo", password).await;
+        let bob_did = wallet_did(&bob_state);
+
+        let bob_first = sync_market_ok(&bob_state, false, password).await;
+        assert_eq!(bob_first.imported_cards, 1);
+        assert_eq!(bob_first.new_ads, 1);
+
+        let bob_up = sync_market_ok(&bob_state, true, password).await;
+        assert_eq!(bob_up.imported_cards, 0);
+
+        crate::services::market_service::clear_app_notices_impl(
+            Some(password.to_string()),
+            &alice_state,
+        )
+        .unwrap();
+        let alice_echo_check = sync_market_ok(&alice_state, false, password).await;
+        assert_eq!(alice_echo_check.imported_cards, 0);
+        assert_eq!(alice_echo_check.new_ads, 0);
+        let alice_notices =
+            crate::services::market_service::get_app_notices_impl(Some(password.to_string()), &alice_state)
+                .unwrap();
+        assert!(!alice_notices.notices.iter().any(|n| n.kind == "market"));
+        assert!(!load_card_store(&alice_state, password).cards.contains_key(&can_alice));
+
+        // Direct receiver guard: even if an external CardBundle echoes Alice's own card back, Alice ignores it
+        let alice_own_wire = {
+            let mut s = alice_state.service.lock().unwrap();
+            let prof = crate::services::market_service::load_own_market_profile_state(
+                &alice_state,
+                &mut s,
+                Some(password),
+            )
+            .unwrap();
+            humoco_market::render_wire(
+                prof.last_card.as_ref().unwrap(),
+                1,
+                humoco_market::WireFilter::Full,
+            )
+            .unwrap()
+        };
+        let bob_sk = {
+            let s = bob_state.service.lock().unwrap();
+            s.with_wallet_and_identity(|_, id| id.signing_key.clone()).unwrap()
+        };
+        let spoof_echo_bundle = humoco_market::sign_card_bundle(
+            vec![humoco_market::CardEnvelope {
+                hops: 1,
+                card_wire: alice_own_wire,
+            }],
+            &bob_did,
+            &bob_sk,
+        )
+        .unwrap();
+        let s = alice_state.service.lock().unwrap();
+        let mut empty_store = humoco_market::CardStore::default();
+        let (imp, tomb, ads) = super::card_sync::import_decrypted_card_bundle(
+            spoof_echo_bundle,
+            &desc.read_url,
+            sync_client::current_unix_timestamp(),
+            100,
+            &s,
+            &mut empty_store,
+            &mut StoredSyncState::default(),
+            &mut crate::models::FrontendAddressBook::default(),
+            &mut false,
+        );
+        assert_eq!((imp, tomb, ads), (0, 0, 0));
+        assert!(empty_store.cards.is_empty());
+    }
+
+    #[tokio::test]
+    async fn wave3_tombstone_notice_suppressed() {
+        let password = "TestPassword123!";
+        let (_dir, alice_state, bob_state, _server, _desc, can_alice) =
+            setup_wave3_two_user_pair("wave3_tombstone_notice", password).await;
+
+        assert_eq!(sync_market_ok(&bob_state, false, password).await.imported_cards, 1);
+        crate::services::market_service::clear_app_notices_impl(
+            Some(password.to_string()),
+            &bob_state,
+        )
+        .unwrap();
+
+        set_card_published_impl(false, Some(password.to_string()), &alice_state)
+            .await
+            .unwrap();
+        assert!(sync_market_ok(&alice_state, true, password).await.uploaded_to >= 1);
+        let bob_tomb = sync_market_ok(&bob_state, false, password).await;
+        assert_eq!(bob_tomb.imported_cards, 0);
+        assert_eq!(bob_tomb.applied_tombstones, 1);
+        assert_eq!(bob_tomb.new_ads, 0);
+        let bob_notices =
+            crate::services::market_service::get_app_notices_impl(Some(password.to_string()), &bob_state)
+                .unwrap();
+        assert!(!bob_notices.notices.iter().any(|n| n.kind == "market"));
+        assert!(!get_market_view_impl(Some(password.to_string()), &bob_state)
+            .unwrap()
+            .people
+            .iter()
+            .any(|p| p.did == can_alice));
+    }
+
+    fn seed_forwarded_peers_for_delta_test(alice_state: &AppState, count: u8, password: &str) {
+        let now = sync_client::current_unix_timestamp();
+        let mut store = load_card_store(alice_state, password);
+        for idx in 1..=count {
+            let peer_sk = ed25519_dalek::SigningKey::from_bytes(&[idx.saturating_add(40); 32]);
+            let peer_did =
+                human_money_core::crypto::create_user_id(&peer_sk.verifying_key(), None).unwrap();
+            let peer_card = humoco_market::sign_sd_card(
+                humoco_market::CardPayloadInput {
+                    did: peer_did.clone(),
+                    v: 1,
+                    valid_until: now + 86_400 * 30,
+                    max_hops: 3,
+                    ad_count: 0,
+                    allow_inquiries: false,
+                    drops: Vec::new(),
+                },
+                vec![
+                    (
+                        humoco_market::CardItem::Name {
+                            first_name: Some(format!("Forward Peer {}", idx)),
+                            last_name: Some("Tester".repeat(6)),
+                        },
+                        3,
+                    ),
+                    (
+                        humoco_market::CardItem::Skill(humoco_market::Skill {
+                            title: format!("Craftsmanship {}", idx),
+                            text: Some("Repair and maintenance services ".repeat(4)),
+                            pricing: Some("10 M/h".to_string()),
+                            is_remote: false,
+                        }),
+                        3,
+                    ),
+                ],
+                &peer_sk,
+            )
+            .unwrap();
+            let peer_wire =
+                humoco_market::render_wire(&peer_card, 1, humoco_market::WireFilter::Full).unwrap();
+            let outcome = humoco_market::accept_envelope(
+                &mut store,
+                &humoco_market::CardEnvelope {
+                    card_wire: peer_wire,
+                    hops: 1,
+                },
+                now,
+                100,
+                None,
+                &|_| false,
+            );
+            assert!(matches!(outcome, humoco_market::AcceptOutcome::Accepted { .. }));
+        }
+        let mut s = alice_state.service.lock().unwrap();
+        crate::state::save_encrypted_json(&mut s, MARKET_CARD_STORE_KEY, &store, Some(password))
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn wave3_targeted_evicted_readers_unblocks_deltas_and_evicts_deleted_readers() {
+        let dir = TempDirGuard(temp_test_dir("wave3_targeted_evicted"));
+        let password = "TestPassword123!";
+        let alice_state = create_test_state(setup_test_app(&dir.0.join("alice"), "Alice", ALICE_PHRASE, password));
+        let bob_state = create_test_state(setup_test_app(&dir.0.join("bob"), "Bob", BOB_PHRASE, password));
+        let eve_state = create_test_state(setup_test_app(&dir.0.join("eve"), "Eve", READER1_PHRASE, password));
+        let dave_state = create_test_state(setup_test_app(&dir.0.join("dave"), "Dave", CHARLIE_PHRASE, password));
+
+        let bob_did = wallet_did(&bob_state);
+        let eve_did = wallet_did(&eve_state);
+        let dave_did = wallet_did(&dave_state);
+        let bob_pk_hex = hex::encode(
+            human_money_core::crypto::get_pubkey_from_user_id(&bob_did)
+                .unwrap()
+                .as_bytes(),
+        );
+        let eve_pk_hex = hex::encode(
+            human_money_core::crypto::get_pubkey_from_user_id(&eve_did)
+                .unwrap()
+                .as_bytes(),
+        );
+
+        let (_draft, _server, fin) =
+            setup_finalized_server(&alice_state, password, None, Some(300), None).await;
+        let write_key = crate::services::sync_endpoints::normalize_sync_url(&fin.descriptor.write_url);
+        select_sync_target(&alice_state, password, fin.descriptor.clone(), Some(true));
+
+        // Save trusted Bob (2), level-0 Eve (0), and unrated Dave (None)
+        save_contact_for(&alice_state, password, make_contact(bob_did.clone(), "Bob", 2, vec![]));
+        save_contact_for(&alice_state, password, make_contact(eve_did, "Eve", 0, vec![]));
+        let mut unrated_dave = make_contact(dave_did, "Dave", 0, vec![]);
+        unrated_dave.trust_level = None;
+        save_contact_for(&alice_state, password, unrated_dave);
+
+        save_my_market_profile_impl(
+            FrontendSaveMyMarketProfileRequest {
+                profile: FrontendUserProfile { first_name: Some("Alice".into()), ..Default::default() },
+                visibility: CardFieldVisibility::default(),
+                skills: vec![],
+                max_hops: 2,
+                validity_years: 3,
+                allow_inquiries: true,
+                published: Some(true),
+            },
+            Some(password.to_string()),
+            &alice_state,
+        )
+        .unwrap();
+        seed_forwarded_peers_for_delta_test(&alice_state, 25, password);
+
+        // Round 1: active Base upload; card_shared_readers_until tracks ONLY Bob (never unrated/level-0 Eve/Dave)
+        assert!(sync_market_ok(&alice_state, false, password).await.uploaded_to >= 1);
+        let ss1: StoredSyncState = {
+            let mut s = alice_state.service.lock().unwrap();
+            crate::state::load_encrypted_json_or_default(&mut s, MARKET_SYNC_KEY, Some(password)).unwrap()
+        };
+        assert!(ss1.card_shared_readers_until.contains_key(&bob_pk_hex));
+        assert!(!ss1.card_shared_readers_until.contains_key(&eve_pk_hex));
+        assert_eq!(ss1.card_shared_readers_until.len(), 1);
+
+        // Round 2: update card skill -> Delta upload succeeds despite level-0 Eve & unrated Dave in AddressBook!
+        save_my_market_profile_impl(
+            FrontendSaveMyMarketProfileRequest {
+                profile: FrontendUserProfile { first_name: Some("Alice Updated".into()), ..Default::default() },
+                visibility: CardFieldVisibility::default(),
+                skills: vec![],
+                max_hops: 2,
+                validity_years: 3,
+                allow_inquiries: true,
+                published: Some(true),
+            },
+            Some(password.to_string()),
+            &alice_state,
+        )
+        .unwrap();
+        assert!(sync_market_ok(&alice_state, false, password).await.uploaded_to >= 1);
+        let ss2: StoredSyncState = {
+            let mut s = alice_state.service.lock().unwrap();
+            crate::state::load_encrypted_json_or_default(&mut s, MARKET_SYNC_KEY, Some(password)).unwrap()
+        };
+        assert_eq!(
+            ss2.card_delta_active_by_write_url.get(&write_key).copied(),
+            Some(true),
+            "level-0/unrated contacts must NOT block delta uploads"
+        );
+
+        // Round 3: delete previously shared Bob -> Bob enters evicted_reader_keys and gets 30d tombstone cap
+        {
+            let mut s = alice_state.service.lock().unwrap();
+            alice_state.delete_contact(&mut s, &bob_did, Some(password)).unwrap();
+        }
+        assert!(sync_market_ok(&alice_state, false, password).await.uploaded_to >= 1);
+        let now_after = sync_client::current_unix_timestamp();
+        let ss3: StoredSyncState = {
+            let mut s = alice_state.service.lock().unwrap();
+            crate::state::load_encrypted_json_or_default(&mut s, MARKET_SYNC_KEY, Some(password)).unwrap()
+        };
+        let bob_evict_until = ss3
+            .card_shared_readers_until
+            .get(&bob_pk_hex)
+            .copied()
+            .expect("evicted Bob must stay capped for 30d tombstone delivery");
+        assert!(
+            bob_evict_until <= now_after + 30 * 86_400 + 60,
+            "evicted reader TTL must be capped to <= 30d (not 3y valid_until), got {}",
+            bob_evict_until.saturating_sub(now_after)
+        );
     }
 }

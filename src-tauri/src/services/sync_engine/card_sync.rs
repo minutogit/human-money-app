@@ -40,10 +40,15 @@ const DELTA_MAX_BYTES: usize = 32 * 1024;
 
 struct CardUploadContext {
     own_card_opt: Option<humoco_market::SdCard>,
-    own_profile_opt: Option<StoredOwnMarketProfile>,
     readers: Vec<ed25519_dalek::VerifyingKey>,
     evicted_reader_keys: Vec<ed25519_dalek::VerifyingKey>,
+    sent_log_evicted_pks: Vec<[u8; 32]>,
     readers_hash: String,
+    store: humoco_market::CardStore,
+    own_coords: Option<(f64, f64)>,
+    trust_by_did: HashMap<String, u8>,
+    offenders: HashSet<String>,
+    active_media_blobs: Vec<(String, Vec<u8>)>,
 }
 
 type ProbeCacheEntry = (String, String, String, bool, Option<SyncRevocationNotice>);
@@ -1056,17 +1061,21 @@ pub(crate) fn import_decrypted_card_bundle(
     sync_state: &mut StoredSyncState,
     address_book: &mut FrontendAddressBook,
     contacts_changed: &mut bool,
-) -> (usize, usize) {
+) -> (usize, usize, usize) {
     if let Err(e) = humoco_market::verify_card_bundle(&bundle) {
         log::warn!(
             "Rejected decrypted CardBundle from {} with invalid writer signature: {}",
             read_url,
             e
         );
-        return (0, 0);
+        return (0, 0, 0);
     }
 
+    let own_pk_bytes = service
+        .with_wallet_and_identity(|_, id| *id.public_key.as_bytes())
+        .ok();
     let mut count = 0;
+    let mut applied_tombstones = 0;
     let mut new_ads = 0;
     let mut before_ads_by_did: HashMap<String, HashSet<String>> = HashMap::new();
     for sc in store.cards.values() {
@@ -1078,6 +1087,17 @@ pub(crate) fn import_decrypted_card_bundle(
     }
 
     for env in &bundle.envelopes {
+        if let Some(my_pk) = own_pk_bytes {
+            if let Ok(card) = humoco_market::verify_sd_card(&env.card_wire) {
+                if human_money_core::crypto::get_pubkey_from_user_id(&card.payload.did)
+                    .ok()
+                    .map(|pk| *pk.as_bytes())
+                    == Some(my_pk)
+                {
+                    continue;
+                }
+            }
+        }
         let outcome = service.with_wallet(|wallet| {
             let is_offender =
                 |did: &str| matches!(wallet.check_reputation(did), TrustStatus::KnownOffender(_));
@@ -1098,35 +1118,39 @@ pub(crate) fn import_decrypted_card_bundle(
         });
 
         if let Ok(humoco_market::AcceptOutcome::Accepted { did, .. }) = outcome {
-            count += 1;
-            sync_state
-                .sync_sources_by_did
-                .insert(did.clone(), read_url.to_string());
-
             if let Some(stored) = store.cards.get(&did) {
-                let prev_ids = before_ads_by_did.entry(did.clone()).or_default();
-                for ad in humoco_market::sd_card::active_ads(&stored.card, now_secs) {
-                    if prev_ids.insert(ad.id) {
-                        new_ads += 1;
+                if stored.card.disclosures.is_empty() {
+                    applied_tombstones += 1;
+                } else {
+                    count += 1;
+                    sync_state
+                        .sync_sources_by_did
+                        .insert(did.clone(), read_url.to_string());
+
+                    let prev_ids = before_ads_by_did.entry(did.clone()).or_default();
+                    for ad in humoco_market::sd_card::active_ads(&stored.card, now_secs) {
+                        if prev_ids.insert(ad.id) {
+                            new_ads += 1;
+                        }
                     }
-                }
-                let card_syncs = sanitize_untrusted_sync_descriptors(
-                    &stored.card.payload.drops,
-                    humoco_market::MAX_CARD_DROPS,
-                );
-                let card_profile = humoco_market::extract_public_profile(&stored.card);
-                if crate::state::apply_contact_update_from_card(
-                    address_book,
-                    &did,
-                    &card_syncs,
-                    Some(&card_profile),
-                ) {
-                    *contacts_changed = true;
+                    let card_syncs = sanitize_untrusted_sync_descriptors(
+                        &stored.card.payload.drops,
+                        humoco_market::MAX_CARD_DROPS,
+                    );
+                    let card_profile = humoco_market::extract_public_profile(&stored.card);
+                    if crate::state::apply_contact_update_from_card(
+                        address_book,
+                        &did,
+                        &card_syncs,
+                        Some(&card_profile),
+                    ) {
+                        *contacts_changed = true;
+                    }
                 }
             }
         }
     }
-    (count, new_ads)
+    (count, applied_tombstones, new_ads)
 }
 
 fn load_card_upload_context(
@@ -1134,13 +1158,15 @@ fn load_card_upload_context(
     session: &SessionToken,
     ui_prefs: &UiPreferences,
     id_ctx: &SyncIdentityContext,
+    sync_state: &StoredSyncState,
+    now_secs: u64,
     password: Option<&str>,
 ) -> Result<CardUploadContext, FrontendError> {
     state.with_session_required(
         session,
         "Wallet session changed during card upload preparation",
         |service| {
-            let my_can_did = canonicalize_did(&id_ctx.my_did).ok();
+            let my_pk_bytes = *id_ctx.my_ed_sk.verifying_key().as_bytes();
             let own_profile_opt: Option<StoredOwnMarketProfile> = Some(
                 crate::services::market_service::load_own_market_profile_state(
                     state, service, password,
@@ -1148,17 +1174,36 @@ fn load_card_upload_context(
             );
             // Include unexpired <jws>~ tombstone cards even when `published == false`.
             let own_card_opt = own_profile_opt.as_ref().and_then(|p| p.last_card.clone());
+            let active_own_card = own_card_opt
+                .as_ref()
+                .filter(|c| now_secs < c.payload.valid_until);
 
             let reg = state.get_or_load_wot_register(service, password).ok();
-            let address_book: FrontendAddressBook =
-                crate::state::load_encrypted_json_or_default(service, CONTACTS_DATA_NAME, password)
-                    .map_err(FrontendError::from)?;
+            let store: humoco_market::CardStore = crate::state::load_encrypted_json_or_default(
+                service,
+                MARKET_CARD_STORE_KEY,
+                password,
+            )
+            .map_err(FrontendError::from)?;
+            let own_coords = service
+                .with_wallet(|wallet| {
+                    wallet
+                        .profile
+                        .coordinates
+                        .as_deref()
+                        .and_then(humoco_market::parse_coordinates_pair)
+                })
+                .ok()
+                .flatten();
 
             let mut readers_by_pk: HashMap<[u8; 32], (u8, ed25519_dalek::VerifyingKey)> =
                 HashMap::new();
-            let mut evicted_reader_keys = Vec::new();
-            if let Some(r) = reg {
+            let mut trust_by_did = HashMap::new();
+            let mut offenders = HashSet::new();
+            if let Some(ref r) = reg {
                 for (did, entry) in &r.own_contacts {
+                    let can = canonicalize_did(did).unwrap_or_else(|_| did.clone());
+                    trust_by_did.insert(can, entry.level);
                     if let Ok(pk) = human_money_core::crypto::get_pubkey_from_user_id(did) {
                         let offender = is_known_offender(service, did);
                         if entry.level >= ui_prefs.share_min_level && !offender {
@@ -1171,12 +1216,18 @@ fn load_card_upload_context(
                                     }
                                 })
                                 .or_insert((entry.level, pk));
-                        } else if !offender {
-                            evicted_reader_keys.push(pk);
                         }
                     }
                 }
             }
+            for sc in store.cards.values() {
+                let can = canonicalize_did(&sc.card.payload.did)
+                    .unwrap_or_else(|_| sc.card.payload.did.clone());
+                if is_known_offender(service, &sc.card.payload.did) {
+                    offenders.insert(can);
+                }
+            }
+
             let mut prioritized_readers: Vec<(u8, ed25519_dalek::VerifyingKey)> =
                 readers_by_pk.into_values().collect();
             prioritized_readers.sort_by(|a, b| {
@@ -1189,20 +1240,46 @@ fn load_card_upload_context(
             readers.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
             readers.dedup();
             let reader_set: HashSet<[u8; 32]> = readers.iter().map(|k| *k.as_bytes()).collect();
-            for contact in address_book.contacts.values() {
-                let can = canonicalize_did(&contact.did).unwrap_or_else(|_| contact.did.clone());
-                if my_can_did.as_deref() == Some(can.as_str()) {
+
+            let mut evicted_candidates: BTreeMap<[u8; 32], ed25519_dalek::VerifyingKey> =
+                BTreeMap::new();
+            let mut sent_log_only: HashSet<[u8; 32]> = HashSet::new();
+            let is_offender_vk = |vk: &ed25519_dalek::VerifyingKey| -> bool {
+                human_money_core::crypto::create_user_id(vk, None)
+                    .ok()
+                    .is_some_and(|did| is_known_offender(service, &did))
+            };
+            for (pk_hex, &until) in &sync_state.card_shared_readers_until {
+                if until <= now_secs {
                     continue;
                 }
-                if let Ok(pk) = human_money_core::crypto::get_pubkey_from_user_id(&can) {
-                    if !reader_set.contains(pk.as_bytes()) && !is_known_offender(service, &can) {
-                        evicted_reader_keys.push(pk);
+                if let Ok(vk) = humoco_market::parse_ed25519_pubkey_hex64(pk_hex) {
+                    let bytes = *vk.as_bytes();
+                    if bytes != my_pk_bytes && !reader_set.contains(&bytes) && !is_offender_vk(&vk)
+                    {
+                        evicted_candidates.insert(bytes, vk);
                     }
                 }
             }
-            evicted_reader_keys.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
-            evicted_reader_keys.dedup();
+            for &pk_bytes in store.sent_log.keys() {
+                if pk_bytes == my_pk_bytes || reader_set.contains(&pk_bytes) {
+                    continue;
+                }
+                if let Ok(vk) = ed25519_dalek::VerifyingKey::from_bytes(&pk_bytes) {
+                    if !is_offender_vk(&vk) {
+                        evicted_candidates.insert(pk_bytes, vk);
+                        sent_log_only.insert(pk_bytes);
+                    }
+                }
+            }
+            let mut evicted_reader_keys: Vec<ed25519_dalek::VerifyingKey> =
+                evicted_candidates.into_values().collect();
             evicted_reader_keys.truncate(humoco_market::MAX_SLOT_RECIPIENTS);
+            let sent_log_evicted_pks: Vec<[u8; 32]> = evicted_reader_keys
+                .iter()
+                .map(|k| *k.as_bytes())
+                .filter(|b| sent_log_only.contains(b))
+                .collect();
 
             let mut hasher = sha2::Sha256::new();
             hasher.update(b"active");
@@ -1215,12 +1292,29 @@ fn load_card_upload_context(
             }
             let readers_hash = hex::encode(hasher.finalize());
 
+            let active_media_blobs = if !readers.is_empty() {
+                seal_active_ad_media_blobs(
+                    service,
+                    active_own_card,
+                    own_profile_opt.as_ref(),
+                    now_secs,
+                    password,
+                )?
+            } else {
+                Vec::new()
+            };
+
             Ok(CardUploadContext {
                 own_card_opt,
-                own_profile_opt,
                 readers,
                 evicted_reader_keys,
+                sent_log_evicted_pks,
                 readers_hash,
+                store,
+                own_coords,
+                trust_by_did,
+                offenders,
+                active_media_blobs,
             })
         },
     )
@@ -1433,7 +1527,15 @@ pub(crate) async fn sync_card_upload_channel(
     if upload_targets.is_empty() {
         return None;
     }
-    let ctx = match load_card_upload_context(state, session, ui_prefs, id_ctx, password) {
+    let mut ctx = match load_card_upload_context(
+        state,
+        session,
+        ui_prefs,
+        id_ctx,
+        sync_state,
+        now_secs,
+        password,
+    ) {
         Ok(c) => c,
         Err(e) => {
             errors.push(format!("Card upload context failed: {}", e.message));
@@ -1469,73 +1571,14 @@ pub(crate) async fn sync_card_upload_channel(
                 .ok()
             });
 
-        let load_res = state.with_session_required(
-            session,
-            "Wallet session changed during card upload data load",
-            |service| {
-                let store: humoco_market::CardStore = crate::state::load_encrypted_json_or_default(
-                    service,
-                    MARKET_CARD_STORE_KEY,
-                    password,
-                )
-                .map_err(FrontendError::from)?;
-                let reg = state.get_or_load_wot_register(service, password).ok();
-                let own_coords = service
-                    .with_wallet(|wallet| {
-                        wallet
-                            .profile
-                            .coordinates
-                            .as_deref()
-                            .and_then(humoco_market::parse_coordinates_pair)
-                    })
-                    .ok()
-                    .flatten();
-
-                let mut trust_by_did = HashMap::new();
-                let mut offenders = HashSet::new();
-                if let Some(ref r) = reg {
-                    for (did, entry) in &r.own_contacts {
-                        let can = canonicalize_did(did).unwrap_or_else(|_| did.clone());
-                        trust_by_did.insert(can, entry.level);
-                    }
-                }
-                for sc in store.cards.values() {
-                    let can = canonicalize_did(&sc.card.payload.did)
-                        .unwrap_or_else(|_| sc.card.payload.did.clone());
-                    if is_known_offender(service, &sc.card.payload.did) {
-                        offenders.insert(can);
-                    }
-                }
-
-                let media_blobs = if !ctx.readers.is_empty() {
-                    seal_active_ad_media_blobs(
-                        service,
-                        active_own_card,
-                        ctx.own_profile_opt.as_ref(),
-                        now_secs,
-                        password,
-                    )?
-                } else {
-                    Vec::new()
-                };
-                Ok((store, own_coords, trust_by_did, offenders, media_blobs))
-            },
-        );
-
-        let (store, own_coords, trust_by_did, offenders, active_media_blobs) = match load_res {
-            Ok(tuple) => tuple,
-            Err(e) => {
-                errors.push(format!("Card upload data load failed: {}", e.message));
-                return None;
-            }
-        };
-
+        let trust_by_did = &ctx.trust_by_did;
         let trust_level_of = |did: &str| -> u8 {
             let can = canonicalize_did(did).unwrap_or_else(|_| did.to_string());
             trust_by_did.get(&can).copied().unwrap_or(0)
         };
 
         let my_can_did = canonicalize_did(&id_ctx.my_did).ok();
+        let sole_reader_pk = (ctx.readers.len() == 1).then(|| *ctx.readers[0].as_bytes());
         let mut wire_meta: HashMap<String, (String, u64)> = HashMap::new();
         let mut card_by_did: HashMap<String, &humoco_market::StoredCard> = HashMap::new();
 
@@ -1544,14 +1587,22 @@ pub(crate) async fn sync_card_upload_channel(
         }
 
         let mut forward_candidates: Vec<&humoco_market::StoredCard> = Vec::new();
-        for sc in store.cards.values() {
+        for sc in ctx.store.cards.values() {
             if sc.card.payload.valid_until <= now_secs {
                 continue;
             }
             let can = canonicalize_did(&sc.card.payload.did)
                 .unwrap_or_else(|_| sc.card.payload.did.clone());
-            if my_can_did.as_deref() == Some(can.as_str()) || offenders.contains(&can) {
+            if my_can_did.as_deref() == Some(can.as_str()) || ctx.offenders.contains(&can) {
                 continue;
+            }
+            if let Some(sole_pk) = sole_reader_pk {
+                if human_money_core::crypto::get_pubkey_from_user_id(&sc.card.payload.did)
+                    .ok()
+                    .is_some_and(|pk| *pk.as_bytes() == sole_pk)
+                {
+                    continue;
+                }
             }
             if let Some(env) = humoco_market::forward_envelope(sc) {
                 let card_key = sc.card.payload.recipient_id().to_string();
@@ -1561,7 +1612,7 @@ pub(crate) async fn sync_card_upload_channel(
             }
         }
 
-        for (blob_id, _) in &active_media_blobs {
+        for (blob_id, _) in &ctx.active_media_blobs {
             active_media_blob_ids.insert(blob_id.clone());
         }
 
@@ -1576,6 +1627,8 @@ pub(crate) async fn sync_card_upload_channel(
             let delta_prefix = humoco_market::derive_delta_prefix(id_ctx.my_prefix.as_deref());
             let mut any_card_uploaded = false;
             let mut any_card_failed = false;
+            let mut any_tombstone_uploaded = false;
+            let mut use_tomb_only_uploaded = false;
 
             for drop_desc in &upload_targets {
                 if !state.is_generation_current(session.generation) {
@@ -1646,7 +1699,7 @@ pub(crate) async fn sync_card_upload_channel(
                     let built = match humoco_market::build_card_bundle(
                         own_wire_info.as_ref().map(|(_, w, _)| w.as_str()),
                         &forward_candidates,
-                        own_coords,
+                        ctx.own_coords,
                         now_secs,
                         &trust_level_of,
                         ctx.readers.len(),
@@ -1737,7 +1790,7 @@ pub(crate) async fn sync_card_upload_channel(
                                 prev_base_size,
                                 own_wire_info.as_ref(),
                                 &card_by_did,
-                                own_coords,
+                                ctx.own_coords,
                                 now_secs,
                                 &trust_level_of,
                                 &ctx.readers,
@@ -1856,6 +1909,12 @@ pub(crate) async fn sync_card_upload_channel(
                                                 Ok(PutSlotOutcome::Saved { .. }) => {
                                                     *uploaded_to += 1;
                                                     any_card_uploaded = true;
+                                                    if tomb_bytes_opt.is_some() {
+                                                        any_tombstone_uploaded = true;
+                                                        if use_tomb_only {
+                                                            use_tomb_only_uploaded = true;
+                                                        }
+                                                    }
                                                     sync_state
                                                         .card_base_uploaded_at_by_write_url
                                                         .insert(target_key.clone(), now_secs);
@@ -1947,7 +2006,7 @@ pub(crate) async fn sync_card_upload_channel(
                     session,
                     id_ctx,
                     drop_desc,
-                    &active_media_blobs,
+                    &ctx.active_media_blobs,
                     force_upload == Some(true),
                     now_secs,
                     sync_state,
@@ -1958,6 +2017,51 @@ pub(crate) async fn sync_card_upload_channel(
 
             if any_card_uploaded {
                 sync_state.last_upload_at = Some(now_secs);
+                sync_state
+                    .card_shared_readers_until
+                    .retain(|_, until| *until > now_secs);
+                let cap_30d = now_secs.saturating_add(30 * 86_400);
+                if let Some(own_card) = active_own_card {
+                    if !own_card.disclosures.is_empty() && !ctx.readers.is_empty() {
+                        for pk in &ctx.readers {
+                            sync_state.card_shared_readers_until.insert(
+                                hex::encode(pk.as_bytes()),
+                                own_card.payload.valid_until,
+                            );
+                        }
+                    }
+                }
+                if any_tombstone_uploaded && !ctx.evicted_reader_keys.is_empty() {
+                    let mut pruned_sent_log = false;
+                    for pk in &ctx.evicted_reader_keys {
+                        let pk_bytes = pk.as_bytes();
+                        let pk_hex = hex::encode(pk_bytes);
+                        if let Some(existing_until) =
+                            sync_state.card_shared_readers_until.get_mut(&pk_hex)
+                        {
+                            *existing_until = (*existing_until).min(cap_30d);
+                        } else if !use_tomb_only_uploaded {
+                            sync_state.card_shared_readers_until.insert(pk_hex, cap_30d);
+                        }
+                        if ctx.sent_log_evicted_pks.contains(pk_bytes)
+                            && ctx.store.sent_log.remove(pk_bytes).is_some()
+                        {
+                            pruned_sent_log = true;
+                        }
+                    }
+                    if pruned_sent_log {
+                        let updated_store = ctx.store.clone();
+                        let _ = state.with_session(session, |service| {
+                            crate::state::save_encrypted_json(
+                                service,
+                                MARKET_CARD_STORE_KEY,
+                                &updated_store,
+                                password,
+                            )
+                            .map_err(FrontendError::from)
+                        });
+                    }
+                }
                 if !any_card_failed {
                     sync_state.last_readers_hash = Some(ctx.readers_hash);
                 }

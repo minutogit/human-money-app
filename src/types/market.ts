@@ -304,6 +304,7 @@ export interface FrontendMarketSyncResult {
     polledSyncs: number;
     decryptedSlots: number;
     importedCards: number;
+    appliedTombstones?: number;
     newAds?: number;
     importedWotLists: number;
     errors: string[];

@@ -367,6 +367,7 @@ pub fn upsert_ad_impl(
     if let Some(ref old_t) = old_token_to_clean {
         cleanup_unused_own_media(&mut service, &stored.ads, old_t, pw);
     }
+    super::profile::wake_market_and_backup(state, stored.published && needs_card_rebuild);
 
     build_my_market_profile_dto(&service, stored, now)
 }
@@ -449,8 +450,19 @@ pub fn set_ad_published_impl(
         needs_card_rebuild = was_published_active;
     }
 
+    let was_card_published = stored.published;
     if stored.published && needs_card_rebuild {
-        if card_just_published {
+        if !published {
+            let core_profile = service
+                .with_wallet(|w| w.profile.to_public_profile())
+                .map_err(FrontendError::from)?;
+            if !super::card_signing::has_disclosable_card_items(&core_profile, &stored, now) {
+                stored.published = false;
+                super::card_signing::sign_unpublish_tombstone_card(&mut service, &mut stored, now)?;
+            } else {
+                rebuild_and_sign_own_card(&mut service, &mut stored, now)?;
+            }
+        } else if card_just_published {
             let drops = load_drops_from_settings(state, &mut service, None, pw)?;
             rebuild_and_sign_own_card_with_drops(&mut service, &mut stored, now, Some(drops))?;
         } else {
@@ -459,6 +471,7 @@ pub fn set_ad_published_impl(
     }
 
     save_own_market_profile_state(state, &mut service, &stored, pw)?;
+    super::profile::wake_market_and_backup(state, was_card_published && needs_card_rebuild);
     build_my_market_profile_dto(&service, stored, now)
 }
 
@@ -522,6 +535,7 @@ pub fn renew_ad_impl(
     }
 
     save_own_market_profile_state(state, &mut service, &stored, pw)?;
+    super::profile::wake_market_and_backup(state, stored.published);
 
     build_my_market_profile_dto(&service, stored, now)
 }
@@ -543,11 +557,20 @@ pub fn delete_ad_impl(
         .position(|a| a.ad.id == id)
         .ok_or_else(|| FrontendError::from("Ad not found".to_string()))?;
     let was_published_active = stored.ads[ad_idx].is_published_active(now);
+    let was_card_published = stored.published;
     let old_token_opt = stored.ads[ad_idx].ad.image_token.clone();
     stored.ads.remove(ad_idx);
 
     if stored.published && was_published_active {
-        rebuild_and_sign_own_card(&mut service, &mut stored, now)?;
+        let core_profile = service
+            .with_wallet(|w| w.profile.to_public_profile())
+            .map_err(FrontendError::from)?;
+        if !super::card_signing::has_disclosable_card_items(&core_profile, &stored, now) {
+            stored.published = false;
+            super::card_signing::sign_unpublish_tombstone_card(&mut service, &mut stored, now)?;
+        } else {
+            rebuild_and_sign_own_card(&mut service, &mut stored, now)?;
+        }
     }
 
     save_own_market_profile_state(state, &mut service, &stored, pw)?;
@@ -555,6 +578,7 @@ pub fn delete_ad_impl(
     if let Some(ref old_t) = old_token_opt {
         cleanup_unused_own_media(&mut service, &stored.ads, old_t, pw);
     }
+    super::profile::wake_market_and_backup(state, was_card_published && was_published_active);
 
     build_my_market_profile_dto(&service, stored, now)
 }

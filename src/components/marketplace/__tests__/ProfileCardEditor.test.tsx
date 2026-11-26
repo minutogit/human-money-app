@@ -731,4 +731,53 @@ describe('ProfileCardEditor Component', () => {
       }));
     });
   });
+
+  it('rejects publishing an empty card with no visible fields, skills, or active ads', () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const emptyProfile: FrontendMyMarketProfile = {
+      profile: {
+        id: 'did:key:z6MkEmpty',
+        firstName: '',
+        lastName: '',
+      },
+      visibility: {
+        name: 'everyone',
+        organization: 'everyone',
+        community: 'everyone',
+        city: 'everyone',
+        street: 'contacts',
+        email: 'contacts',
+        phone: 'contacts',
+        coordinates: 'everyone',
+        gender: 'nobody',
+        url: 'everyone',
+        picture: 'everyone',
+      },
+      skills: [],
+      maxHops: 2,
+      validityYears: 2,
+      allowInquiries: true,
+      published: false,
+      qrIsPartial: false,
+      ads: [],
+    };
+
+    render(
+      <ProfileCardEditor
+        isOpen={true}
+        onClose={vi.fn()}
+        myProfile={emptyProfile}
+        onSave={onSave}
+      />
+    );
+
+    const publishSwitch = screen.getByTestId('editor-publish-checkbox');
+    fireEvent.click(publishSwitch);
+    fireEvent.click(screen.getByTestId('save-profile-card-button'));
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(
+      screen.getByText(/sichtbares Profilfeld|visible profile field|mindestens einen/i)
+    ).toBeInTheDocument();
+  });
 });

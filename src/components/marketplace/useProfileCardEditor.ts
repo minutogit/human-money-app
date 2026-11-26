@@ -104,6 +104,50 @@ function roundProfileCoordinatesIfPublic(
     return rounded ? { ...profile, coordinates: rounded } : profile;
 }
 
+export function hasPublicCardContent(
+    profile: FrontendUserProfile | undefined,
+    visibility: CardFieldVisibility | undefined,
+    skills: Skill[] | undefined,
+    ads: FrontendMyMarketProfile['ads'] | undefined,
+    nowSecs: number = Math.floor(Date.now() / 1000),
+): boolean {
+    if (skills && skills.length > 0) {
+        return true;
+    }
+    if (ads && ads.some((a) => a.published && a.expiresAt > nowSecs)) {
+        return true;
+    }
+    if (!profile) {
+        return false;
+    }
+    const isVis = (aud: FieldAudience | undefined) => aud === undefined || aud !== 'nobody';
+    const hasName = Boolean(profile.firstName?.trim() || profile.lastName?.trim()) && isVis(visibility?.name);
+    const hasOrg = Boolean(profile.organization?.trim()) && isVis(visibility?.organization);
+    const hasCommunity = Boolean(profile.community?.trim()) && isVis(visibility?.community);
+    const hasCity = Boolean(profile.address?.city?.trim() || profile.address?.zipCode?.trim() || profile.address?.country?.trim()) && isVis(visibility?.city);
+    const hasStreet = Boolean(profile.address?.street?.trim()) && isVis(visibility?.street);
+    const hasEmail = Boolean(profile.email?.trim()) && isVis(visibility?.email);
+    const hasPhone = Boolean(profile.phone?.trim()) && isVis(visibility?.phone);
+    const hasUrl = Boolean(profile.url?.trim()) && isVis(visibility?.url);
+    const hasPicture = Boolean(profile.pictureUrl?.trim()) && isVis(visibility?.picture);
+    const hasGender = Boolean(profile.gender?.trim()) && isVis(visibility?.gender);
+    const hasCoords = Boolean(profile.coordinates?.trim()) && isVis(visibility?.coordinates);
+
+    return (
+        hasName ||
+        hasOrg ||
+        hasCommunity ||
+        hasCity ||
+        hasStreet ||
+        hasEmail ||
+        hasPhone ||
+        hasUrl ||
+        hasPicture ||
+        hasGender ||
+        hasCoords
+    );
+}
+
 interface UseProfileCardEditorParams {
     isOpen: boolean;
     myProfile: FrontendMyMarketProfile;
@@ -300,6 +344,17 @@ export function useProfileCardEditor({
                 setError(t('marketplace.errorPricingTooLong', 'Maximal {{max}} Zeichen erlaubt', { max: 40 }));
                 return;
             }
+        }
+
+        const finalVisibilityPreview = clampStreetVisibility(visibility);
+        if (published && !hasPublicCardContent(profile, finalVisibilityPreview, skills, myProfile.ads)) {
+            setError(
+                t(
+                    'error.market.emptyCard',
+                    'Bitte trage zuerst mindestens ein sichtbares Profilfeld, eine Fähigkeit oder ein aktives Inserat ein, bevor du die Visitenkarte veröffentlichst.',
+                ),
+            );
+            return;
         }
 
         setIsSaving(true);

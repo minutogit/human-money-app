@@ -764,6 +764,8 @@ pub struct FrontendMarketSyncResult {
     pub polled_syncs: usize,
     pub decrypted_slots: usize,
     pub imported_cards: usize,
+    #[serde(default)]
+    pub applied_tombstones: usize,
     pub new_ads: usize,
     pub imported_wot_lists: usize,
     pub errors: Vec<String>,

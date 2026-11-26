@@ -372,15 +372,51 @@ fn test_accept_envelope_all_cases() {
         }
     );
 
-    // 3. Case 2: new.v == stored.v && new.jws == stored.jws -> merge
+    // 3. Case 2a: identical replay (no new disclosures, same hops) -> IgnoredStale
     let out3 = accept_envelope(&mut store, &env_v200, 1700000000, 2000, None, &no_offender);
+    assert_eq!(out3, AcceptOutcome::IgnoredStale);
+
+    // 3b. Case 2b: same v & jws with partial Hop-2 subset followed by Hop-1 full card -> Accepted merge
+    let mut merge_store = CardStore::default();
+    let hop2_wire = render_wire(&card_v200, 2, WireFilter::Full).unwrap();
+    let hop1_wire = render_wire(&card_v200, 1, WireFilter::Full).unwrap();
+    let out_h2 = accept_envelope(
+        &mut merge_store,
+        &CardEnvelope {
+            card_wire: hop2_wire,
+            hops: 2,
+        },
+        1700000000,
+        2000,
+        None,
+        &no_offender,
+    );
     assert_eq!(
-        out3,
+        out_h2,
         AcceptOutcome::Accepted {
             did: card_v200.payload.did.clone(),
             replaced: false,
         }
     );
+    let out_h1 = accept_envelope(
+        &mut merge_store,
+        &CardEnvelope {
+            card_wire: hop1_wire,
+            hops: 1,
+        },
+        1700000000,
+        2000,
+        None,
+        &no_offender,
+    );
+    assert_eq!(
+        out_h1,
+        AcceptOutcome::Accepted {
+            did: card_v200.payload.did.clone(),
+            replaced: false,
+        }
+    );
+    assert_eq!(merge_store.cards[&card_v200.payload.did].hops, 1);
 
     // 4. Case 4: new.v < stored.v (v = 100 < 200) -> IgnoredStale
     let out4 = accept_envelope(&mut store, &env_v100, 1700000000, 2000, None, &no_offender);

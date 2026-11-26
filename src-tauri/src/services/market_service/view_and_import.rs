@@ -44,7 +44,16 @@ fn auto_renew_own_card_if_needed(
         || last_card.payload.ad_count != active_ads_count
         || recipient_changed
     {
-        if let Ok(()) = rebuild_and_sign_own_card(service, stored, now) {
+        let has_items = service
+            .with_wallet(|w| w.profile.to_public_profile())
+            .ok()
+            .is_none_or(|p| super::card_signing::has_disclosable_card_items(&p, stored, now));
+        if !has_items {
+            stored.published = false;
+            if super::card_signing::sign_unpublish_tombstone_card(service, stored, now).is_ok() {
+                let _ = save_own_market_profile_state(state, service, stored, pw);
+            }
+        } else if let Ok(()) = rebuild_and_sign_own_card(service, stored, now) {
             let _ = save_own_market_profile_state(state, service, stored, pw);
         }
     }
@@ -438,6 +447,23 @@ pub fn import_contact_card_impl(
     let pw = resolved_pw.as_deref().map(String::as_str);
 
     let env = parse_card_envelope_payload(&payload)?;
+
+    if let Ok(card) = humoco_market::verify_sd_card(&env.card_wire) {
+        let is_own_root = service
+            .with_wallet_and_identity(|_, id| {
+                human_money_core::crypto::get_pubkey_from_user_id(&card.payload.did)
+                    .ok()
+                    .map(|pk| *pk.as_bytes())
+                    == Some(*id.public_key.as_bytes())
+            })
+            .unwrap_or(false);
+        if is_own_root {
+            return Err(FrontendError::with_code(
+                "error.market.ownCard",
+                "Own business card cannot be imported as a contact.",
+            ));
+        }
+    }
 
     let ui_prefs = state
         .get_or_load_ui_preferences(&mut service, pw)

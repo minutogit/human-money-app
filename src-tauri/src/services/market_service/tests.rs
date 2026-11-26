@@ -375,6 +375,25 @@ async fn test_ad_draft_lifecycle_no_card_sign_publish_pause_and_delete() {
     assert!(!p1.ads[0].published);
     let draft_id = p1.ads[0].id.clone();
 
+    // Ensure at least one visible profile field is present before publishing card
+    save_my_market_profile_impl(
+        FrontendSaveMyMarketProfileRequest {
+            profile: crate::models::FrontendUserProfile {
+                first_name: Some("Alice".to_string()),
+                ..Default::default()
+            },
+            visibility: CardFieldVisibility::default(),
+            skills: Vec::new(),
+            max_hops: 2,
+            validity_years: 2,
+            allow_inquiries: true,
+            published: None,
+        },
+        Some(password.to_string()),
+        &alice_state,
+    )
+    .unwrap();
+
     // Publish card -> signed card has ad_count == 0 (draft is excluded!)
     let p_pub_card = set_card_published_impl(true, Some(password.to_string()), &alice_state)
         .await
@@ -571,6 +590,25 @@ async fn test_unpublish_tombstone_only_signed_on_true_to_false_transition() {
         .unwrap()
         .last_card
         .is_none());
+
+    // Ensure at least one visible item exists before publishing
+    save_my_market_profile_impl(
+        FrontendSaveMyMarketProfileRequest {
+            profile: crate::models::FrontendUserProfile {
+                first_name: Some("Alice".to_string()),
+                ..Default::default()
+            },
+            visibility: CardFieldVisibility::default(),
+            skills: Vec::new(),
+            max_hops: 2,
+            validity_years: 2,
+            allow_inquiries: true,
+            published: None,
+        },
+        Some(password.to_string()),
+        &alice_state,
+    )
+    .unwrap();
 
     // Publish -> signs card (v1)
     set_card_published_impl(true, Some(password.to_string()), &alice_state)
@@ -1241,19 +1279,38 @@ async fn test_rebuild_and_sign_own_card_with_empty_or_none_name() {
     public_profile.first_name = Some("".to_string());
     public_profile.last_name = Some("   ".to_string());
     alice_service
-        .update_public_profile(public_profile, Some(password))
+        .update_public_profile(public_profile.clone(), Some(password))
         .unwrap();
 
     let alice_state = crate::test_support::create_test_state(alice_service);
 
+    // Completely empty card (no visible field, skill, or active ad) must be rejected cleanly
+    let empty_err = set_card_published_impl(true, Some(password.to_string()), &alice_state)
+        .await
+        .expect_err("Completely empty card must not publish as <jws>~ tombstone");
+    assert_eq!(empty_err.code, "error.market.emptyCard");
+
+    // Adding another visible item (e.g., organization) allows publishing without first/last name
+    public_profile.organization = Some("Local Co-op".to_string());
+    alice_service_update_org(&alice_state, public_profile, password);
+
     let res = set_card_published_impl(true, Some(password.to_string()), &alice_state).await;
     assert!(
         res.is_ok(),
-        "Expected success publishing card with empty name, got: {:?}",
+        "Expected success publishing card with empty name + organization, got: {:?}",
         res.err()
     );
     let prof = res.unwrap();
     assert!(prof.published);
+}
+
+fn alice_service_update_org(
+    state: &AppState,
+    profile: human_money_core::models::profile::PublicProfile,
+    password: &str,
+) {
+    let mut svc = state.service.lock().unwrap();
+    svc.update_public_profile(profile, Some(password)).unwrap();
 }
 
 #[test]
@@ -2734,4 +2791,163 @@ async fn s11_q2_timeout_zero_marketplace_view_and_ad_image_from_caches() {
         .await
         .expect("get_ad_image_impl must succeed under timeout == 0");
     assert_eq!(loaded_img, Some(ad_data_uri));
+}
+
+#[tokio::test]
+async fn wave3_empty_card_rejected_and_last_ad_removal_unpublishes() {
+    let base_dir = temp_test_dir("wave3_empty_and_last_ad");
+    let pw = "TestPassword123!";
+    let alice_state = create_test_state(setup_test_app(
+        &base_dir.path().join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        pw,
+    ));
+
+    // Empty profile cannot publish directly or via save
+    let empty_pub_err = set_card_published_impl(true, Some(pw.to_string()), &alice_state)
+        .await
+        .expect_err("empty card must be rejected by set_card_published_impl");
+    assert_eq!(empty_pub_err.code, "error.market.emptyCard");
+
+    let empty_save_err = save_my_market_profile_impl(
+        FrontendSaveMyMarketProfileRequest {
+            profile: crate::models::FrontendUserProfile::default(),
+            visibility: CardFieldVisibility::default(),
+            skills: Vec::new(),
+            max_hops: 2,
+            validity_years: 2,
+            allow_inquiries: true,
+            published: Some(true),
+        },
+        Some(pw.to_string()),
+        &alice_state,
+    )
+    .expect_err("empty card must be rejected by save_my_market_profile_impl");
+    assert_eq!(empty_save_err.code, "error.market.emptyCard");
+
+    // Publishing with an active ad (and zero profile fields) succeeds cleanly
+    let mut ad1 = offer_ad_input("Loan Tool", 90, None);
+    ad1.published = Some(true);
+    let p_ad1 = upsert_ad_impl(ad1, Some(pw.to_string()), &alice_state).unwrap();
+    let ad1_id = p_ad1.ads[0].id.clone();
+    let p_pub = set_card_published_impl(true, Some(pw.to_string()), &alice_state)
+        .await
+        .unwrap();
+    assert!(p_pub.published);
+    assert!(
+        !alice_state
+            .cache_own_market_profile()
+            .unwrap()
+            .last_card
+            .unwrap()
+            .disclosures
+            .is_empty()
+    );
+
+    // Pausing last active ad auto-unpublishes card + signs tombstone (never an empty active card)
+    let p_paused =
+        set_ad_published_impl(ad1_id.clone(), false, None, Some(pw.to_string()), &alice_state)
+            .unwrap();
+    assert!(!p_paused.published);
+    assert!(
+        alice_state
+            .cache_own_market_profile()
+            .unwrap()
+            .last_card
+            .unwrap()
+            .disclosures
+            .is_empty()
+    );
+
+    // Re-publish via ad + delete last ad -> auto-unpublishes card + signs tombstone
+    let p_repub =
+        set_ad_published_impl(ad1_id.clone(), true, Some(true), Some(pw.to_string()), &alice_state)
+            .unwrap();
+    assert!(p_repub.published);
+    let p_deleted = delete_ad_impl(ad1_id, Some(pw.to_string()), &alice_state).unwrap();
+    assert!(!p_deleted.published);
+    assert!(
+        alice_state
+            .cache_own_market_profile()
+            .unwrap()
+            .last_card
+            .unwrap()
+            .disclosures
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn wave3_market_mutations_wake_coordinator_and_reject_own_card_import() {
+    let base_dir = temp_test_dir("wave3_wakes_and_own_card");
+    let pw = "TestPassword123!";
+    let alice_state = create_test_state(setup_test_app(
+        &base_dir.path().join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        pw,
+    ));
+
+    // Draft ad while unpublished wakes backup sync but NOT market upload
+    let (_, _initial_wake) = alice_state.take_sync_coordinator_snapshot();
+    let mut draft_ad = offer_ad_input("Hidden Draft", 90, None);
+    draft_ad.published = Some(false);
+    let p_draft = upsert_ad_impl(draft_ad, Some(pw.to_string()), &alice_state).unwrap();
+    let draft_id = p_draft.ads[0].id.clone();
+    let (_, wake_draft) = alice_state.take_sync_coordinator_snapshot();
+    assert!(wake_draft.sync_backup);
+    assert!(!wake_draft.market);
+
+    // save_my_market_profile_impl with published: true wakes market (without force_upload)
+    let saved = save_my_market_profile_impl(
+        FrontendSaveMyMarketProfileRequest {
+            profile: crate::models::FrontendUserProfile {
+                first_name: Some("Alice".to_string()),
+                ..Default::default()
+            },
+            visibility: CardFieldVisibility::default(),
+            skills: Vec::new(),
+            max_hops: 2,
+            validity_years: 2,
+            allow_inquiries: true,
+            published: Some(true),
+        },
+        Some(pw.to_string()),
+        &alice_state,
+    )
+    .unwrap();
+    let snap_save = alice_state.sync_control_snapshot();
+    assert!(snap_save.pending_wake.market);
+    assert!(!snap_save.pending_wake.market_force_upload);
+    assert!(alice_state.take_sync_coordinator_snapshot().1.market);
+
+    // Reject importing own card (both share URI & file wire)
+    let share_uri = saved.share_uri.expect("published card must have share_uri");
+    let own_err = import_contact_card_impl(share_uri, Some(pw.to_string()), &alice_state)
+        .expect_err("own card import must fail with error.market.ownCard");
+    assert_eq!(own_err.code, "error.market.ownCard");
+
+    // set_ad_published_impl(true), renew_ad_impl, set_ad_published_impl(false), delete_ad_impl, set_card_published_impl(false)
+    set_ad_published_impl(draft_id.clone(), true, None, Some(pw.to_string()), &alice_state)
+        .unwrap();
+    assert!(alice_state.take_sync_coordinator_snapshot().1.market);
+
+    renew_ad_impl(draft_id.clone(), 180, Some(pw.to_string()), &alice_state).unwrap();
+    assert!(alice_state.take_sync_coordinator_snapshot().1.market);
+
+    set_ad_published_impl(draft_id.clone(), false, None, Some(pw.to_string()), &alice_state)
+        .unwrap();
+    assert!(alice_state.take_sync_coordinator_snapshot().1.market);
+
+    set_ad_published_impl(draft_id.clone(), true, None, Some(pw.to_string()), &alice_state)
+        .unwrap();
+    assert!(alice_state.take_sync_coordinator_snapshot().1.market);
+    delete_ad_impl(draft_id, Some(pw.to_string()), &alice_state).unwrap();
+    assert!(alice_state.take_sync_coordinator_snapshot().1.market);
+
+    set_card_published_impl(false, Some(pw.to_string()), &alice_state)
+        .await
+        .unwrap();
+    assert!(alice_state.sync_control_snapshot().pending_wake.market);
 }

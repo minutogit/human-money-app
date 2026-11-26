@@ -228,6 +228,8 @@ pub fn save_my_market_profile_impl(
     let mut stored = load_own_market_profile_for_write(&mut service, password.as_deref())?;
 
     let now = chrono::Utc::now().timestamp().max(0) as u64;
+    let was_published = stored.published;
+    let mut unpublished_transition = false;
     let new_max_hops = request.max_hops.clamp(1, 3);
     update_shrink_window(&mut stored, new_max_hops, now);
     stored.visibility = sanitized_visibility;
@@ -244,11 +246,18 @@ pub fn save_my_market_profile_impl(
             stored.published = true;
         } else if stored.published {
             stored.published = false;
+            unpublished_transition = true;
             sign_unpublish_tombstone_card(&mut service, &mut stored, now)?;
         }
     }
 
     if stored.published {
+        if !super::card_signing::has_disclosable_card_items(&core_profile, &stored, now) {
+            return Err(FrontendError::with_code(
+                "error.market.emptyCard",
+                "Please fill in at least one visible profile field, skill, or active ad before publishing.",
+            ));
+        }
         let drops = load_drops_from_settings(state, &mut service, None, password.as_deref())?;
         rebuild_and_sign_own_card_with_drops_and_profile(
             &mut service,
@@ -275,8 +284,19 @@ pub fn save_my_market_profile_impl(
             FrontendError::from(format!("Failed to update Core & market profile: {}", e))
         })?;
     state.set_cached_own_market_profile_for_service(&service, Some(stored.clone()));
+    wake_market_and_backup(state, stored.published || (was_published && unpublished_transition));
 
     build_my_market_profile_dto(&service, stored, now)
+}
+
+pub(crate) fn wake_market_and_backup(state: &AppState, wake_market: bool) {
+    state.wake_sync_coordinator(crate::state::SyncWakeRequest {
+        local_backup: true,
+        sync_backup: true,
+        sync_backup_force: true,
+        market: wake_market,
+        ..Default::default()
+    });
 }
 
 pub async fn set_card_published_impl(
@@ -289,8 +309,18 @@ pub async fn set_card_published_impl(
         .authorize_and_lock_secret(crate::state::RequiredAccess::DailyPay, password.as_deref())?;
     let pw = resolved_pw.as_deref().map(String::as_str);
     let mut stored = load_own_market_profile_for_write(&mut service, pw)?;
+    let was_published = stored.published;
 
     if published {
+        let core_profile = service
+            .with_wallet(|w| w.profile.to_public_profile())
+            .map_err(FrontendError::from)?;
+        if !super::card_signing::has_disclosable_card_items(&core_profile, &stored, now) {
+            return Err(FrontendError::with_code(
+                "error.market.emptyCard",
+                "Please fill in at least one visible profile field, skill, or active ad before publishing.",
+            ));
+        }
         stored.published = true;
         let drops = load_drops_from_settings(state, &mut service, None, pw)?;
         rebuild_and_sign_own_card_with_drops(&mut service, &mut stored, now, Some(drops))?;
@@ -300,5 +330,6 @@ pub async fn set_card_published_impl(
     }
 
     save_own_market_profile_state(state, &mut service, &stored, pw)?;
+    wake_market_and_backup(state, published || was_published);
     build_my_market_profile_dto(&service, stored, now)
 }

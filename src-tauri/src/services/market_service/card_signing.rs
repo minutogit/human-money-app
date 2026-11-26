@@ -381,6 +381,17 @@ fn collect_profile_card_items(
     items
 }
 
+pub(crate) fn has_disclosable_card_items(
+    profile: &human_money_core::models::profile::PublicProfile,
+    stored: &StoredOwnMarketProfile,
+    now: u64,
+) -> bool {
+    let max_hops = stored.max_hops.clamp(1, 3);
+    !collect_profile_card_items(profile, stored, max_hops).is_empty()
+        || !stored.skills.is_empty()
+        || stored.ads.iter().any(|a| a.is_published_active(now))
+}
+
 pub(crate) fn rebuild_and_sign_own_card_with_drops_and_profile(
     service: &mut AppService,
     stored: &mut StoredOwnMarketProfile,

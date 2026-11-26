@@ -8,6 +8,8 @@ import { useSession, SessionContextType } from "../../context/SessionContext";
 import { MY_PROFILE_UPDATED_EVENT, openOwnProfileEditor } from "../../utils/syncEvents";
 import { Button } from "../ui/Button";
 import { UserAvatar } from "../ui/UserAvatar";
+import { hasPublicCardContent } from "../marketplace/useProfileCardEditor";
+import { translateError } from "../../utils/errorHelper";
 
 export interface MyProfileCardProps {
     myProfile?: FrontendMyMarketProfile | null;
@@ -37,6 +39,7 @@ export const MyProfileCard: React.FC<MyProfileCardProps> = ({
     const [internalProfile, setInternalProfile] = useState<FrontendMyMarketProfile | null>(null);
     const [loadFailed, setLoadFailed] = useState(false);
     const [isTogglingPublish, setIsTogglingPublish] = useState(false);
+    const [publishError, setPublishError] = useState<string | null>(null);
 
     const loadOwnProfile = useCallback(async () => {
         if (externalProfile !== undefined) return;
@@ -79,9 +82,23 @@ export const MyProfileCard: React.FC<MyProfileCardProps> = ({
         }
     };
 
+    const cardHasContent = effectiveProfile
+        ? hasPublicCardContent(
+              effectiveProfile.profile,
+              effectiveProfile.visibility,
+              effectiveProfile.skills,
+              effectiveProfile.ads,
+          )
+        : false;
+
     const handlePublishToggle = async () => {
         if (!effectiveProfile) return;
         const nextPublished = !effectiveProfile.published;
+        setPublishError(null);
+        if (nextPublished && !cardHasContent) {
+            handleEditClick();
+            return;
+        }
         setIsTogglingPublish(true);
         try {
             if (onTogglePublished) {
@@ -94,6 +111,8 @@ export const MyProfileCard: React.FC<MyProfileCardProps> = ({
                     setInternalProfile(updated);
                 }
             }
+        } catch (err) {
+            setPublishError(translateError(err, t));
         } finally {
             setIsTogglingPublish(false);
         }
@@ -133,13 +152,15 @@ export const MyProfileCard: React.FC<MyProfileCardProps> = ({
         );
     }
 
-    const displayName =
+    const ownCardName =
         [effectiveProfile.profile.firstName, effectiveProfile.profile.lastName]
             .filter(Boolean)
-            .join(" ") ||
-        effectiveProfile.profile.organization ||
-        session?.profileName ||
-        t("marketplace.anonymousUser", "Mein Profil");
+            .join(" ")
+            .trim() || effectiveProfile.profile.organization?.trim();
+
+    const displayName = cardHasContent
+        ? ownCardName || session?.profileName || t("marketplace.anonymousUser", "Mein Profil")
+        : ownCardName || t("marketplace.emptyCardTitle", "Visitenkarte noch leer");
 
     const subtitleParts = [
         effectiveProfile.profile.organization,
@@ -184,9 +205,14 @@ export const MyProfileCard: React.FC<MyProfileCardProps> = ({
                             )}
                         </div>
                         <p className="text-xs text-theme-light truncate mt-0.5">
-                            {subtitleParts.length > 0
-                                ? subtitleParts.join(" · ")
-                                : t("marketplace.noCardDetailsYet", "Noch keine Fähigkeiten oder Ort eingetragen")}
+                            {!cardHasContent
+                                ? t(
+                                      "marketplace.emptyCardHint",
+                                      "Bitte zuerst mindestens einen Namen, Ort, eine Fähigkeit oder ein Inserat eintragen."
+                                  )
+                                : subtitleParts.length > 0
+                                  ? subtitleParts.join(" · ")
+                                  : t("marketplace.noCardDetailsYet", "Noch keine Fähigkeiten oder Ort eingetragen")}
                         </p>
                     </div>
                 </div>
@@ -236,6 +262,12 @@ export const MyProfileCard: React.FC<MyProfileCardProps> = ({
                     )}
                 </div>
             </div>
+
+            {publishError && (
+                <div className="text-xs p-2.5 rounded-xl border bg-rose-50 text-rose-800 border-rose-200">
+                    {publishError}
+                </div>
+            )}
 
             {!effectiveProfile.published && (
                 <p className="text-[11px] text-theme-light leading-relaxed">

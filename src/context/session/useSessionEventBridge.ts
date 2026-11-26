@@ -175,7 +175,8 @@ export function useSessionEventBridge({
                         if (hasRevokedOwnSyncs) {
                             notifySyncStatusUpdated();
                         }
-                        if (res.importedCards > 0 || (res.newAds ?? 0) > 0) {
+                        const tombstones = res.appliedTombstones ?? 0;
+                        if (res.importedCards > 0 || tombstones > 0 || (res.newAds ?? 0) > 0) {
                             emitAppEvent(APP_EVENTS.MARKET_CARD_UPDATED);
                         }
                         if (res.importedCards > 0) {
@@ -188,6 +189,7 @@ export function useSessionEventBridge({
                             res.uploadedTo > 0 ||
                             res.polledSyncs > 0 ||
                             res.importedCards > 0 ||
+                            tombstones > 0 ||
                             res.importedWotLists > 0 ||
                             hasRevokedOwnSyncs
                         ) {

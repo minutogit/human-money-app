@@ -161,6 +161,8 @@ pub struct StoredSyncState {
     #[serde(default)]
     pub uploaded_media_blobs: std::collections::HashSet<String>,
     pub wot_tombstone_fp_by_write_url: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub card_shared_readers_until: std::collections::BTreeMap<String, u64>,
 }
 
 pub(crate) fn merge_btree_map_3way<K: Ord + Clone, V: Eq + Clone>(
@@ -265,6 +267,11 @@ pub(crate) fn merge_sync_state_3way(
         &baseline.wot_tombstone_fp_by_write_url,
         &mut working.wot_tombstone_fp_by_write_url,
         &latest.wot_tombstone_fp_by_write_url,
+    );
+    merge_btree_map_3way(
+        &baseline.card_shared_readers_until,
+        &mut working.card_shared_readers_until,
+        &latest.card_shared_readers_until,
     );
     let all_blobs: std::collections::HashSet<String> = baseline
         .uploaded_media_blobs

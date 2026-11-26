@@ -483,6 +483,18 @@ impl AppState {
             }
         };
 
+        if let Ok(my_pk) = service.with_wallet_and_identity(|_, id| *id.public_key.as_bytes()) {
+            if let Ok(card) = humoco_market::verify_sd_card(&env.card_wire) {
+                if human_money_core::crypto::get_pubkey_from_user_id(&card.payload.did)
+                    .ok()
+                    .map(|pk| *pk.as_bytes())
+                    == Some(my_pk)
+                {
+                    return;
+                }
+            }
+        }
+
         let ui_prefs = match self.get_or_load_ui_preferences(service, password) {
             Ok(p) => p,
             Err(e) => {
