@@ -261,4 +261,72 @@ describe('TransferSuccessView Component (Dual-Delivery & SST-V4 Retry)', () => {
     expect(screen.queryByTestId('post-deposit-success-card')).not.toBeInTheDocument();
     expect(screen.getByTestId('post-deposit-retry-card')).toBeInTheDocument();
   });
+
+  it('uses recipientDeliveredTo (not own mirror copies) for sync count and shows delivered hero + optional file copy', () => {
+    render(
+      <UiModeProvider initialMode="simple">
+        <TransferSuccessView
+          bundleData={dummyBundleData}
+          recipientId={recipientId}
+          summary="10.00 Minuto"
+          bundleId={bundleId}
+          initialDepositedTo={2}
+          initialRecipientDepositedTo={1}
+          onDone={vi.fn()}
+        />
+      </UiModeProvider>
+    );
+
+    expect(screen.getByTestId('transfer-hero-subtitle').textContent).toMatch(/encrypted and deposited in the recipient/i);
+    expect(screen.getByText(/deposited into 1 sync service/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('direct-handover-toggle'));
+    expect(screen.getByText(/Optional File Handover/i)).toBeInTheDocument();
+    expect(screen.getByText(/already waiting in the sync service/i)).toBeInTheDocument();
+  });
+
+  it('distinguishes own backup copy only from complete offline handover and does not claim profile sync on file save', async () => {
+    const { container, unmount } = render(
+      <UiModeProvider initialMode="simple">
+        <TransferSuccessView
+          bundleData={dummyBundleData}
+          recipientId={recipientId}
+          summary="10.00 Minuto"
+          bundleId={bundleId}
+          initialDepositedTo={1}
+          initialRecipientDepositedTo={0}
+          onDone={vi.fn()}
+        />
+      </UiModeProvider>
+    );
+
+    expect(screen.getByTestId('transfer-hero-subtitle').textContent).toMatch(/own backup copy/i);
+    expect(screen.getByText(/Saved as Own Backup Copy Only/i)).toBeInTheDocument();
+    expect(container.textContent).not.toContain('did:key:');
+
+    unmount();
+
+    render(
+      <UiModeProvider initialMode="simple">
+        <TransferSuccessView
+          bundleData={dummyBundleData}
+          recipientId={recipientId}
+          summary="10.00 Minuto"
+          bundleId={bundleId}
+          initialDepositedTo={0}
+          initialRecipientDepositedTo={0}
+          onDone={vi.fn()}
+        />
+      </UiModeProvider>
+    );
+
+    expect(screen.getByTestId('transfer-hero-subtitle').textContent).toMatch(/hand it over directly to the recipient/i);
+    vi.mocked(save).mockResolvedValueOnce('/tmp/offline.transfer');
+    fireEvent.click(screen.getByTestId('save-transfer-file-button'));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Payment file saved locally/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Profile synchronized/i)).not.toBeInTheDocument();
+  });
 });

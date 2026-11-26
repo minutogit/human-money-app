@@ -69,11 +69,24 @@ export function TransferSuccessView({
     const [isRedepositing, setIsRedepositing] = useState(false);
     const [redepositError, setRedepositError] = useState<string | null>(depositError || null);
 
-    const { resolveIdentity, isKnownContact } = useContactResolver();
-    const recipientIsKnown = isKnownContact(recipientId);
-    const safeRecipientDisplayName = recipientIsKnown
-        ? resolveIdentity(recipientId)
+    const { resolveIdentity } = useContactResolver();
+    const resolvedRecipientName = resolveIdentity(recipientId);
+    const hasResolvedRecipientName =
+        Boolean(recipientId) &&
+        resolvedRecipientName !== t('contacts.unknownPerson', 'Unbekannte Person') &&
+        resolvedRecipientName !== 'Unknown Sender';
+    const safeRecipientDisplayName = hasResolvedRecipientName
+        ? resolvedRecipientName
         : formatShortFingerprint(recipientId);
+
+    const isSyncedToRecipient = recipientDeliveredTo > 0;
+    const isOwnCopyOnly = recipientDeliveredTo === 0 && depositedTo > 0 && !redepositError;
+
+    const heroDescription = isSyncedToRecipient
+        ? t('transfer.success.descriptionDelivered')
+        : isOwnCopyOnly
+          ? t('transfer.success.descriptionOwnCopyOnly')
+          : t('transfer.success.description');
 
     useEffect(() => {
         let active = true;
@@ -170,9 +183,15 @@ export function TransferSuccessView({
                     <Share2 size={20} />
                 </div>
                 <div className="space-y-1">
-                    <h4 className="text-xs font-black text-blue-900 uppercase tracking-widest">{t('transfer.success.nextStep')}</h4>
+                    <h4 className="text-xs font-black text-blue-900 uppercase tracking-widest">
+                        {isSyncedToRecipient
+                            ? t('transfer.success.optionalFileTitle')
+                            : t('transfer.success.nextStep')}
+                    </h4>
                     <p className="text-xs text-blue-800/80 font-medium leading-relaxed">
-                        {t('transfer.success.nextStepDesc')}
+                        {isSyncedToRecipient
+                            ? t('transfer.success.optionalFileDesc')
+                            : t('transfer.success.nextStepDesc')}
                     </p>
                 </div>
             </div>
@@ -219,14 +238,14 @@ export function TransferSuccessView({
                         </div>
                     </div>
                     <div className="space-y-1">
-                        {recipientDeliveredTo > 0 ? (
+                        {isSyncedToRecipient ? (
                             <h1 data-testid="delivered-to-heading" className="text-3xl font-black text-theme-primary tracking-tight">
                                 {t('transfer.success.deliveredTo', { name: safeRecipientDisplayName })}
                             </h1>
                         ) : (
                             <h1 className="text-3xl font-black text-theme-primary tracking-tight">{t('transfer.success.title')}</h1>
                         )}
-                        <p className="text-theme-light font-medium">{t('transfer.success.description')}</p>
+                        <p data-testid="transfer-hero-subtitle" className="text-theme-light font-medium">{heroDescription}</p>
                     </div>
                 </div>
 
@@ -246,30 +265,24 @@ export function TransferSuccessView({
                                 <User size={10} /> {t('transfer.confirmRecipient')}
                             </span>
                             <div className="p-4 bg-theme-subtle/10 rounded-2xl border border-theme-subtle/20 space-y-1.5">
-                                {recipientIsKnown ? (
-                                    <>
-                                        <p className="text-sm font-bold text-theme-secondary">
-                                            {safeRecipientDisplayName}
-                                        </p>
-                                        <Advanced>
-                                            <TechId value={recipientId} kind="did" />
-                                        </Advanced>
-                                    </>
-                                ) : (
+                                <p className="text-sm font-bold text-theme-secondary">
+                                    {resolvedRecipientName}
+                                </p>
+                                <Advanced>
                                     <TechId value={recipientId} kind="did" />
-                                )}
+                                </Advanced>
                             </div>
                         </div>
 
                         {/* Dual-Delivery Post Sync Status (§6.3) */}
-                        {recipientDeliveredTo > 0 ? (
+                        {isSyncedToRecipient ? (
                             <div data-testid="post-deposit-success-card" className="p-5 bg-emerald-50/80 border border-emerald-200 rounded-3xl space-y-2">
                                 <div className="flex items-center gap-2 text-emerald-800 font-bold text-sm">
                                     <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
                                     <span>{t('transfer.depositedInPostSuccess')}</span>
                                 </div>
                                 <p className="text-xs text-emerald-700 font-medium leading-relaxed">
-                                    {t('transfer.depositedInPostDesc', { count: depositedTo })}
+                                    {t('transfer.depositedInPostDesc', { count: recipientDeliveredTo })}
                                 </p>
                                 {redepositError && (
                                     <p className="text-xs text-amber-800 font-medium leading-relaxed">
@@ -281,10 +294,17 @@ export function TransferSuccessView({
                             <div data-testid="post-deposit-retry-card" className="p-5 bg-amber-50/80 border border-amber-200 rounded-3xl space-y-3">
                                 <div className="flex items-center gap-2 text-amber-900 font-bold text-sm">
                                     <AlertTriangle size={18} className="text-amber-600 shrink-0" />
-                                    <span>{t('transfer.depositPendingTitle')}</span>
+                                    <span>
+                                        {isOwnCopyOnly
+                                            ? t('transfer.depositOwnCopyOnlyTitle')
+                                            : t('transfer.depositPendingTitle')}
+                                    </span>
                                 </div>
                                 <p className="text-xs text-amber-800/80 font-medium leading-relaxed">
-                                    {redepositError || t('transfer.depositPendingDesc')}
+                                    {redepositError ||
+                                        (isOwnCopyOnly
+                                            ? t('transfer.depositOwnCopyOnlyDesc')
+                                            : t('transfer.depositPendingDesc'))}
                                 </p>
                                 <Button
                                     variant="outline"
