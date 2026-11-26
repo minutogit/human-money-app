@@ -92,7 +92,19 @@ export function isSafeExternalSyncUrl(raw?: string | null): raw is string {
     }
 }
 
-const normalizeEndpointUrl = (u?: string) => (u || '').trim().replace(/\/+$/, '').toLowerCase();
+const normalizeEndpointUrl = (u?: string): string => {
+    const trimmed = (u || '').trim();
+    if (!trimmed) return '';
+    try {
+        const parsed = new URL(trimmed);
+        // Match Rust `normalize_sync_url`: lowercase scheme + host (via URL), preserve path case, strip trailing slashes.
+        const origin = parsed.origin.toLowerCase();
+        const path = parsed.pathname.replace(/\/+$/, '');
+        return `${origin}${path}${parsed.search}`;
+    } catch {
+        return trimmed.replace(/\/+$/, '');
+    }
+};
 
 export { normalizeEndpointUrl };
 

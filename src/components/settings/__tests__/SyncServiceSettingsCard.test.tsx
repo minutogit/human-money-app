@@ -76,6 +76,7 @@ vi.mock('../../../services/marketService', () => ({
         deleteSyncAdmin: vi.fn(),
         getSyncOverviewStatus: vi.fn(),
         probeContactSyncs: vi.fn().mockResolvedValue([]),
+        setSelectedUploadSyncs: vi.fn().mockResolvedValue([]),
     },
 }));
 
@@ -978,8 +979,8 @@ describe('SyncServiceSettingsCard Component', () => {
             mkDrop('https://bob.example', 'Bob', 3, false, true),
             mkDrop('https://carol.example', 'Carol', null, false, true),
         ]);
-        const setSelectedMock = vi.fn().mockResolvedValue([]);
-        (marketService as unknown as Record<string, unknown>).setSelectedUploadSyncs = setSelectedMock;
+        const setSelectedMock = vi.mocked(marketService.setSelectedUploadSyncs);
+        setSelectedMock.mockResolvedValue([]);
 
         render(
             <SyncServiceSettingsCard
@@ -1038,6 +1039,88 @@ describe('SyncServiceSettingsCard Component', () => {
                 'mock-wallet-pw',
                 expect.objectContaining({
                     priorityUrls: [],
+                }),
+            );
+        });
+    });
+
+    it('preserves mixed-case URL paths in priorityUrls and disabledUrls', async () => {
+        const cfg = createDefaultConfig();
+        const mkDrop = (
+            baseUrl: string,
+            label: string,
+            rank: number | null,
+        ): FrontendDiscoveredSync => ({
+            descriptor: {
+                readUrl: `${baseUrl}/d`,
+                writeUrl: `${baseUrl}/sync.php`,
+                dropPub: 'b'.repeat(64),
+                status: 'active',
+                failCount: 0,
+            },
+            isAuthorized: true,
+            isSelected: rank !== null,
+            sourceLabel: label,
+            status: 'active',
+            kind: label === 'Own' ? 'own' : 'contact',
+            trustLevel: label === 'Own' ? null : 2,
+            isPaused: false,
+            activeRank: rank,
+            hasCustomPriority: true,
+        });
+
+        vi.mocked(marketService.discoverAvailableSyncs).mockResolvedValue([
+            mkDrop('https://Own.Example.org/HuMoCo', 'Own', 1),
+            mkDrop('https://Peer.Example.org/CasePath', 'Ausgewählter Sync-Dienst', 2),
+            mkDrop('https://Anon.Example.org', 'Kontakt', 3),
+        ]);
+        const setSelectedMock = vi.mocked(marketService.setSelectedUploadSyncs);
+        setSelectedMock.mockResolvedValue([]);
+
+        render(
+            <SyncServiceSettingsCard
+                config={cfg}
+                onConfigUpdated={vi.fn()}
+            />
+        );
+
+        await waitFor(() => {
+            expect(screen.getByText('#1 Active')).toBeInTheDocument();
+            expect(screen.getByText('#2 Active')).toBeInTheDocument();
+        });
+        expect(screen.queryByText(/Ausgewählter Sync-Dienst/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Sync service of https:\/\/peer/i)).not.toBeInTheDocument();
+        const peerRow = screen.getByTestId('unified-sync-row-1');
+        expect(within(peerRow).getAllByText('https://Peer.Example.org/CasePath/sync.php')[0]).toBeInTheDocument();
+        expect(screen.getByText(/Unknown person/)).toBeInTheDocument();
+
+        // Reorder Peer above Own -> path casing MUST stay intact (only host lowercased)
+        fireEvent.click(within(peerRow).getByRole('button', { name: /Move up/i }));
+
+        await waitFor(() => {
+            expect(setSelectedMock).toHaveBeenCalledWith(
+                expect.any(Array),
+                'mock-wallet-pw',
+                expect.objectContaining({
+                    priorityUrls: [
+                        'https://peer.example.org/CasePath/sync.php',
+                        'https://own.example.org/HuMoCo/sync.php',
+                        'https://anon.example.org/sync.php',
+                    ],
+                }),
+            );
+        });
+
+        // Pause Own -> disabledUrls must preserve /HuMoCo/sync.php path case
+        const ownRow = screen.getByTestId('unified-sync-row-0');
+        fireEvent.click(within(ownRow).getByRole('button', { name: /^Pause$/i }));
+
+        await waitFor(() => {
+            expect(setSelectedMock).toHaveBeenCalledWith(
+                expect.any(Array),
+                'mock-wallet-pw',
+                expect.objectContaining({
+                    disabledUrls: ['https://own.example.org/HuMoCo/sync.php'],
                 }),
             );
         });

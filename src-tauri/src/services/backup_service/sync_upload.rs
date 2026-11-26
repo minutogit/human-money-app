@@ -568,6 +568,9 @@ async fn discover_authorized_backup_targets(
                             .filter(|&v| v > 0)
                             .unwrap_or(humoco_market::DROP_BACKUP_MAX_BYTES),
                     });
+                    if authorized_targets.len() >= humoco_market::MAX_CARD_DROPS {
+                        break;
+                    }
                 }
             }
             Err(err) => {

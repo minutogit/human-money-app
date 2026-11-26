@@ -26,7 +26,7 @@ import {
     formatCardImportStatusFeedback,
 } from '../../utils/humocoFileClassifier';
 import { logger } from '../../utils/log';
-import { stringifyError, translateError } from '../../utils/errorHelper';
+import { isBackendError, stringifyError, translateError } from '../../utils/errorHelper';
 
 export interface QuickContactModalProps {
     isOpen: boolean;
@@ -56,6 +56,7 @@ export const QuickContactModal: React.FC<QuickContactModalProps> = ({
     const [error, setError] = useState<string | null>(null);
     const [isPublishingCard, setIsPublishingCard] = useState(false);
     const [publishError, setPublishError] = useState<string | null>(null);
+    const [publishEmptyCard, setPublishEmptyCard] = useState(false);
 
     const [pasteInput, setPasteInput] = useState('');
     const [pasteError, setPasteError] = useState<string | null>(null);
@@ -70,6 +71,7 @@ export const QuickContactModal: React.FC<QuickContactModalProps> = ({
         setIsLoading(true);
         setError(null);
         setPublishError(null);
+        setPublishEmptyCard(false);
         setPasteInput('');
         setPasteError(null);
         setIsProcessingReceive(false);
@@ -109,6 +111,7 @@ export const QuickContactModal: React.FC<QuickContactModalProps> = ({
         if (typeof marketService?.setCardPublished !== 'function') return;
         setIsPublishingCard(true);
         setPublishError(null);
+        setPublishEmptyCard(false);
         try {
             const updated = await runProtected(async (pwd) =>
                 marketService.setCardPublished(true, pwd || undefined)
@@ -118,6 +121,10 @@ export const QuickContactModal: React.FC<QuickContactModalProps> = ({
             }
         } catch (err) {
             logger.error(`Failed to publish market card from share dialog: ${stringifyError(err)}`);
+            const isEmptyCard =
+                (isBackendError(err) && err.code === 'error.market.emptyCard') ||
+                stringifyError(err).includes('error.market.emptyCard');
+            setPublishEmptyCard(isEmptyCard);
             setPublishError(
                 translateError(err, t) || t('contacts.publishCardFailed', 'Veröffentlichen der Visitenkarte fehlgeschlagen.')
             );
@@ -158,6 +165,7 @@ export const QuickContactModal: React.FC<QuickContactModalProps> = ({
                     setPasteError(formatCardImportStatusFeedback(res.status, t));
                     return;
                 }
+                return;
             }
             if (classification.kind !== 'unknown' && classification.kind !== 'backup') {
                 const bytes = Array.from(new TextEncoder().encode(raw));
@@ -229,6 +237,7 @@ export const QuickContactModal: React.FC<QuickContactModalProps> = ({
                     setPasteError(formatCardImportStatusFeedback(res.status, t));
                     return;
                 }
+                return;
             }
             if (classification.kind !== 'unknown') {
                 onClose();
@@ -410,8 +419,22 @@ export const QuickContactModal: React.FC<QuickContactModalProps> = ({
                                                 <span>{t('contacts.publishCardNowBtn', 'Visitenkarte jetzt veröffentlichen')}</span>
                                             </Button>
                                             {publishError && (
-                                                <div className="text-xs p-2.5 rounded-xl border bg-rose-50 text-rose-800 border-rose-200 text-left">
-                                                    {publishError}
+                                                <div className="text-xs p-2.5 rounded-xl border bg-rose-50 text-rose-800 border-rose-200 text-left space-y-2">
+                                                    <p>{publishError}</p>
+                                                    {publishEmptyCard && onNavigate && (
+                                                        <Button
+                                                            type="button"
+                                                            variant="outline"
+                                                            size="xs"
+                                                            onClick={() => {
+                                                                onClose();
+                                                                onNavigate({ view: 'marketplace', initialTab: 'mine' });
+                                                            }}
+                                                            data-testid="quick-contact-edit-card-btn"
+                                                        >
+                                                            {t('marketplace.editProfileCardBtn', 'Visitenkarte bearbeiten')}
+                                                        </Button>
+                                                    )}
                                                 </div>
                                             )}
                                         </div>
@@ -523,7 +546,7 @@ export const QuickContactModal: React.FC<QuickContactModalProps> = ({
             </ModalShell>
 
             <QrScannerModal
-                isOpen={isScannerOpen}
+                isOpen={isOpen && isScannerOpen}
                 onClose={() => setIsScannerOpen(false)}
                 onScan={(decodedText) => {
                     setPasteInput(decodedText);

@@ -180,25 +180,46 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
                     ?.catch(() => {});
 
                 if (res.did && !alreadyInAddressBook) {
-                    const snap =
-                        typeof marketService.getMarketView === 'function'
-                            ? await marketService.getMarketView().catch(() => null)
-                            : null;
-                    if (!isStillCurrent()) return;
-                    const matchedPerson = snap?.people?.find(
-                        (p) =>
-                            isExactSameUserId(p.recipientDid || p.did, res.did!) ||
-                            isExactSameUserId(p.did, res.did!) ||
-                            isSameRootIdentity(p.did, res.did!),
-                    );
-                    let initialProfile: Partial<PublicProfile> | undefined = matchedPerson?.profile
+                    let initialProfile: Partial<PublicProfile> | undefined = res.importedProfile
                         ? {
-                              firstName: matchedPerson.profile.firstName,
-                              lastName: matchedPerson.profile.lastName,
-                              organization: matchedPerson.profile.organization,
-                              pictureUrl: matchedPerson.profile.pictureUrl,
+                              firstName: res.importedProfile.firstName,
+                              lastName: res.importedProfile.lastName,
+                              organization: res.importedProfile.organization,
+                              community: res.importedProfile.community,
+                              pictureUrl: res.importedProfile.pictureUrl,
                           }
                         : undefined;
+                    let cardSyncs =
+                        res.importedSyncs && res.importedSyncs.length > 0
+                            ? res.importedSyncs
+                            : undefined;
+
+                    if (!initialProfile && !cardSyncs) {
+                        const snap =
+                            typeof marketService.getMarketView === 'function'
+                                ? await marketService.getMarketView().catch(() => null)
+                                : null;
+                        if (!isStillCurrent()) return;
+                        const matchedPerson = snap?.people?.find(
+                            (p) =>
+                                isExactSameUserId(p.recipientDid || p.did, res.did!) ||
+                                isExactSameUserId(p.did, res.did!) ||
+                                isSameRootIdentity(p.did, res.did!),
+                        );
+                        if (matchedPerson?.profile) {
+                            initialProfile = {
+                                firstName: matchedPerson.profile.firstName,
+                                lastName: matchedPerson.profile.lastName,
+                                organization: matchedPerson.profile.organization,
+                                community: matchedPerson.profile.community,
+                                pictureUrl: matchedPerson.profile.pictureUrl,
+                            };
+                        }
+                        if (matchedPerson?.cardSyncs?.length) {
+                            cardSyncs = matchedPerson.cardSyncs;
+                        }
+                    }
+
                     if (!initialProfile && typeof marketService.getKnownCardNames === 'function') {
                         const cards = await marketService.getKnownCardNames().catch(() => []);
                         if (!isStillCurrent()) return;
@@ -220,9 +241,10 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
                                           firstName: parts[0],
                                           pictureUrl: known.pictureUrl || undefined,
                                       };
+                        } else if (known?.pictureUrl) {
+                            initialProfile = { pictureUrl: known.pictureUrl };
                         }
                     }
-                    const cardSyncs = matchedPerson?.cardSyncs;
                     const syncUrls = cardSyncs
                         ?.map((s) => s.writeUrl || s.readUrl)
                         .filter(Boolean);

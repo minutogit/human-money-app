@@ -88,7 +88,11 @@ export const PendingHandshakesList: React.FC<PendingHandshakesListProps> = ({
             {isExpanded && (
                 <div className="space-y-4 pt-2 border-t border-sky-200/60 animate-in fade-in duration-200">
                     {pendingHandshakes.map((h) => {
-                        const name = h.senderName || t('contacts.unknownPerson', 'Unbekannte Person');
+                        const rawName = h.senderName?.trim();
+                        const name =
+                            rawName && !rawName.startsWith('did:') && !rawName.includes('@did:')
+                                ? rawName
+                                : t('contacts.unknownPerson', 'Unbekannte Person');
                         const clampedProposed =
                             h.proposedLevel >= 0 && h.proposedLevel <= 3 ? h.proposedLevel : 1;
                         const currentLevel = acceptedLevels[h.msgId] ?? clampedProposed;

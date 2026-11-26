@@ -178,7 +178,7 @@ export function TransactionDetailsModal({
                                 </span>
                             )}
 
-                            {record.bundleId && (
+                            {record.bundleId && record.acknowledgedAt == null && (
                                 <div>
                                     <Button
                                         size="sm"

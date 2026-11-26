@@ -128,9 +128,12 @@ export const MarketPersonView: React.FC<MarketPersonViewProps> = ({
             const snapshot = await marketService.getMarketView();
             if (!mountedRef.current || seq !== syncSeqRef.current) return;
             const targetId = currentPerson.recipientDid || currentPerson.did;
-            const updated = (snapshot.people || []).find((p) =>
-                isExactSameUserId(p.recipientDid || p.did, targetId),
-            );
+            const updated =
+                (snapshot.people || []).find((p) =>
+                    isExactSameUserId(p.recipientDid || p.did, targetId),
+                ) ||
+                (snapshot.people || []).find((p) => isExactSameUserId(p.did, targetId)) ||
+                (snapshot.people || []).find((p) => isSameRootIdentity(p.did, targetId));
             if (updated) {
                 setCurrentPerson(updated);
             }

@@ -3,6 +3,7 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi, Mock } from 'vitest';
 import { SendView } from '../SendView';
 import { sendReducer, initialSendState } from '../sendTransferHelpers';
+import { invalidateContactResolverCache } from '../../../hooks/useContactResolver';
 import { invoke } from '@tauri-apps/api/core';
 import { VoucherSummary, VoucherStandardInfo, Contact, AppConfigDto } from '../../../types';
 import { UiModeProvider } from '../../../context/UiModeContext';
@@ -1222,6 +1223,79 @@ amount_decimal_places = 4`,
     const amountInput = document.getElementById('target-amount') as HTMLInputElement;
     expect(amountInput.value).toBe('');
     expect(screen.getByPlaceholderText(/note or reference/i)).toHaveValue('Spende');
+  });
+
+  it('keeps external humoco://pay request amount unclamped when it exceeds balance', async () => {
+    const baseImpl = (invoke as Mock).getMockImplementation();
+    (invoke as Mock).mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'prepare_transfer_plan' && String(args?.targetAmount ?? '') === '250') {
+        return Promise.reject(new Error('Insufficient funds for requested 250 Taler'));
+      }
+      return baseImpl ? baseImpl(cmd, args) : Promise.resolve(undefined);
+    });
+
+    render(<UiModeProvider initialMode="simple"><SendView /></UiModeProvider>);
+    const recipientInput = await screen.findByTestId('recipient-search-input');
+
+    const overBalancePayUri = 'humoco://pay?to=did:key:z6MkuRecipient99999999999999999999&amount=250&unit=Taler&std=FreeTaler';
+    fireEvent.change(recipientInput, { target: { value: overBalancePayUri } });
+
+    const amountInput = await screen.findByPlaceholderText('0.00') as HTMLInputElement;
+    await waitFor(() => {
+      expect(amountInput).toHaveValue(250);
+    });
+    await waitFor(
+      () => {
+        expect(invoke).toHaveBeenCalledWith(
+          'prepare_transfer_plan',
+          expect.objectContaining({ targetAmount: '250' }),
+        );
+        expect(screen.getByText(/Insufficient funds for requested 250 Taler/i)).toBeInTheDocument();
+      },
+      { timeout: 2500 },
+    );
+    expect(amountInput).toHaveValue(250);
+    expect(screen.getByRole('button', { name: /Send Vouchers/i })).toBeDisabled();
+  });
+
+  it('resolves known card display name for non-contact recipient in RecipientSelector and SendConfirmPanel', async () => {
+    invalidateContactResolverCache();
+    try {
+      const cardOnlyDid = 'did:key:z6MkuCardOnly88888888888888888';
+      const baseImpl = (invoke as Mock).getMockImplementation();
+      (invoke as Mock).mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+        if (cmd === 'get_known_card_names') {
+          return Promise.resolve([
+            {
+              did: cardOnlyDid,
+              canonicalDid: cardOnlyDid,
+              displayName: 'Bäckerei Korn',
+              activeAdsCount: 1,
+            },
+          ]);
+        }
+        return baseImpl ? baseImpl(cmd, args) : Promise.resolve(undefined);
+      });
+
+      render(<UiModeProvider initialMode="expert"><SendView /></UiModeProvider>);
+      const recipientInput = await screen.findByTestId('recipient-search-input');
+      fireEvent.change(recipientInput, { target: { value: cardOnlyDid } });
+
+      expect(await screen.findByText('Bäckerei Korn')).toBeInTheDocument();
+
+      const amountInput = document.getElementById('target-amount') as HTMLInputElement;
+      fireEvent.change(amountInput, { target: { value: '10' } });
+
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: /Send Vouchers/i })).not.toBeDisabled();
+      });
+      fireEvent.click(screen.getByRole('button', { name: /Send Vouchers/i }));
+
+      expect(await screen.findByRole('button', { name: /Execute/i })).toBeInTheDocument();
+      expect(screen.getAllByText('Bäckerei Korn').length).toBeGreaterThanOrEqual(2);
+    } finally {
+      invalidateContactResolverCache();
+    }
   });
 });
 

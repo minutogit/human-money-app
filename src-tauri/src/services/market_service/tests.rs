@@ -3015,7 +3015,7 @@ fn wave4_market_view_enriches_address_book_and_get_known_card_names() {
         humoco_market::CardPayloadInput {
             did: carol_did.clone(),
             v: 1,
-            valid_until: now + 60,
+            valid_until: now.saturating_sub(60),
             max_hops: 2,
             ad_count: 0,
             allow_inquiries: false,
@@ -3046,8 +3046,13 @@ fn wave4_market_view_enriches_address_book_and_get_known_card_names() {
         store.cards.insert(
             carol_did.clone(),
             humoco_market::StoredCard {
-                card_wire: carol_expired.jws.clone() + "~",
-                card: humoco_market::verify_sd_card(&(carol_expired.jws + "~")).unwrap(),
+                card_wire: humoco_market::render_wire(
+                    &carol_expired,
+                    1,
+                    humoco_market::WireFilter::Full,
+                )
+                .unwrap(),
+                card: carol_expired,
                 hops: 1,
                 received_at: now,
             },
@@ -3088,4 +3093,181 @@ fn wave4_market_view_enriches_address_book_and_get_known_card_names() {
     assert_eq!(known[0].canonical_did, bob_root);
     assert_eq!(known[0].display_name.as_deref(), Some("CardBob"));
     assert_eq!(known[0].active_ads_count, 1);
+}
+
+#[test]
+fn wave5_market_view_preserves_card_organization_on_nickname() {
+    use ed25519_dalek::SigningKey;
+    use human_money_core::crypto::create_user_id;
+
+    let base_dir = temp_test_dir("wave5_market_org");
+    let pw = "PwWave5Org123!";
+    let alice_state = create_test_state(setup_test_app(
+        &base_dir.path().join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        pw,
+    ));
+
+    let bob_sk = SigningKey::from_bytes(&[73u8; 32]);
+    let bob_root = create_user_id(&bob_sk.verifying_key(), None).unwrap();
+    let bob_prefixed = create_user_id(&bob_sk.verifying_key(), Some("bakery")).unwrap();
+    let now = chrono::Utc::now().timestamp().max(0) as u64;
+    let bob_with_org = humoco_market::sign_sd_card(
+        humoco_market::CardPayloadInput {
+            did: bob_prefixed.clone(),
+            v: 1,
+            valid_until: now + 86_400,
+            max_hops: 2,
+            ad_count: 1,
+            allow_inquiries: true,
+            drops: vec![],
+        },
+        vec![
+            (
+                humoco_market::CardItem::Name {
+                    first_name: Some("CardBob".to_string()),
+                    last_name: None,
+                },
+                2,
+            ),
+            (humoco_market::CardItem::Organization("Biohof Bob".to_string()), 2),
+            (humoco_market::CardItem::Community("Wandelstadt".to_string()), 2),
+            (
+                humoco_market::CardItem::Ad(humoco_market::Ad {
+                    id: "0123456789abcdef".to_string(),
+                    kind: humoco_market::AdKind::Offer,
+                    title: "Fresh Bread".to_string(),
+                    text: Some("Sourdough".to_string()),
+                    pricing: Some("5 Min".to_string()),
+                    published_at: now - 60,
+                    renewed_at: None,
+                    expires_at: now + 86_400,
+                    allow_inquiries: true,
+                    is_remote: false,
+                    image_token: None,
+                    event_at: None,
+                    event_all_day: false,
+                }),
+                2,
+            ),
+        ],
+        &bob_sk,
+    )
+    .unwrap();
+
+    {
+        let mut s = alice_state.service.lock().unwrap();
+        let mut store = humoco_market::CardStore::default();
+        store.cards.insert(
+            bob_prefixed.clone(),
+            humoco_market::StoredCard {
+                card_wire: humoco_market::render_wire(
+                    &bob_with_org,
+                    1,
+                    humoco_market::WireFilter::Full,
+                )
+                .unwrap(),
+                card: bob_with_org,
+                hops: 1,
+                received_at: now,
+            },
+        );
+        alice_state.save_card_store(&mut s, &store, Some(pw)).unwrap();
+        alice_state
+            .save_contact(
+                &mut s,
+                crate::models::FrontendContact {
+                    did: bob_root,
+                    profile: FrontendUserProfile {
+                        first_name: Some("Onkel Bob".to_string()),
+                        ..Default::default()
+                    },
+                    tags: vec![],
+                    added_at: "2026-01-01T00:00:00Z".to_string(),
+                    notes: None,
+                    trust_level: Some(2),
+                    desired_hops: None,
+                    has_peer_list: false,
+                    peer_list_updated_at: None,
+                    syncs: vec![],
+                },
+                Some(pw),
+            )
+            .unwrap();
+    }
+
+    let snap = get_market_view_impl(Some(pw.to_string()), &alice_state).unwrap();
+    let bob_person = snap.people.iter().find(|p| p.recipient_did == bob_prefixed).unwrap();
+    assert!(bob_person.is_in_address_book);
+    assert_eq!(bob_person.profile.first_name.as_deref(), Some("Onkel Bob"));
+    assert_eq!(bob_person.profile.organization.as_deref(), Some("Biohof Bob"));
+    assert_eq!(bob_person.profile.community.as_deref(), Some("Wandelstadt"));
+    assert_eq!(snap.board[0].owner_name, "Onkel Bob");
+}
+
+#[tokio::test]
+async fn wave5_upsert_ad_last_item_auto_unpublishes_cleanly() {
+    let dir = temp_test_dir("wave5_upsert_ad_unpublish");
+    let pw = "TestPassword123!";
+    let alice_svc = setup_test_app(dir.path(), "Alice", ALICE_PHRASE, pw);
+    let alice_state = create_test_state(alice_svc);
+
+    // Publish card with ONLY 1 ad (empty profile fields)
+    let created = upsert_ad_impl(
+        FrontendAdInput {
+            id: None,
+            kind: humoco_market::AdKind::Offer,
+            title: "Only Ad".to_string(),
+            text: None,
+            pricing: None,
+            duration_days: 90,
+            allow_inquiries: true,
+            is_remote: false,
+            image_webp_data_uri: None,
+            event_at: None,
+            event_all_day: false,
+            published: Some(true),
+        },
+        Some(pw.to_string()),
+        &alice_state,
+    )
+    .unwrap();
+    let ad_id = created.ads[0].id.clone();
+    let pub_res = set_card_published_impl(true, Some(pw.to_string()), &alice_state)
+        .await
+        .unwrap();
+    assert!(pub_res.published);
+    assert!(alice_state.take_sync_coordinator_snapshot().1.market);
+
+    // Unpublish that sole ad via upsert_ad_impl(published: Some(false)) -> must auto-unpublish card + tombstone + wake!
+    let updated = upsert_ad_impl(
+        FrontendAdInput {
+            id: Some(ad_id),
+            kind: humoco_market::AdKind::Offer,
+            title: "Only Ad".to_string(),
+            text: None,
+            pricing: None,
+            duration_days: 90,
+            allow_inquiries: true,
+            is_remote: false,
+            image_webp_data_uri: None,
+            event_at: None,
+            event_all_day: false,
+            published: Some(false),
+        },
+        Some(pw.to_string()),
+        &alice_state,
+    )
+    .unwrap();
+    assert!(!updated.published);
+    assert!(updated.file_wire.is_none());
+    let stored_after = {
+        let mut s = alice_state.service.lock().unwrap();
+        super::storage::load_own_market_profile_state(&alice_state, &mut s, Some(pw)).unwrap()
+    };
+    let tomb = stored_after.last_card.expect("tombstone card must be retained");
+    assert!(tomb.disclosures.is_empty());
+    assert_eq!(tomb.payload.ad_count, 0);
+    assert!(alice_state.take_sync_coordinator_snapshot().1.market);
 }

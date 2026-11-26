@@ -549,23 +549,25 @@ impl AppState {
                     );
                 }
                 if let Some(stored) = store.cards.get(&did) {
-                    let card_syncs = sanitize_untrusted_sync_descriptors(
-                        &stored.card.payload.drops,
-                        humoco_market::MAX_CARD_DROPS,
-                    );
-                    let card_profile = humoco_market::extract_public_profile(&stored.card);
-                    if let Err(e) = self.update_contact_from_card(
-                        service,
-                        &did,
-                        &card_syncs,
-                        Some(&card_profile),
-                        password,
-                    ) {
-                        log::warn!(
-                            "Failed to persist piggybacked contact update for {}: {}",
-                            did,
-                            e.message
+                    if !stored.card.disclosures.is_empty() {
+                        let card_syncs = sanitize_untrusted_sync_descriptors(
+                            &stored.card.payload.drops,
+                            humoco_market::MAX_CARD_DROPS,
                         );
+                        let card_profile = humoco_market::extract_public_profile(&stored.card);
+                        if let Err(e) = self.update_contact_from_card(
+                            service,
+                            &did,
+                            &card_syncs,
+                            Some(&card_profile),
+                            password,
+                        ) {
+                            log::warn!(
+                                "Failed to persist piggybacked contact update for {}: {}",
+                                did,
+                                e.message
+                            );
+                        }
                     }
                 }
             }
@@ -943,6 +945,11 @@ pub fn apply_card_profile_to_contact(
             .profile
             .organization
             .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
+        || contact
+            .profile
+            .community
+            .as_deref()
             .is_some_and(|s| !s.trim().is_empty());
 
     if !has_existing_name {
@@ -961,6 +968,12 @@ pub fn apply_card_profile_to_contact(
         if let Some(ref org) = card_profile.organization {
             if !org.trim().is_empty() {
                 contact.profile.organization = Some(org.trim().to_string());
+                changed = true;
+            }
+        }
+        if let Some(ref com) = card_profile.community {
+            if !com.trim().is_empty() {
+                contact.profile.community = Some(com.trim().to_string());
                 changed = true;
             }
         }
@@ -1306,7 +1319,7 @@ pub fn apply_revocation_notice_to_address_book(
                     };
                     if is_revoked_now {
                         idx_to_replace = Some((idx, new_desc));
-                    } else if syncs_len < 2 {
+                    } else if syncs_len < humoco_market::MAX_CARD_DROPS {
                         idx_to_append = Some(new_desc);
                     }
                 } else if is_revoked_now && !is_self_redirect && already_present {
@@ -1323,7 +1336,7 @@ pub fn apply_revocation_notice_to_address_book(
             contact.syncs.remove(rm_idx);
             updated = true;
         } else if let Some(new_desc) = idx_to_append {
-            if contact.syncs.len() < 2 {
+            if contact.syncs.len() < humoco_market::MAX_CARD_DROPS {
                 contact.syncs.push(new_desc);
                 updated = true;
             }

@@ -8,6 +8,7 @@ import { TechId } from '../ui/TechId';
 import { UserAvatar } from '../ui/UserAvatar';
 import { formatAmount, getDecimalFractionLength } from '../../utils/format';
 import { findContactByDid } from '../../utils/userIdHelper';
+import { useContactResolver } from '../../hooks/useContactResolver';
 import type { ConfirmedTransferSnapshot } from './sendTransferHelpers';
 import type { Contact, VoucherSummary } from '../../types';
 
@@ -45,6 +46,7 @@ export function SendConfirmPanel({
     onCancelConfirm,
 }: SendConfirmPanelProps) {
     const { t } = useTranslation();
+    const { resolveIdentity } = useContactResolver();
     const modalRecipientId = confirmedSnapshot?.recipientId ?? recipientId;
     const modalStats = confirmedSnapshot?.selectionStats ?? selectionStats;
     const modalPrivacyMode = confirmedSnapshot?.privacyMode ?? privacyMode;
@@ -52,8 +54,11 @@ export function SendConfirmPanel({
     const matchedName = matched
         ? [`${matched.profile.firstName || ''}`, `${matched.profile.lastName || ''}`]
               .join(' ')
-              .trim() || matched.profile.organization
+              .trim() ||
+          matched.profile.organization ||
+          matched.profile.community
         : undefined;
+    const displayRecipientName = matchedName || resolveIdentity(modalRecipientId);
 
     return (
         <>
@@ -106,14 +111,14 @@ export function SendConfirmPanel({
                             <UserAvatar
                                 size={40}
                                 pictureUrl={matched?.profile.pictureUrl}
-                                name={matchedName || modalRecipientId}
+                                name={displayRecipientName}
                             />
                             <div className="min-w-0 flex-1 space-y-1">
                                 <p className="text-[10px] font-black text-theme-light uppercase tracking-widest">
                                     {t('transfer.confirmRecipient')}
                                 </p>
                                 <p className="text-sm font-black text-theme-secondary truncate">
-                                    {matchedName || t('contacts.unknownPerson', 'Unbekannte Person')}
+                                    {displayRecipientName}
                                 </p>
                                 <Advanced>
                                     <TechId value={modalRecipientId} kind="did" />

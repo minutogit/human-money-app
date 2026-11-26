@@ -255,6 +255,7 @@ export function useAddressBook({
                 const displayName =
                     [contact.profile.firstName, contact.profile.lastName].filter(Boolean).join(' ') ||
                     contact.profile.organization ||
+                    contact.profile.community ||
                     t('contacts.unnamedContact', 'Unbenannter Nutzer');
                 setFeedbackMsg({
                     type: 'success',

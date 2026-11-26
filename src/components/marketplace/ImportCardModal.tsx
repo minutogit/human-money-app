@@ -13,7 +13,7 @@ import { useSession } from '../../context/SessionContext';
 import { openFileAsBytes } from '../../utils/fileIo';
 import { logger } from '../../utils/log';
 import { translateError, stringifyError } from '../../utils/errorHelper';
-import { findContactByDid, isExactSameUserId, isSameRootIdentity } from '../../utils/userIdHelper';
+import { isExactSameUserId, isSameRootIdentity } from '../../utils/userIdHelper';
 import { parseHumocoInput } from '../../utils/humocoUri';
 import { notifySyncStatusUpdated } from '../../utils/syncEvents';
 import { Contact, FrontendMyMarketProfile } from '../../types';
@@ -46,8 +46,11 @@ export function ImportCardModal({ isOpen, onClose, onImportSuccess }: ImportCard
 
     const fileInputRef = useRef<HTMLInputElement>(null);
     const hadExistingContactRef = useRef<boolean>(false);
-    const hadSiblingContactRef = useRef<boolean>(false);
     const lastImportedPayloadRef = useRef<string | null>(null);
+    const importedCardDataRef = useRef<{
+        profile?: Contact['profile'];
+        syncs?: Contact['syncs'];
+    } | null>(null);
     const isMountedRef = useRef<boolean>(true);
     const modalGenRef = useRef<number>(0);
 
@@ -79,8 +82,8 @@ export function ImportCardModal({ isOpen, onClose, onImportSuccess }: ImportCard
         setPartnerName(null);
         setSiblingContactName(null);
         hadExistingContactRef.current = false;
-        hadSiblingContactRef.current = false;
         lastImportedPayloadRef.current = null;
+        importedCardDataRef.current = null;
     };
 
     const handleClose = () => {
@@ -98,12 +101,12 @@ export function ImportCardModal({ isOpen, onClose, onImportSuccess }: ImportCard
             const did = resultFeedback.did;
             const existingContacts = (await contactService.getContacts().catch(() => [])) || [];
             if (isStale()) return;
-            const existing = findContactByDid(existingContacts, did);
+            const exactExisting = existingContacts.find((c) => isExactSameUserId(c.did, did));
 
             if (level > 0) {
-                let profile = existing?.profile;
-                let syncs = existing?.syncs;
-                if (!profile) {
+                let cardProfile = importedCardDataRef.current?.profile;
+                let cardSyncs = importedCardDataRef.current?.syncs;
+                if (!cardProfile && (!exactExisting || !exactExisting.syncs?.length)) {
                     const snap = await marketService.getMarketView().catch(() => null);
                     if (isStale()) return;
                     const people = snap?.people ?? [];
@@ -111,8 +114,8 @@ export function ImportCardModal({ isOpen, onClose, onImportSuccess }: ImportCard
                         people.find((x) => isExactSameUserId(x.recipientDid || x.did, did)) ||
                         people.find((x) => isExactSameUserId(x.did, did)) ||
                         people.find((x) => isSameRootIdentity(x.did, did));
-                    profile = p?.profile;
-                    syncs = p?.cardSyncs;
+                    cardProfile = p?.profile;
+                    cardSyncs = p?.cardSyncs;
                 }
 
                 const defaultProfile = {
@@ -121,34 +124,43 @@ export function ImportCardModal({ isOpen, onClose, onImportSuccess }: ImportCard
                 };
 
                 const existingHasName = Boolean(
-                    existing?.profile?.firstName?.trim() ||
-                        existing?.profile?.lastName?.trim() ||
-                        existing?.profile?.organization?.trim(),
+                    exactExisting?.profile?.firstName?.trim() ||
+                        exactExisting?.profile?.lastName?.trim() ||
+                        exactExisting?.profile?.organization?.trim() ||
+                        exactExisting?.profile?.community?.trim(),
                 );
-                const mergedProfile = existing?.profile
+                const mergedProfile = exactExisting?.profile
                     ? {
-                          ...existing.profile,
-                          pictureUrl: profile?.pictureUrl || existing.profile.pictureUrl,
-                          ...(!existingHasName && profile
+                          ...exactExisting.profile,
+                          pictureUrl: cardProfile?.pictureUrl || exactExisting.profile.pictureUrl,
+                          ...(!existingHasName && cardProfile
                               ? {
-                                    firstName: profile.firstName || existing.profile.firstName,
-                                    lastName: profile.lastName || existing.profile.lastName,
-                                    organization: profile.organization || existing.profile.organization,
+                                    firstName: cardProfile.firstName || exactExisting.profile.firstName,
+                                    lastName: cardProfile.lastName || exactExisting.profile.lastName,
+                                    organization:
+                                        cardProfile.organization || exactExisting.profile.organization,
+                                    community:
+                                        cardProfile.community || exactExisting.profile.community,
                                 }
                               : {}),
-                          id: did,
+                          id: exactExisting.did,
                       }
-                    : profile || defaultProfile;
+                    : cardProfile
+                      ? { ...cardProfile, id: did }
+                      : defaultProfile;
 
                 const contactToSave: Contact = {
-                    ...(existing || {}),
-                    did,
+                    ...(exactExisting || {}),
+                    did: exactExisting?.did || did,
                     profile: mergedProfile,
-                    tags: existing?.tags || [],
-                    notes: existing?.notes,
-                    addedAt: existing?.addedAt || new Date().toISOString(),
+                    tags: exactExisting?.tags || [],
+                    notes: exactExisting?.notes,
+                    addedAt: exactExisting?.addedAt || new Date().toISOString(),
                     trustLevel: level,
-                    syncs: (existing?.syncs && existing.syncs.length > 0 ? existing.syncs : syncs) || [],
+                    syncs:
+                        (exactExisting?.syncs && exactExisting.syncs.length > 0
+                            ? exactExisting.syncs
+                            : cardSyncs) || [],
                 };
 
                 await protectAction(async (pwd) => {
@@ -157,17 +169,17 @@ export function ImportCardModal({ isOpen, onClose, onImportSuccess }: ImportCard
                 if (isStale()) return;
 
                 marketService.syncMarketChannels().catch(() => {});
-            } else if (existing) {
+            } else if (exactExisting) {
                 const preserveManualCard = Boolean(lastImportedPayloadRef.current);
-                if (!hadExistingContactRef.current && !hadSiblingContactRef.current) {
+                if (!hadExistingContactRef.current) {
                     await protectAction(async (pwd) => {
-                        await contactService.deleteContact(did, pwd || undefined, {
+                        await contactService.deleteContact(exactExisting.did, pwd || undefined, {
                             preserveManualCard,
                         });
                     });
                 } else {
                     const contactToSave: Contact = {
-                        ...existing,
+                        ...exactExisting,
                         trustLevel: null,
                         desiredHops: null,
                     };
@@ -230,11 +242,11 @@ export function ImportCardModal({ isOpen, onClose, onImportSuccess }: ImportCard
                         ? existingContacts.find(c => isSameRootIdentity(c.did, parsedContact.did!))
                         : undefined;
                     hadExistingContactRef.current = Boolean(existing);
-                    hadSiblingContactRef.current = Boolean(sibling);
                     setSiblingContactName(
                         sibling
                             ? [sibling.profile.firstName, sibling.profile.lastName].filter(Boolean).join(' ') ||
                                   sibling.profile.organization ||
+                                  sibling.profile.community ||
                                   t('contacts.unnamedContact', 'Unbenannter Nutzer')
                             : null,
                     );
@@ -302,6 +314,19 @@ export function ImportCardModal({ isOpen, onClose, onImportSuccess }: ImportCard
             }
 
             if (res.status === 'accepted') {
+                importedCardDataRef.current = {
+                    profile: res.importedProfile ?? undefined,
+                    syncs: res.importedSyncs,
+                };
+                if (res.importedProfile) {
+                    const cardName =
+                        [res.importedProfile.firstName, res.importedProfile.lastName]
+                            .filter(Boolean)
+                            .join(' ') ||
+                        res.importedProfile.organization ||
+                        res.importedProfile.community;
+                    if (cardName) setPartnerName(cardName);
+                }
                 if (res.did) {
                     const existingContacts = (await contactService.getContacts().catch(() => [])) || [];
                     if (isStale()) return;
@@ -310,18 +335,17 @@ export function ImportCardModal({ isOpen, onClose, onImportSuccess }: ImportCard
                         ? existingContacts.find((c) => isSameRootIdentity(c.did, res.did!))
                         : undefined;
                     hadExistingContactRef.current = Boolean(existing);
-                    hadSiblingContactRef.current = Boolean(sibling);
                     setSiblingContactName(
                         sibling
                             ? [sibling.profile.firstName, sibling.profile.lastName].filter(Boolean).join(' ') ||
                                   sibling.profile.organization ||
+                                  sibling.profile.community ||
                                   t('contacts.unnamedContact', 'Unbenannter Nutzer')
                             : null,
                     );
                     setSelectedTrustLevel(existing?.trustLevel ?? sibling?.trustLevel ?? null);
                 } else {
                     hadExistingContactRef.current = false;
-                    hadSiblingContactRef.current = false;
                     setSiblingContactName(null);
                 }
                 setResultFeedback({
@@ -336,11 +360,16 @@ export function ImportCardModal({ isOpen, onClose, onImportSuccess }: ImportCard
                 });
                 onImportSuccess(res.did);
 
-                if (res.did) {
+                if (res.did && !res.importedProfile) {
                     marketService.getMarketView().then(snap => {
                         if (isStale()) return;
                         const people = snap?.people ?? [];
-                        const p = people.find((x) => isExactSameUserId(x.recipientDid || x.did, res.did!) || isExactSameUserId(x.did, res.did!));
+                        const p = people.find(
+                            (x) =>
+                                isExactSameUserId(x.recipientDid || x.did, res.did!) ||
+                                isExactSameUserId(x.did, res.did!) ||
+                                isSameRootIdentity(x.did, res.did!),
+                        );
                         if (p) {
                             const name = [p.profile.firstName, p.profile.lastName].filter(Boolean).join(' ') || p.profile.organization || p.profile.community;
                             if (name) setPartnerName(name);

@@ -123,7 +123,9 @@ export const ContactListItem: React.FC<ContactListItemProps> = ({
     const displayName =
         contact.profile.firstName || contact.profile.lastName
             ? `${contact.profile.firstName || ''} ${contact.profile.lastName || ''}`.trim()
-            : contact.profile.organization || t('contacts.unnamedIdentity');
+            : contact.profile.organization ||
+              contact.profile.community ||
+              t('contacts.unnamedIdentity');
 
     const trustBadge =
         contact.trustLevel !== null && contact.trustLevel !== undefined
@@ -149,6 +151,7 @@ export const ContactListItem: React.FC<ContactListItemProps> = ({
                                         .filter(Boolean)
                                         .join(' ') ||
                                     contact.profile.organization ||
+                                    contact.profile.community ||
                                     t('contacts.unnamedIdentity')
                                 }
                             />

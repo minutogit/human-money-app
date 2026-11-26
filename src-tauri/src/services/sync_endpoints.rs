@@ -366,7 +366,7 @@ fn find_custom_priority_pos(
     })
 }
 
-fn is_url_in_disabled_set(
+pub(crate) fn is_url_in_disabled_set(
     disabled_set: &std::collections::HashSet<String>,
     descriptor: &FrontendSyncDescriptor,
 ) -> bool {
@@ -882,32 +882,58 @@ pub(crate) fn resolve_active_prioritized_sync_descriptors(
     max_count: Option<usize>,
 ) -> Vec<FrontendSyncDescriptor> {
     let candidates = resolve_all_sync_candidates(policy, own_sync, contact_entries, my_prefix);
+    let eligible: Vec<ResolvedSyncCandidate> = candidates
+        .into_iter()
+        .filter(|c| {
+            let usable = (c.is_authorized
+                || (c.kind != SyncEndpointKind::Public
+                    && c.is_selected
+                    && !c.status.eq_ignore_ascii_case("pending_auth")))
+                && (c.kind != SyncEndpointKind::Public || c.descriptor.slot_id.is_some())
+                && is_valid_usable_descriptor(&c.descriptor);
+            if c.is_paused || is_endpoint_revoked(&c.status) || !usable {
+                return false;
+            }
+            if let Some(ch) = channel_filter {
+                if c.kind == SyncEndpointKind::Public
+                    && !c.authorized_channels.is_empty()
+                    && !c.authorized_channels.iter().any(|x| x == ch)
+                {
+                    return false;
+                }
+            }
+            true
+        })
+        .collect();
+
+    let cap = max_count.unwrap_or(usize::MAX);
     let mut out = Vec::new();
-    for c in candidates {
-        if let Some(cap) = max_count {
+    let mut picked = vec![false; eligible.len()];
+
+    // Pass 1: healthy authorized endpoints (aligns 1:1 with `active_rank` assignment).
+    for (idx, c) in eligible.iter().enumerate() {
+        if out.len() >= cap {
+            break;
+        }
+        if c.is_authorized {
+            out.push(c.descriptor.clone());
+            picked[idx] = true;
+        }
+    }
+
+    // Pass 2 (Anti-Flapping): fill remaining capacity with already-selected usable slots.
+    if out.len() < cap {
+        for (idx, c) in eligible.iter().enumerate() {
             if out.len() >= cap {
                 break;
             }
-        }
-        let usable = (c.is_authorized
-            || (c.kind != SyncEndpointKind::Public
-                && c.is_selected
-                && !c.status.eq_ignore_ascii_case("pending_auth")))
-            && (c.kind != SyncEndpointKind::Public || c.descriptor.slot_id.is_some())
-            && is_valid_usable_descriptor(&c.descriptor);
-        if c.is_paused || is_endpoint_revoked(&c.status) || !usable {
-            continue;
-        }
-        if let Some(ch) = channel_filter {
-            if c.kind == SyncEndpointKind::Public
-                && !c.authorized_channels.is_empty()
-                && !c.authorized_channels.iter().any(|x| x == ch)
-            {
-                continue;
+            if !picked[idx] && c.is_selected && !c.status.eq_ignore_ascii_case("pending_auth") {
+                out.push(c.descriptor.clone());
+                picked[idx] = true;
             }
         }
-        out.push(c.descriptor);
     }
+
     out
 }
 
@@ -1497,5 +1523,59 @@ mod tests {
         assert_eq!(reset_top[0].write_url, "https://own.example.org/sync.php");
         assert_eq!(reset_top[1].write_url, "https://alice.example.org/sync.php");
         assert_eq!(reset_top[2].write_url, "https://bob.example.org/sync.php");
+    }
+
+    #[test]
+    fn wave5_active_rank_and_prioritized_descriptors_agree_when_unreachable_sorts_first() {
+        let mk = |url: &str, pk_byte: u8, status: &str| FrontendSyncDescriptor {
+            write_url: format!("{}/sync.php", url),
+            read_url: format!("{}/d", url),
+            drop_pub: test_ed25519_pub_hex(pk_byte),
+            status: status.to_string(),
+            last_seen_at: Some(100),
+            ..Default::default()
+        };
+        let u = mk("https://u.example.org", 0x11, "unreachable");
+        let h1 = mk("https://h1.example.org", 0x22, "active");
+        let h2 = mk("https://h2.example.org", 0x33, "active");
+        let h3 = mk("https://h3.example.org", 0x44, "active");
+
+        let policy = crate::settings::SecurityPolicy {
+            market_selected_syncs: vec![u.clone(), h1.clone(), h2.clone()],
+            public_syncs: vec![crate::settings::StoredPublicSync {
+                write_url: h3.write_url.clone(),
+                read_url: h3.read_url.clone(),
+                drop_pub: h3.drop_pub.clone(),
+                access_pubkey: test_ed25519_pub_hex(0x55),
+                enabled: true,
+                authorized_channels: vec!["card".to_string()],
+                status: "active".to_string(),
+                ..Default::default()
+            }],
+            sync_priority_urls: vec![u.write_url.clone()],
+            ..Default::default()
+        };
+
+        let all = resolve_all_sync_candidates(&policy, None, &[], Some("pc"));
+        let ranked_urls: Vec<&str> = all
+            .iter()
+            .filter(|c| c.active_rank.is_some())
+            .map(|c| c.descriptor.write_url.as_str())
+            .collect();
+        assert_eq!(
+            ranked_urls,
+            vec![h1.write_url.as_str(), h2.write_url.as_str(), h3.write_url.as_str()]
+        );
+
+        let top3 = resolve_active_prioritized_sync_descriptors(
+            &policy,
+            None,
+            &[],
+            Some("pc"),
+            Some("card"),
+            Some(3),
+        );
+        let top3_urls: Vec<&str> = top3.iter().map(|d| d.write_url.as_str()).collect();
+        assert_eq!(top3_urls, ranked_urls);
     }
 }

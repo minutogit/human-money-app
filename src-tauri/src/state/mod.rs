@@ -115,6 +115,7 @@ pub struct SyncCoordinatorControl {
     pub is_online: bool,
     pub is_wifi: bool,
     pub is_visible: bool,
+    pub visibility_changed_to_visible: bool,
     pub pending_wake: SyncWakeRequest,
     pub origin_cooldowns: std::collections::HashMap<String, std::time::Instant>,
 }
@@ -125,6 +126,7 @@ impl Default for SyncCoordinatorControl {
             is_online: true,
             is_wifi: true,
             is_visible: true,
+            visibility_changed_to_visible: false,
             pending_wake: SyncWakeRequest::default(),
             origin_cooldowns: std::collections::HashMap::new(),
         }

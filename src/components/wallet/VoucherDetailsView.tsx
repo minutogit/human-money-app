@@ -1,4 +1,5 @@
 // src/components/wallet/VoucherDetailsView.tsx
+import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
     Shield,
@@ -281,7 +282,20 @@ export function VoucherDetailsView() {
                                                         ...(details.trust.bestPathNames || []),
                                                         `${voucher.creator.firstName || ''} ${voucher.creator.lastName || ''}`.trim() ||
                                                             t('voucher.trustPathIssuer'),
-                                                    ].join(' → ')}
+                                                    ].map((entry, idx) => (
+                                                        <Fragment key={`${idx}-${entry}`}>
+                                                            {idx > 0 ? ' → ' : null}
+                                                            {entry.startsWith('did:') || entry.includes('@did:') ? (
+                                                                <Advanced
+                                                                    fallback={t('contacts.unknownPerson', 'Unbekannte Person')}
+                                                                >
+                                                                    {entry}
+                                                                </Advanced>
+                                                            ) : (
+                                                                entry
+                                                            )}
+                                                        </Fragment>
+                                                    ))}
                                                 </p>
                                             </div>
                                         ) : (

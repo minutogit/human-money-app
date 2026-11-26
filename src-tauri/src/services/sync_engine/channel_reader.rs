@@ -82,37 +82,21 @@ pub(crate) fn save_channel_max_bytes_updates(
 
 pub(crate) fn collect_upload_targets_for_channel(
     security_policy: &SecurityPolicy,
+    own_sync: Option<&FrontendSyncDescriptor>,
+    my_prefix: Option<&str>,
     channel: &str,
 ) -> Vec<humoco_market::DropDescriptor> {
-    let mut targets: Vec<humoco_market::DropDescriptor> = security_policy
-        .market_selected_syncs
-        .iter()
-        .filter(|d| !is_endpoint_revoked(&d.status) && canonical_drop_pub_hex(&d.drop_pub).is_ok())
-        .cloned()
-        .map(Into::into)
-        .collect();
-
-    for pd in &security_policy.public_syncs {
-        if pd.enabled
-            && !is_endpoint_revoked(&pd.status)
-            && !pd.write_url.is_empty()
-            && canonical_drop_pub_hex(&pd.drop_pub).is_ok()
-            && (pd.authorized_channels.is_empty()
-                || pd.authorized_channels.iter().any(|c| c == channel))
-        {
-            let Ok(clean_access_pk) = canonical_drop_pub_hex(&pd.access_pubkey) else {
-                continue;
-            };
-            targets.push(humoco_market::DropDescriptor {
-                write_url: pd.write_url.clone(),
-                read_url: pd.read_url.clone(),
-                slot_id: Some(clean_access_pk),
-                drop_pub: pd.drop_pub.clone(),
-            });
-        }
-    }
-
-    targets
+    crate::services::sync_endpoints::resolve_active_prioritized_sync_descriptors(
+        security_policy,
+        own_sync,
+        &[],
+        my_prefix,
+        Some(channel),
+        Some(humoco_market::MAX_CARD_DROPS),
+    )
+    .into_iter()
+    .map(Into::into)
+    .collect()
 }
 
 pub(crate) async fn ensure_cached_channel_max_bytes(
@@ -413,7 +397,7 @@ pub(crate) async fn check_revocations(
 type DirectPollTarget = (String, String, Option<String>);
 type PollTargetSets = (Vec<DirectPollTarget>, Vec<String>);
 
-fn collect_poll_targets(
+pub(super) fn collect_poll_targets(
     state: &AppState,
     service: &mut human_money_core::app_service::AppService,
     ui_prefs: &UiPreferences,
@@ -423,9 +407,33 @@ fn collect_poll_targets(
 ) -> PollTargetSets {
     let mut direct_fetches: Vec<(String, String, Option<String>)> = Vec::new();
     let mut index_urls = Vec::new();
+    let disabled_set: HashSet<String> = security_policy
+        .disabled_sync_urls
+        .iter()
+        .map(|u| normalize_sync_url(u))
+        .filter(|u| !u.is_empty())
+        .collect();
+
+    if let Some(own_desc) =
+        crate::services::common::load_active_own_sync_descriptor(state, service, password)
+    {
+        if !crate::services::sync_endpoints::is_url_in_disabled_set(&disabled_set, &own_desc) {
+            if let Some(ref sid) = own_desc.slot_id {
+                direct_fetches.push((
+                    own_desc.read_url,
+                    sid.clone(),
+                    my_prefix.map(str::to_string),
+                ));
+            } else {
+                index_urls.push(own_desc.read_url);
+            }
+        }
+    }
 
     for d in &security_policy.market_selected_syncs {
-        if !d.read_url.is_empty() {
+        if !d.read_url.is_empty()
+            && !crate::services::sync_endpoints::is_url_in_disabled_set(&disabled_set, d)
+        {
             if let Some(ref sid) = d.slot_id {
                 direct_fetches.push((
                     d.read_url.clone(),
@@ -462,6 +470,10 @@ fn collect_poll_targets(
                 let c_prefix = human_money_core::crypto::get_prefix_from_user_id(&c.did);
                 for d in c.syncs {
                     if !is_endpoint_revoked(&d.status)
+                        && !crate::services::sync_endpoints::is_url_in_disabled_set(
+                            &disabled_set,
+                            &d,
+                        )
                         && crate::sync_client::validate_sync_read_url(&d.read_url).is_ok()
                     {
                         if let Some(ref sid) = d.slot_id {
@@ -478,8 +490,15 @@ fn collect_poll_targets(
                         }
                     }
                     if let Some(ref rep) = d.replacement {
-                        if crate::sync_client::validate_sync_read_url(&rep.read_url).is_ok()
-                            && normalize_sync_url(&rep.read_url) != normalize_sync_url(&d.read_url)
+                        let rep_read_norm = normalize_sync_url(&rep.read_url);
+                        let rep_write_norm = normalize_sync_url(&rep.write_url);
+                        let rep_disabled = (!rep_read_norm.is_empty()
+                            && disabled_set.contains(&rep_read_norm))
+                            || (!rep_write_norm.is_empty()
+                                && disabled_set.contains(&rep_write_norm));
+                        if !rep_disabled
+                            && crate::sync_client::validate_sync_read_url(&rep.read_url).is_ok()
+                            && rep_read_norm != normalize_sync_url(&d.read_url)
                         {
                             index_urls.push(rep.read_url.clone());
                         }
@@ -509,6 +528,9 @@ fn collect_poll_targets(
                     &sc.card.payload.drops,
                     humoco_market::MAX_CARD_DROPS,
                 ) {
+                    if crate::services::sync_endpoints::is_url_in_disabled_set(&disabled_set, &d) {
+                        continue;
+                    }
                     if let Some(sid) = d.slot_id {
                         direct_fetches.push((d.read_url, sid, sc_prefix.clone()));
                     } else {
@@ -2349,7 +2371,7 @@ mod tests {
             ],
             ..Default::default()
         };
-        let targets = collect_upload_targets_for_channel(&policy, "card");
+        let targets = collect_upload_targets_for_channel(&policy, None, None, "card");
         assert_eq!(targets.len(), 3);
         assert_eq!(targets[0].write_url, target_write);
         assert_eq!(targets[1].write_url, other_write);

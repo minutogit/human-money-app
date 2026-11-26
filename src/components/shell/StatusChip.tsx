@@ -88,7 +88,9 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
                 .catch((err) => {
                     checkAndTriggerCooldown(err);
                 });
-            Promise.resolve(postService.syncPostChannels()).catch((err) => {
+            Promise.resolve(
+                postService.syncPostChannels(undefined, undefined, { respectCooldown: true }),
+            ).catch((err) => {
                 checkAndTriggerCooldown(err);
             });
         }

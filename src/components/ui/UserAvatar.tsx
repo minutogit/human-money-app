@@ -48,7 +48,7 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
             style={{ width: size, height: size }}
             className={`inline-flex items-center justify-center shrink-0 overflow-hidden bg-theme-primary/10 text-theme-primary border border-theme-primary/15 select-none ${roundedCls} ${className}`}
             aria-hidden="true"
-            title={name && !name.startsWith("did:") ? name : undefined}
+            title={name && !name.startsWith("did:") && !name.includes("@did:") ? name : undefined}
         >
             {showImg ? (
                 <img

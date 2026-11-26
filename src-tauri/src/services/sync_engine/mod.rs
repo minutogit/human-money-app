@@ -132,13 +132,15 @@ pub async fn sync_market_channels_with_options(
     // 1. Ensure own DropAdmin channel members are up-to-date on server
     admin::refresh_own_admin_members_locked(&client, state, session, pw, &mut err_tracker).await;
 
-    // 2. Load identity context and sync state
-    let Some((id_ctx, mut sync_state)) = state.with_session(session, |service| {
+    // 2. Load identity context, active own sync descriptor, and sync state
+    let Some((id_ctx, own_sync_fe, mut sync_state)) = state.with_session(session, |service| {
         let id_ctx = SyncIdentityContext::from_service(service, pw)?;
+        let own_sync_fe =
+            crate::services::common::load_active_own_sync_descriptor(state, service, pw);
         let sync_state: StoredSyncState =
             crate::state::load_encrypted_json_or_default(service, MARKET_SYNC_KEY, pw)
                 .map_err(FrontendError::from)?;
-        Ok((id_ctx, sync_state))
+        Ok((id_ctx, own_sync_fe, sync_state))
     })?
     else {
         return Ok(FrontendMarketSyncResult {
@@ -158,14 +160,20 @@ pub async fn sync_market_channels_with_options(
     let baseline_sync_state = sync_state.clone();
 
     // 2a. Upload card channel + ad media blobs and garbage-collect orphaned media blobs
-    let card_upload_targets =
-        channel_reader::collect_upload_targets_for_channel(&security_policy, "card");
-    if let Some(active_media_blob_ids) = card_sync::sync_card_upload_channel(
+    let card_upload_targets = channel_reader::collect_upload_targets_for_channel(
+        &security_policy,
+        own_sync_fe.as_ref(),
+        id_ctx.my_prefix.as_deref(),
+        "card",
+    );
+    let mut pruned_sent_log_pks: Vec<[u8; 32]> = Vec::new();
+    if let Some(card_outcome) = card_sync::sync_card_upload_channel(
         &client,
         state,
         session,
         &ui_prefs,
         &security_policy,
+        own_sync_fe.as_ref(),
         &id_ctx,
         force_upload,
         now_secs,
@@ -176,6 +184,7 @@ pub async fn sync_market_channels_with_options(
     )
     .await
     {
+        pruned_sent_log_pks = card_outcome.pruned_sent_log_pks;
         if state.is_generation_current(session.generation) {
             media_sync::gc_orphaned_media_blobs(
                 &client,
@@ -183,7 +192,7 @@ pub async fn sync_market_channels_with_options(
                 session,
                 &id_ctx,
                 &card_upload_targets,
-                &active_media_blob_ids,
+                &card_outcome.active_media_blob_ids,
                 now_secs,
                 &mut sync_state,
                 &mut err_tracker,
@@ -200,6 +209,7 @@ pub async fn sync_market_channels_with_options(
             session,
             &ui_prefs,
             &security_policy,
+            own_sync_fe.as_ref(),
             &id_ctx,
             force_upload,
             now_secs,
@@ -295,30 +305,41 @@ pub async fn sync_market_channels_with_options(
             next_address_book = Some(ab);
         }
 
-        if !decoded_card_bundles.is_empty() {
+        if !decoded_card_bundles.is_empty() || !pruned_sent_log_pks.is_empty() {
             let mut fresh_store: humoco_market::CardStore =
                 crate::state::load_encrypted_json_or_default(service, MARKET_CARD_STORE_KEY, pw)
                     .map_err(FrontendError::from)?;
-            let ab_ref = next_address_book
-                .as_mut()
-                .expect("address book preloaded for card bundle commit");
-            for (read_url, bundle) in decoded_card_bundles {
-                let (c_cnt, t_cnt, a_cnt) = card_sync::import_decrypted_card_bundle(
-                    bundle,
-                    &read_url,
-                    now_secs,
-                    max_stored_cards,
-                    service,
-                    &mut fresh_store,
-                    &mut sync_state,
-                    ab_ref,
-                    &mut address_book_changed,
-                );
-                imported_cards += c_cnt;
-                applied_tombstones += t_cnt;
-                new_ads += a_cnt;
+            let mut store_dirty = false;
+            if !decoded_card_bundles.is_empty() {
+                let ab_ref = next_address_book
+                    .as_mut()
+                    .expect("address book preloaded for card bundle commit");
+                for (read_url, bundle) in decoded_card_bundles {
+                    let (c_cnt, t_cnt, a_cnt) = card_sync::import_decrypted_card_bundle(
+                        bundle,
+                        &read_url,
+                        now_secs,
+                        max_stored_cards,
+                        service,
+                        &mut fresh_store,
+                        &mut sync_state,
+                        ab_ref,
+                        &mut address_book_changed,
+                    );
+                    imported_cards += c_cnt;
+                    applied_tombstones += t_cnt;
+                    new_ads += a_cnt;
+                }
+                store_dirty = true;
             }
-            next_card_store = Some(fresh_store);
+            for pk in &pruned_sent_log_pks {
+                if fresh_store.sent_log.remove(pk).is_some() {
+                    store_dirty = true;
+                }
+            }
+            if store_dirty {
+                next_card_store = Some(fresh_store);
+            }
         }
 
         let need_wot_update = !decoded_wot_packages.is_empty()
@@ -520,9 +541,21 @@ pub fn get_sync_overview_status_impl(
             (security_policy, own_desc_opt, contacts, sync_state)
         };
 
+    let disabled_set: HashSet<String> = security_policy
+        .disabled_sync_urls
+        .iter()
+        .map(|u| normalize_sync_url(u))
+        .filter(|u| !u.is_empty())
+        .collect();
+    let is_own_disabled = own_desc_opt.as_ref().is_some_and(|d| {
+        let nw = normalize_sync_url(&d.write_url);
+        let nr = normalize_sync_url(&d.read_url);
+        (!nw.is_empty() && disabled_set.contains(&nw))
+            || (!nr.is_empty() && disabled_set.contains(&nr))
+    });
     let has_own_sync = own_desc_opt
         .as_ref()
-        .is_some_and(|d| !d.write_url.is_empty());
+        .is_some_and(|d| !d.write_url.is_empty() && !is_own_disabled);
     let pending_own_sync = own_desc_opt
         .as_ref()
         .is_some_and(|d| d.write_url.is_empty());
@@ -535,7 +568,8 @@ pub fn get_sync_overview_status_impl(
         .market_selected_syncs
         .iter()
         .filter(|d| {
-            normalize_sync_url(&d.read_url) != norm_own_read_url
+            !crate::services::sync_endpoints::is_url_in_disabled_set(&disabled_set, d)
+                && normalize_sync_url(&d.read_url) != norm_own_read_url
                 && !d.read_url.is_empty()
                 && !d.drop_pub.is_empty()
                 && d.fail_count == 0
@@ -547,7 +581,12 @@ pub fn get_sync_overview_status_impl(
         .public_syncs
         .iter()
         .filter(|d| {
+            let nw = normalize_sync_url(&d.write_url);
+            let nr = normalize_sync_url(&d.read_url);
+            let paused = (!nw.is_empty() && disabled_set.contains(&nw))
+                || (!nr.is_empty() && disabled_set.contains(&nr));
             d.enabled
+                && !paused
                 && !crate::services::sync_endpoints::is_endpoint_revoked(&d.status)
                 && !d.authorized_channels.is_empty()
         })
@@ -586,7 +625,10 @@ pub fn get_sync_overview_status_impl(
     let failing_count = security_policy
         .market_selected_syncs
         .iter()
-        .filter(|d| d.fail_count > 0 || d.status == "unreachable")
+        .filter(|d| {
+            !crate::services::sync_endpoints::is_url_in_disabled_set(&disabled_set, d)
+                && (d.fail_count > 0 || d.status == "unreachable")
+        })
         .count();
 
     let connected_count = (if has_own_sync { 1 } else { 0 }) + friend_syncs + public_syncs;
@@ -1236,12 +1278,12 @@ pub(crate) mod tests {
         let server =
             MockSyncServer::start("server_data".to_string(), server_admin_pub.clone()).await;
 
-        // 1. Give Bob an active, healthy friend sync in settings
-        let healthy_sync = FrontendSyncDescriptor {
-            write_url: "https://healthy.example.com/sync.php".to_string(),
-            read_url: "https://healthy.example.com/read".to_string(),
+        // 1. Give Bob 3 active, healthy syncs in settings so full Top-3 redundancy is met
+        let mk_healthy = |url: &str, pk_byte: u8| FrontendSyncDescriptor {
+            write_url: format!("{}/sync.php", url),
+            read_url: format!("{}/read", url),
             slot_id: None,
-            drop_pub: crate::test_support::test_ed25519_pub_hex(0x23),
+            drop_pub: crate::test_support::test_ed25519_pub_hex(pk_byte),
             last_seen_at: Some(chrono::Utc::now().timestamp() as u64),
             last_error_at: None,
             fail_count: 0,
@@ -1253,7 +1295,9 @@ pub(crate) mod tests {
             let mut s = bob_state.service.lock().unwrap();
             bob_state
                 .mutate_security_policy(&mut s, Some(password), |policy| {
-                    policy.market_selected_syncs.push(healthy_sync);
+                    policy.market_selected_syncs.push(mk_healthy("https://h1.example.com", 0x23));
+                    policy.market_selected_syncs.push(mk_healthy("https://h2.example.com", 0x25));
+                    policy.market_selected_syncs.push(mk_healthy("https://h3.example.com", 0x26));
                 })
                 .unwrap();
         }
@@ -3677,7 +3721,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn wave3_two_user_echo_suppressed() {
         let password = "TestPassword123!";
-        let (_dir, alice_state, bob_state, _server, desc, can_alice) =
+        let (_dir, alice_state, bob_state, server, desc, can_alice) =
             setup_wave3_two_user_pair("wave3_two_user_echo", password).await;
         let bob_did = wallet_did(&bob_state);
 
@@ -3685,8 +3729,30 @@ pub(crate) mod tests {
         assert_eq!(bob_first.imported_cards, 1);
         assert_eq!(bob_first.new_ads, 1);
 
+        let card_slots_before: std::collections::BTreeMap<String, Vec<u8>> = server
+            .slots
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(k, _)| k.ends_with(".card"))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        assert_eq!(card_slots_before.len(), 1);
         let bob_up = sync_market_ok(&bob_state, true, password).await;
         assert_eq!(bob_up.imported_cards, 0);
+        let card_slots_after: std::collections::BTreeMap<String, Vec<u8>> = server
+            .slots
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(k, _)| k.ends_with(".card"))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        assert_eq!(
+            card_slots_after,
+            card_slots_before,
+            "Bob must suppress sender-side card upload when Alice is the sole reader"
+        );
 
         crate::services::market_service::clear_app_notices_impl(
             Some(password.to_string()),
@@ -3945,6 +4011,455 @@ pub(crate) mod tests {
             bob_evict_until <= now_after + 30 * 86_400 + 60,
             "evicted reader TTL must be capped to <= 30d (not 3y valid_until), got {}",
             bob_evict_until.saturating_sub(now_after)
+        );
+    }
+
+    #[tokio::test]
+    async fn wave5_probe_contact_syncs_reprobes_pending_when_below_three_healthy() {
+        let base_dir = TempDirGuard(temp_test_dir("wave5_reprobe_below_3"));
+        let password = "TestPassword123!";
+        let bob_service = setup_test_app(&base_dir.0.join("bob"), "Bob", BOB_PHRASE, password);
+        let bob_state = create_test_state(bob_service);
+
+        let server_admin_pub = crate::test_support::test_ed25519_pub_hex(0x27);
+        let server =
+            MockSyncServer::start("reprobe_data".to_string(), server_admin_pub.clone()).await;
+
+        // Bob has only 1 healthy sync (< 3), so cooled-down pending_auth contact MUST be re-probed
+        let healthy_sync = FrontendSyncDescriptor {
+            write_url: "https://h1.example.com/sync.php".to_string(),
+            read_url: "https://h1.example.com/read".to_string(),
+            drop_pub: crate::test_support::test_ed25519_pub_hex(0x28),
+            status: "active".to_string(),
+            last_seen_at: Some(chrono::Utc::now().timestamp() as u64),
+            last_probed_at: Some(chrono::Utc::now().timestamp() as u64),
+            ..Default::default()
+        };
+        let charlie_sk = ed25519_dalek::SigningKey::from_bytes(&[0x61u8; 32]);
+        let charlie_did =
+            human_money_core::crypto::create_user_id(&charlie_sk.verifying_key(), None).unwrap();
+        let pending_sync = FrontendSyncDescriptor {
+            write_url: format!("{}/sync.php", server.base_url),
+            read_url: format!("{}/reprobe_data", server.base_url),
+            drop_pub: server_admin_pub.clone(),
+            status: "pending_auth".to_string(),
+            last_probed_at: Some(1000),
+            ..Default::default()
+        };
+        {
+            let mut s = bob_state.service.lock().unwrap();
+            bob_state
+                .mutate_security_policy(&mut s, Some(password), |policy| {
+                    policy.market_selected_syncs.push(healthy_sync);
+                })
+                .unwrap();
+            bob_state
+                .save_contact(
+                    &mut s,
+                    FrontendContact {
+                        did: charlie_did.to_string(),
+                        profile: FrontendUserProfile::default(),
+                        tags: vec![],
+                        added_at: chrono::Utc::now().to_rfc3339(),
+                        notes: None,
+                        trust_level: Some(2),
+                        desired_hops: Some(1),
+                        has_peer_list: false,
+                        peer_list_updated_at: None,
+                        syncs: vec![pending_sync],
+                    },
+                    Some(password),
+                )
+                .unwrap();
+        }
+        // Grant Bob membership on mock server so probe succeeds and updates status
+        let bob_sk = {
+            let s = bob_state.service.lock().unwrap();
+            s.with_wallet_and_identity(|_, id| id.signing_key.clone()).unwrap()
+        };
+        let bob_stealth =
+            humoco_market::derive_member_stealth_pubkey(&bob_sk, &server_admin_pub).unwrap();
+        server.members.lock().unwrap().push(bob_stealth);
+
+        let probed = probe_contact_syncs_impl(false, Some(password.to_string()), &bob_state)
+            .await
+            .unwrap();
+        let charlie_probed = probed
+            .iter()
+            .find(|s| s.write_url.contains(&server.base_url))
+            .unwrap();
+        assert_eq!(charlie_probed.status, "active");
+        assert!(charlie_probed.last_probed_at.unwrap_or(0) > 1000);
+    }
+
+    #[tokio::test]
+    async fn wave5_own_sync_preserved_after_priority_reorder_pause_and_reset() {
+        let base_dir = TempDirGuard(temp_test_dir("wave5_own_sync_priority"));
+        let password = "TestPassword123!";
+        let alice_service = setup_test_app(&base_dir.0.join("alice"), "Alice", ALICE_PHRASE, password);
+        let alice_state = create_test_state(alice_service);
+
+        let alice_sk = {
+            let s = alice_state.service.lock().unwrap();
+            s.with_wallet_and_identity(|_, id| id.signing_key.clone()).unwrap()
+        };
+        async fn mk_test_srv(
+            alice_sk: &ed25519_dalek::SigningKey,
+            dir: &str,
+            pk_b: u8,
+            path_pfx: &str,
+        ) -> (MockSyncServer, FrontendSyncDescriptor) {
+            let pk = crate::test_support::test_ed25519_pub_hex(pk_b);
+            let srv = MockSyncServer::start(dir.to_string(), pk.clone()).await;
+            let stealth = humoco_market::derive_member_stealth_pubkey(alice_sk, &pk).unwrap();
+            srv.members.lock().unwrap().push(stealth);
+            let desc = FrontendSyncDescriptor {
+                write_url: format!("{}{}/sync.php", srv.base_url, path_pfx),
+                read_url: format!("{}/{}", srv.base_url, dir),
+                drop_pub: pk,
+                status: "active".to_string(),
+                last_seen_at: Some(100),
+                ..Default::default()
+            };
+            (srv, desc)
+        }
+        let (_own_srv, own_desc) = mk_test_srv(&alice_sk, "own_sync", 0x31, "/HuMoCo").await;
+        let (_c1_srv, c1_sync) = mk_test_srv(&alice_sk, "c1_sync", 0x32, "/HuMoCo").await;
+        let (_c2_srv, c2_sync) = mk_test_srv(&alice_sk, "c2_sync", 0x33, "").await;
+        let (_c3_srv, c3_sync) = mk_test_srv(&alice_sk, "c3_sync", 0x34, "").await;
+        let (_c4_srv, c4_sync) = mk_test_srv(&alice_sk, "c4_sync", 0x35, "").await;
+
+        {
+            let mut s = alice_state.service.lock().unwrap();
+            crate::state::save_encrypted_json(
+                &mut s,
+                crate::state::MARKET_SYNC_ADMIN_KEY,
+                &crate::state::StoredSyncAdmin {
+                    descriptor: own_desc.clone().into(),
+                    sync_index: 0,
+                    data_dir: "own_sync".to_string(),
+                    max_members: 100,
+                    max_total_storage_mb: 100,
+                    max_user_storage_mb: 10,
+                    policies: std::collections::BTreeMap::new(),
+                    allow: vec![],
+                    last_members_hash: std::collections::BTreeMap::new(),
+                    revocation: None,
+                },
+                Some(password),
+            )
+            .unwrap();
+            alice_state.clear_all_caches();
+            let mk_did = |b: u8| {
+                let sk = ed25519_dalek::SigningKey::from_bytes(&[b; 32]);
+                human_money_core::crypto::create_user_id(&sk.verifying_key(), None).unwrap()
+            };
+            for (i, (did, lvl, sync)) in [
+                (mk_did(0x41), 3u8, c1_sync.clone()),
+                (mk_did(0x42), 2u8, c2_sync.clone()),
+                (mk_did(0x43), 1u8, c3_sync.clone()),
+                (mk_did(0x44), 1u8, c4_sync.clone()),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let mut c = FrontendContact {
+                    did,
+                    profile: FrontendUserProfile { first_name: Some(format!("C{}", i + 1)), ..Default::default() },
+                    tags: vec![], added_at: chrono::Utc::now().to_rfc3339(), notes: None,
+                    trust_level: Some(lvl), desired_hops: Some(1), has_peer_list: false,
+                    peer_list_updated_at: None, syncs: vec![sync],
+                };
+                c.syncs[0].status = "active".to_string();
+                alice_state.save_contact(&mut s, c, Some(password)).unwrap();
+            }
+        }
+
+        // Simulate UI reorder (which omits kind === 'own' from `syncs`) & mixed-case URL path
+        set_selected_upload_syncs_with_options_impl(
+            vec![c4_sync.clone(), c3_sync.clone(), c2_sync.clone()],
+            Some(vec![c4_sync.write_url.clone(), c1_sync.write_url.clone()]),
+            Some(vec![c2_sync.write_url.clone()]),
+            Some(password.to_string()),
+            &alice_state,
+        ).await.unwrap();
+
+        let (policy_after_custom, own_fe) = {
+            let mut s = alice_state.service.lock().unwrap();
+            (
+                alice_state.get_or_load_security_policy(&mut s, Some(password)).unwrap(),
+                crate::services::common::load_active_own_sync_descriptor(&alice_state, &mut s, Some(password)),
+            )
+        };
+        let card_targets = channel_reader::collect_upload_targets_for_channel(&policy_after_custom, own_fe.as_ref(), None, "card");
+        let wot_targets = channel_reader::collect_upload_targets_for_channel(&policy_after_custom, own_fe.as_ref(), None, "wot");
+        assert!(card_targets.iter().any(|t| t.write_url == own_desc.write_url), "Own Sync must remain in card upload targets");
+        assert!(wot_targets.iter().any(|t| t.write_url == own_desc.write_url), "Own Sync must remain in wot upload targets");
+        assert!(!card_targets.iter().any(|t| t.write_url == c2_sync.write_url), "Paused contact sync must be excluded");
+        assert_eq!([card_targets[0].write_url.as_str(), card_targets[1].write_url.as_str(), card_targets[2].write_url.as_str()], [c4_sync.write_url.as_str(), c1_sync.write_url.as_str(), own_desc.write_url.as_str()]);
+
+        // Verify collect_poll_targets & overview both include Own Sync and exclude disabled c2_sync
+        let (_direct_targets, poll_index_urls) = {
+            let mut s = alice_state.service.lock().unwrap();
+            let ui_prefs = crate::settings::UiPreferences::default();
+            channel_reader::collect_poll_targets(
+                &alice_state,
+                &mut s,
+                &ui_prefs,
+                &policy_after_custom,
+                None,
+                Some(password),
+            )
+        };
+        assert!(
+            poll_index_urls.contains(&own_desc.read_url),
+            "Own Sync read_url must be included in poll targets"
+        );
+        assert!(
+            !poll_index_urls.contains(&c2_sync.read_url),
+            "Disabled c2_sync read_url must be excluded from poll targets"
+        );
+        let overview = get_sync_overview_status_impl(Some(password.to_string()), &alice_state).unwrap();
+        assert!(overview.has_own_sync);
+        assert_eq!(overview.friend_syncs, 3);
+
+        // Reset priority (empty vec) while UI still held [c4, c3] -> backend restores c1 (WoT 3)!
+        let reset_saved = set_selected_upload_syncs_with_options_impl(
+            vec![c4_sync.clone(), c3_sync.clone()], Some(vec![]), Some(vec![]), Some(password.to_string()), &alice_state,
+        ).await.unwrap();
+        assert_eq!(reset_saved[0].write_url, c1_sync.write_url);
+        let policy_reset = {
+            let mut s = alice_state.service.lock().unwrap();
+            alice_state.get_or_load_security_policy(&mut s, Some(password)).unwrap()
+        };
+        let reset_card_targets = channel_reader::collect_upload_targets_for_channel(&policy_reset, own_fe.as_ref(), None, "card");
+        assert_eq!([reset_card_targets[0].write_url.as_str(), reset_card_targets[1].write_url.as_str(), reset_card_targets[2].write_url.as_str()], [own_desc.write_url.as_str(), c1_sync.write_url.as_str(), c2_sync.write_url.as_str()]);
+    }
+
+    #[tokio::test]
+    async fn wave5_pruned_sent_log_atomic_commit_and_use_tomb_only_retention() {
+        let base_dir = TempDirGuard(temp_test_dir("wave5_sent_log_tomb"));
+        let password = "TestPassword123!";
+        let alice_service = setup_test_app(&base_dir.0.join("alice"), "Alice", ALICE_PHRASE, password);
+        let alice_state = create_test_state(alice_service);
+        let bob_service = setup_test_app(&base_dir.0.join("bob"), "Bob", BOB_PHRASE, password);
+        let bob_state = create_test_state(bob_service);
+        let bob_pk = {
+            let s = bob_state.service.lock().unwrap();
+            s.with_wallet_and_identity(|_, id| id.signing_key.verifying_key()).unwrap()
+        };
+        let bob_pk_bytes = *bob_pk.as_bytes();
+        let bob_pk_hex = hex::encode(bob_pk_bytes);
+
+        let drop_pk = crate::test_support::test_ed25519_pub_hex(0x39);
+        let server = MockSyncServer::start("tomb_only".to_string(), drop_pk.clone()).await;
+        let desc = FrontendSyncDescriptor {
+            write_url: format!("{}/sync.php", server.base_url),
+            read_url: format!("{}/tomb_only", server.base_url),
+            drop_pub: drop_pk.clone(),
+            status: "active".to_string(),
+            ..Default::default()
+        };
+        let alice_sk = {
+            let s = alice_state.service.lock().unwrap();
+            s.with_wallet_and_identity(|_, id| id.signing_key.clone()).unwrap()
+        };
+        let alice_stealth = humoco_market::derive_member_stealth_pubkey(&alice_sk, &drop_pk).unwrap();
+        server.members.lock().unwrap().push(alice_stealth);
+
+        {
+            let mut s = alice_state.service.lock().unwrap();
+            alice_state
+                .mutate_security_policy(&mut s, Some(password), |p| {
+                    p.market_selected_syncs = vec![desc];
+                })
+                .unwrap();
+        }
+        save_my_market_profile_impl(
+            FrontendSaveMyMarketProfileRequest {
+                profile: FrontendUserProfile { first_name: Some("Alice".into()), ..Default::default() },
+                visibility: CardFieldVisibility::default(),
+                skills: vec![],
+                max_hops: 2,
+                validity_years: 3,
+                allow_inquiries: true,
+                published: Some(true),
+            },
+            Some(password.to_string()),
+            &alice_state,
+        )
+        .unwrap();
+        // Bob only exists in CardStore.sent_log (0 active readers -> use_tomb_only_uploaded == true)
+        {
+            let mut s = alice_state.service.lock().unwrap();
+            let mut store = alice_state.load_card_store_or_cached(&mut s, Some(password)).unwrap();
+            humoco_market::mark_sent(&mut store, bob_pk_bytes, 1);
+            alice_state.save_card_store(&mut s, &store, Some(password)).unwrap();
+        }
+
+        // Sync #1: uploads tombstone slot, prunes sent_log atomically, and retains 30d entry in card_shared_readers_until
+        let r1 = sync_market_ok(&alice_state, false, password).await;
+        assert_eq!(r1.uploaded_to, 1);
+        assert!(!server.slots.lock().unwrap().is_empty());
+        let ss1: StoredSyncState = {
+            let mut s = alice_state.service.lock().unwrap();
+            crate::state::load_encrypted_json_or_default(&mut s, MARKET_SYNC_KEY, Some(password)).unwrap()
+        };
+        assert!(
+            ss1.card_shared_readers_until.contains_key(&bob_pk_hex),
+            "sent_log-only evicted reader must remain in card_shared_readers_until for 30d"
+        );
+        let store1 = load_card_store(&alice_state, password);
+        assert!(!store1.sent_log.contains_key(&bob_pk_bytes));
+
+        // Sync #2 immediately after: tombstone slot MUST NOT be deleted from server while 30d window active!
+        let r2 = sync_market_ok(&alice_state, false, password).await;
+        assert!(r2.errors.is_empty(), "errors: {:?}", r2.errors);
+        assert!(
+            !server.slots.lock().unwrap().is_empty(),
+            "Tombstone slot must remain on server during 30d retention window"
+        );
+
+        // Verify merge_sync_state_3way preserves card_shared_readers_until
+        let mut merged = ss1.clone();
+        let mut latest = ss1.clone();
+        latest.card_shared_readers_until.insert("ff".repeat(32), 9_999_999_999);
+        crate::state::merge_sync_state_3way(&ss1, &mut merged, &latest);
+        assert_eq!(
+            merged.card_shared_readers_until.get(&"ff".repeat(32)).copied(),
+            Some(9_999_999_999)
+        );
+    }
+
+    #[tokio::test]
+    async fn wave5_probe_reprobes_below_three_with_paused_sync_and_preserves_top3_behind_unreachable() {
+        let base_dir = TempDirGuard(temp_test_dir("wave5_paused_and_unreachable_top3"));
+        let password = "TestPassword123!";
+        let alice_state = create_test_state(setup_test_app(&base_dir.0.join("alice"), "Alice", ALICE_PHRASE, password));
+        let alice_sk = {
+            let s = alice_state.service.lock().unwrap();
+            s.with_wallet_and_identity(|_, id| id.signing_key.clone()).unwrap()
+        };
+        let mk_local = |idx: u8| FrontendSyncDescriptor {
+            write_url: format!("https://h{}.example.com/sync.php", idx),
+            read_url: format!("https://h{}.example.com/read", idx),
+            drop_pub: crate::test_support::test_ed25519_pub_hex(0x90 + idx),
+            status: "active".to_string(),
+            last_seen_at: Some(chrono::Utc::now().timestamp() as u64),
+            last_probed_at: Some(chrono::Utc::now().timestamp() as u64),
+            ..Default::default()
+        };
+
+        let pending_pk = crate::test_support::test_ed25519_pub_hex(0x9a);
+        let pending_srv = MockSyncServer::start("pending_reprobe".to_string(), pending_pk.clone()).await;
+        pending_srv.members.lock().unwrap().push(
+            humoco_market::derive_member_stealth_pubkey(&alice_sk, &pending_pk).unwrap(),
+        );
+        let bob_sk = ed25519_dalek::SigningKey::from_bytes(&[0x62u8; 32]);
+        let bob_did = human_money_core::crypto::create_user_id(&bob_sk.verifying_key(), None).unwrap();
+        let pending_desc = FrontendSyncDescriptor {
+            write_url: format!("{}/sync.php", pending_srv.base_url),
+            read_url: format!("{}/pending_reprobe", pending_srv.base_url),
+            drop_pub: pending_pk,
+            status: "pending_auth".to_string(),
+            last_probed_at: Some(1000),
+            ..Default::default()
+        };
+        let paused_sync = mk_local(3);
+        {
+            let mut s = alice_state.service.lock().unwrap();
+            alice_state
+                .mutate_security_policy(&mut s, Some(password), |p| {
+                    // 2 active + 1 disabled/paused -> healthy_count == 2 (< 3), must still re-probe pending contact!
+                    p.market_selected_syncs = vec![mk_local(1), mk_local(2), paused_sync.clone()];
+                    p.disabled_sync_urls.insert(paused_sync.write_url.clone());
+                })
+                .unwrap();
+            alice_state
+                .save_contact(
+                    &mut s,
+                    FrontendContact {
+                        did: bob_did.clone(),
+                        profile: FrontendUserProfile::default(),
+                        tags: vec![],
+                        added_at: chrono::Utc::now().to_rfc3339(),
+                        notes: None,
+                        trust_level: Some(2),
+                        desired_hops: Some(1),
+                        has_peer_list: false,
+                        peer_list_updated_at: None,
+                        syncs: vec![pending_desc],
+                    },
+                    Some(password),
+                )
+                .unwrap();
+        }
+        let probed = probe_contact_syncs_impl(false, Some(password.to_string()), &alice_state).await.unwrap();
+        let pending_probed = probed.iter().find(|d| d.write_url.contains(&pending_srv.base_url)).unwrap();
+        assert_eq!(pending_probed.status, "active", "2 active + 1 paused must still trigger non-forced re-probe");
+
+        // Now verify Pass 1/Pass 2 keeps 3 healthy authorized Contact syncs when pinned #1 is pending_auth
+        let mut unreach = mk_local(4);
+        unreach.status = "pending_auth".to_string();
+        let mut s_devs = Vec::new();
+        for (i, b) in [0x9b_u8, 0x9c, 0x9d].into_iter().enumerate() {
+            let pk = crate::test_support::test_ed25519_pub_hex(b);
+            let srv = MockSyncServer::start(format!("ok_{}", i), pk.clone()).await;
+            srv.members.lock().unwrap().push(
+                humoco_market::derive_member_stealth_pubkey(&alice_sk, &pk).unwrap(),
+            );
+            let d = FrontendSyncDescriptor {
+                write_url: format!("{}/sync.php", srv.base_url),
+                read_url: format!("{}/ok_{}", srv.base_url, i),
+                drop_pub: pk,
+                status: "active".to_string(),
+                ..Default::default()
+            };
+            s_devs.push((srv, d));
+        }
+        {
+            let mut s = alice_state.service.lock().unwrap();
+            for (i, (_, d)) in s_devs.iter().enumerate() {
+                let c_sk = ed25519_dalek::SigningKey::from_bytes(&[0x70 + i as u8; 32]);
+                let c_did = human_money_core::crypto::create_user_id(&c_sk.verifying_key(), None).unwrap();
+                alice_state
+                    .save_contact(
+                        &mut s,
+                        FrontendContact {
+                            did: c_did,
+                            profile: FrontendUserProfile::default(),
+                            tags: vec![],
+                            added_at: chrono::Utc::now().to_rfc3339(),
+                            notes: None,
+                            trust_level: Some(3),
+                            desired_hops: Some(1),
+                            has_peer_list: false,
+                            peer_list_updated_at: None,
+                            syncs: vec![d.clone()],
+                        },
+                        Some(password),
+                    )
+                    .unwrap();
+            }
+        }
+        let saved = set_selected_upload_syncs_with_options_impl(
+            vec![unreach.clone()],
+            Some(vec![
+                unreach.write_url.clone(),
+                s_devs[0].1.write_url.clone(),
+                s_devs[1].1.write_url.clone(),
+                s_devs[2].1.write_url.clone(),
+            ]),
+            None,
+            Some(password.to_string()),
+            &alice_state,
+        )
+        .await
+        .unwrap();
+        assert_eq!(saved.len(), 3);
+        assert!(
+            s_devs.iter().all(|(_, d)| saved.iter().any(|s| s.write_url == d.write_url)),
+            "all 3 healthy authorized Contact syncs must be retained even when unreachable pinned #1 is pending_auth"
         );
     }
 }

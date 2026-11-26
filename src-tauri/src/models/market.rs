@@ -522,12 +522,16 @@ pub struct FrontendForwardCardExport {
     pub qr_svg: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct FrontendImportCardResult {
     pub status: String,
     pub did: Option<String>,
     pub replaced: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imported_profile: Option<crate::models::FrontendUserProfile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub imported_syncs: Vec<FrontendSyncDescriptor>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

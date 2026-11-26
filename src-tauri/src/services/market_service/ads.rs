@@ -351,8 +351,17 @@ pub fn upsert_ad_impl(
         (rebuild, None)
     };
 
+    let was_card_published = stored.published;
     if stored.published && needs_card_rebuild {
-        rebuild_and_sign_own_card(&mut service, &mut stored, now)?;
+        let core_profile = service
+            .with_wallet(|w| w.profile.to_public_profile())
+            .map_err(FrontendError::from)?;
+        if !super::card_signing::has_disclosable_card_items(&core_profile, &stored, now) {
+            super::card_signing::sign_unpublish_tombstone_card(&mut service, &mut stored, now)?;
+            stored.published = false;
+        } else {
+            rebuild_and_sign_own_card(&mut service, &mut stored, now)?;
+        }
     }
 
     let mut batch = crate::state::EncryptedBatchCommit::new();
@@ -367,7 +376,7 @@ pub fn upsert_ad_impl(
     if let Some(ref old_t) = old_token_to_clean {
         cleanup_unused_own_media(&mut service, &stored.ads, old_t, pw);
     }
-    super::profile::wake_market_and_backup(state, stored.published && needs_card_rebuild);
+    super::profile::wake_market_and_backup(state, was_card_published && needs_card_rebuild);
 
     build_my_market_profile_dto(&service, stored, now)
 }

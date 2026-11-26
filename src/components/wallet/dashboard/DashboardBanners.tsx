@@ -367,10 +367,7 @@ export function DashboardBanners({
                 </Card>
             )}
             {pendingSignRequests.map((req) => {
-                const senderName =
-                    req.senderName ||
-                    resolveIdentity(req.senderDid, null) ||
-                    t('contacts.unknownPerson', 'Unbekannte Person');
+                const senderName = resolveIdentity(req.senderDid, req.senderName);
                 const isOpening = isOpeningSignRequest === req.msgId;
                 return (
                     <Card
@@ -443,10 +440,7 @@ export function DashboardBanners({
                             </p>
                             <div className="pt-1 space-y-1.5">
                                 {pendingTolerancePayments.map((item) => {
-                                    const senderLabel =
-                                        item.senderName ||
-                                        resolveIdentity(item.senderDid, null) ||
-                                        t('contacts.unknownPerson', 'Unbekannte Person');
+                                    const senderLabel = resolveIdentity(item.senderDid, item.senderName);
                                     return (
                                         <div
                                             key={item.msgId}
@@ -551,10 +545,7 @@ export function DashboardBanners({
                             </p>
                             <div className="pt-1 space-y-1.5">
                                 {unsupportedMessages.map((item) => {
-                                    const senderLabel =
-                                        item.senderName ||
-                                        resolveIdentity(item.senderDid, null) ||
-                                        t('contacts.unknownPerson', 'Unbekannte Person');
+                                    const senderLabel = resolveIdentity(item.senderDid, item.senderName);
                                     return (
                                         <div
                                             key={item.msgId}

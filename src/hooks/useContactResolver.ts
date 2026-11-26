@@ -299,7 +299,7 @@ export function useContactResolver() {
      * 1. Address Book: If the DID matches a contact (exact or canonical), use the contact name.
      * 2. Card Store: Known business card display name.
      * 3. Provided Name: If present, not "Anonymous", and not a raw DID string.
-     * 4. Expert Mode: Truncated DID; Simple Mode: localized human fallback.
+     * 4. Localized human fallback (`contacts.unknownPerson`) when a DID is provided without a name.
      * 5. Fallback: "Unknown Sender"
      */
     const resolveIdentity = useCallback(

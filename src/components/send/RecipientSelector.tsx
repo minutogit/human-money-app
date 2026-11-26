@@ -10,6 +10,7 @@ import { ContactBadge } from '../ui/ContactBadge';
 import { readFromClipboard } from '../../utils/clipboard';
 import { parseHumocoInput, normalizeUserIdInput } from '../../utils/humocoUri';
 import { findContactByDid } from '../../utils/userIdHelper';
+import { useContactResolver } from '../../hooks/useContactResolver';
 import { logger } from '../../utils/log';
 import { stringifyError } from '../../utils/errorHelper';
 import { Contact, TrustStatus } from '../../types';
@@ -41,6 +42,7 @@ export function RecipientSelector({
   onClearRecipient
 }: RecipientSelectorProps) {
   const { t } = useTranslation();
+  const { resolveIdentity } = useContactResolver();
   const [searchQuery, setSearchQuery] = useState('');
   const [scannerOpen, setScannerOpen] = useState(false);
 
@@ -58,6 +60,13 @@ export function RecipientSelector({
   }, [contacts, searchQuery]);
 
   const currentContact = findContactByDid(contacts, recipientId);
+  const resolvedRecipientName = recipientId && !currentContact ? resolveIdentity(recipientId) : '';
+  const hasResolvedCardName =
+    Boolean(resolvedRecipientName) &&
+    resolvedRecipientName !== t('contacts.unknownPerson', 'Unbekannte Person') &&
+    resolvedRecipientName !== 'Unknown Sender' &&
+    !resolvedRecipientName.startsWith('did:') &&
+    !resolvedRecipientName.includes('@did:');
 
   const handleInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const rawVal = e.target.value;
@@ -154,9 +163,14 @@ export function RecipientSelector({
       }
     >
       <div className="space-y-4">
-        {currentContact ? (
+        {currentContact || (recipientId && hasResolvedCardName) ? (
           <div className="flex items-center justify-between p-3.5 bg-theme-primary/5 border-2 border-theme-primary rounded-2xl animate-in zoom-in duration-200 shadow-sm">
-            <ContactBadge did={currentContact.did} contacts={contacts} size="lg" />
+            <ContactBadge
+              did={currentContact?.did || recipientId}
+              contacts={contacts}
+              fallbackName={hasResolvedCardName ? resolvedRecipientName : undefined}
+              size="lg"
+            />
             <button
               type="button"
               onClick={handleClear}

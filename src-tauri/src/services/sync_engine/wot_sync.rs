@@ -3,7 +3,9 @@ use std::collections::{BTreeSet, HashSet};
 use human_money_core::models::conflict::TrustStatus;
 use sha2::{Digest, Sha256};
 
-use crate::models::{FrontendAddressBook, FrontendError, FrontendTrustChangeImpact};
+use crate::models::{
+    FrontendAddressBook, FrontendError, FrontendSyncDescriptor, FrontendTrustChangeImpact,
+};
 use crate::services::common::{normalize_sync_url, DropChannelSigner, SyncIdentityContext};
 use crate::session::SessionToken;
 use crate::settings::{SecurityPolicy, UiPreferences, SYNC_WOT_MAX_BYTES};
@@ -717,6 +719,7 @@ pub(crate) async fn sync_wot_upload_channel(
     session: &SessionToken,
     ui_prefs: &UiPreferences,
     security_policy: &SecurityPolicy,
+    own_sync: Option<&FrontendSyncDescriptor>,
     id_ctx: &SyncIdentityContext,
     force_upload: Option<bool>,
     now_secs: u64,
@@ -725,7 +728,12 @@ pub(crate) async fn sync_wot_upload_channel(
     uploaded_to: &mut usize,
     errors: &mut super::SyncErrorTracker,
 ) -> WotSyncUploadOutcome {
-    let wot_upload_targets = collect_upload_targets_for_channel(security_policy, "wot");
+    let wot_upload_targets = collect_upload_targets_for_channel(
+        security_policy,
+        own_sync,
+        id_ctx.my_prefix.as_deref(),
+        "wot",
+    );
     let ctx_data =
         match load_wot_upload_context(state, session, ui_prefs, &wot_upload_targets, password) {
             Ok(c) => c,

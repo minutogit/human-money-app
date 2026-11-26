@@ -17,7 +17,7 @@ pub fn current_unix_timestamp() -> u64 {
         .as_secs()
 }
 
-pub(super) fn normalize_etag_token(raw: &str) -> Option<String> {
+pub(crate) fn normalize_etag_token(raw: &str) -> Option<String> {
     let s = raw.trim();
     let s = s
         .strip_prefix("W/")

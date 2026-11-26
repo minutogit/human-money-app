@@ -489,6 +489,7 @@ describe('TransactionHistoryView', () => {
                 countableItems: {},
                 involvedVouchers: ['v-1'],
                 bundleId: 'bundle-acked-1',
+                bundleData: [1, 2, 3],
                 acknowledgedAt: ackedTs,
             },
             {
@@ -501,6 +502,7 @@ describe('TransactionHistoryView', () => {
                 countableItems: {},
                 involvedVouchers: ['v-2'],
                 bundleId: 'bundle-pending-2',
+                bundleData: [4, 5, 6],
             },
         ]);
         const { postService } = await import('../../../services/postService');
@@ -523,11 +525,16 @@ describe('TransactionHistoryView', () => {
                 'history.postWaitingForPickup',
             );
 
-            // Expanding the acknowledged row shows the booked detail notice
+            // Expanding the acknowledged row shows detail notice and hides redeposit CTA
             fireEvent.click(screen.getByTestId('acknowledged-payment-badge'));
             expect(await screen.findByTestId('acknowledged-payment-detail')).toHaveTextContent(
                 'history.postAcknowledgedAt',
             );
+            expect(screen.queryByTestId('history-redeposit-button')).not.toBeInTheDocument();
+
+            // Expanding the unacknowledged row shows redeposit CTA
+            fireEvent.click(screen.getByTestId('unacknowledged-payment-badge'));
+            expect(await screen.findByTestId('history-redeposit-button')).toBeInTheDocument();
         } finally {
             postSummarySpy.mockRestore();
         }

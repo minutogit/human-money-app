@@ -537,7 +537,6 @@ export function useSendTransfer({
                 dispatch({ type: 'SET_FEEDBACK', msg: t('transfer.paymentRequestStandardMissing', { name: res.missingStandardName }) });
                 return true;
             }
-            const nextStdId = res.standardId !== undefined ? res.standardId : state.selectedStandardId;
             const nextIsTest =
                 res.standardId !== undefined
                     ? (res.isTest ?? (res.standardId ? false : null))
@@ -548,19 +547,9 @@ export function useSendTransfer({
                 }
                 dispatch({ type: 'SET_STANDARD', id: res.standardId, isTest: nextIsTest, preserveAmount: Boolean(res.amount) });
             }
-            const nextStdUuid = nextStdId ? standardIdToUuidMap.get(nextStdId) || nextStdId : null;
-            const nextPrecision = nextStdUuid ? (uuidToPrecisionMap.get(nextStdUuid) ?? 4) : 4;
-            const maxAvail = computeMaxAvailableForClass(
-                availableVouchers,
-                nextStdUuid,
-                nextIsTest,
-                nextPrecision,
-            );
-            const clampedRequestAmount = res.amount
-                ? clampTargetAmountToBalance(res.amount, maxAvail)
-                : '';
-            dispatch({ type: 'SET_TARGET_AMOUNT', amount: clampedRequestAmount });
-            if (!clampedRequestAmount) {
+            const requestAmount = res.amount || '';
+            dispatch({ type: 'SET_TARGET_AMOUNT', amount: requestAmount });
+            if (!requestAmount) {
                 clearSelection();
             }
             if (paymentSuccessTimerRef.current) {
@@ -573,7 +562,7 @@ export function useSendTransfer({
             }, 3500);
             return true;
         },
-        [standardIdToUuidMap, uuidToPrecisionMap, availableVouchers, voucherStandards, state.selectedStandardId, state.selectedIsTest, clearSelection, invalidatePreview, t],
+        [standardIdToUuidMap, voucherStandards, state.selectedStandardId, state.selectedIsTest, clearSelection, invalidatePreview, t],
     );
 
     useEffect(() => {

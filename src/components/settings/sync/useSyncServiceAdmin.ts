@@ -474,7 +474,9 @@ export function useSyncServiceAdmin({ config, onConfigUpdated }: UseSyncServiceA
 
     const collectDisabledKeys = (entries: FrontendDiscoveredSync[]): string[] => {
         const keys = new Set<string>(
-            (config?.securityPolicy.disabledSyncUrls || []).map((u) => u.trim().replace(/\/+$/, '').toLowerCase()).filter(Boolean)
+            (config?.securityPolicy.disabledSyncUrls || [])
+                .map((u) => getSyncEndpointKey({ writeUrl: u }))
+                .filter(Boolean)
         );
         for (const item of entries) {
             const key = getSyncEndpointKey(item.descriptor);

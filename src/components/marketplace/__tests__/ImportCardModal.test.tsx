@@ -450,4 +450,75 @@ describe('ImportCardModal Component', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(screen.getByPlaceholderText(/humoco:\/\/card/i)).toHaveValue('');
   });
+
+  it('does not clone sibling notes/tags into prefixed contact and does not overwrite sibling trust on Level 0', async () => {
+    const existingSibling = {
+      did: siblingRootDid,
+      profile: { id: siblingRootDid, firstName: 'Jane', lastName: 'Sibling' },
+      notes: 'Private sibling note',
+      tags: ['sibling-tag'],
+      addedAt: '2026-01-01T00:00:00Z',
+      trustLevel: 2,
+      syncs: [],
+    };
+    vi.mocked(contactService.getContacts).mockResolvedValue([existingSibling]);
+    vi.mocked(marketService.importContactCard).mockResolvedValue({
+      status: 'accepted',
+      did: siblingSubDid,
+      replaced: false,
+      importedProfile: { id: siblingSubDid, firstName: 'Garden', lastName: 'Sub' },
+      importedSyncs: [],
+    });
+
+    const first = render(<ImportCardModal {...defaultProps} />);
+    fireEvent.change(screen.getByPlaceholderText(/humoco:\/\/card/i), {
+      target: { value: 'humoco://card?env=sub' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Import$/i }));
+
+    // Selecting Level 0 for unstored prefixed DID must NOT overwrite or delete siblingRootDid
+    const level0Btn = await screen.findByRole('button', {
+      name: /Nur im Marktplatz merken|Keep in marketplace only/i,
+    });
+    expect(screen.getByTestId('import-sibling-prefix-trust-notice')).toBeInTheDocument();
+    fireEvent.click(level0Btn);
+    await waitFor(() => {
+      expect(contactService.getContacts).toHaveBeenCalledTimes(2);
+      expect(level0Btn).not.toBeDisabled();
+    });
+    expect(contactService.saveContact).not.toHaveBeenCalled();
+    expect(contactService.deleteContact).not.toHaveBeenCalled();
+    first.unmount();
+
+    // Re-importing and picking Level 2 saves exact prefixed contact without cloning sibling notes/tags
+    vi.clearAllMocks();
+    vi.mocked(contactService.getContacts).mockResolvedValue([existingSibling]);
+    vi.mocked(marketService.importContactCard).mockResolvedValue({
+      status: 'accepted',
+      did: siblingSubDid,
+      replaced: false,
+      importedProfile: { id: siblingSubDid, firstName: 'Garden', lastName: 'Sub' },
+      importedSyncs: [],
+    });
+    render(<ImportCardModal {...defaultProps} />);
+    fireEvent.change(screen.getByPlaceholderText(/humoco:\/\/card/i), {
+      target: { value: 'humoco://card?env=sub' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Import$/i }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Freund.*Stufe 2|Friend.*Level 2|Vertraut.*Stufe 2|Trusted.*Level 2/i }),
+    );
+
+    await waitFor(() => {
+      expect(contactService.saveContact).toHaveBeenCalledWith(
+        expect.objectContaining({
+          did: siblingSubDid,
+          tags: [],
+          notes: undefined,
+          trustLevel: 2,
+        }),
+        'mock-password',
+      );
+    });
+  });
 });

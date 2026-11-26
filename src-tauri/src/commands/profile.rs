@@ -81,40 +81,18 @@ pub fn get_my_quick_contact_impl(state: &AppState) -> Result<FrontendQuickContac
             }
             fe
         });
-    let candidates = crate::services::sync_endpoints::resolve_all_sync_candidates(
+    let mut sync_urls: Vec<String> = crate::services::sync_endpoints::resolve_active_prioritized_sync_descriptors(
         &policy,
         own_sync_fe.as_ref(),
         &[],
         my_prefix,
-    );
-    let mut sync_urls = Vec::new();
-    let mut seen_norm_urls = std::collections::HashSet::new();
-    for c in candidates {
-        if c.is_paused || crate::services::sync_endpoints::is_endpoint_revoked(&c.status) {
-            continue;
-        }
-        let allowed_for_quick = if c.kind == crate::services::sync_endpoints::SyncEndpointKind::Public
-        {
-            c.public_enabled && !c.status.eq_ignore_ascii_case("pending_auth")
-        } else {
-            c.is_authorized || c.is_selected
-        };
-        if !allowed_for_quick {
-            continue;
-        }
-        let trimmed = c.descriptor.write_url.trim();
-        if crate::sync_client::validate_sync_url(trimmed).is_err() {
-            continue;
-        }
-        let norm = crate::services::sync_endpoints::normalize_sync_url(trimmed);
-        let compact = compact_sync_url_for_contact_uri(trimmed);
-        if !norm.is_empty() && !compact.is_empty() && seen_norm_urls.insert(norm) {
-            sync_urls.push(compact);
-            if sync_urls.len() >= humoco_market::MAX_CARD_DROPS {
-                break;
-            }
-        }
-    }
+        None,
+        Some(humoco_market::MAX_CARD_DROPS),
+    )
+    .into_iter()
+    .map(|d| compact_sync_url_for_contact_uri(d.write_url.trim()))
+    .filter(|u| !u.is_empty())
+    .collect();
 
     const MAX_CONTACT_QR_URI_BYTES: usize = 600;
     let build_uri = |urls: &[String]| -> String {
@@ -381,6 +359,7 @@ mod tests {
                         write_url: "https://revoked-public.example/sync.php".to_string(),
                         read_url: "https://revoked-public.example/data".to_string(),
                         drop_pub: crate::test_support::test_ed25519_pub_hex(0x33),
+                        access_pubkey: crate::test_support::test_ed25519_pub_hex(0x34),
                         enabled: true,
                         status: "revoked".to_string(),
                         ..Default::default()
@@ -389,6 +368,7 @@ mod tests {
                         write_url: "https://active-public.example/sync.php".to_string(),
                         read_url: "https://active-public.example/data".to_string(),
                         drop_pub: crate::test_support::test_ed25519_pub_hex(0x44),
+                        access_pubkey: crate::test_support::test_ed25519_pub_hex(0x45),
                         enabled: true,
                         status: "active".to_string(),
                         ..Default::default()
@@ -458,6 +438,7 @@ mod tests {
                     write_url: "https://disabled.example/sync.php".to_string(),
                     read_url: "https://disabled.example/d".to_string(),
                     drop_pub: crate::test_support::test_ed25519_pub_hex(0x12),
+                    access_pubkey: crate::test_support::test_ed25519_pub_hex(0x51),
                     enabled: false,
                     status: "active".to_string(),
                     ..Default::default()
@@ -466,6 +447,7 @@ mod tests {
                     write_url: "https://one.example/sync.php/".to_string(),
                     read_url: "https://one.example/d".to_string(),
                     drop_pub: crate::test_support::test_ed25519_pub_hex(0x11),
+                    access_pubkey: crate::test_support::test_ed25519_pub_hex(0x52),
                     enabled: true,
                     status: "active".to_string(),
                     ..Default::default()
@@ -474,6 +456,7 @@ mod tests {
                     write_url: "https://two.example/sync.php".to_string(),
                     read_url: "https://two.example/d".to_string(),
                     drop_pub: crate::test_support::test_ed25519_pub_hex(0x13),
+                    access_pubkey: crate::test_support::test_ed25519_pub_hex(0x53),
                     enabled: true,
                     status: "active".to_string(),
                     ..Default::default()
@@ -482,6 +465,7 @@ mod tests {
                     write_url: "https://three.example/sync.php".to_string(),
                     read_url: "https://three.example/d".to_string(),
                     drop_pub: crate::test_support::test_ed25519_pub_hex(0x14),
+                    access_pubkey: crate::test_support::test_ed25519_pub_hex(0x54),
                     enabled: true,
                     status: "active".to_string(),
                     ..Default::default()

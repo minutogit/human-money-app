@@ -337,10 +337,25 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
                                 ? t('settings.syncBadgeKindPublic')
                                 : t('settings.syncBadgeKindContact');
                             const canPauseToggle = status !== 'revoked' && status !== 'pending_auth';
+                            const localizedSourceLabel = (() => {
+                                const raw = drop.sourceLabel?.trim();
+                                if (!raw) return displayUrl;
+                                if (raw === 'Eigener Sync-Dienst') {
+                                    return t('settings.syncBadgeKindOwn', 'Eigener Dienst');
+                                }
+                                if (raw === 'Öffentlicher Sync-Dienst' || raw === 'Ausgewählter Sync-Dienst') {
+                                    return displayUrl;
+                                }
+                                if (raw === 'Unbenannter Kontakt' || raw === 'Visitenkarte' || raw === 'Kontakt') {
+                                    return t('contacts.unknownPerson', 'Unbekannte Person');
+                                }
+                                return raw;
+                            })();
+                            const isRawUrlLabel = drop.sourceLabel?.trim() === 'Ausgewählter Sync-Dienst';
                             const titleLabel =
-                                isOwn || isPublic
-                                    ? drop.sourceLabel || displayUrl
-                                    : t('settings.syncServiceOf', { name: drop.sourceLabel || displayUrl });
+                                isOwn || isPublic || isRawUrlLabel
+                                    ? localizedSourceLabel
+                                    : t('settings.syncServiceOf', { name: localizedSourceLabel });
 
                             return (
                                 <div

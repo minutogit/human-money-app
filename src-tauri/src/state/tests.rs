@@ -628,6 +628,14 @@ fn test_apply_revocation_notice_to_address_book_grace_and_inplace_replace() {
                     status: "active".to_string(),
                     ..Default::default()
                 },
+                FrontendSyncDescriptor {
+                    write_url: "https://keep2.example.org/sync.php".to_string(),
+                    read_url: "https://keep2.example.org/d-keep2".to_string(),
+                    slot_id: Some("keep2".to_string()),
+                    drop_pub: other_pub.clone(),
+                    status: "active".to_string(),
+                    ..Default::default()
+                },
             ],
         },
     );
@@ -658,7 +666,7 @@ fn test_apply_revocation_notice_to_address_book_grace_and_inplace_replace() {
 
     // During grace period (now = 1500 < 2000):
     // Alice (1 sync) gets replacement appended with slot_id = None
-    // Bob (2 syncs) keeps 2 entries, old marked deprecating with replacement metadata
+    // Bob (3 syncs, at MAX_CARD_DROPS) keeps 3 entries, old marked deprecating with replacement metadata
     assert!(super::apply_revocation_notice_to_address_book(
         &mut ab,
         "https://old.example.org/d-old",
@@ -672,7 +680,7 @@ fn test_apply_revocation_notice_to_address_book_grace_and_inplace_replace() {
     assert_eq!(alice.syncs[1].slot_id, None);
 
     let bob = &ab.contacts["did:key:zBob"];
-    assert_eq!(bob.syncs.len(), 2);
+    assert_eq!(bob.syncs.len(), 3);
     assert_eq!(bob.syncs[0].status, "deprecating");
     assert_eq!(
         bob.syncs[0]
@@ -691,12 +699,16 @@ fn test_apply_revocation_notice_to_address_book_grace_and_inplace_replace() {
         2500
     ));
     let bob_after = &ab.contacts["did:key:zBob"];
-    assert_eq!(bob_after.syncs.len(), 2);
+    assert_eq!(bob_after.syncs.len(), 3);
     assert_eq!(bob_after.syncs[0].read_url, "https://new.example.org/d-new");
     assert_eq!(bob_after.syncs[0].slot_id, None);
     assert_eq!(
         bob_after.syncs[1].read_url,
         "https://keep.example.org/d-keep"
+    );
+    assert_eq!(
+        bob_after.syncs[2].read_url,
+        "https://keep2.example.org/d-keep2"
     );
     let alice_after = &ab.contacts["did:key:zAlice"];
     assert_eq!(alice_after.syncs.len(), 1);
@@ -2837,8 +2849,14 @@ fn wave4_prefix_canonical_card_update_display_resolution_and_wot_bridge_from_car
         super::resolve_display_name(Some(&book), Some(&store), &bob_prefixed).as_deref(),
         Some("Onkel Bob")
     );
+    // CardStore fallback when contact is NOT in AddressBook
+    let empty_book = crate::models::FrontendAddressBook::default();
+    assert_eq!(
+        super::resolve_display_name(Some(&empty_book), Some(&store), &bob_prefixed).as_deref(),
+        Some("Robert Baker")
+    );
     let org_only = PublicProfile {
-        id: Some(bob_root),
+        id: Some(bob_root.clone()),
         organization: Some("Guild".to_string()),
         community: Some("Valley".to_string()),
         ..Default::default()
@@ -2864,4 +2882,139 @@ fn wave4_prefix_canonical_card_update_display_resolution_and_wot_bridge_from_car
         .as_deref(),
         Some("Valley")
     );
+}
+
+#[test]
+fn wave5_wot_bridge_name_resolved_from_cached_card_store() {
+    use ed25519_dalek::SigningKey;
+    use human_money_core::crypto::create_user_id;
+
+    let dir_wot = TempDirGuard(crate::test_support::temp_test_dir("wave5_wot_bridge_card"));
+    let pw_wot = "TestPassword123!";
+    let alice_svc = crate::test_support::setup_test_app(
+        &dir_wot.0.join("alice"),
+        "Alice",
+        crate::test_support::ALICE_PHRASE,
+        pw_wot,
+    );
+    let alice_state = crate::test_support::create_test_state(alice_svc);
+    let bob_sk = SigningKey::from_bytes(&[91u8; 32]);
+    let bob_root = create_user_id(&bob_sk.verifying_key(), None).unwrap();
+    let bob_prefixed = create_user_id(&bob_sk.verifying_key(), Some("baker")).unwrap();
+    let carol_sk = SigningKey::from_bytes(&[77u8; 32]);
+    let carol_did = create_user_id(&carol_sk.verifying_key(), None).unwrap();
+    let alice_did = {
+        let s = alice_state.service.lock().unwrap();
+        super::canonicalize_did(&s.with_wallet(|w| w.get_user_id().to_string()).unwrap()).unwrap()
+    };
+
+    let now = chrono::Utc::now().timestamp().max(0) as u64;
+    let bob_card = humoco_market::sign_sd_card(
+        humoco_market::CardPayloadInput {
+            did: bob_prefixed.clone(),
+            v: 1,
+            valid_until: now + 86_400,
+            max_hops: 2,
+            ad_count: 0,
+            allow_inquiries: false,
+            drops: vec![],
+        },
+        vec![(
+            humoco_market::CardItem::Name {
+                first_name: Some("Robert".to_string()),
+                last_name: Some("Baker".to_string()),
+            },
+            2,
+        )],
+        &bob_sk,
+    )
+    .unwrap();
+    let mut store = humoco_market::CardStore::default();
+    let env = humoco_market::CardEnvelope {
+        card_wire: humoco_market::render_wire(&bob_card, 1, humoco_market::WireFilter::Full)
+            .unwrap(),
+        hops: 1,
+    };
+    assert!(matches!(
+        humoco_market::accept_envelope(&mut store, &env, now, 100, None, &|_| false),
+        humoco_market::AcceptOutcome::Accepted { .. }
+    ));
+
+    let mut reg = humoco_wot::TrustRegister::new(&alice_did, humoco_wot::WotPolicy::default()).unwrap();
+    reg.set_contact_trust(&bob_root, 3, 2, now).unwrap();
+    let bob_signer = humoco_wot::Ed25519WotSigner::new(bob_sk).unwrap();
+    let (_, bob_stored_list) =
+        humoco_wot::create_and_sign_sd_jwt(&bob_signer, 1, now, 2, &[(carol_did.clone(), 2, 2)])
+            .unwrap();
+    reg.raw_list_store.insert(bob_root.clone(), bob_stored_list);
+
+    let mut s = alice_state.service.lock().unwrap();
+    alice_state.save_wot_register(&mut s, &reg, Some(pw_wot)).unwrap();
+    alice_state.save_card_store(&mut s, &store, Some(pw_wot)).unwrap();
+    let trust_dto = s
+        .with_wallet(|w| alice_state.evaluate_voucher_trust_internal(w, &carol_did, &[]))
+        .unwrap();
+    assert_eq!(trust_dto.primary_bridge_name.as_deref(), Some("Robert Baker"));
+    assert_eq!(trust_dto.best_path_names, vec!["Robert Baker".to_string()]);
+}
+
+#[test]
+fn wave5_revocation_replacement_appends_to_third_sync_slot() {
+    use ed25519_dalek::SigningKey;
+    use human_money_core::crypto::create_user_id;
+
+    let now = chrono::Utc::now().timestamp().max(0) as u64;
+    let bob_sk = SigningKey::from_bytes(&[92u8; 32]);
+    let bob_root = create_user_id(&bob_sk.verifying_key(), None).unwrap();
+    let mut rev_book = crate::models::FrontendAddressBook::default();
+    let s1 = crate::models::FrontendSyncDescriptor {
+        write_url: "https://s1.example.org/sync.php".to_string(),
+        read_url: "https://s1.example.org/d".to_string(),
+        drop_pub: "11".repeat(32),
+        status: "active".to_string(),
+        ..Default::default()
+    };
+    let s2 = crate::models::FrontendSyncDescriptor {
+        write_url: "https://s2.example.org/sync.php".to_string(),
+        read_url: "https://s2.example.org/d".to_string(),
+        drop_pub: "22".repeat(32),
+        status: "active".to_string(),
+        ..Default::default()
+    };
+    rev_book.contacts.insert(
+        bob_root.clone(),
+        crate::models::FrontendContact {
+            did: bob_root,
+            profile: Default::default(),
+            tags: vec![],
+            added_at: "2026-01-01T00:00:00Z".to_string(),
+            notes: None,
+            trust_level: Some(2),
+            desired_hops: None,
+            has_peer_list: false,
+            peer_list_updated_at: None,
+            syncs: vec![s1, s2],
+        },
+    );
+    let rev_notice = crate::sync_client::SyncRevocationNotice {
+        drop_pub: "11".repeat(32),
+        issued_at: now,
+        effective_at: now + 86_400 * 30,
+        reason: Some("migrating".to_string()),
+        replacement: Some(crate::sync_client::SyncReplacementTarget {
+            write_url: "https://s3-rep.example.org/sync.php".to_string(),
+            read_url: "https://s3-rep.example.org/d".to_string(),
+            drop_pub: "33".repeat(32),
+        }),
+        signature: String::new(),
+    };
+    assert!(super::apply_revocation_notice_to_address_book(
+        &mut rev_book,
+        "https://s1.example.org/d",
+        &rev_notice,
+        now,
+    ));
+    let bob_after_rev = rev_book.contacts.values().next().unwrap();
+    assert_eq!(bob_after_rev.syncs.len(), 3);
+    assert_eq!(bob_after_rev.syncs[2].write_url, "https://s3-rep.example.org/sync.php");
 }

@@ -171,6 +171,25 @@ pub(crate) fn load_all_standard_tomls(
     map
 }
 
+/// Loads the active own sync descriptor normalized for priority resolution (`status` defaults to `"active"`).
+pub(crate) fn load_active_own_sync_descriptor(
+    state: &AppState,
+    service: &mut AppService,
+    password: Option<&str>,
+) -> Option<crate::models::FrontendSyncDescriptor> {
+    state
+        .get_or_load_own_sync_descriptor(service, password)
+        .ok()
+        .flatten()
+        .map(|d| {
+            let mut fe: crate::models::FrontendSyncDescriptor = d.into();
+            if fe.status.trim().is_empty() || fe.status.eq_ignore_ascii_case("unverified") {
+                fe.status = "active".to_string();
+            }
+            fe
+        })
+}
+
 /// Collects active, non-revoked, non-paused URL-validated backup sync descriptors in deterministic
 /// priority order (`sync_priority_urls` if customized, else `own` -> `market_selected_syncs` ->
 /// `public_syncs`), deduplicated by normalized `write_url`.
@@ -878,6 +897,7 @@ mod tests {
                 write_url: "https://friend1.example.org/sync.php".to_string(),
                 read_url: "https://friend1.example.org/data".to_string(),
                 drop_pub: pub4,
+                status: "active".to_string(),
                 ..Default::default()
             },
         ];

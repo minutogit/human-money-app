@@ -66,13 +66,18 @@ export const ContactBadge: React.FC<ContactBadgeProps> = ({
 
     const config = sizeConfig[size];
 
+    const displayFallback =
+        fallbackName?.trim() && !fallbackName.trim().startsWith("did:") && !fallbackName.trim().includes("@did:")
+            ? fallbackName.trim()
+            : null;
+
     if (contact) {
         const contactName =
             contact.profile.firstName || contact.profile.lastName
                 ? `${contact.profile.firstName || ""} ${contact.profile.lastName || ""}`.trim()
                 : contact.profile.organization ||
                   contact.profile.community ||
-                  fallbackName ||
+                  displayFallback ||
                   t("contacts.unnamedContact", "Unbenannter Nutzer");
 
         return (
@@ -131,10 +136,6 @@ export const ContactBadge: React.FC<ContactBadgeProps> = ({
         );
     }
 
-    const displayFallback =
-        fallbackName?.trim() && !fallbackName.trim().startsWith("did:") && !fallbackName.trim().includes("@did:")
-            ? fallbackName.trim()
-            : null;
     const labelText = displayFallback || t("contacts.unknownPerson", "Unbekannte Person");
 
     return (

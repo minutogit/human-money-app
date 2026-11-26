@@ -108,10 +108,16 @@ impl AppState {
             let became_online = !guard.is_online && is_online;
             let became_wifi = !guard.is_wifi && is_wifi;
             let became_visible = !guard.is_visible && is_visible;
+            let visibility_changed = guard.is_visible != is_visible;
             guard.is_online = is_online;
             guard.is_wifi = is_wifi;
             guard.is_visible = is_visible;
-            became_online || became_wifi || became_visible
+            if became_visible {
+                guard.visibility_changed_to_visible = true;
+            } else if !is_visible {
+                guard.visibility_changed_to_visible = false;
+            }
+            became_online || became_wifi || visibility_changed
         };
         if should_notify {
             self.sync_coordinator_wake.notify_one();
@@ -140,7 +146,9 @@ impl AppState {
     pub fn take_sync_coordinator_snapshot(&self) -> (SyncCoordinatorControl, SyncWakeRequest) {
         let mut guard = self.sync_control.lock().unwrap_or_else(|e| e.into_inner());
         let wake = std::mem::take(&mut guard.pending_wake);
-        (guard.clone(), wake)
+        let snap = guard.clone();
+        guard.visibility_changed_to_visible = false;
+        (snap, wake)
     }
 
     pub fn record_origin_cooldown(&self, url: &str, retry_after_secs: u64) {
@@ -600,6 +608,10 @@ impl AppState {
             .saturating_add(1);
         let _ = self.session_gen_tx.send(next);
         *guard = None;
+        self.sync_control
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .visibility_changed_to_visible = false;
         self.clear_one_shot_pin_grant();
     }
 

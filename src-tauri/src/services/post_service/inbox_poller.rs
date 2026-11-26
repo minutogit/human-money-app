@@ -428,9 +428,11 @@ fn push_sync_slot_targets(
     index_urls: &mut Vec<String>,
     descriptors: &[FrontendSyncDescriptor],
     prefix: Option<&str>,
+    disabled_set: &HashSet<String>,
 ) {
     for d in descriptors {
         if is_endpoint_revoked(&d.status)
+            || crate::services::sync_endpoints::is_url_in_disabled_set(disabled_set, d)
             || sync_client::validate_sync_read_url(&d.read_url).is_err()
         {
             continue;
@@ -510,13 +512,19 @@ fn collect_candidate_slot_sources(
         |service| {
             let mut direct: Vec<(String, String, Option<String>)> = Vec::new();
             let mut index_urls = Vec::new();
+            let disabled_set: HashSet<String> = security_policy
+                .disabled_sync_urls
+                .iter()
+                .map(|u| normalize_sync_url(u))
+                .filter(|u| !u.is_empty())
+                .collect();
 
             if let Ok(Some(own_desc)) = state.get_or_load_own_sync_descriptor(service, password) {
                 let mut fe: FrontendSyncDescriptor = own_desc.into();
                 if fe.status.trim().is_empty() || fe.status.eq_ignore_ascii_case("unverified") {
                     fe.status = "active".to_string();
                 }
-                push_sync_slot_targets(&mut direct, &mut index_urls, &[fe], my_prefix);
+                push_sync_slot_targets(&mut direct, &mut index_urls, &[fe], my_prefix, &disabled_set);
             }
 
             push_sync_slot_targets(
@@ -524,15 +532,26 @@ fn collect_candidate_slot_sources(
                 &mut index_urls,
                 &security_policy.market_selected_syncs,
                 my_prefix,
+                &disabled_set,
             );
 
-            for pd in &security_policy.public_syncs {
-                if pd.enabled
-                    && !is_endpoint_revoked(&pd.status)
-                    && !pd.read_url.is_empty()
-                    && (pd.authorized_channels.is_empty()
-                        || pd.authorized_channels.iter().any(|c| c == "post"))
+            let is_public_enabled = |pd: &crate::settings::StoredPublicSync| -> bool {
+                if !pd.enabled
+                    || is_endpoint_revoked(&pd.status)
+                    || pd.read_url.is_empty()
+                    || (!pd.authorized_channels.is_empty()
+                        && !pd.authorized_channels.iter().any(|c| c == "post"))
                 {
+                    return false;
+                }
+                let nw = normalize_sync_url(&pd.write_url);
+                let nr = normalize_sync_url(&pd.read_url);
+                (nw.is_empty() || !disabled_set.contains(&nw))
+                    && (nr.is_empty() || !disabled_set.contains(&nr))
+            };
+
+            for pd in &security_policy.public_syncs {
+                if is_public_enabled(pd) {
                     direct.push((
                         pd.read_url.clone(),
                         pd.access_pubkey.clone(),
@@ -550,12 +569,7 @@ fn collect_candidate_slot_sources(
                     {
                         // Also poll sibling own-subaccount compartments on configured O(1) public syncs.
                         for pd in &security_policy.public_syncs {
-                            if pd.enabled
-                                && !is_endpoint_revoked(&pd.status)
-                                && !pd.read_url.is_empty()
-                                && (pd.authorized_channels.is_empty()
-                                    || pd.authorized_channels.iter().any(|c| c == "post"))
-                            {
+                            if is_public_enabled(pd) {
                                 direct.push((
                                     pd.read_url.clone(),
                                     pd.access_pubkey.clone(),
@@ -564,7 +578,13 @@ fn collect_candidate_slot_sources(
                             }
                         }
                     }
-                    push_sync_slot_targets(&mut direct, &mut index_urls, &c.syncs, c_prefix);
+                    push_sync_slot_targets(
+                        &mut direct,
+                        &mut index_urls,
+                        &c.syncs,
+                        c_prefix,
+                        &disabled_set,
+                    );
                 }
             }
 
@@ -587,7 +607,13 @@ fn collect_candidate_slot_sources(
                                 &sc.card.payload.drops,
                                 humoco_market::MAX_CARD_DROPS,
                             );
-                            push_sync_slot_targets(&mut direct, &mut index_urls, &card_drops, None);
+                            push_sync_slot_targets(
+                                &mut direct,
+                                &mut index_urls,
+                                &card_drops,
+                                None,
+                                &disabled_set,
+                            );
                         }
                     }
                     Ok(None) => {}
@@ -601,10 +627,22 @@ fn collect_candidate_slot_sources(
             }
 
             for req in &post_state.pending_sign_requests {
-                push_sync_slot_targets(&mut direct, &mut index_urls, &req.reply_syncs, None);
+                push_sync_slot_targets(
+                    &mut direct,
+                    &mut index_urls,
+                    &req.reply_syncs,
+                    None,
+                    &disabled_set,
+                );
             }
             for inq in &post_state.inquiries {
-                push_sync_slot_targets(&mut direct, &mut index_urls, &inq.reply_syncs, None);
+                push_sync_slot_targets(
+                    &mut direct,
+                    &mut index_urls,
+                    &inq.reply_syncs,
+                    None,
+                    &disabled_set,
+                );
             }
 
             direct.sort();
@@ -741,6 +779,7 @@ struct PostSlotDownloadOutcome {
     max_retry_after_secs: Option<u64>,
     candidate_index_headers: HashMap<String, (Option<String>, Option<String>)>,
     candidate_slot_etags: HashMap<String, (String, Option<String>)>,
+    seen_index_slot_keys_by_read: HashMap<String, HashSet<String>>,
     incomplete_sources: HashSet<String>,
     had_any_incomplete_poll: bool,
 }
@@ -757,8 +796,13 @@ fn record_post_sync_error(
     }
 }
 
-fn build_post_slot_cache_key(norm_read: &str, prefix: Option<&str>, slot_id: &str) -> String {
-    format!("{}|{}|{}", norm_read, prefix.unwrap_or(""), slot_id)
+fn build_post_slot_cache_key(
+    kind: &str,
+    norm_read: &str,
+    prefix: Option<&str>,
+    slot_id: &str,
+) -> String {
+    format!("{}|{}|{}|{}", kind, norm_read, prefix.unwrap_or(""), slot_id)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -780,6 +824,7 @@ async fn download_post_slots(
     let mut candidate_index_headers: HashMap<String, (Option<String>, Option<String>)> =
         HashMap::new();
     let mut candidate_slot_etags: HashMap<String, (String, Option<String>)> = HashMap::new();
+    let mut seen_index_slot_keys_by_read: HashMap<String, HashSet<String>> = HashMap::new();
     let mut incomplete_sources: HashSet<String> = HashSet::new();
     let mut had_any_incomplete_poll = false;
 
@@ -797,7 +842,8 @@ async fn download_post_slots(
             continue;
         };
         let post_prefix = slot_prefix.as_deref().or(prefix_opt.as_deref());
-        let direct_source = build_post_slot_cache_key(&norm_read, post_prefix, &base_slot_pk);
+        let direct_source =
+            build_post_slot_cache_key("direct", &norm_read, post_prefix, &base_slot_pk);
 
         if state.is_origin_cooling_down(&read_url, std::time::Instant::now()) {
             incomplete_sources.insert(direct_source);
@@ -887,6 +933,7 @@ async fn download_post_slots(
                 health_updates.push((read_url.clone(), true));
                 let mut server_post_count = 0usize;
                 let mut url_incomplete = false;
+                let mut seen_index_slot_keys = HashSet::new();
                 for entry in entries {
                     if entry.channel != "post" {
                         continue;
@@ -899,15 +946,27 @@ async fn download_post_slots(
                     }
                     server_post_count += 1;
                     let slot_key = build_post_slot_cache_key(
+                        "index",
                         &norm_read,
                         entry.prefix.as_deref(),
                         &entry.id,
                     );
+                    seen_index_slot_keys.insert(slot_key.clone());
                     let cached_slot_etag = if use_conditional_cache {
                         cached_slot_etags.get(&slot_key).map(String::as_str)
                     } else {
                         None
                     };
+                    let entry_etag_norm = entry
+                        .etag
+                        .as_deref()
+                        .and_then(sync_client::normalize_etag_token);
+                    let cached_etag_norm = cached_slot_etag.and_then(sync_client::normalize_etag_token);
+                    if let (Some(e_et), Some(c_et)) = (&entry_etag_norm, &cached_etag_norm) {
+                        if e_et == c_et {
+                            continue;
+                        }
+                    }
                     match sync_client::get_slot(
                         client,
                         &read_url,
@@ -919,13 +978,22 @@ async fn download_post_slots(
                     .await
                     {
                         Ok(sync_client::SlotFetchResult::Modified { bytes, etag: slot_etag }) => {
-                            candidate_slot_etags.insert(slot_key, (norm_read.clone(), slot_etag));
+                            let effective_etag = slot_etag.or(entry_etag_norm);
+                            candidate_slot_etags
+                                .insert(slot_key, (norm_read.clone(), effective_etag));
                             fetched_slots.push((norm_read.clone(), bytes));
                         }
                         Ok(sync_client::SlotFetchResult::NotFound) => {
                             candidate_slot_etags.insert(slot_key, (norm_read.clone(), None));
                         }
-                        Ok(sync_client::SlotFetchResult::NotModified) => {}
+                        Ok(sync_client::SlotFetchResult::NotModified) => {
+                            if cached_slot_etag.is_none() {
+                                if let Some(et) = entry_etag_norm {
+                                    candidate_slot_etags
+                                        .insert(slot_key, (norm_read.clone(), Some(et)));
+                                }
+                            }
+                        }
                         Err(e) => {
                             url_incomplete = true;
                             record_post_sync_error(state, &read_url, &e, &mut max_retry_after_secs);
@@ -940,6 +1008,7 @@ async fn download_post_slots(
                     incomplete_sources.insert(norm_read);
                     had_any_incomplete_poll = true;
                 } else {
+                    seen_index_slot_keys_by_read.insert(norm_read.clone(), seen_index_slot_keys);
                     candidate_index_headers.insert(norm_read, (etag, last_modified));
                 }
             }
@@ -969,6 +1038,7 @@ async fn download_post_slots(
         max_retry_after_secs,
         candidate_index_headers,
         candidate_slot_etags,
+        seen_index_slot_keys_by_read,
         incomplete_sources,
         had_any_incomplete_poll,
     }
@@ -1260,6 +1330,7 @@ pub async fn sync_post_channels_with_options_impl(
             max_retry_after_secs: download_retry_after,
             candidate_index_headers,
             candidate_slot_etags,
+            seen_index_slot_keys_by_read,
             mut incomplete_sources,
             had_any_incomplete_poll,
         } = download_post_slots(
@@ -1615,6 +1686,15 @@ pub async fn sync_post_channels_with_options_impl(
             } else {
                 post_state.read_slot_etags.remove(&slot_key);
             }
+        }
+        for (norm_read, seen_keys) in seen_index_slot_keys_by_read {
+            if incomplete_sources.contains(&norm_read) {
+                continue;
+            }
+            let key_prefix = format!("index|{}|", norm_read);
+            post_state
+                .read_slot_etags
+                .retain(|k, _| !k.starts_with(&key_prefix) || seen_keys.contains(k));
         }
         if !had_any_incomplete_poll && !any_retry_later {
             post_state.last_senders_fingerprint = Some(senders_fp);

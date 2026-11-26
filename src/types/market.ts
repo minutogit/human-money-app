@@ -199,6 +199,8 @@ export interface FrontendImportCardResult {
     status: string;
     did?: string | null;
     replaced: boolean;
+    importedProfile?: FrontendUserProfile | null;
+    importedSyncs?: FrontendSyncDescriptor[];
 }
 
 export interface FrontendMemberPolicyDto {

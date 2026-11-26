@@ -113,8 +113,8 @@ describe('VoucherDetailsView L2 unreachable holder guidance (S04-Q2)', () => {
         vi.mocked(voucherService.getDetails).mockResolvedValue(mockAnchoredDetails);
         vi.mocked(voucherService.checkReputation).mockResolvedValue('clean');
         vi.mocked(voucherService.getProofId).mockResolvedValue(null);
-        vi.mocked(settingsService.getConfig).mockResolvedValue(null as never);
-        vi.mocked(profileService.getProfile).mockResolvedValue(null as never);
+        vi.mocked(settingsService.getConfig).mockRejectedValue(new Error('not needed'));
+        vi.mocked(profileService.getProfile).mockRejectedValue(new Error('not needed'));
         vi.mocked(profileService.getUserId).mockResolvedValue('did:key:zHolder');
         vi.mocked(standardsService.getStandards).mockResolvedValue([]);
         vi.mocked(contactService.getContacts).mockResolvedValue([]);
@@ -351,5 +351,42 @@ describe('VoucherDetailsView L2 unreachable holder guidance (S04-Q2)', () => {
             ),
         ).toBeInTheDocument();
         expect(screen.queryByText(/raw session timeout/)).not.toBeInTheDocument();
+    });
+
+    it('redacts did:key entries in trust bestPathNames in Simple mode and reveals them in Expert mode', async () => {
+        vi.mocked(voucherService.getDetails).mockResolvedValue({
+            ...mockAnchoredDetails,
+            trust: {
+                score: 0.6,
+                trustPercent: 60,
+                shortestHops: 2,
+                primaryBridgeName: 'Maria Brücke',
+                bestPathNames: ['Maria Brücke', 'did:key:z6MkuHiddenBridge99999999999'],
+                additionalPathsCount: 0,
+                viaGuarantor: false,
+                isOwnVoucher: false,
+                blockedByOffender: false,
+            },
+        });
+
+        const simpleRender = render(
+            <UiModeProvider initialMode="simple">
+                <VoucherDetailsView />
+            </UiModeProvider>,
+        );
+
+        expect(await screen.findByText(/Maria Brücke → Unknown person → Alice Issuer/)).toBeInTheDocument();
+        expect(screen.queryByText(/did:key:z6MkuHiddenBridge/)).not.toBeInTheDocument();
+        simpleRender.unmount();
+
+        render(
+            <UiModeProvider initialMode="expert">
+                <VoucherDetailsView />
+            </UiModeProvider>,
+        );
+
+        expect(
+            await screen.findByText(/Maria Brücke → did:key:z6MkuHiddenBridge99999999999 → Alice Issuer/),
+        ).toBeInTheDocument();
     });
 });

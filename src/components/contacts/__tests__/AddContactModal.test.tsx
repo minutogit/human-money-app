@@ -548,4 +548,59 @@ describe('AddContactModal Component', () => {
     expect(mockOnSuccess).not.toHaveBeenCalled();
     expect(mockOnContactAdded).not.toHaveBeenCalled();
   });
+
+  it('populates profile (including organization and community) and importedSyncs from import result even when getMarketView is empty', async () => {
+    const importedSync = {
+      writeUrl: 'https://solar.example.org/HuMoCo/sync.php',
+      readUrl: 'https://solar.example.org/HuMoCo/d',
+      dropPub: 'ab'.repeat(32),
+      status: 'active',
+      failCount: 0,
+    };
+    vi.mocked(marketService.importContactCard).mockResolvedValueOnce({
+      status: 'accepted',
+      did: 'did:key:z6MkuCard9999999999999999999999999999',
+      replaced: false,
+      importedProfile: {
+        id: 'did:key:z6MkuCard9999999999999999999999999999',
+        firstName: 'Lena',
+        lastName: 'Krenn',
+        organization: 'Solarwerk',
+        community: 'Waldorf',
+      },
+      importedSyncs: [importedSync],
+    });
+
+    render(
+      <AddContactModal
+        isOpen={true}
+        onClose={mockOnClose}
+        onOpenManualAdd={mockOnOpenManualAdd}
+        onContactAdded={mockOnContactAdded}
+        onSuccess={mockOnSuccess}
+        onError={mockOnError}
+      />
+    );
+
+    fireEvent.change(screen.getByTestId('smart-contact-input'), {
+      target: { value: '{"card_wire":"h.p.s"}' },
+    });
+    fireEvent.click(screen.getByTestId('smart-contact-submit'));
+
+    await waitFor(() => {
+      expect(mockOnOpenManualAdd).toHaveBeenCalledWith(
+        'did:key:z6MkuCard9999999999999999999999999999',
+        expect.objectContaining({
+          firstName: 'Lena',
+          lastName: 'Krenn',
+          organization: 'Solarwerk',
+          community: 'Waldorf',
+        }),
+        ['https://solar.example.org/HuMoCo/sync.php'],
+        [importedSync],
+      );
+    });
+    expect(marketService.getMarketView).not.toHaveBeenCalled();
+    expect(marketService.getKnownCardNames).not.toHaveBeenCalled();
+  });
 });

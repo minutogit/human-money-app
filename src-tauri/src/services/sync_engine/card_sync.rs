@@ -38,6 +38,11 @@ use super::media_sync::{seal_active_ad_media_blobs, upload_media_blobs_to_target
 
 const DELTA_MAX_BYTES: usize = 32 * 1024;
 
+pub(crate) struct CardUploadOutcome {
+    pub active_media_blob_ids: HashSet<String>,
+    pub pruned_sent_log_pks: Vec<[u8; 32]>,
+}
+
 struct CardUploadContext {
     own_card_opt: Option<humoco_market::SdCard>,
     readers: Vec<ed25519_dalek::VerifyingKey>,
@@ -80,6 +85,57 @@ fn contact_display_label(c: &crate::models::FrontendContact) -> String {
     "Unbenannter Kontakt".to_string()
 }
 
+fn collect_contact_sync_entries_from_service(
+    state: &AppState,
+    service: &mut AppService,
+    pw: Option<&str>,
+) -> Result<Vec<(FrontendSyncDescriptor, Option<u8>, String)>, FrontendError> {
+    let mut contact_entries: Vec<(FrontendSyncDescriptor, Option<u8>, String)> = Vec::new();
+    let mut trust_by_did: HashMap<String, Option<u8>> = HashMap::new();
+
+    if let Ok(contacts) = state.load_contacts(service, pw) {
+        for c in &contacts {
+            if is_known_offender(service, &c.did) {
+                continue;
+            }
+            if let Ok(can) = canonicalize_did(&c.did) {
+                trust_by_did.insert(can, c.trust_level);
+            }
+            trust_by_did.insert(c.did.clone(), c.trust_level);
+            let name = contact_display_label(c);
+            for d in &c.syncs {
+                contact_entries.push((d.clone(), c.trust_level, name.clone()));
+            }
+        }
+    }
+
+    let store: humoco_market::CardStore =
+        crate::state::load_encrypted_json_or_default(service, MARKET_CARD_STORE_KEY, pw)
+            .map_err(FrontendError::from)?;
+    for sc in store.cards.values() {
+        if is_known_offender(service, &sc.card.payload.did) {
+            continue;
+        }
+        let profile = humoco_market::extract_public_profile(&sc.card);
+        let author = crate::state::format_public_profile_name(&profile)
+            .unwrap_or_else(|| "Visitenkarte".to_string());
+        let trust = trust_by_did
+            .get(&sc.card.payload.did)
+            .copied()
+            .flatten()
+            .or_else(|| {
+                canonicalize_did(&sc.card.payload.did)
+                    .ok()
+                    .and_then(|c| trust_by_did.get(&c).copied().flatten())
+            });
+        for d in &sc.card.payload.drops {
+            contact_entries.push((d.clone().into(), trust, author.clone()));
+        }
+    }
+
+    Ok(contact_entries)
+}
+
 pub async fn discover_available_syncs_impl(
     password: Option<String>,
     state: &AppState,
@@ -94,7 +150,6 @@ pub async fn discover_available_syncs_impl(
         |service| {
             let mut own_sync_opt: Option<FrontendSyncDescriptor> = None;
             let mut contact_entries: Vec<(FrontendSyncDescriptor, Option<u8>, String)> = Vec::new();
-            let mut trust_by_did: HashMap<String, Option<u8>> = HashMap::new();
             let now = sync_client::current_unix_timestamp();
             let my_prefix = service
                 .with_wallet_and_identity(|_w, id| {
@@ -119,50 +174,8 @@ pub async fn discover_available_syncs_impl(
                     }
                 }
 
-                // 2. Contacts
-                if let Ok(contacts) = state.load_contacts(service, pw) {
-                    for c in &contacts {
-                        if is_known_offender(service, &c.did) {
-                            continue;
-                        }
-                        if let Ok(can) = canonicalize_did(&c.did) {
-                            trust_by_did.insert(can, c.trust_level);
-                        }
-                        trust_by_did.insert(c.did.clone(), c.trust_level);
-                        let name = contact_display_label(c);
-                        for d in &c.syncs {
-                            contact_entries.push((d.clone(), c.trust_level, name.clone()));
-                        }
-                    }
-                }
-
-                // 3. Card store
-                let store: humoco_market::CardStore = crate::state::load_encrypted_json_or_default(
-                    service,
-                    MARKET_CARD_STORE_KEY,
-                    pw,
-                )
-                .map_err(FrontendError::from)?;
-                for sc in store.cards.values() {
-                    if is_known_offender(service, &sc.card.payload.did) {
-                        continue;
-                    }
-                    let profile = humoco_market::extract_public_profile(&sc.card);
-                    let author = crate::state::format_public_profile_name(&profile)
-                        .unwrap_or_else(|| "Visitenkarte".to_string());
-                    let trust = trust_by_did
-                        .get(&sc.card.payload.did)
-                        .copied()
-                        .flatten()
-                        .or_else(|| {
-                            canonicalize_did(&sc.card.payload.did)
-                                .ok()
-                                .and_then(|c| trust_by_did.get(&c).copied().flatten())
-                        });
-                    for d in &sc.card.payload.drops {
-                        contact_entries.push((d.clone().into(), trust, author.clone()));
-                    }
-                }
+                // 2. Contacts + Card store
+                contact_entries = collect_contact_sync_entries_from_service(state, service, pw)?;
 
                 let policy = state
                     .get_or_load_security_policy(service, pw)
@@ -611,7 +624,7 @@ pub(crate) async fn probe_contact_syncs_with_session(
     password: Option<&str>,
     state: &AppState,
 ) -> Result<Vec<FrontendSyncDescriptor>, FrontendError> {
-    let (id_ctx, initial_policy, has_own_sync, mut probe_targets) = state.with_session_required(
+    let (id_ctx, initial_policy, own_sync_fe, mut probe_targets) = state.with_session_required(
         session,
         "Wallet session changed before sync probe started",
         |service| {
@@ -619,9 +632,9 @@ pub(crate) async fn probe_contact_syncs_with_session(
             let s = state
                 .get_or_load_security_policy(service, password)
                 .map_err(FrontendError::from)?;
-            let own = state
-                .get_or_load_own_sync_descriptor(service, password)?
-                .is_some_and(|d| !d.write_url.is_empty() && !d.read_url.is_empty());
+            let own_sync_fe = crate::services::common::load_active_own_sync_descriptor(
+                state, service, password,
+            );
             let ab: FrontendAddressBook =
                 crate::state::load_encrypted_json_or_default(service, CONTACTS_DATA_NAME, password)
                     .map_err(FrontendError::from)?;
@@ -635,24 +648,25 @@ pub(crate) async fn probe_contact_syncs_with_session(
                     })
                 })
                 .collect();
-            Ok((id_ctx, s, own, targets))
+            Ok((id_ctx, s, own_sync_fe, targets))
         },
     )?;
 
-    let has_active_friend_sync = initial_policy.market_selected_syncs.iter().any(|d| {
-        d.status == "active"
-            && d.fail_count == 0
-            && !d.read_url.is_empty()
-            && !d.drop_pub.is_empty()
-    });
-    let has_healthy_public_sync = initial_policy.public_syncs.iter().any(|pd| {
-        pd.enabled
-            && !is_endpoint_revoked(&pd.status)
-            && !pd.authorized_channels.is_empty()
-            && !pd.read_url.is_empty()
-    });
-
-    let initial_has_healthy = has_own_sync || has_active_friend_sync || has_healthy_public_sync;
+    let healthy_count = resolve_all_sync_candidates(
+        &initial_policy,
+        own_sync_fe.as_ref(),
+        &[],
+        id_ctx.my_prefix.as_deref(),
+    )
+    .into_iter()
+    .filter(|c| {
+        !c.is_paused
+            && c.is_authorized
+            && !is_endpoint_revoked(&c.status)
+            && c.descriptor.fail_count == 0
+    })
+    .count();
+    let has_full_redundancy = healthy_count >= humoco_market::MAX_CARD_DROPS;
 
     let now = sync_client::current_unix_timestamp();
     let client = sync_client::create_sync_probe_client();
@@ -666,7 +680,7 @@ pub(crate) async fn probe_contact_syncs_with_session(
         if !state.is_generation_current(session.generation) {
             return Ok(Vec::new());
         }
-        if should_skip_endpoint_probe(ep, initial_has_healthy, force, now) {
+        if should_skip_endpoint_probe(ep, has_full_redundancy, force, now) {
             continue;
         }
 
@@ -728,19 +742,23 @@ pub(crate) async fn probe_contact_syncs_with_session(
     };
 
     if !probed_endpoints.is_empty() {
-        let own_write_norm = final_book_opt.as_ref().and_then(|_| {
-            state
-                .with_session(session, |service| {
-                    Ok(state
-                        .get_or_load_own_sync_descriptor(service, password)
-                        .ok()
-                        .flatten()
-                        .map(|d| normalize_sync_url(&d.write_url)))
-                })
-                .ok()
-                .flatten()
-                .flatten()
-        });
+        let fresh_own_sync_fe = final_book_opt
+            .as_ref()
+            .and_then(|_| {
+                state
+                    .with_session(session, |service| {
+                        Ok(crate::services::common::load_active_own_sync_descriptor(
+                            state, service, password,
+                        ))
+                    })
+                    .ok()
+                    .flatten()
+                    .flatten()
+            })
+            .or(own_sync_fe);
+        let own_write_norm = fresh_own_sync_fe
+            .as_ref()
+            .map(|d| normalize_sync_url(&d.write_url));
         let trust_by_norm_write: HashMap<String, u8> = final_book_opt
             .as_ref()
             .map(|book| {
@@ -766,9 +784,9 @@ pub(crate) async fn probe_contact_syncs_with_session(
             state.mutate_security_policy_for_session(session, password, |policy| {
                 let before_top3 = resolve_active_prioritized_sync_descriptors(
                     policy,
-                    None,
+                    fresh_own_sync_fe.as_ref(),
                     &[],
-                    None,
+                    id_ctx.my_prefix.as_deref(),
                     None,
                     Some(humoco_market::MAX_CARD_DROPS),
                 );
@@ -805,7 +823,7 @@ pub(crate) async fn probe_contact_syncs_with_session(
                     }
                     if own_write_norm.as_deref() == Some(norm_ep.as_str())
                         || public_norm_urls.contains(&norm_ep)
-                        || disabled_set.contains(&norm_ep)
+                        || crate::services::sync_endpoints::is_url_in_disabled_set(&disabled_set, ep)
                     {
                         continue;
                     }
@@ -851,7 +869,10 @@ pub(crate) async fn probe_contact_syncs_with_session(
                                     .get(&normalize_sync_url(&s.write_url))
                                     .copied()
                                     .unwrap_or(0);
-                                let paused = disabled_set.contains(&normalize_sync_url(&s.write_url));
+                                let paused = crate::services::sync_endpoints::is_url_in_disabled_set(
+                                    &disabled_set,
+                                    s,
+                                );
                                 (!paused, t, s.last_seen_at.unwrap_or(0))
                             });
                         if let Some((worst_idx, worst_ep)) = worst {
@@ -860,7 +881,10 @@ pub(crate) async fn probe_contact_syncs_with_session(
                                 .copied()
                                 .unwrap_or(0);
                             let worst_paused =
-                                disabled_set.contains(&normalize_sync_url(&worst_ep.write_url));
+                                crate::services::sync_endpoints::is_url_in_disabled_set(
+                                    &disabled_set,
+                                    worst_ep,
+                                );
                             if worst_paused || new_trust > worst_trust {
                                 policy.market_selected_syncs[worst_idx] = new_entry;
                                 modified = true;
@@ -899,9 +923,9 @@ pub(crate) async fn probe_contact_syncs_with_session(
                 if modified {
                     let after_top3 = resolve_active_prioritized_sync_descriptors(
                         policy,
-                        None,
+                        fresh_own_sync_fe.as_ref(),
                         &[],
-                        None,
+                        id_ctx.my_prefix.as_deref(),
                         None,
                         Some(humoco_market::MAX_CARD_DROPS),
                     );
@@ -965,7 +989,7 @@ pub async fn set_selected_upload_syncs_with_options_impl(
         validate_upload_sync_descriptor(d)?;
     }
 
-    {
+    let saved_syncs = {
         // Serialize SecurityPolicy + OwnMarketProfile RMW under market_op_lock, and drop it before
         // enqueue_guardian_locator_updates_if_configured (which acquires recovery_op_lock -> post_op_lock).
         let _market_guard = state.market_op_lock.lock().await;
@@ -1015,12 +1039,73 @@ pub async fn set_selected_upload_syncs_with_options_impl(
                     }
                 }
 
+                if priority_urls.is_some() || disabled_urls.is_some() {
+                    let own_sync_fe = crate::services::common::load_active_own_sync_descriptor(
+                        state,
+                        service,
+                        auth.pw(),
+                    );
+                    let my_prefix = service
+                        .with_wallet_and_identity(|_w, id| {
+                            human_money_core::crypto::get_prefix_from_user_id(&id.user_id)
+                                .map(|s| s.to_string())
+                        })
+                        .ok()
+                        .flatten();
+                    let mut contact_entries =
+                        collect_contact_sync_entries_from_service(state, service, auth.pw())?;
+                    for d in &syncs {
+                        contact_entries.push((d.clone(), None, String::new()));
+                    }
+                    let candidates = resolve_all_sync_candidates(
+                        &policy,
+                        own_sync_fe.as_ref(),
+                        &contact_entries,
+                        my_prefix.as_deref(),
+                    );
+                    let mut rebuilt: Vec<FrontendSyncDescriptor> = Vec::new();
+                    let mut picked_indices = HashSet::new();
+                    // Pass 1: healthy authorized Contact candidates
+                    for (idx, c) in candidates.iter().enumerate() {
+                        if rebuilt.len() >= humoco_market::MAX_CARD_DROPS {
+                            break;
+                        }
+                        if c.kind == crate::services::sync_endpoints::SyncEndpointKind::Contact
+                            && !c.is_paused
+                            && !is_endpoint_revoked(&c.status)
+                            && c.is_authorized
+                        {
+                            rebuilt.push(c.descriptor.clone());
+                            picked_indices.insert(idx);
+                        }
+                    }
+                    // Pass 2 (Anti-Flapping): fill remaining capacity with already-selected Contact slots
+                    if rebuilt.len() < humoco_market::MAX_CARD_DROPS {
+                        for (idx, c) in candidates.iter().enumerate() {
+                            if rebuilt.len() >= humoco_market::MAX_CARD_DROPS {
+                                break;
+                            }
+                            if !picked_indices.contains(&idx)
+                                && c.kind == crate::services::sync_endpoints::SyncEndpointKind::Contact
+                                && !c.is_paused
+                                && !is_endpoint_revoked(&c.status)
+                                && c.is_selected
+                                && !c.status.eq_ignore_ascii_case("pending_auth")
+                            {
+                                rebuilt.push(c.descriptor.clone());
+                            }
+                        }
+                    }
+                    policy.market_selected_syncs = rebuilt;
+                }
+
                 let updated_profile = super::admin::build_resigned_own_card_profile_for_policy(
                     state,
                     service,
                     &policy,
                     auth.pw(),
                 );
+                let result_syncs = policy.market_selected_syncs.clone();
 
                 let mut batch = crate::state::EncryptedBatchCommit::new();
                 batch.security_policy(policy);
@@ -1030,10 +1115,10 @@ pub async fn set_selected_upload_syncs_with_options_impl(
                 batch
                     .commit(state, service, auth.pw())
                     .map_err(FrontendError::from)?;
-                Ok(())
+                Ok(result_syncs)
             },
-        )?;
-    }
+        )?
+    };
 
     if state.is_generation_current(auth.generation()) {
         let _ = enqueue_guardian_locator_updates_if_configured(state, &auth.token, auth.pw()).await;
@@ -1054,7 +1139,7 @@ pub async fn set_selected_upload_syncs_with_options_impl(
         .await;
     }
 
-    Ok(syncs)
+    Ok(saved_syncs)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1519,6 +1604,7 @@ pub(crate) async fn sync_card_upload_channel(
     session: &SessionToken,
     ui_prefs: &UiPreferences,
     security_policy: &SecurityPolicy,
+    own_sync: Option<&FrontendSyncDescriptor>,
     id_ctx: &SyncIdentityContext,
     force_upload: Option<bool>,
     now_secs: u64,
@@ -1526,15 +1612,20 @@ pub(crate) async fn sync_card_upload_channel(
     sync_state: &mut StoredSyncState,
     uploaded_to: &mut usize,
     errors: &mut super::SyncErrorTracker,
-) -> Option<HashSet<String>> {
+) -> Option<CardUploadOutcome> {
     if !ui_prefs.market_sync_enabled {
         return None;
     }
-    let upload_targets = collect_upload_targets_for_channel(security_policy, "card");
+    let upload_targets = collect_upload_targets_for_channel(
+        security_policy,
+        own_sync,
+        id_ctx.my_prefix.as_deref(),
+        "card",
+    );
     if upload_targets.is_empty() {
         return None;
     }
-    let mut ctx = match load_card_upload_context(
+    let ctx = match load_card_upload_context(
         state,
         session,
         ui_prefs,
@@ -1554,6 +1645,7 @@ pub(crate) async fn sync_card_upload_channel(
         .as_ref()
         .filter(|c| now_secs < c.payload.valid_until);
     let mut active_media_blob_ids: HashSet<String> = HashSet::new();
+    let mut pruned_sent_log_pks: Vec<[u8; 32]> = Vec::new();
     let has_stale_slots = sync_state.last_readers_hash.is_some()
         || !sync_state.card_base_uploaded_at_by_write_url.is_empty()
         || !sync_state.card_delta_active_by_write_url.is_empty();
@@ -1635,7 +1727,6 @@ pub(crate) async fn sync_card_upload_channel(
             let mut any_card_uploaded = false;
             let mut any_card_failed = false;
             let mut any_tombstone_uploaded = false;
-            let mut use_tomb_only_uploaded = false;
 
             for drop_desc in &upload_targets {
                 if !state.is_generation_current(session.generation) {
@@ -1918,9 +2009,6 @@ pub(crate) async fn sync_card_upload_channel(
                                                     any_card_uploaded = true;
                                                     if tomb_bytes_opt.is_some() {
                                                         any_tombstone_uploaded = true;
-                                                        if use_tomb_only {
-                                                            use_tomb_only_uploaded = true;
-                                                        }
                                                     }
                                                     sync_state
                                                         .card_base_uploaded_at_by_write_url
@@ -2029,17 +2117,28 @@ pub(crate) async fn sync_card_upload_channel(
                     .retain(|_, until| *until > now_secs);
                 let cap_30d = now_secs.saturating_add(30 * 86_400);
                 if let Some(own_card) = active_own_card {
-                    if !own_card.disclosures.is_empty() && !ctx.readers.is_empty() {
-                        for pk in &ctx.readers {
-                            sync_state.card_shared_readers_until.insert(
-                                hex::encode(pk.as_bytes()),
-                                own_card.payload.valid_until,
-                            );
+                    if !ctx.readers.is_empty() {
+                        if !own_card.disclosures.is_empty() {
+                            for pk in &ctx.readers {
+                                sync_state.card_shared_readers_until.insert(
+                                    hex::encode(pk.as_bytes()),
+                                    own_card.payload.valid_until,
+                                );
+                            }
+                        } else {
+                            for pk in &ctx.readers {
+                                let pk_hex = hex::encode(pk.as_bytes());
+                                if let Some(existing_until) =
+                                    sync_state.card_shared_readers_until.get_mut(&pk_hex)
+                                {
+                                    *existing_until =
+                                        (*existing_until).min(own_card.payload.valid_until);
+                                }
+                            }
                         }
                     }
                 }
                 if any_tombstone_uploaded && !ctx.evicted_reader_keys.is_empty() {
-                    let mut pruned_sent_log = false;
                     for pk in &ctx.evicted_reader_keys {
                         let pk_bytes = pk.as_bytes();
                         let pk_hex = hex::encode(pk_bytes);
@@ -2047,26 +2146,12 @@ pub(crate) async fn sync_card_upload_channel(
                             sync_state.card_shared_readers_until.get_mut(&pk_hex)
                         {
                             *existing_until = (*existing_until).min(cap_30d);
-                        } else if !use_tomb_only_uploaded {
+                        } else {
                             sync_state.card_shared_readers_until.insert(pk_hex, cap_30d);
                         }
-                        if ctx.sent_log_evicted_pks.contains(pk_bytes)
-                            && ctx.store.sent_log.remove(pk_bytes).is_some()
-                        {
-                            pruned_sent_log = true;
+                        if !any_card_failed && ctx.sent_log_evicted_pks.contains(pk_bytes) {
+                            pruned_sent_log_pks.push(*pk_bytes);
                         }
-                    }
-                    if pruned_sent_log {
-                        let updated_store = ctx.store.clone();
-                        let _ = state.with_session(session, |service| {
-                            crate::state::save_encrypted_json(
-                                service,
-                                MARKET_CARD_STORE_KEY,
-                                &updated_store,
-                                password,
-                            )
-                            .map_err(FrontendError::from)
-                        });
                     }
                 }
                 if !any_card_failed {
@@ -2104,7 +2189,10 @@ pub(crate) async fn sync_card_upload_channel(
         return None;
     }
 
-    Some(active_media_blob_ids)
+    Some(CardUploadOutcome {
+        active_media_blob_ids,
+        pruned_sent_log_pks,
+    })
 }
 
 #[cfg(test)]

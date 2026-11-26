@@ -22,9 +22,13 @@ vi.mock('../../../services/marketService', () => ({
     },
 }));
 
+const { mockQuickProtectAction } = vi.hoisted(() => ({
+    mockQuickProtectAction: vi.fn(async (action: (pw: string) => Promise<unknown>) => action('pw')),
+}));
+
 vi.mock('../../../context/SessionContext', () => ({
     useOptionalSession: () => ({
-        protectAction: vi.fn(async (action) => action('pw')),
+        protectAction: mockQuickProtectAction,
     }),
 }));
 
@@ -35,6 +39,9 @@ vi.mock('../../../utils/clipboard', () => ({
 describe('QuickContactModal Component', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mockQuickProtectAction.mockImplementation(
+            async (action: (pw: string) => Promise<unknown>) => action('pw')
+        );
         localStorage.clear();
         vi.mocked(writeFile).mockResolvedValue(undefined);
         vi.mocked(marketService.getMyMarketProfile).mockResolvedValue(
@@ -368,5 +375,91 @@ describe('QuickContactModal Component', () => {
         } finally {
             window.removeEventListener('humoco:deeplink', onDeepLink);
         }
+    });
+
+    it('keeps modal open and never routes .hmcard to receive_bundle when auth is cancelled', async () => {
+        vi.mocked(profileService.getMyQuickContact).mockResolvedValueOnce({
+            did: 'did:key:z6MkpTHR8VNsBxYqzFoH1oMrY',
+            name: 'Alice',
+            syncUrls: [],
+            uri: 'humoco://contact?did=did%3Akey%3Az6MkpTHR8VNsBxYqzFoH1oMrY',
+            qrSvg: '<svg></svg>',
+        });
+        mockQuickProtectAction.mockResolvedValueOnce(undefined);
+        const onClose = vi.fn();
+        const onNavigate = vi.fn();
+
+        render(
+            <QuickContactModal
+                isOpen={true}
+                onClose={onClose}
+                onNavigate={onNavigate}
+            />
+        );
+
+        fireEvent.click(await screen.findByTestId('quick-modal-mode-receive'));
+        fireEvent.change(screen.getByTestId('header-paste-textarea'), {
+            target: { value: '{"card_wire":"header.payload.sig"}' },
+        });
+        fireEvent.click(screen.getByTestId('header-paste-submit-btn'));
+
+        await waitFor(() => {
+            expect(mockQuickProtectAction).toHaveBeenCalledTimes(1);
+        });
+        expect(onClose).not.toHaveBeenCalled();
+        expect(onNavigate).not.toHaveBeenCalledWith(
+            expect.objectContaining({ view: 'receive_bundle' }),
+        );
+
+        // File-select .hmcard with cancelled auth must likewise remain in modal without routing to receive_bundle
+        mockQuickProtectAction.mockResolvedValueOnce(undefined);
+        const fileInput = screen.getByTestId('quick-modal-file-input') as HTMLInputElement;
+        const cardBytes = new TextEncoder().encode('{"card_wire":"file.payload.sig"}');
+        const cardFile = new File([cardBytes], 'alice.hmcard', { type: 'application/json' });
+        Object.defineProperty(cardFile, 'arrayBuffer', {
+            value: vi.fn().mockResolvedValue(cardBytes.buffer),
+        });
+        fireEvent.change(fileInput, { target: { files: [cardFile] } });
+
+        await waitFor(() => {
+            expect(mockQuickProtectAction).toHaveBeenCalledTimes(2);
+        });
+        expect(onClose).not.toHaveBeenCalled();
+        expect(onNavigate).not.toHaveBeenCalledWith(
+            expect.objectContaining({ view: 'receive_bundle' }),
+        );
+    });
+
+    it('renders edit-card button when publishing fails with error.market.emptyCard', async () => {
+        vi.mocked(profileService.getMyQuickContact).mockResolvedValueOnce({
+            did: 'did:key:z6MkpTHR8VNsBxYqzFoH1oMrY',
+            name: 'Alice',
+            syncUrls: [],
+            uri: 'humoco://contact?did=did%3Akey%3Az6MkpTHR8VNsBxYqzFoH1oMrY',
+            qrSvg: '<svg></svg>',
+        });
+        vi.mocked(marketService.setCardPublished).mockRejectedValueOnce({
+            code: 'error.market.emptyCard',
+            message: 'Empty card',
+        });
+        const onClose = vi.fn();
+        const onNavigate = vi.fn();
+
+        render(
+            <QuickContactModal
+                isOpen={true}
+                onClose={onClose}
+                onNavigate={onNavigate}
+            />
+        );
+
+        fireEvent.click(await screen.findByTestId('share-tab-card'));
+        fireEvent.click(await screen.findByTestId('publish-card-in-share-btn'));
+
+        const editBtn = await screen.findByTestId('quick-contact-edit-card-btn');
+        fireEvent.click(editBtn);
+
+        expect(onClose).toHaveBeenCalledTimes(1);
+        expect(onNavigate).toHaveBeenCalledWith({ view: 'marketplace', initialTab: 'mine' });
     });
 });

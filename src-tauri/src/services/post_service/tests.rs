@@ -3894,3 +3894,661 @@ fn wave4_counterparty_resolver_cache_and_dynamic_inbox_enrichment() {
     assert_eq!(name.as_deref(), Some("CardBob Cache"));
     assert!(!is_contact);
 }
+
+#[tokio::test]
+async fn wave5_outbox_shared_own_and_reserve3_preserves_own_mirror_and_order() {
+    let dir_guard = TempDirGuard(temp_test_dir("wave5_outbox_shared_s3"));
+    let password = "TestPassword123!";
+    let alice_state = create_test_state(setup_test_app(
+        &dir_guard.0.join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    ));
+    let bob_state = create_test_state(setup_test_app(
+        &dir_guard.0.join("bob"),
+        "Bob",
+        BOB_PHRASE,
+        password,
+    ));
+    let alice_did = wallet_user_id(&alice_state);
+    let bob_did = wallet_user_id(&bob_state);
+
+    let pk1 = crate::test_support::test_ed25519_pub_hex(0x71);
+    let pk2 = crate::test_support::test_ed25519_pub_hex(0x72);
+    let pk3 = crate::test_support::test_ed25519_pub_hex(0x73);
+    let s1 = MockSyncServer::start("s1".to_string(), pk1.clone()).await;
+    let s2 = MockSyncServer::start("s2".to_string(), pk2.clone()).await;
+    let s3 = MockSyncServer::start("s3".to_string(), pk3.clone()).await;
+
+    let (alice_sk, bob_vk) = {
+        let sa = alice_state.service.lock().unwrap();
+        let sb = bob_state.service.lock().unwrap();
+        (
+            sa.with_wallet_and_identity(|_, id| id.signing_key.clone()).unwrap(),
+            sb.with_wallet_and_identity(|_, id| id.signing_key.verifying_key()).unwrap(),
+        )
+    };
+    for (srv, pk) in [(&s1, &pk1), (&s2, &pk2), (&s3, &pk3)] {
+        let stealth = humoco_market::derive_member_stealth_pubkey(&alice_sk, pk).unwrap();
+        srv.members.lock().unwrap().push(stealth);
+    }
+
+    let mk = |srv: &MockSyncServer, dir: &str, pk: &str, status: &str| FrontendSyncDescriptor {
+        write_url: format!("{}/sync.php", srv.base_url),
+        read_url: format!("{}/{}", srv.base_url, dir),
+        drop_pub: pk.to_string(),
+        status: status.to_string(),
+        ..Default::default()
+    };
+    // Alice's own sync is S3 (which is ALSO Bob's #3 reserve!). Bob has S1 (active), S2 (active), S3 (active).
+    {
+        let mut s = alice_state.service.lock().unwrap();
+        alice_state
+            .mutate_security_policy(&mut s, Some(password), |p| {
+                p.market_selected_syncs = vec![mk(&s3, "s3", &pk3, "active")];
+            })
+            .unwrap();
+    }
+    save_test_contact(
+        &alice_state,
+        &bob_did,
+        "Bob",
+        Some(2),
+        vec![
+            mk(&s1, "s1", &pk1, "active"),
+            mk(&s2, "s2", &pk2, "active"),
+            mk(&s3, "s3", &pk3, "active"),
+        ],
+        password,
+    );
+
+    let out_box = humoco_market::seal_post_box(
+        &alice_sk,
+        &bob_vk,
+        &humoco_market::PostEnvelope {
+            msg_id: "msg-bob-shared-s3".to_string(),
+            sender_did: alice_did,
+            created_at: crate::sync_client::current_unix_timestamp(),
+            container_bytes: vec![9, 8, 7],
+            reply_drops: Vec::new(),
+        },
+    )
+    .unwrap();
+    {
+        let mut ps = super::load_post_state(&alice_state, Some(password)).unwrap();
+        ps.outbox_entries.push(crate::state::PostOutboxEntry {
+            recipient_did: bob_did.clone(),
+            msg_id: "msg-bob-shared-s3".to_string(),
+            tag16_hex: hex::encode(out_box.tag16),
+            bundle_id: None,
+            created_at: crate::sync_client::current_unix_timestamp(),
+            message_class: crate::state::OutboxMessageClass::ValueTransfer,
+            entry: out_box,
+        });
+        super::save_post_state(&alice_state, &ps, Some(password)).unwrap();
+    }
+
+    let res = sync_post_channels_impl(None, None, None, Some(password.to_string()), &alice_state)
+        .await
+        .unwrap();
+    assert!(res.errors.is_empty(), "errors: {:?}", res.errors);
+    assert!(!s1.slots.lock().unwrap().is_empty(), "Bob #1 (S1) must receive upload");
+    assert!(
+        !s2.slots.lock().unwrap().is_empty(),
+        "Bob #2 (S2) must NOT be skipped due to shared S3 ordering"
+    );
+    assert!(
+        !s3.slots.lock().unwrap().is_empty(),
+        "Alice's own mirror on S3 must still receive her own outbox copy (zero throttling on own_targets)"
+    );
+}
+
+#[tokio::test]
+async fn wave5_outbox_shared_own_sync_does_not_credit_unrelated_recipient() {
+    let dir_guard = TempDirGuard(temp_test_dir("wave5_outbox_unrelated_recip"));
+    let password = "TestPassword123!";
+    let alice_state = create_test_state(setup_test_app(
+        &dir_guard.0.join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    ));
+    let bob_state = create_test_state(setup_test_app(
+        &dir_guard.0.join("bob"),
+        "Bob",
+        BOB_PHRASE,
+        password,
+    ));
+    let charlie_state = create_test_state(setup_test_app(
+        &dir_guard.0.join("charlie"),
+        "Charlie",
+        crate::test_support::CHARLIE_PHRASE,
+        password,
+    ));
+    let alice_did = wallet_user_id(&alice_state);
+    let bob_did = wallet_user_id(&bob_state);
+    let charlie_did = wallet_user_id(&charlie_state);
+
+    let pk1 = crate::test_support::test_ed25519_pub_hex(0x81);
+    let pk2 = crate::test_support::test_ed25519_pub_hex(0x82);
+    let pk3 = crate::test_support::test_ed25519_pub_hex(0x83);
+    let s1 = MockSyncServer::start("s1".to_string(), pk1.clone()).await;
+    let s2 = MockSyncServer::start("s2".to_string(), pk2.clone()).await;
+    let s3 = MockSyncServer::start("s3".to_string(), pk3.clone()).await;
+
+    let (alice_sk, bob_vk, charlie_vk) = {
+        let sa = alice_state.service.lock().unwrap();
+        let sb = bob_state.service.lock().unwrap();
+        let sc = charlie_state.service.lock().unwrap();
+        (
+            sa.with_wallet_and_identity(|_, id| id.signing_key.clone()).unwrap(),
+            sb.with_wallet_and_identity(|_, id| id.signing_key.verifying_key()).unwrap(),
+            sc.with_wallet_and_identity(|_, id| id.signing_key.verifying_key()).unwrap(),
+        )
+    };
+    for (srv, pk) in [(&s1, &pk1), (&s2, &pk2), (&s3, &pk3)] {
+        let stealth = humoco_market::derive_member_stealth_pubkey(&alice_sk, pk).unwrap();
+        srv.members.lock().unwrap().push(stealth);
+    }
+
+    let mk = |srv: &MockSyncServer, dir: &str, pk: &str| FrontendSyncDescriptor {
+        write_url: format!("{}/sync.php", srv.base_url),
+        read_url: format!("{}/{}", srv.base_url, dir),
+        drop_pub: pk.to_string(),
+        status: "active".to_string(),
+        ..Default::default()
+    };
+    // Alice shares S1 & S2 (same as Bob's 2 syncs); Charlie only uses S3.
+    {
+        let mut s = alice_state.service.lock().unwrap();
+        alice_state
+            .mutate_security_policy(&mut s, Some(password), |p| {
+                p.market_selected_syncs = vec![mk(&s1, "s1", &pk1), mk(&s2, "s2", &pk2)];
+            })
+            .unwrap();
+    }
+    save_test_contact(
+        &alice_state,
+        &bob_did,
+        "Bob",
+        Some(2),
+        vec![mk(&s1, "s1", &pk1), mk(&s2, "s2", &pk2)],
+        password,
+    );
+    save_test_contact(
+        &alice_state,
+        &charlie_did,
+        "Charlie",
+        Some(2),
+        vec![mk(&s3, "s3", &pk3)],
+        password,
+    );
+
+    let now_ts = crate::sync_client::current_unix_timestamp();
+    let bob_box = humoco_market::seal_post_box(
+        &alice_sk,
+        &bob_vk,
+        &humoco_market::PostEnvelope {
+            msg_id: "msg-to-bob".to_string(),
+            sender_did: alice_did.clone(),
+            created_at: now_ts,
+            container_bytes: vec![1, 2, 3],
+            reply_drops: Vec::new(),
+        },
+    )
+    .unwrap();
+    let charlie_box = humoco_market::seal_post_box(
+        &alice_sk,
+        &charlie_vk,
+        &humoco_market::PostEnvelope {
+            msg_id: "msg-to-charlie".to_string(),
+            sender_did: alice_did,
+            created_at: now_ts,
+            container_bytes: vec![4, 5, 6],
+            reply_drops: Vec::new(),
+        },
+    )
+    .unwrap();
+    {
+        let mut ps = super::load_post_state(&alice_state, Some(password)).unwrap();
+        for (recipient_did, msg_id, entry) in [
+            (&bob_did, "msg-to-bob", bob_box),
+            (&charlie_did, "msg-to-charlie", charlie_box),
+        ] {
+            ps.outbox_entries.push(crate::state::PostOutboxEntry {
+                recipient_did: recipient_did.clone(),
+                msg_id: msg_id.to_string(),
+                tag16_hex: hex::encode(entry.tag16),
+                bundle_id: None,
+                created_at: now_ts,
+                message_class: crate::state::OutboxMessageClass::ValueTransfer,
+                entry,
+            });
+        }
+        super::save_post_state(&alice_state, &ps, Some(password)).unwrap();
+    }
+
+    let res = sync_post_channels_impl(None, None, None, Some(password.to_string()), &alice_state)
+        .await
+        .unwrap();
+    assert!(res.errors.is_empty(), "errors: {:?}", res.errors);
+    assert_eq!(
+        s3.slots.lock().unwrap().len(),
+        1,
+        "Charlie's S3 mirror must receive Charlie's upload (shared S1/S2 from Bob must not satisfy Charlie's target cap)"
+    );
+}
+
+#[tokio::test]
+async fn wave5_handle_post_receipt_bundle_id_fallback_and_sender_guard() {
+    let dir_guard = TempDirGuard(temp_test_dir("wave5_receipt_fallback"));
+    let password = "TestPassword123!";
+    let alice_state = create_test_state(setup_test_app(
+        &dir_guard.0.join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    ));
+    let bob_state = create_test_state(setup_test_app(
+        &dir_guard.0.join("bob"),
+        "Bob",
+        BOB_PHRASE,
+        password,
+    ));
+    let charlie_state = create_test_state(setup_test_app(
+        &dir_guard.0.join("charlie"),
+        "Charlie",
+        crate::test_support::CHARLIE_PHRASE,
+        password,
+    ));
+    let alice_did = wallet_user_id(&alice_state);
+    let bob_did = wallet_user_id(&bob_state);
+    let charlie_did = wallet_user_id(&charlie_state);
+    let now_secs = crate::sync_client::current_unix_timestamp();
+
+    {
+        let mut s = alice_state.service.lock().unwrap();
+        alice_state
+            .save_history(
+                &mut s,
+                vec![crate::models::TransactionRecord {
+                    id: "tx-pruned-1".to_string(),
+                    direction: "sent".to_string(),
+                    sender_id: alice_did.clone(),
+                    recipient_id: bob_did.clone(),
+                    timestamp: "2026-11-25T10:00:00Z".to_string(),
+                    summable_amounts: Default::default(),
+                    countable_items: Default::default(),
+                    bundle_id: "bundle-pruned-1".to_string(),
+                    involved_vouchers: vec![],
+                    bundle_data: vec![],
+                    involved_sources_details: None,
+                    notes: None,
+                    sender_profile_name: None,
+                    acknowledged_at: None,
+                }],
+                Some(password),
+            )
+            .unwrap();
+    }
+
+    let receipt = humoco_market::PostDeliveryReceipt {
+        acknowledged_msg_id: "msg-pruned-1".to_string(),
+        acknowledged_tag16_hex: "aa".repeat(16),
+        bundle_id: Some("bundle-pruned-1".to_string()),
+        received_at: now_secs,
+    };
+    let receipt_bytes = serde_json::to_vec(&receipt).unwrap();
+
+    let (token, alice_identity, alice_ed_sk) = {
+        let s = alice_state.service.lock().unwrap();
+        let (id, sk) = s
+            .with_wallet_and_identity(|_, id| (id.clone(), id.signing_key.clone()))
+            .unwrap();
+        (alice_state.session_token_for_service(&s).unwrap(), id, sk)
+    };
+
+    // 1. Forged receipt from Charlie (NOT recipient_id) MUST NOT acknowledge Bob's bundle
+    let mut ps_forged = super::load_post_state(&alice_state, Some(password)).unwrap();
+    let mut stats_forged = super::handlers::PostDispatchStats::default();
+    let ctx_forged = super::handlers::PostEnvelopeContext {
+        state: &alice_state,
+        session: &token,
+        app: None,
+        extra_standards: None,
+        password: Some(password),
+        my_identity: &alice_identity,
+        my_ed_sk: &alice_ed_sk,
+        own_reply_syncs: &[],
+        sender_did: &charlie_did,
+        envelope: &humoco_market::PostEnvelope {
+            msg_id: "rcpt-forged".to_string(),
+            sender_did: charlie_did.clone(),
+            created_at: now_secs,
+            container_bytes: receipt_bytes.clone(),
+            reply_drops: vec![],
+        },
+        tag16: &[0xaa; 16],
+        decrypted_bytes: &receipt_bytes,
+        now_secs,
+    };
+    assert!(super::handlers::handle_post_receipt(
+        &ctx_forged,
+        &mut ps_forged,
+        &mut stats_forged
+    ));
+    assert_eq!(stats_forged.imported_receipts, 0);
+
+    // 2. Genuine receipt from Bob falls back to receipt.bundle_id even with empty outbox and persists to disk
+    let mut ps_ok = super::load_post_state(&alice_state, Some(password)).unwrap();
+    let mut stats_ok = super::handlers::PostDispatchStats::default();
+    let ctx_ok = super::handlers::PostEnvelopeContext {
+        state: &alice_state,
+        session: &token,
+        app: None,
+        extra_standards: None,
+        password: Some(password),
+        my_identity: &alice_identity,
+        my_ed_sk: &alice_ed_sk,
+        own_reply_syncs: &[],
+        sender_did: &bob_did,
+        envelope: &humoco_market::PostEnvelope {
+            msg_id: "rcpt-ok".to_string(),
+            sender_did: bob_did.clone(),
+            created_at: now_secs,
+            container_bytes: receipt_bytes.clone(),
+            reply_drops: vec![],
+        },
+        tag16: &[0xaa; 16],
+        decrypted_bytes: &receipt_bytes,
+        now_secs,
+    };
+    assert!(super::handlers::handle_post_receipt(
+        &ctx_ok,
+        &mut ps_ok,
+        &mut stats_ok
+    ));
+    assert_eq!(stats_ok.imported_receipts, 1);
+    let reloaded = {
+        let mut s = alice_state.service.lock().unwrap();
+        alice_state.load_history_from_disk(&mut s, Some(password)).unwrap()
+    };
+    assert_eq!(reloaded[0].acknowledged_at, Some(now_secs));
+}
+
+#[tokio::test]
+async fn wave5_handle_post_receipt_ignores_duplicate_already_acknowledged() {
+    let dir_guard = TempDirGuard(temp_test_dir("wave5_receipt_dup_ack"));
+    let password = "TestPassword123!";
+    let alice_state = create_test_state(setup_test_app(&dir_guard.0.join("alice"), "Alice", ALICE_PHRASE, password));
+    let bob_state = create_test_state(setup_test_app(&dir_guard.0.join("bob"), "Bob", BOB_PHRASE, password));
+    let alice_did = wallet_user_id(&alice_state);
+    let bob_did = wallet_user_id(&bob_state);
+    let now_secs = crate::sync_client::current_unix_timestamp();
+    let earlier_secs = now_secs.saturating_sub(1000);
+
+    {
+        let mut s = alice_state.service.lock().unwrap();
+        alice_state
+            .save_history(
+                &mut s,
+                vec![crate::models::TransactionRecord {
+                    id: "tx-ack-1".to_string(),
+                    direction: "sent".to_string(),
+                    sender_id: alice_did,
+                    recipient_id: bob_did.clone(),
+                    timestamp: "2026-11-25T10:00:00Z".to_string(),
+                    summable_amounts: Default::default(),
+                    countable_items: Default::default(),
+                    bundle_id: "bundle-ack-1".to_string(),
+                    involved_vouchers: vec![],
+                    bundle_data: vec![],
+                    involved_sources_details: None,
+                    notes: None,
+                    sender_profile_name: None,
+                    acknowledged_at: Some(now_secs),
+                }],
+                Some(password),
+            )
+            .unwrap();
+    }
+    let receipt_bytes = serde_json::to_vec(&humoco_market::PostDeliveryReceipt {
+        acknowledged_msg_id: "msg-ack-1".to_string(),
+        acknowledged_tag16_hex: "ac".repeat(16),
+        bundle_id: Some("bundle-ack-1".to_string()),
+        received_at: earlier_secs,
+    })
+    .unwrap();
+    let (token, alice_identity, alice_ed_sk) = {
+        let s = alice_state.service.lock().unwrap();
+        let (id, sk) = s.with_wallet_and_identity(|_, id| (id.clone(), id.signing_key.clone())).unwrap();
+        (alice_state.session_token_for_service(&s).unwrap(), id, sk)
+    };
+    let mut ps = super::load_post_state(&alice_state, Some(password)).unwrap();
+    let mut stats = super::handlers::PostDispatchStats::default();
+    let ctx = super::handlers::PostEnvelopeContext {
+        state: &alice_state,
+        session: &token,
+        app: None,
+        extra_standards: None,
+        password: Some(password),
+        my_identity: &alice_identity,
+        my_ed_sk: &alice_ed_sk,
+        own_reply_syncs: &[],
+        sender_did: &bob_did,
+        envelope: &humoco_market::PostEnvelope {
+            msg_id: "rcpt-dup-earlier".to_string(),
+            sender_did: bob_did.clone(),
+            created_at: earlier_secs,
+            container_bytes: receipt_bytes.clone(),
+            reply_drops: vec![],
+        },
+        tag16: &[0xac; 16],
+        decrypted_bytes: &receipt_bytes,
+        now_secs,
+    };
+    assert!(super::handlers::handle_post_receipt(&ctx, &mut ps, &mut stats));
+    assert_eq!(stats.imported_receipts, 0);
+    let reloaded = {
+        let mut s = alice_state.service.lock().unwrap();
+        alice_state.load_history_from_disk(&mut s, Some(password)).unwrap()
+    };
+    assert_eq!(reloaded[0].acknowledged_at, Some(now_secs));
+}
+
+struct EntryEtagMockServer {
+    base_url: String,
+    index_etag: std::sync::Arc<std::sync::Mutex<String>>,
+    index_req_count: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    slot_get_count: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    handle: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for EntryEtagMockServer {
+    fn drop(&mut self) {
+        self.handle.abort();
+    }
+}
+
+async fn spawn_entry_etag_mock_server(slot_id: String, slot_bytes: Vec<u8>) -> EntryEtagMockServer {
+    use std::sync::{atomic::{AtomicUsize, Ordering}, Arc, Mutex};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base_url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    let index_etag = Arc::new(Mutex::new("idx-1".to_string()));
+    let index_req_count = Arc::new(AtomicUsize::new(0));
+    let slot_get_count = Arc::new(AtomicUsize::new(0));
+    let (ie, irc, sgc) = (index_etag.clone(), index_req_count.clone(), slot_get_count.clone());
+    let sb = Arc::new(slot_bytes);
+    let sp = format!("/d/{}.post.bin", slot_id);
+
+    let handle = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let (ie, irc, sgc, sb, sp, sid) =
+                (ie.clone(), irc.clone(), sgc.clone(), sb.clone(), sp.clone(), slot_id.clone());
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 8192];
+                let Ok(n) = stream.read(&mut buf).await else { return; };
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req.lines().next().unwrap_or("").split_whitespace().nth(1).unwrap_or("");
+                let resp = if path == "/d/index.json" {
+                    irc.fetch_add(1, Ordering::SeqCst);
+                    let idx = ie.lock().unwrap().clone();
+                    let body = serde_json::json!([{
+                        "id": sid,
+                        "prefix": serde_json::Value::Null,
+                        "channel": "post",
+                        "mtime": 1_700_000_000u64,
+                        "size": sb.len(),
+                        "etag": "W/\"slot-entry-1\""
+                    }])
+                    .to_string();
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nETag: \"{}\"\r\nContent-Length: {}\r\n\r\n{}",
+                        idx, body.len(), body
+                    ).into_bytes()
+                } else if path == sp {
+                    sgc.fetch_add(1, Ordering::SeqCst);
+                    // Intentionally omit slot ETag header to verify `entry.etag` fallback
+                    let mut hdr = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", sb.len()).into_bytes();
+                    hdr.extend_from_slice(&sb);
+                    hdr
+                } else if path == "/sync.php" {
+                    let body = "{\"ok\":true}";
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                        body.len(),
+                        body
+                    ).into_bytes()
+                } else {
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_vec()
+                };
+                stream.write_all(&resp).await.expect("mock write ok");
+            });
+        }
+    });
+    EntryEtagMockServer { base_url, index_etag, index_req_count, slot_get_count, handle }
+}
+
+#[tokio::test]
+async fn wave5_inbox_entry_etag_skip_fallback_orphan_prune_and_disabled_skip() {
+    use std::sync::atomic::Ordering;
+
+    let dir_guard = TempDirGuard(temp_test_dir("wave5_inbox_entry_etag"));
+    let password = "TestPassword123!";
+    let bob_state = create_test_state(setup_test_app(&dir_guard.0.join("bob"), "Bob", BOB_PHRASE, password));
+    let charlie_state = create_test_state(setup_test_app(
+        &dir_guard.0.join("charlie"), "Charlie", crate::test_support::CHARLIE_PHRASE, password,
+    ));
+    let bob_did = wallet_user_id(&bob_state);
+    let charlie_did = wallet_user_id(&charlie_state);
+    let drop_pk = crate::test_support::test_ed25519_pub_hex(0x55);
+    let (slot_id, hs_bytes) =
+        build_charlie_handshake_slot(&charlie_state, &charlie_did, &bob_state, &bob_did, password, &drop_pk);
+
+    let srv = spawn_entry_etag_mock_server(slot_id.clone(), hs_bytes.clone()).await;
+    let disabled_srv = spawn_entry_etag_mock_server(slot_id.clone(), hs_bytes).await;
+    let disabled_write = format!("{}/sync.php", disabled_srv.base_url);
+
+    let active_desc = FrontendSyncDescriptor {
+        write_url: format!("{}/sync.php", srv.base_url),
+        read_url: format!("{}/d", srv.base_url),
+        drop_pub: drop_pk.clone(),
+        status: "active".to_string(),
+        ..Default::default()
+    };
+    let disabled_desc = FrontendSyncDescriptor {
+        write_url: disabled_write.clone(),
+        read_url: format!("{}/d", disabled_srv.base_url),
+        drop_pub: crate::test_support::test_ed25519_pub_hex(0x56),
+        status: "active".to_string(),
+        ..Default::default()
+    };
+    save_test_contact(&bob_state, &charlie_did, "Charlie", None, vec![active_desc, disabled_desc], password);
+    {
+        let mut s = bob_state.service.lock().unwrap();
+        bob_state.mutate_security_policy(&mut s, Some(password), |p| {
+            p.disabled_sync_urls.insert(disabled_write);
+        }).unwrap();
+        let mut ps = super::load_post_state_with_service(&mut s, Some(password)).unwrap();
+        let norm_read = format!("{}/d", srv.base_url);
+        ps.read_slot_etags.insert(format!("index|{}||stale_orphan", norm_read), "old".to_string());
+        ps.read_slot_etags.insert(format!("direct|{}||keep_direct", norm_read), "dir-1".to_string());
+        super::save_post_state_with_service(&bob_state, &mut s, &ps, Some(password)).unwrap();
+    }
+
+    let r1 = super::sync_post_channels_with_options_impl(None, Some(true), None, false, Some(password.to_string()), &bob_state).await.unwrap();
+    assert!(r1.errors.is_empty(), "poll1 errors: {:?}", r1.errors);
+    assert_eq!(r1.new_wot_handshakes, 1);
+    assert_eq!(srv.slot_get_count.load(Ordering::SeqCst), 1);
+    assert_eq!(disabled_srv.index_req_count.load(Ordering::SeqCst), 0);
+
+    let ps1 = super::load_post_state(&bob_state, Some(password)).unwrap();
+    let norm_read = format!("{}/d", srv.base_url);
+    assert_eq!(
+        ps1.read_slot_etags
+            .get(&format!("index|{}||{}", norm_read, slot_id))
+            .map(String::as_str),
+        Some("slot-entry-1")
+    );
+    assert!(!ps1.read_slot_etags.contains_key(&format!("index|{}||stale_orphan", norm_read)));
+    assert_eq!(ps1.read_slot_etags.get(&format!("direct|{}||keep_direct", norm_read)).map(String::as_str), Some("dir-1"));
+
+    // Poll 2: index ETag changes (new content elsewhere), but post entry.etag stays identical -> 0 slot GETs!
+    *srv.index_etag.lock().unwrap() = "idx-2".to_string();
+    let r2 = super::sync_post_channels_with_options_impl(None, Some(true), None, false, Some(password.to_string()), &bob_state).await.unwrap();
+    assert!(r2.errors.is_empty(), "poll2 errors: {:?}", r2.errors);
+    assert_eq!(srv.index_req_count.load(Ordering::SeqCst), 2);
+    assert_eq!(srv.slot_get_count.load(Ordering::SeqCst), 1, "entry.etag match must skip slot GET completely");
+}
+
+#[tokio::test]
+async fn wave5_inbox_retry_later_does_not_commit_index_or_slot_etags() {
+    let dir_guard = TempDirGuard(temp_test_dir("wave5_inbox_retry_later"));
+    let password = "TestPassword123!";
+    let bob_state = create_test_state(setup_test_app(&dir_guard.0.join("bob"), "Bob", BOB_PHRASE, password));
+    let charlie_state = create_test_state(setup_test_app(
+        &dir_guard.0.join("charlie"), "Charlie", crate::test_support::CHARLIE_PHRASE, password,
+    ));
+    let bob_did = wallet_user_id(&bob_state);
+    let charlie_did = wallet_user_id(&charlie_state);
+    let drop_pk = crate::test_support::test_ed25519_pub_hex(0x57);
+    let (slot_id, hs_bytes) =
+        build_charlie_handshake_slot(&charlie_state, &charlie_did, &bob_state, &bob_did, password, &drop_pk);
+    let srv = spawn_entry_etag_mock_server(slot_id.clone(), hs_bytes).await;
+    let desc = FrontendSyncDescriptor {
+        write_url: format!("{}/sync.php", srv.base_url),
+        read_url: format!("{}/d", srv.base_url),
+        drop_pub: drop_pk,
+        status: "active".to_string(),
+        ..Default::default()
+    };
+    save_test_contact(&bob_state, &charlie_did, "Charlie", None, vec![desc], password);
+
+    // Fill pending_wot_handshakes to limit (50) so handle_trust_assertion returns RetryLater
+    {
+        let mut s = bob_state.service.lock().unwrap();
+        let mut ps = super::load_post_state_with_service(&mut s, Some(password)).unwrap();
+        for i in 0..50 {
+            ps.pending_wot_handshakes.push(crate::models::FrontendPendingWotHandshake {
+                msg_id: format!("dummy-{}", i),
+                sender_did: bob_did.clone(),
+                sender_name: None,
+                proposed_level: 1,
+                reply_requested: false,
+                created_at: 1_700_000_000,
+            });
+        }
+        super::save_post_state_with_service(&bob_state, &mut s, &ps, Some(password)).unwrap();
+    }
+
+    let r1 = super::sync_post_channels_with_options_impl(None, Some(true), None, false, Some(password.to_string()), &bob_state).await.unwrap();
+    assert_eq!(r1.new_wot_handshakes, 0);
+    let ps_after = super::load_post_state(&bob_state, Some(password)).unwrap();
+    let norm_read = format!("{}/d", srv.base_url);
+    assert!(!ps_after.read_index_etags.contains_key(&norm_read), "RetryLater must not commit index ETag");
+    assert!(!ps_after.read_slot_etags.contains_key(&format!("index|{}||{}", norm_read, slot_id)), "RetryLater must not commit slot ETag");
+    assert!(ps_after.last_senders_fingerprint.is_none());
+}

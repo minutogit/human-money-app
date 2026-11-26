@@ -9,7 +9,7 @@ import { contactService } from '../../services/contactService';
 import { recoveryService } from '../../services/recoveryService';
 import { Contact } from '../../types';
 import { translateError } from '../../utils/errorHelper';
-import { extractCanonicalDid } from '../../utils/userIdHelper';
+import { extractCanonicalDid, isExactSameUserId, isSameRootIdentity } from '../../utils/userIdHelper';
 import { RECOVERY_QUESTION_CATALOG } from '../../constants/recoveryQuestions';
 import { ShieldCheck, Users, CheckCircle2, AlertTriangle, KeyRound } from 'lucide-react';
 
@@ -115,8 +115,17 @@ export const GuardianSetupModal: React.FC<GuardianSetupModalProps> = ({
                 setContacts(eligible);
                 setSelectedDids((prev) => {
                     if (prev.length > 0) return prev;
-                    const preselected = (initDids || []).filter((did) =>
-                        eligible.some((c) => c.did === did)
+                    const preselected = Array.from(
+                        new Set(
+                            (initDids || [])
+                                .map((did) => {
+                                    const matched =
+                                        eligible.find((c) => isExactSameUserId(c.did, did)) ||
+                                        eligible.find((c) => isSameRootIdentity(c.did, did));
+                                    return matched?.did ?? null;
+                                })
+                                .filter((d): d is string => Boolean(d)),
+                        ),
                     );
                     if (preselected.length > 0) {
                         if (initM && initM >= 2 && initM <= preselected.length) {

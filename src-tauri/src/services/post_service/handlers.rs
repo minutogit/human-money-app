@@ -930,7 +930,7 @@ fn handle_trust_assertion(
     }
 }
 
-fn handle_post_receipt(
+pub(crate) fn handle_post_receipt(
     ctx: &PostEnvelopeContext<'_>,
     post_state: &mut StoredPostState,
     stats: &mut PostDispatchStats,
@@ -968,9 +968,18 @@ fn handle_post_receipt(
         }
     }
 
+    if acked_bundle_ids.is_empty() {
+        if let Some(ref bid) = receipt.bundle_id {
+            let trimmed = bid.trim();
+            if !trimmed.is_empty() {
+                acked_bundle_ids.push(trimmed.to_string());
+            }
+        }
+    }
+
     if !acked_bundle_ids.is_empty() {
         let acked_ts = super::clamp_post_ts(receipt.received_at, ctx.now_secs);
-        match ctx.state.with_session(ctx.session, |service| {
+        let history_modified = match ctx.state.with_session(ctx.session, |service| {
             let mut history = match ctx.state.load_history_from_disk(service, ctx.password) {
                 Ok(h) => h,
                 Err(e) => {
@@ -983,15 +992,12 @@ fn handle_post_receipt(
             let mut modified = false;
             for record in &mut history {
                 if record.direction == "sent"
+                    && record.acknowledged_at.is_none()
+                    && are_dids_equal(&record.recipient_id, ctx.sender_did)
                     && acked_bundle_ids.iter().any(|bid| bid == &record.bundle_id)
                 {
-                    let next_ts = record
-                        .acknowledged_at
-                        .map_or(acked_ts, |prev| prev.min(acked_ts));
-                    if record.acknowledged_at != Some(next_ts) {
-                        record.acknowledged_at = Some(next_ts);
-                        modified = true;
-                    }
+                    record.acknowledged_at = Some(acked_ts);
+                    modified = true;
                 }
             }
             if modified {
@@ -1002,9 +1008,9 @@ fn handle_post_receipt(
                     )));
                 }
             }
-            Ok(Ok(()))
+            Ok(Ok(modified))
         }) {
-            Ok(Some(Ok(()))) => {}
+            Ok(Some(Ok(modified))) => modified,
             Ok(Some(Err(msg))) => {
                 stats.errors.push(msg);
                 return false;
@@ -1023,6 +1029,9 @@ fn handle_post_receipt(
                 ));
                 return false;
             }
+        };
+        if history_modified && matched_indices.is_empty() {
+            stats.imported_receipts += 1;
         }
     }
 

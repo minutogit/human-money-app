@@ -20,6 +20,7 @@ mod types;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use http::normalize_etag_token;
 pub use http::{current_unix_timestamp, extract_etag, generate_sync_nonce, parse_retry_after};
 pub use lock_api::{
     anchor_manifest_candidate_urls, fetch_anchor_manifest_bin, fetch_static_lock_entry,

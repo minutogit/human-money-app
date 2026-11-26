@@ -478,14 +478,6 @@ pub(crate) fn collect_own_reply_syncs_with_own(
     )
 }
 
-/// Collects all readable Sync endpoints for our own identity so peers know where to send replies.
-pub(crate) fn collect_own_reply_syncs(
-    security_policy: &SecurityPolicy,
-    my_prefix: Option<&str>,
-) -> Vec<FrontendSyncDescriptor> {
-    collect_own_reply_syncs_with_own(security_policy, None, my_prefix)
-}
-
 /// Collects up to 3 active writable Post Sync drop targets in canonical priority order.
 pub(crate) fn collect_post_upload_targets_with_own(
     security_policy: &SecurityPolicy,

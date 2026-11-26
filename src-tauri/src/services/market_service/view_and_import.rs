@@ -15,22 +15,22 @@ fn auto_renew_own_card_if_needed(
     can_persist: bool,
     pw: Option<&str>,
     now: u64,
-) {
+) -> bool {
     if !can_persist {
-        return;
+        return false;
     }
     let Some(ref mut stored) = stored_opt else {
-        return;
+        return false;
     };
     if !stored.published {
-        return;
+        return false;
     }
     let active_user_id = service
         .with_wallet(|w| w.get_user_id().to_string())
         .ok()
         .unwrap_or_default();
     let Some(ref last_card) = stored.last_card else {
-        return;
+        return false;
     };
     let active_ads_count = stored
         .ads
@@ -49,14 +49,15 @@ fn auto_renew_own_card_if_needed(
             .ok()
             .is_none_or(|p| super::card_signing::has_disclosable_card_items(&p, stored, now));
         if !has_items {
-            stored.published = false;
             if super::card_signing::sign_unpublish_tombstone_card(service, stored, now).is_ok() {
-                let _ = save_own_market_profile_state(state, service, stored, pw);
+                stored.published = false;
+                return save_own_market_profile_state(state, service, stored, pw).is_ok();
             }
-        } else if let Ok(()) = rebuild_and_sign_own_card(service, stored, now) {
-            let _ = save_own_market_profile_state(state, service, stored, pw);
+        } else if rebuild_and_sign_own_card(service, stored, now).is_ok() {
+            return save_own_market_profile_state(state, service, stored, pw).is_ok();
         }
     }
+    false
 }
 
 fn load_address_book_for_market(
@@ -151,7 +152,11 @@ pub fn get_market_view_impl(
 
     // Auto-renew own card if published and (validity < 30 days OR active ads count changed)
     let mut stored_opt = load_own_market_profile_state(state, &mut service, pw).ok();
-    auto_renew_own_card_if_needed(state, &mut service, &mut stored_opt, can_persist, pw, now);
+    let card_auto_mutated =
+        auto_renew_own_card_if_needed(state, &mut service, &mut stored_opt, can_persist, pw, now);
+    if card_auto_mutated {
+        super::profile::wake_market_and_backup(state, true);
+    }
 
     let ui_prefs = state
         .get_or_load_ui_preferences(&mut service, pw)
@@ -285,11 +290,31 @@ pub fn get_market_view_impl(
                         .profile
                         .organization
                         .as_deref()
+                        .is_some_and(|s| !s.trim().is_empty())
+                    || contact
+                        .profile
+                        .community
+                        .as_deref()
                         .is_some_and(|s| !s.trim().is_empty());
                 if has_contact_name {
                     fp.profile.first_name = contact.profile.first_name.clone();
                     fp.profile.last_name = contact.profile.last_name.clone();
-                    fp.profile.organization = contact.profile.organization.clone();
+                    if contact
+                        .profile
+                        .organization
+                        .as_deref()
+                        .is_some_and(|s| !s.trim().is_empty())
+                    {
+                        fp.profile.organization = contact.profile.organization.clone();
+                    }
+                    if contact
+                        .profile
+                        .community
+                        .as_deref()
+                        .is_some_and(|s| !s.trim().is_empty())
+                    {
+                        fp.profile.community = contact.profile.community.clone();
+                    }
                 }
                 if fp
                     .profile
@@ -474,24 +499,7 @@ pub(super) fn parse_card_envelope_payload(
 pub(super) fn format_card_display_name(
     profile: &human_money_core::models::profile::PublicProfile,
 ) -> Option<String> {
-    let full = [
-        profile.first_name.as_deref().map(str::trim),
-        profile.last_name.as_deref().map(str::trim),
-    ]
-    .into_iter()
-    .flatten()
-    .filter(|s| !s.is_empty())
-    .collect::<Vec<_>>()
-    .join(" ");
-    if !full.is_empty() {
-        return Some(full);
-    }
-    profile
-        .organization
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
+    crate::state::format_public_profile_name(profile)
 }
 
 pub fn resolve_card_recipient_impl(
@@ -573,19 +581,20 @@ pub fn import_contact_card_impl(
     match outcome {
         humoco_market::AcceptOutcome::Accepted { did, replaced } => {
             let mut updated_address_book: Option<crate::models::FrontendAddressBook> = None;
+            let mut imported_profile: Option<crate::models::FrontendUserProfile> = None;
+            let mut imported_syncs: Vec<crate::models::FrontendSyncDescriptor> = Vec::new();
 
             if let Some(stored) = store.cards.get(&did) {
-                let card_syncs =
-                    crate::services::sync_endpoints::sanitize_untrusted_sync_descriptors(
-                        &stored.card.payload.drops,
-                        humoco_market::MAX_CARD_DROPS,
-                    );
+                if !stored.card.disclosures.is_empty() {
+                    let card_syncs =
+                        crate::services::sync_endpoints::sanitize_untrusted_sync_descriptors(
+                            &stored.card.payload.drops,
+                            humoco_market::MAX_CARD_DROPS,
+                        );
+                    let card_profile = humoco_market::extract_public_profile(&stored.card);
+                    imported_profile = Some(card_profile.clone().into());
+                    imported_syncs = card_syncs.clone();
 
-                let is_exact_own_profile = service
-                    .with_wallet(|w| w.get_user_id().trim() == did.trim())
-                    .unwrap_or(false);
-
-                if !is_exact_own_profile {
                     let mut address_book: crate::models::FrontendAddressBook =
                         crate::state::load_encrypted_json_or_default(
                             &mut service,
@@ -594,7 +603,6 @@ pub fn import_contact_card_impl(
                         )
                         .map_err(FrontendError::from)?;
 
-                    let card_profile = humoco_market::extract_public_profile(&stored.card);
                     if crate::state::apply_contact_update_from_card(
                         &mut address_book,
                         &did,
@@ -619,32 +627,44 @@ pub fn import_contact_card_impl(
                 status: "accepted".to_string(),
                 did: Some(did),
                 replaced,
+                imported_profile,
+                imported_syncs,
             })
         }
         humoco_market::AcceptOutcome::IgnoredStale => Ok(FrontendImportCardResult {
             status: "ignored_stale".to_string(),
             did: None,
             replaced: false,
+            imported_profile: None,
+            imported_syncs: Vec::new(),
         }),
         humoco_market::AcceptOutcome::RejectedExpired => Ok(FrontendImportCardResult {
             status: "rejected_expired".to_string(),
             did: None,
             replaced: false,
+            imported_profile: None,
+            imported_syncs: Vec::new(),
         }),
         humoco_market::AcceptOutcome::RejectedHops => Ok(FrontendImportCardResult {
             status: "rejected_hops".to_string(),
             did: None,
             replaced: false,
+            imported_profile: None,
+            imported_syncs: Vec::new(),
         }),
         humoco_market::AcceptOutcome::RejectedOffender => Ok(FrontendImportCardResult {
             status: "rejected_offender".to_string(),
             did: None,
             replaced: false,
+            imported_profile: None,
+            imported_syncs: Vec::new(),
         }),
         humoco_market::AcceptOutcome::Invalid(msg) => Ok(FrontendImportCardResult {
             status: format!("invalid: {}", msg),
             did: None,
             replaced: false,
+            imported_profile: None,
+            imported_syncs: Vec::new(),
         }),
     }
 }

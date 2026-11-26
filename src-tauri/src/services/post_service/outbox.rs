@@ -251,21 +251,28 @@ fn collect_flush_context(
                         }
                         fe
                     });
-                let mut targets = super::collect_post_upload_targets_with_own(
+                let own_targets = super::collect_post_upload_targets_with_own(
                     &security_policy,
                     own_sync_fe.as_ref(),
                     id_ctx.my_prefix.as_deref(),
                 );
-                let own_write_urls: std::collections::HashSet<String> = targets
-                    .iter()
-                    .map(|d| normalize_sync_url(&d.write_url))
-                    .filter(|u| !u.is_empty())
-                    .collect();
+                let own_target_by_norm: std::collections::HashMap<String, DropDescriptor> =
+                    own_targets
+                        .iter()
+                        .filter_map(|d| {
+                            let norm = normalize_sync_url(&d.write_url);
+                            (!norm.is_empty()).then_some((norm, d.clone()))
+                        })
+                        .collect();
+                let own_write_urls: std::collections::HashSet<String> =
+                    own_target_by_norm.keys().cloned().collect();
+                let mut targets: Vec<DropDescriptor> = Vec::new();
                 let mut recipient_write_urls = std::collections::HashSet::new();
                 let mut recipient_dids_by_write_url: std::collections::HashMap<
                     String,
                     std::collections::HashSet<String>,
                 > = std::collections::HashMap::new();
+                let now_instant = std::time::Instant::now();
                 let mut recipient_health_by_write_url: std::collections::HashMap<String, (u8, u32)> =
                     std::collections::HashMap::new();
                 let mut note_descriptor_health = |d: &FrontendSyncDescriptor| {
@@ -273,11 +280,15 @@ fn collect_flush_context(
                     if norm.is_empty() {
                         return;
                     }
-                    let tier: u8 = if (d.status == "active" || d.status == "deprecating")
-                        && d.fail_count == 0
-                    {
+                    let tier: u8 = if state.is_origin_cooling_down(&d.write_url, now_instant) {
+                        2
+                    } else if d.status == "active" && d.fail_count == 0 {
                         0
-                    } else if d.status == "active" || d.status == "deprecating" || d.status == "unverified" || d.status.is_empty() {
+                    } else if d.status == "active"
+                        || d.status == "deprecating"
+                        || d.status == "unverified"
+                        || d.status.is_empty()
+                    {
                         1
                     } else {
                         2
@@ -524,26 +535,35 @@ fn collect_flush_context(
                     );
 
                 let mut recipient_targets = Vec::new();
-                let mut own_targets = Vec::new();
                 let mut seen_urls = std::collections::HashSet::new();
                 for t in targets {
                     let norm = normalize_sync_url(&t.write_url);
                     if !norm.is_empty() && seen_urls.insert(norm.clone()) {
-                        if recipient_write_urls.contains(&norm) {
-                            recipient_targets.push(t);
-                        } else {
-                            own_targets.push(t);
-                        }
+                        // Preserve recipient list position [S1, S2, S3]; for shared public syncs,
+                        // substitute our own DropDescriptor so signing uses our own slot_id.
+                        let effective = own_target_by_norm.get(&norm).cloned().unwrap_or(t);
+                        recipient_targets.push(effective);
                     }
                 }
                 recipient_targets.sort_by_key(|t| {
                     let norm = normalize_sync_url(&t.write_url);
-                    recipient_health_by_write_url
+                    let cooling = if state.is_origin_cooling_down(&t.write_url, now_instant) {
+                        1u8
+                    } else {
+                        0u8
+                    };
+                    let (tier, fails) = recipient_health_by_write_url
                         .get(&norm)
                         .copied()
-                        .unwrap_or((1, 0))
+                        .unwrap_or((1, 0));
+                    (cooling, tier, fails)
                 });
-                recipient_targets.extend(own_targets);
+                for own_t in own_targets {
+                    let norm = normalize_sync_url(&own_t.write_url);
+                    if !norm.is_empty() && seen_urls.insert(norm) {
+                        recipient_targets.push(own_t);
+                    }
+                }
                 let deduped_targets = recipient_targets;
 
                 Ok(FlushContext {
@@ -565,7 +585,6 @@ fn select_prioritized_entries_for_target(
     post_state: &StoredPostState,
     flush_ctx: &FlushContext,
     is_own_target: bool,
-    is_recipient_target: bool,
     target_recipient_dids: Option<&std::collections::HashSet<String>>,
     recipient_uploaded_counts_by_tag: &std::collections::HashMap<[u8; 16], usize>,
 ) -> Vec<PostBoxEntry> {
@@ -593,9 +612,6 @@ fn select_prioritized_entries_for_target(
             if recipient_delivered >= 2 {
                 continue;
             }
-        } else if is_recipient_target && recipient_delivered >= 2 {
-            // Skip duplicate uploads on shared own/reserve targets once >= 2 recipient targets succeeded.
-            continue;
         }
         if entry.entry.ciphertext.len() >= 131_072 {
             large.push(entry);
@@ -879,6 +895,12 @@ async fn flush_post_slots_with_scope(
     let mut all_deferred_tags = std::collections::HashSet::new();
     let mut reported_oversize_tags = std::collections::HashSet::new();
 
+    let tag_to_recipient: std::collections::HashMap<[u8; 16], &str> = post_state
+        .outbox_entries
+        .iter()
+        .map(|e| (e.entry.tag16, e.recipient_did.trim()))
+        .collect();
+
     for sync_desc in &flush_ctx.upload_targets {
         if !state.is_generation_current(session.generation) {
             break;
@@ -920,11 +942,12 @@ async fn flush_post_slots_with_scope(
             post_state,
             &flush_ctx,
             is_own_target,
-            is_recipient_target,
             flush_ctx.recipient_dids_by_write_url.get(&norm_url),
             &recipient_uploaded_counts_by_tag,
         );
-        if target_entries.is_empty() && (!is_own_target || (is_recipient_target && remove_tags.is_empty())) {
+        if target_entries.is_empty()
+            && (!is_own_target || (is_recipient_target && remove_tags.is_empty()))
+        {
             continue;
         }
 
@@ -988,8 +1011,16 @@ async fn flush_post_slots_with_scope(
                 for t in &included_tags {
                     *uploaded_counts_by_tag.entry(*t).or_insert(0) += 1;
                     if is_recipient_target {
-                        recipient_uploaded_tags.insert(*t);
-                        *recipient_uploaded_counts_by_tag.entry(*t).or_insert(0) += 1;
+                        let target_dids = flush_ctx.recipient_dids_by_write_url.get(&norm_url);
+                        let matches_recipient = target_dids.is_none_or(|dids| {
+                            tag_to_recipient
+                                .get(t)
+                                .is_some_and(|rcpt| dids.contains(*rcpt))
+                        });
+                        if matches_recipient {
+                            recipient_uploaded_tags.insert(*t);
+                            *recipient_uploaded_counts_by_tag.entry(*t).or_insert(0) += 1;
+                        }
                     }
                 }
                 for t in deferred_tags {

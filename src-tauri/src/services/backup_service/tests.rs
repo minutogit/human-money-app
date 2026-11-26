@@ -2704,3 +2704,86 @@ async fn wave2_backup_mirror3_head_error_keeps_backup_dirty() {
         "backup_dirty must remain true when Mirror #3 fails HEAD capability probe"
     );
 }
+
+#[tokio::test]
+async fn wave5_backup_caps_authorized_mirrors_at_top3_with_fallthrough() {
+    let password = "TestPassword123!";
+    let (_base_dir, state, m1, m2, m3, _seal) =
+        setup_3way_backup_harness("wave5_backup_top3_cap", password).await;
+    let pk4 = crate::test_support::test_ed25519_pub_hex(0x64);
+    let m4 = crate::test_support::MockSyncServer::start("bkp4".to_string(), pk4.clone()).await;
+    let m4_write_url = humoco_market::canonicalize_write_url(&format!("{}/sync.php", m4.base_url)).unwrap();
+    let acc4 = {
+        let s = state.service.lock().unwrap();
+        let id_ctx = crate::services::common::SyncIdentityContext::from_service(&s, Some(password)).unwrap();
+        let (_, _, acc) = humoco_market::derive_public_drop_keypair(&id_ctx.master_seed, &m4_write_url).unwrap();
+        acc
+    };
+    m4.members.lock().unwrap().push(acc4.clone());
+
+    // Add a genuinely authorized 4th public sync -> total 4 eligible, must cap uploads at 3 (skipping m4)
+    {
+        let mut s = state.service.lock().unwrap();
+        state
+            .mutate_security_policy(&mut s, Some(password), |policy| {
+                policy.public_syncs.push(crate::settings::StoredPublicSync {
+                    write_url: m4_write_url.clone(),
+                    read_url: format!("{}/bkp4", m4.base_url),
+                    drop_pub: pk4,
+                    access_pubkey: acc4,
+                    enabled: true,
+                    authorized_channels: vec!["backup".to_string()],
+                    status: "active".to_string(),
+                    ..Default::default()
+                });
+            })
+            .unwrap();
+    }
+
+    let res = super::sync_backup_with_standards_impl(
+        Some(password.to_string()),
+        None,
+        HashMap::new(),
+        &state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(res.authorized_targets, 3);
+    assert_eq!(res.uploaded_to, 3);
+    assert!(!m1.slots.lock().unwrap().is_empty());
+    assert!(!m2.slots.lock().unwrap().is_empty());
+    assert!(!m3.slots.lock().unwrap().is_empty());
+    assert!(
+        m4.slots.lock().unwrap().is_empty(),
+        "Standby #4 backup mirror must NOT receive uploads when Top-3 succeed"
+    );
+
+    // Revoke authorization on Mirror #1 -> fallthrough must promote authorized #4 to maintain 3-way redundancy
+    m1.members.lock().unwrap().clear();
+    {
+        let mut s = state.service.lock().unwrap();
+        let mut bstate: crate::state::StoredBackupSyncState = crate::state::load_encrypted_json_or_default(
+            &mut s,
+            crate::state::BACKUP_SYNC_STATE_KEY,
+            Some(password),
+        )
+        .unwrap();
+        bstate.base_manifest_sha256 = None;
+        bstate.mirrors_by_write_url.clear();
+        crate::state::save_encrypted_json(&mut s, crate::state::BACKUP_SYNC_STATE_KEY, &bstate, Some(password)).unwrap();
+    }
+    let res2 = super::sync_backup_with_standards_impl(
+        Some(password.to_string()),
+        None,
+        HashMap::new(),
+        &state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(res2.authorized_targets, 3);
+    assert_eq!(res2.uploaded_to, 3);
+    assert!(
+        !m4.slots.lock().unwrap().is_empty(),
+        "Standby #4 backup mirror must receive fallthrough upload when Mirror #1 becomes unauthorized"
+    );
+}
