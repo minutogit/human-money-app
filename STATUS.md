@@ -3,10 +3,16 @@ project: human-money-app
 version: "0.5.16"
 phase: "beta"
 health: "green"
-last_updated: "2026-11-22"
+last_updated: "2026-11-26"
 blocks: []
 blocked_by: []
 priority_tasks:
+  - id: "APP-077"
+    title: "v1.0 UX, Sync Priority & Polling, Marketplace Card Lifecycle (Plan A), Identity/AddressBook Resolution (Plan B) & 5-Locale Sync/Offline Harmonization"
+    status: "completed"
+    priority: "high"
+    depends_on: ["APP-076"]
+    description: "Completed 9 independent UX, sync, marketplace, identity, and localization tasks across 5 clean commits on `dev` without changes to other repositories: 1) Header/Dashboard/Sidebar Identity & Any-Currency/Target-Cap & Delivery Receipts (`082116c`): decluttered Dashboard header, middle-truncated clickable `TechId` DID in `Sidebar`, moved `UiModeToggle` into sidebar footer, combined Share & Receive/Scan/Paste into 2-tab `QuickContactModal`, disabled/cleared unitless `amount` for `Any currency` in `ReceivePaymentRequestCard`/`humocoUri`/`SendView`, capped `targetAmount` to available balance in `AssetInventory`/`useSendTransfer`, and persisted `acknowledged_at` on `TransactionRecord` for `PostDeliveryReceipt` UI badges (`✓ Eingebucht` / `📦 In Ablage`); 2) Sync Priority, Reserve & Smart Polling (`a32657b`): trust-ranked auto-top-3 priority list (`↑`/`↓`) with Pause toggle, 3-sync contact limit with '2 active + #3 failover reserve' for PoST vs 3-way backups, `ETag`/`If-None-Match` (`304`) polling with `RetryLater`/`last_senders_fingerprint` guards, foreground/background idle backoff, jitter, and visibility wake; 3) Marketplace Card Sync Fixes (`8b0beac`, Plan A): suppressed own-root-pubkey echo, separated `appliedTombstones` from `importedCards`, ignored stale no-op re-imports (`IgnoredStale`), restricted eviction tombstones to delivered recipients (30d cap), guarded empty cards (`error.market.emptyCard`), and added sync wakes; 4) Unified AddressBook-Marketplace Resolution & Zero Simple-Mode DID Leaks (`951d4bf`, Plan B): central `resolve_display_name` + `get_known_card_names`, `CardStore` fallbacks across WoT/PoST/Send, prefix-safe canonical DID matching, `useContactResolver` (without `useUiMode`), `<Advanced>`-gated `<TechId>` / `AdCard` DIDs, `.hmcard` direct-import fix in `AddContactModal`, live `TrustBadge` refresh, and AddressBook-to-Card navigation; 5) State-Dependent Sync/Offline Copy & 5-Locale Audit (`ab1e6dc`): aligned `TransferSuccessView` hero subtitles (`descriptionDelivered`, `descriptionOwnCopyOnly`, `description`), fixed `depositedInPostDesc` count (`recipientDeliveredTo`), clarified own-copy-only vs pending status and optional handover fallback, corrected local file save feedback (`transfer.success.synced`), and harmonized `de`/`en`/`es`/`fr`/`it` (`2612` sorted keys). Verified with `humoco-market` suites, `./run-tests.sh --quiet` (Clippy `0` warnings, all Rust tests, `99/99` Vitest files / `1027/1027` tests), `npm run i18n:check`, and `npm run build`."
   - id: "APP-076"
     title: "Universal Audit Loop Consolidation (Phases 1–6) & 21/21 Clean Verification (`S01`–`S21` + `F1`–`F5`)"
     status: "completed"
