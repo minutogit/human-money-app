@@ -325,7 +325,7 @@ export interface FrontendMarketSyncResult {
 
 export interface FrontendAppNotice {
     id: string;
-    kind: 'payment' | 'inquiry' | 'market' | 'trust' | string;
+    kind: 'payment' | 'message' | 'market' | 'trust' | string;
     createdAt: number;
     read: boolean;
     importedPayments: number;
@@ -333,12 +333,12 @@ export interface FrontendAppNotice {
     importedSignatures: number;
     newSignRequests: number;
     newWotHandshakes: number;
-    newInquiries: number;
-    newInquiryMessages: number;
+    newMessageThreads: number;
+    newThreadMessages: number;
     importedCards: number;
     newAds: number;
     counterpartyName?: string | null;
-    inquiryId?: string | null;
+    threadId?: string | null;
 }
 
 export interface FrontendAppNoticesResponse {
@@ -384,35 +384,30 @@ export interface FrontendPendingWotHandshake {
     createdAt: number;
 }
 
-export type InquiryTarget =
+export type ThreadContext =
+    | { kind: 'direct' }
     | { kind: 'ad'; adId: string; adTitle: string }
-    | { kind: 'person'; skillTitle?: string };
+    | { kind: 'skill'; skillTitle: string };
 
-export interface FrontendInquiryChatMessage {
+export interface FrontendThreadMessage {
     msgId: string;
     sender: 'me' | 'them' | string;
-    text?: string | null;
-    decision?: 'confirm' | 'decline' | string | null;
+    text: string;
     createdAt: number;
 }
 
-export interface FrontendMarketInquiryItem {
-    inquiryId: string;
-    role: 'seller' | 'buyer' | string;
-    target: InquiryTarget;
+export interface FrontendMessageThread {
+    threadId: string;
+    context: ThreadContext;
     counterpartyDid: string;
     counterpartyName?: string | null;
     counterpartyPictureUrl?: string | null;
     isContact: boolean;
-    status: 'open' | 'confirmed' | 'declined' | string;
-    paymentUri?: string | null;
-    amountHint?: string | null;
-    standardUuid?: string | null;
     createdAt: number;
     updatedAt: number;
     unread: boolean;
     replySyncs: FrontendSyncDescriptor[];
-    messages: FrontendInquiryChatMessage[];
+    messages: FrontendThreadMessage[];
 }
 
 export interface FrontendResolvedCardRecipient {
@@ -442,7 +437,7 @@ export interface FrontendPendingTolerancePayment {
 export interface FrontendPostInboxSummary {
     pendingSignRequests: FrontendPendingSignRequest[];
     pendingWotHandshakes: FrontendPendingWotHandshake[];
-    inquiries: FrontendMarketInquiryItem[];
+    messageThreads: FrontendMessageThread[];
     unacknowledgedPayments: string[];
     unsupportedMessages?: FrontendUnsupportedPostItem[];
     pendingTolerancePayments?: FrontendPendingTolerancePayment[];
@@ -457,8 +452,8 @@ export interface FrontendPostSyncResult {
     newSignRequests: number;
     newWotHandshakes: number;
     importedWotLists?: number;
-    newInquiries: number;
-    newInquiryMessages: number;
+    newMessageThreads: number;
+    newThreadMessages: number;
     newTolerancePayments?: number;
     prunedBoxes: number;
     deferredOutboxBoxes?: number;

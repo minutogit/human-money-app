@@ -797,7 +797,7 @@ pub struct FrontendMarketSyncResult {
 #[serde(rename_all = "camelCase")]
 pub struct FrontendAppNotice {
     pub id: String,
-    pub kind: String, // "payment" | "inquiry" | "market" | "trust"
+    pub kind: String, // "payment" | "message" | "market" | "trust"
     pub created_at: u64,
     pub read: bool,
     pub imported_payments: usize,
@@ -805,14 +805,14 @@ pub struct FrontendAppNotice {
     pub imported_signatures: usize,
     pub new_sign_requests: usize,
     pub new_wot_handshakes: usize,
-    pub new_inquiries: usize,
-    pub new_inquiry_messages: usize,
+    pub new_message_threads: usize,
+    pub new_thread_messages: usize,
     pub imported_cards: usize,
     pub new_ads: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub counterparty_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub inquiry_id: Option<String>,
+    pub thread_id: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]

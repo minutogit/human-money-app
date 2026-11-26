@@ -17,7 +17,7 @@ import { describeAppNotice } from "../../utils/appNotices";
 interface ActiveToast {
     id: string;
     noticeId?: string;
-    category: "payment" | "inquiry" | "market" | "trust" | "info";
+    category: "payment" | "message" | "market" | "trust" | "info";
     title: string;
     subtitle?: string;
     target?: AppState;
@@ -145,7 +145,7 @@ export const EventToastStack: React.FC = () => {
         switch (category) {
             case "payment":
                 return <Wallet size={16} className="text-emerald-600" />;
-            case "inquiry":
+            case "message":
                 return <MessageSquare size={16} className="text-theme-primary" />;
             case "market":
                 return <Store size={16} className="text-sky-600" />;

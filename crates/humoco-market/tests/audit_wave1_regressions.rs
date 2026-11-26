@@ -12,9 +12,9 @@ use humoco_market::recovery::{
 use humoco_market::sd_card::is_loopback_http;
 use humoco_market::{
     accept_envelope, decode_post_slot, open_media_blob, render_wire, sign_sd_card,
-    validate_market_inquiry_message, AcceptOutcome, Ad, AdKind, CardEnvelope, CardItem,
-    CardPayloadInput, CardStore, DropDescriptor, MarketError, MarketInquiryMessage, WireFilter,
-    AD_MAX_DURATION_SECS, POST_SLOT_MAGIC,
+    validate_message_thread_reply, AcceptOutcome, Ad, AdKind, CardEnvelope, CardItem,
+    CardPayloadInput, CardStore, DropDescriptor, MarketError, MessageThreadReply, WireFilter,
+    AD_MAX_DURATION_SECS, MAX_MESSAGE_CHARS, MAX_RAW_MESSAGE_TEXT_BYTES, POST_SLOT_MAGIC,
 };
 
 fn make_key(seed: u8) -> SigningKey {
@@ -234,39 +234,49 @@ fn test_h21_card_store_future_bounds_and_inquiry_message_validation() {
         AcceptOutcome::Invalid("Ad timestamps exceed allowed future bounds".to_string())
     );
 
-    // 4. Inquiry payment_uri / amount_hint / standard_uuid bounds.
-    let base_msg = MarketInquiryMessage {
-        inquiry_id: "inq-1".into(),
+    // 4. Thread reply length bounds & fail-closed rejection of deprecated payment_uri / decision fields.
+    let base_reply = MessageThreadReply {
+        thread_id: "thr-1".into(),
         msg_id: "msg-1".into(),
-        text: Some("Pay here".into()),
-        decision: None,
-        payment_uri: Some("humoco://pay?to=did:key:z123&amt=5".into()),
-        amount_hint: Some("5.00".into()),
-        standard_uuid: Some("std-uuid-1".into()),
+        text: "A".repeat(MAX_MESSAGE_CHARS),
         created_at: now,
     };
-    assert!(validate_market_inquiry_message(&base_msg).is_ok());
+    assert_eq!(validate_message_thread_reply(&base_reply), Ok(()));
 
-    let mut bad_scheme = base_msg.clone();
-    bad_scheme.payment_uri = Some("https://evil.com/pay".into());
+    let mut over_chars = base_reply.clone();
+    over_chars.text = "A".repeat(MAX_MESSAGE_CHARS + 1);
     assert_validation_err(
-        validate_market_inquiry_message(&bad_scheme),
-        "payment_uri must start with 'humoco://pay?'",
+        validate_message_thread_reply(&over_chars),
+        "exceeds MAX_MESSAGE_CHARS (500)",
     );
 
-    let mut long_uri = base_msg.clone();
-    long_uri.payment_uri = Some(format!("humoco://pay?{}", "a".repeat(520)));
+    let mut over_bytes = base_reply.clone();
+    over_bytes.text = " ".repeat(MAX_RAW_MESSAGE_TEXT_BYTES + 1);
     assert_validation_err(
-        validate_market_inquiry_message(&long_uri),
-        "payment_uri exceeds maximum length 512",
+        validate_message_thread_reply(&over_bytes),
+        "raw length exceeds 2048 bytes",
     );
 
-    let mut long_hint = base_msg;
-    long_hint.amount_hint = Some("9".repeat(65));
+    let mut bad_ctrl = base_reply;
+    bad_ctrl.msg_id = "msg\n1".into();
     assert_validation_err(
-        validate_market_inquiry_message(&long_hint),
-        "amount_hint must be 1..=64 characters",
+        validate_message_thread_reply(&bad_ctrl),
+        "control characters",
     );
+
+    assert!(serde_json::from_str::<MessageThreadReply>(
+        r#"{"thread_id":"thr-1","msg_id":"msg-1","text":"hi","created_at":100,"payment_uri":"humoco://pay?to=x"}"#
+    )
+    .unwrap_err()
+    .to_string()
+    .contains("unknown field `payment_uri`"));
+
+    assert!(serde_json::from_str::<MessageThreadReply>(
+        r#"{"thread_id":"thr-1","msg_id":"msg-1","text":"hi","created_at":100,"decision":"confirm"}"#
+    )
+    .unwrap_err()
+    .to_string()
+    .contains("unknown field `decision`"));
 }
 
 #[test]

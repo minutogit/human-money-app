@@ -1,0 +1,476 @@
+// src/components/messages/MessagesView.tsx
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Info, MessageSquare, RefreshCw, X } from "lucide-react";
+import {
+    Contact,
+    FrontendMarketSnapshot,
+    FrontendMessageThread,
+    FrontendMyMarketProfile,
+    FrontendPostInboxSummary,
+} from "../../types";
+import { useNavigation } from "../../context/NavigationContext";
+import { useOptionalSession } from "../../context/SessionContext";
+import { contactService } from "../../services/contactService";
+import { marketService } from "../../services/marketService";
+import { postService } from "../../services/postService";
+import { APP_EVENTS } from "../../utils/appEvents";
+import { translateError } from "../../utils/errorHelper";
+import { logger } from "../../utils/log";
+import { isExactSameUserId, isSameRootIdentity } from "../../utils/userIdHelper";
+import ContactDialog from "../contacts/ContactDialog";
+import { Button } from "../ui/Button";
+import { PageLayout } from "../ui/PageLayout";
+import { PageEmptyState, PageLoadingState } from "../ui/PageState";
+import { MessageThreadCard } from "./MessageThreadCard";
+
+export type MessagesCategoryFilter = "all" | "marketplace" | "contacts";
+
+export interface MessagesViewProps {
+    initialThreadId?: string;
+    initialFilterAdId?: string;
+    onBack?: () => void;
+}
+
+export const MessagesView: React.FC<MessagesViewProps> = ({
+    initialThreadId,
+    initialFilterAdId,
+    onBack,
+}) => {
+    const { t } = useTranslation();
+    const { navigate, goBack } = useNavigation();
+    const session = useOptionalSession();
+    const protectAction = session?.protectAction ?? (async <T,>(fn: (pwd: string | null) => Promise<T>) => fn(null));
+
+    const [inbox, setInbox] = useState<FrontendPostInboxSummary | null>(null);
+    const [contacts, setContacts] = useState<Contact[]>([]);
+    const [myProfile, setMyProfile] = useState<FrontendMyMarketProfile | null>(null);
+    const [marketSnapshot, setMarketSnapshot] = useState<FrontendMarketSnapshot | null>(null);
+    const [isLoading, setIsLoading] = useState(true);
+    const [isSyncing, setIsSyncing] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const [categoryFilter, setCategoryFilter] = useState<MessagesCategoryFilter>("all");
+    const [adIdFilter, setAdIdFilter] = useState<string | null>(initialFilterAdId || null);
+    const [addContactTarget, setAddContactTarget] = useState<{
+        did: string;
+        suggestedName?: string | null;
+        pictureUrl?: string | null;
+        replySyncs?: FrontendMessageThread["replySyncs"];
+    } | null>(null);
+
+    const mountedRef = useRef(true);
+    const loadSeqRef = useRef(0);
+
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+        };
+    }, []);
+
+    useEffect(() => {
+        setAdIdFilter(initialFilterAdId || null);
+    }, [initialFilterAdId]);
+
+    const loadData = useCallback(async (isInitial = false) => {
+        const seq = ++loadSeqRef.current;
+        if (isInitial) setIsLoading(true);
+        try {
+            const [inboxRes, contactsRes, myProfRes, marketRes] = await Promise.allSettled([
+                postService.getPostInboxSummary(),
+                contactService.getContacts(),
+                marketService.getMyMarketProfile(),
+                marketService.getMarketView(),
+            ]);
+            if (!mountedRef.current || seq !== loadSeqRef.current) return;
+
+            if (inboxRes.status === "fulfilled") {
+                setInbox(inboxRes.value);
+                setError(null);
+            } else {
+                setError(translateError(inboxRes.reason, t));
+            }
+            if (contactsRes.status === "fulfilled") {
+                setContacts(contactsRes.value || []);
+            }
+            if (myProfRes.status === "fulfilled") {
+                setMyProfile(myProfRes.value);
+            }
+            if (marketRes.status === "fulfilled") {
+                setMarketSnapshot(marketRes.value);
+            }
+        } catch (err) {
+            if (!mountedRef.current || seq !== loadSeqRef.current) return;
+            logger.debug("Failed to load messages inbox: " + String(err));
+        } finally {
+            if (isInitial && mountedRef.current && seq === loadSeqRef.current) {
+                setIsLoading(false);
+            }
+        }
+    }, [t]);
+
+    useEffect(() => {
+        void loadData(true);
+        const onUpdated = () => {
+            void loadData(false);
+        };
+        window.addEventListener(APP_EVENTS.POST_INBOX_UPDATED, onUpdated);
+        return () => {
+            window.removeEventListener(APP_EVENTS.POST_INBOX_UPDATED, onUpdated);
+        };
+    }, [loadData]);
+
+    const allThreads = useMemo(() => inbox?.messageThreads || [], [inbox]);
+    const hasMarketplaceThreads = useMemo(
+        () => allThreads.some((tItem) => tItem.context.kind === "ad" || tItem.context.kind === "skill"),
+        [allThreads]
+    );
+    const hasContactThreads = useMemo(
+        () => allThreads.some((tItem) => tItem.context.kind === "direct"),
+        [allThreads]
+    );
+    const showCategoryFilters = hasMarketplaceThreads && hasContactThreads;
+
+    const filteredThreads = useMemo(() => {
+        return allThreads.filter((thread) => {
+            if (adIdFilter) {
+                return thread.context.kind === "ad" && thread.context.adId === adIdFilter;
+            }
+            if (categoryFilter === "marketplace") {
+                return thread.context.kind === "ad" || thread.context.kind === "skill";
+            }
+            if (categoryFilter === "contacts") {
+                return thread.context.kind === "direct";
+            }
+            return true;
+        });
+    }, [allThreads, adIdFilter, categoryFilter]);
+
+    const resolveAdMetadata = useCallback(
+        (adId: string): { isOwnAd: boolean; adStatus: "active" | "ended" | null } => {
+            const ownAd = myProfile?.ads?.find((a) => a.id === adId);
+            if (ownAd) {
+                return {
+                    isOwnAd: true,
+                    adStatus: ownAd.published && ownAd.status === "active" ? "active" : "ended",
+                };
+            }
+            const knownBoard = marketSnapshot?.board?.find((b) => b.ad.id === adId);
+            if (knownBoard) {
+                const nowSecs = Math.floor(Date.now() / 1000);
+                return {
+                    isOwnAd: false,
+                    adStatus: knownBoard.ad.expiresAt > nowSecs ? "active" : "ended",
+                };
+            }
+            return { isOwnAd: false, adStatus: null };
+        },
+        [myProfile, marketSnapshot]
+    );
+
+    const hasKnownCardForDid = useCallback(
+        (did: string) =>
+            Boolean(
+                marketSnapshot?.people?.some(
+                    (p) =>
+                        isExactSameUserId(p.recipientDid || p.did, did) ||
+                        isExactSameUserId(p.did, did) ||
+                        isSameRootIdentity(p.did, did)
+                )
+            ),
+        [marketSnapshot]
+    );
+
+    const handleSyncNow = async () => {
+        if (isSyncing) return;
+        setIsSyncing(true);
+        try {
+            await postService.syncPostChannels();
+            await loadData(false);
+        } catch (err) {
+            setError(translateError(err, t));
+        } finally {
+            setIsSyncing(false);
+        }
+    };
+
+    const handleSendReply = async (threadId: string, text: string) => {
+        await protectAction(async (pwd) => {
+            await postService.sendThreadReplyViaPost(threadId, text, pwd || undefined);
+        });
+        await loadData(false);
+    };
+
+    const handleMarkRead = async (threadId: string) => {
+        const target = allThreads.find((tItem) => tItem.threadId === threadId);
+        if (!target || !target.unread) return;
+        try {
+            await protectAction(async (pwd) => {
+                await postService.markMessageThreadRead(threadId, pwd || undefined);
+            });
+            await loadData(false);
+        } catch {
+            // Non-critical background read status update
+        }
+    };
+
+    const handleDismiss = async (threadId: string) => {
+        await protectAction(async (pwd) => {
+            await postService.dismissMessageThread(threadId, pwd || undefined);
+        });
+        await loadData(false);
+    };
+
+    const handleOpenContext = (thread: FrontendMessageThread) => {
+        if (thread.context.kind === "ad") {
+            const { isOwnAd } = resolveAdMetadata(thread.context.adId);
+            if (isOwnAd) {
+                navigate({ view: "marketplace", initialTab: "mine" });
+                return;
+            }
+            navigate({
+                view: "marketplace",
+                selectedDid: thread.counterpartyDid,
+            });
+            return;
+        }
+        if (thread.context.kind === "skill") {
+            navigate({
+                view: "marketplace",
+                selectedDid: thread.counterpartyDid,
+            });
+            return;
+        }
+        const searchHint =
+            thread.counterpartyName?.trim() || thread.counterpartyDid;
+        navigate({
+            view: "address_book",
+            initialSearchQuery: searchHint,
+        });
+    };
+
+    const adFilterTitle = useMemo(() => {
+        if (!adIdFilter) return null;
+        const fromThread = allThreads.find(
+            (tItem) => tItem.context.kind === "ad" && tItem.context.adId === adIdFilter
+        );
+        if (fromThread?.context.kind === "ad") {
+            return fromThread.context.adTitle;
+        }
+        return myProfile?.ads?.find((a) => a.id === adIdFilter)?.title || null;
+    }, [adIdFilter, allThreads, myProfile]);
+
+    if (isLoading) {
+        return (
+            <PageLayout
+                title={t("messages.title", "Nachrichten")}
+                onBack={onBack || goBack}
+            >
+                <PageLoadingState message={t("common.loading", "Laden...")} />
+            </PageLayout>
+        );
+    }
+
+    return (
+        <PageLayout
+            title={t("messages.title", "Nachrichten")}
+            onBack={onBack || goBack}
+            actions={
+                <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={handleSyncNow}
+                    disabled={isSyncing}
+                    data-testid="messages-sync-btn"
+                    className="gap-1.5"
+                >
+                    <RefreshCw size={14} className={isSyncing ? "animate-spin" : ""} />
+                    <span>{t("common.refreshBtn", "Aktualisieren")}</span>
+                </Button>
+            }
+        >
+            <div className="space-y-4">
+                {/* Quiet 1-line async info banner */}
+                <div
+                    data-testid="messages-async-banner"
+                    className="px-3.5 py-2 rounded-xl bg-bg-app border border-theme-subtle text-xs text-theme-light flex items-center gap-2"
+                >
+                    <Info size={14} className="text-theme-primary shrink-0" />
+                    <span>
+                        {t(
+                            "messages.asyncBanner",
+                            "Asynchrone Kurznachrichten über Sync-Dienste — Zustellung beim nächsten Abgleich, kein Echtzeit-Chat."
+                        )}
+                    </span>
+                </div>
+
+                {error && (
+                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+                        {error}
+                    </div>
+                )}
+
+                {/* Context filter bar */}
+                {(showCategoryFilters || adIdFilter) && (
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                        {showCategoryFilters && !adIdFilter && (
+                            <div
+                                className="inline-flex rounded-xl bg-bg-app p-1 border border-theme-subtle gap-1"
+                                data-testid="messages-category-filter"
+                            >
+                                {(
+                                    [
+                                        { id: "all", label: t("messages.filterAll", "Alle") },
+                                        {
+                                            id: "marketplace",
+                                            label: t("messages.filterMarketplace", "Marktplatz"),
+                                        },
+                                        {
+                                            id: "contacts",
+                                            label: t("messages.filterContacts", "Kontakte"),
+                                        },
+                                    ] as const
+                                ).map((opt) => (
+                                    <button
+                                        key={opt.id}
+                                        type="button"
+                                        data-testid={`messages-filter-${opt.id}`}
+                                        onClick={() => setCategoryFilter(opt.id)}
+                                        className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                                            categoryFilter === opt.id
+                                                ? "bg-white text-theme-secondary shadow-2xs"
+                                                : "text-theme-light hover:text-theme-secondary"
+                                        }`}
+                                    >
+                                        {opt.label}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+
+                        {adIdFilter && (
+                            <div
+                                data-testid="messages-ad-filter-chip"
+                                className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-theme-primary/10 text-theme-primary text-xs font-bold"
+                            >
+                                <span>
+                                    {adFilterTitle
+                                        ? t("messages.filteredByAd", "Inserat: {{title}}", {
+                                              title: adFilterTitle,
+                                          })
+                                        : t("messages.filteredByAdFallback", "Nach Inserat gefiltert")}
+                                </span>
+                                <button
+                                    type="button"
+                                    aria-label={t("messages.clearAdFilter", "Filter aufheben")}
+                                    onClick={() => setAdIdFilter(null)}
+                                    className="p-0.5 rounded-full hover:bg-theme-primary/20 cursor-pointer"
+                                >
+                                    <X size={12} />
+                                </button>
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {filteredThreads.length === 0 ? (
+                    <PageEmptyState
+                        icon={<MessageSquare size={28} />}
+                        title={t("messages.emptyTitle", "Noch keine Nachrichten")}
+                        description={t(
+                            "messages.emptyDesc",
+                            "Du kannst anderen über ihre Inserate, ihre Visitenkarte oder direkt im Adressbuch schreiben."
+                        )}
+                    />
+                ) : (
+                    <div className="space-y-3" data-testid="messages-thread-list">
+                        {filteredThreads.map((thread) => {
+                            const adMeta =
+                                thread.context.kind === "ad"
+                                    ? resolveAdMetadata(thread.context.adId)
+                                    : { isOwnAd: false, adStatus: null };
+                            return (
+                                <MessageThreadCard
+                                    key={thread.threadId}
+                                    thread={thread}
+                                    contacts={contacts}
+                                    isOwnAd={adMeta.isOwnAd}
+                                    adStatus={adMeta.adStatus}
+                                    highlighted={initialThreadId === thread.threadId}
+                                    onSendReply={handleSendReply}
+                                    onMarkRead={handleMarkRead}
+                                    onPay={(did) =>
+                                        navigate({
+                                            view: "send_vouchers",
+                                            initialRecipientId: did,
+                                        })
+                                    }
+                                    onDismiss={() => handleDismiss(thread.threadId)}
+                                    onOpenContext={handleOpenContext}
+                                    onAddContact={(did, suggestedName) =>
+                                        setAddContactTarget({
+                                            did,
+                                            suggestedName,
+                                            pictureUrl: thread.counterpartyPictureUrl,
+                                            replySyncs: thread.replySyncs,
+                                        })
+                                    }
+                                    onViewCard={
+                                        hasKnownCardForDid(thread.counterpartyDid)
+                                            ? (did) =>
+                                                  navigate({
+                                                      view: "marketplace",
+                                                      selectedDid: did,
+                                                  })
+                                            : undefined
+                                    }
+                                />
+                            );
+                        })}
+                    </div>
+                )}
+            </div>
+
+            {addContactTarget && (() => {
+                const trimmedName = addContactTarget.suggestedName?.trim() || "";
+                const parts = trimmedName ? trimmedName.split(/\s+/) : [];
+                const nameProfile =
+                    parts.length > 1
+                        ? {
+                              firstName: parts.slice(0, -1).join(" "),
+                              lastName: parts[parts.length - 1],
+                          }
+                        : parts.length === 1 && parts[0]
+                        ? { firstName: parts[0] }
+                        : {};
+                const initialProfile =
+                    trimmedName || addContactTarget.pictureUrl
+                        ? {
+                              ...nameProfile,
+                              ...(addContactTarget.pictureUrl
+                                  ? { pictureUrl: addContactTarget.pictureUrl }
+                                  : {}),
+                          }
+                        : undefined;
+                return (
+                    <ContactDialog
+                        isOpen={!!addContactTarget}
+                        onClose={() => setAddContactTarget(null)}
+                        onSave={async (contact) => {
+                            await protectAction(async (pwd) => {
+                                await contactService.saveContact(contact, pwd || undefined);
+                            });
+                            setAddContactTarget(null);
+                            await loadData(false);
+                        }}
+                        initialDid={addContactTarget.did}
+                        initialProfile={initialProfile}
+                        initialSyncs={addContactTarget.replySyncs}
+                    />
+                );
+            })()}
+        </PageLayout>
+    );
+};
+
+export default MessagesView;

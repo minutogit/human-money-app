@@ -1,13 +1,11 @@
 import { useTranslation } from 'react-i18next';
 import type {
     Ad,
-    Contact,
     FrontendAdInput,
     FrontendMyAd,
     FrontendMyMarketProfile,
     FrontendSaveMyMarketProfileRequest,
 } from '../../types';
-import ContactDialog from '../contacts/ContactDialog';
 import { ConfirmationModal } from '../ui/ConfirmationModal';
 import { AdEditorModal } from './AdEditorModal';
 import { ImportCardModal } from './ImportCardModal';
@@ -26,12 +24,6 @@ interface MarketplaceModalsProps {
     isShareModalOpen: boolean;
     isImportModalOpen: boolean;
     isPublishPromptOpen: boolean;
-    addContactTarget: {
-        did: string;
-        suggestedName?: string | null;
-        pictureUrl?: string | null;
-        replySyncs?: import('../../types').FrontendSyncDescriptor[];
-    } | null;
     onCloseAdEditor: () => void;
     onSaveAd: (input: FrontendAdInput) => Promise<void>;
     onCloseRenewModal: () => void;
@@ -43,8 +35,6 @@ interface MarketplaceModalsProps {
     onImportSuccess: (did?: string | null) => void;
     onCancelPublishPrompt: () => void;
     onConfirmPublishAndAd: () => Promise<void>;
-    onCloseContactDialog: () => void;
-    onSaveContactFromInquiry: (contact: Contact) => Promise<void>;
 }
 
 export function MarketplaceModals({
@@ -58,7 +48,6 @@ export function MarketplaceModals({
     isShareModalOpen,
     isImportModalOpen,
     isPublishPromptOpen,
-    addContactTarget,
     onCloseAdEditor,
     onSaveAd,
     onCloseRenewModal,
@@ -70,8 +59,6 @@ export function MarketplaceModals({
     onImportSuccess,
     onCancelPublishPrompt,
     onConfirmPublishAndAd,
-    onCloseContactDialog,
-    onSaveContactFromInquiry,
 }: MarketplaceModalsProps) {
     const { t } = useTranslation();
 
@@ -141,39 +128,6 @@ export function MarketplaceModals({
                 confirmText={t('marketplace.publishCardAndAdBtn', 'Beides veröffentlichen')}
                 cancelText={t('common.cancel', 'Abbrechen')}
             />
-
-            {addContactTarget && (() => {
-                const trimmedName = addContactTarget.suggestedName?.trim() || '';
-                const parts = trimmedName ? trimmedName.split(/\s+/) : [];
-                const nameProfile =
-                    parts.length > 1
-                        ? {
-                              firstName: parts.slice(0, -1).join(' '),
-                              lastName: parts[parts.length - 1],
-                          }
-                        : parts.length === 1 && parts[0]
-                          ? { firstName: parts[0] }
-                          : {};
-                const initialProfile =
-                    trimmedName || addContactTarget.pictureUrl
-                        ? {
-                              ...nameProfile,
-                              ...(addContactTarget.pictureUrl
-                                  ? { pictureUrl: addContactTarget.pictureUrl }
-                                  : {}),
-                          }
-                        : undefined;
-                return (
-                    <ContactDialog
-                        isOpen={!!addContactTarget}
-                        onClose={onCloseContactDialog}
-                        onSave={onSaveContactFromInquiry}
-                        initialDid={addContactTarget.did}
-                        initialProfile={initialProfile}
-                        initialSyncs={addContactTarget.replySyncs}
-                    />
-                );
-            })()}
         </>
     );
 }

@@ -3,10 +3,12 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Sidebar } from '../Sidebar';
 import { UiModeProvider } from '../../../context/UiModeContext';
 import { integrityService } from '../../../services/integrityService';
+import { postService } from '../../../services/postService';
 import { profileService } from '../../../services/profileService';
 import * as syncEvents from '../../../utils/syncEvents';
 
 vi.mock('../../../services/integrityService');
+vi.mock('../../../services/postService');
 vi.mock('../../../services/profileService');
 vi.mock('@tauri-apps/plugin-log', () => ({
     error: vi.fn(),
@@ -268,5 +270,59 @@ describe('Sidebar Component', () => {
         expect(idNode).toHaveTextContent('did:key:z6Mk…OpQrSt');
         expect(idNode).toHaveAttribute('title', longDid);
         expect(screen.getByTestId('ui-mode-toggle')).toBeInTheDocument();
+    });
+
+    it('shows unread messages badge on Messages nav item and navigates to messages view', async () => {
+        vi.mocked(postService.getPostInboxSummary).mockResolvedValue({
+            pendingSignRequests: [],
+            pendingWotHandshakes: [],
+            messageThreads: [
+                {
+                    threadId: 't1',
+                    counterpartyDid: 'did:key:z1',
+                    counterpartyName: 'Bob',
+                    context: { kind: 'direct' },
+                    messages: [],
+                    createdAt: 1000,
+                    updatedAt: 1000,
+                    unread: true,
+                    replySyncs: [],
+                    isContact: true,
+                },
+                {
+                    threadId: 't2',
+                    counterpartyDid: 'did:key:z2',
+                    counterpartyName: 'Clara',
+                    context: { kind: 'ad', adId: 'ad1', adTitle: 'Rad' },
+                    messages: [],
+                    createdAt: 1000,
+                    updatedAt: 1000,
+                    unread: true,
+                    replySyncs: [],
+                    isContact: false,
+                },
+                {
+                    threadId: 't3',
+                    counterpartyDid: 'did:key:z3',
+                    counterpartyName: 'Dan',
+                    context: { kind: 'direct' },
+                    messages: [],
+                    createdAt: 1000,
+                    updatedAt: 1000,
+                    unread: false,
+                    replySyncs: [],
+                    isContact: true,
+                },
+            ],
+            unacknowledgedPayments: [],
+        });
+
+        render(<Sidebar openClaimsCount={0} />);
+
+        const badge = await screen.findByTestId('sidebar-unread-messages-badge');
+        expect(badge).toHaveTextContent('2');
+
+        fireEvent.click(screen.getByRole('button', { name: /Nachrichten|Messages/i }));
+        expect(mockNavigate).toHaveBeenCalledWith({ view: 'messages' });
     });
 });

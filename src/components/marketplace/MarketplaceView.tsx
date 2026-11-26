@@ -12,7 +12,7 @@ import {
     Users,
 } from 'lucide-react';
 import { formatLastSyncLabel } from '../../utils/appNotices';
-import { isExactSameUserId, isSameRootIdentity } from '../../utils/userIdHelper';
+import { isExactSameUserId } from '../../utils/userIdHelper';
 import { Button } from '../ui/Button';
 import { PageLayout } from '../ui/PageLayout';
 import { PageLoadingState } from '../ui/PageState';
@@ -231,15 +231,7 @@ export function MarketplaceView({
                         >
                             <User size={15} />
                             <span>{t('marketplace.tabMine', 'Meins')}</span>
-                            {view.unreadInquiriesCount > 0 && (
-                                <span
-                                    data-testid="marketplace-unread-inquiries-badge"
-                                    className="px-1.5 py-0.2 rounded-full text-[10px] bg-rose-600 text-white font-bold"
-                                >
-                                    {view.unreadInquiriesCount}
-                                </span>
-                            )}
-                            {view.unreadInquiriesCount === 0 && view.totalMineAdsCount > 0 && (
+                            {view.totalMineAdsCount > 0 && (
                                 <span
                                     className={`px-1.5 py-0.2 rounded-full text-[10px] ${
                                         view.activeTab === 'mine'
@@ -321,7 +313,6 @@ export function MarketplaceView({
                         <MineTab
                             myProfile={view.currentProfile}
                             inbox={view.inboxSummary || view.defaultEmptyInbox}
-                            contacts={view.contacts}
                             onOpenProfileEditor={() => {
                                 if (view.myProfile) view.setIsProfileEditorOpen(true);
                             }}
@@ -336,48 +327,7 @@ export function MarketplaceView({
                             onRenewAd={(ad) => view.setRenewingAd(ad)}
                             onQuickRenewAd={(ad) => view.handleRenewAd(ad.id, 90)}
                             onDeleteAd={view.handleDeleteAd}
-                            onSendInquiryMessage={view.handleSendInquiryMessage}
-                            onMarkInquiryRead={view.handleMarkInquiryRead}
-                            onPayInquiry={view.handlePayInquiry}
-                            onDismissInquiry={view.handleDismissInquiry}
-                            onAddContact={(did, suggestedName) => {
-                                const matchingInquiry = (view.inboxSummary?.inquiries || []).find(
-                                    (inq) =>
-                                        isExactSameUserId(inq.counterpartyDid, did) ||
-                                        isSameRootIdentity(inq.counterpartyDid, did),
-                                );
-                                view.setAddContactTarget({
-                                    did,
-                                    suggestedName,
-                                    pictureUrl: matchingInquiry?.counterpartyPictureUrl,
-                                    replySyncs: matchingInquiry?.replySyncs,
-                                });
-                            }}
-                            hasCardForDid={(did) =>
-                                Boolean(
-                                    view.snapshot?.people.some(
-                                        (p) =>
-                                            isExactSameUserId(p.recipientDid || p.did, did) ||
-                                            isExactSameUserId(p.did, did) ||
-                                            isSameRootIdentity(p.did, did),
-                                    ),
-                                )
-                            }
-                            onViewCard={(did) => {
-                                const match =
-                                    view.snapshot?.people.find((p) =>
-                                        isExactSameUserId(p.recipientDid || p.did, did),
-                                    ) ||
-                                    view.snapshot?.people.find((p) =>
-                                        isExactSameUserId(p.did, did),
-                                    ) ||
-                                    view.snapshot?.people.find((p) =>
-                                        isSameRootIdentity(p.did, did),
-                                    );
-                                if (match) {
-                                    view.setSelectedPersonDid(match.recipientDid || match.did);
-                                }
-                            }}
+                            onOpenAdMessages={view.handleOpenAdMessages}
                         />
                     )}
                 </div>
@@ -394,7 +344,6 @@ export function MarketplaceView({
                 isShareModalOpen={view.isShareModalOpen}
                 isImportModalOpen={view.isImportModalOpen}
                 isPublishPromptOpen={view.isPublishPromptOpen}
-                addContactTarget={view.addContactTarget}
                 onCloseAdEditor={() => {
                     view.setIsCreateAdOpen(false);
                     view.setEditingAd(null);
@@ -417,8 +366,6 @@ export function MarketplaceView({
                     view.setPendingPublishAdId(null);
                 }}
                 onConfirmPublishAndAd={view.handleConfirmPublishAndAd}
-                onCloseContactDialog={() => view.setAddContactTarget(null)}
-                onSaveContactFromInquiry={view.handleSaveContactFromInquiry}
             />
         </PageLayout>
     );

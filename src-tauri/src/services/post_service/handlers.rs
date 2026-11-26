@@ -6,16 +6,15 @@ use human_money_core::crypto::get_pubkey_from_user_id;
 use human_money_core::models::profile::UserIdentity;
 use human_money_core::models::secure_container::PayloadType;
 use humoco_market::{
-    validate_market_inquiry, validate_market_inquiry_message, validate_post_delivery_receipt,
-    validate_wot_handshake_assertion, InquiryTarget, MarketInquiry, MarketInquiryDecision,
-    MarketInquiryMessage, PostDeliveryReceipt, PostEnvelope, WotHandshakeAssertion,
-    MAX_INQUIRY_MESSAGES_PER_THREAD, PAYLOAD_MARKET_INQUIRY_MESSAGE_V1, PAYLOAD_MARKET_INQUIRY_V1,
-    PAYLOAD_POST_RECEIPT_V1,
+    validate_message_thread_reply, validate_message_thread_start, validate_post_delivery_receipt,
+    validate_wot_handshake_assertion, MessageThreadReply, MessageThreadStart, PostDeliveryReceipt,
+    PostEnvelope, WotHandshakeAssertion, MAX_MESSAGES_PER_THREAD, MAX_STORED_THREADS,
+    PAYLOAD_MESSAGE_THREAD_REPLY_V1, PAYLOAD_MESSAGE_THREAD_START_V1, PAYLOAD_POST_RECEIPT_V1,
 };
 
 use crate::models::{
-    FrontendInquiryChatMessage, FrontendMarketInquiryItem, FrontendPendingSignRequest,
-    FrontendPendingWotHandshake, FrontendSyncDescriptor, TransactionRecord,
+    FrontendMessageThread, FrontendPendingSignRequest, FrontendPendingWotHandshake,
+    FrontendSyncDescriptor, FrontendThreadContext, FrontendThreadMessage, TransactionRecord,
 };
 use crate::services::common::{are_dids_equal, load_all_standard_tomls};
 use crate::services::recovery_service::{
@@ -25,7 +24,8 @@ use crate::services::recovery_service::{
 use crate::state::{AppState, StoredPostState};
 
 use super::{
-    check_inquiry_target, queue_receipt, queue_sealed_reply, resolve_counterparty_info_for_session,
+    check_message_thread_context, queue_receipt, queue_sealed_reply,
+    resolve_counterparty_info_for_session,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,11 +44,11 @@ pub(crate) struct PostDispatchStats {
     pub new_sign_requests: usize,
     pub new_wot_handshakes: usize,
     pub imported_wot_lists: usize,
-    pub new_inquiries: usize,
-    pub new_inquiry_messages: usize,
+    pub new_message_threads: usize,
+    pub new_thread_messages: usize,
     pub new_tolerance_payments: usize,
     pub pruned_boxes: usize,
-    pub last_inquiry_notice_target: Option<(String, Option<String>)>,
+    pub last_message_notice_target: Option<(String, Option<String>)>,
     pub errors: Vec<String>,
 }
 
@@ -111,12 +111,12 @@ pub(crate) async fn dispatch_post_payload(
         PayloadType::Generic(ref s) if s == PAYLOAD_POST_RECEIPT_V1 => {
             as_outcome(handle_post_receipt(ctx, post_state, stats))
         }
-        PayloadType::Generic(ref s) if s == PAYLOAD_MARKET_INQUIRY_V1 => {
-            handle_market_inquiry(ctx, post_state, stats);
+        PayloadType::Generic(ref s) if s == PAYLOAD_MESSAGE_THREAD_START_V1 => {
+            handle_message_thread_start(ctx, post_state, stats);
             PostDispatchOutcome::Handled
         }
-        PayloadType::Generic(ref s) if s == PAYLOAD_MARKET_INQUIRY_MESSAGE_V1 => {
-            handle_market_inquiry_message(ctx, post_state, stats)
+        PayloadType::Generic(ref s) if s == PAYLOAD_MESSAGE_THREAD_REPLY_V1 => {
+            handle_message_thread_reply(ctx, post_state, stats)
         }
         PayloadType::Generic(ref s) if s == humoco_market::PAYLOAD_GUARDIAN_ASSIGN_V1 => {
             as_outcome(handle_guardian_assign(ctx, post_state, stats))
@@ -1051,123 +1051,94 @@ pub(crate) fn handle_post_receipt(
     true
 }
 
-fn handle_market_inquiry(
+fn handle_message_thread_start(
     ctx: &PostEnvelopeContext<'_>,
     post_state: &mut StoredPostState,
     stats: &mut PostDispatchStats,
 ) {
-    let inquiry = match serde_json::from_slice::<MarketInquiry>(ctx.decrypted_bytes) {
-        Ok(i) => i,
+    let start = match serde_json::from_slice::<MessageThreadStart>(ctx.decrypted_bytes) {
+        Ok(s) => s,
         Err(e) => {
             stats
                 .errors
-                .push(format!("Failed to parse MarketInquiry: {}", e));
+                .push(format!("Failed to parse MessageThreadStart: {}", e));
             return;
         }
     };
-    if let Err(e) = validate_market_inquiry(&inquiry) {
-        stats.errors.push(format!("Invalid market inquiry: {}", e));
+    if let Err(e) = validate_message_thread_start(&start) {
+        stats
+            .errors
+            .push(format!("Invalid message thread start: {}", e));
         return;
     }
 
-    let (canonical_target_opt, ad_exists_in_store) = check_inquiry_target(
+    let (sender_name, sender_pic, is_contact) =
+        resolve_counterparty_info_for_session(ctx.state, ctx.session, ctx.sender_did, ctx.password);
+
+    let Some(canonical_context) = check_message_thread_context(
         ctx.state,
         ctx.session,
-        &inquiry.target,
+        &start.context,
+        is_contact,
         ctx.now_secs,
         ctx.password,
-    );
-    let Some(canonical_target) = canonical_target_opt else {
-        match &inquiry.target {
-            InquiryTarget::Ad { ad_id, .. } => {
-                if ad_exists_in_store && get_pubkey_from_user_id(ctx.sender_did).is_ok() {
-                    let decline_msg = MarketInquiryMessage {
-                        inquiry_id: inquiry.inquiry_id.clone(),
-                        msg_id: uuid::Uuid::new_v4().to_string(),
-                        text: Some("Inserat nicht mehr verfügbar".to_string()),
-                        decision: Some(MarketInquiryDecision::Decline),
-                        payment_uri: None,
-                        amount_hint: None,
-                        standard_uuid: None,
-                        created_at: ctx.now_secs,
-                    };
-                    queue_sealed_reply(
-                        post_state,
-                        ctx.my_identity,
-                        ctx.my_ed_sk,
-                        ctx.sender_did,
-                        PayloadType::Generic(PAYLOAD_MARKET_INQUIRY_MESSAGE_V1.to_string()),
-                        &decline_msg,
-                        decline_msg.msg_id.clone(),
-                        ctx.own_reply_syncs,
-                        ctx.now_secs,
-                        "inquiry auto-decline",
-                    );
-                    queue_ack_receipt(ctx, post_state, None);
-                }
-                stats.errors.push(format!(
-                    "Inquiry for unknown or inquiries-disabled ad {}",
-                    ad_id
-                ));
-            }
-            InquiryTarget::Person { .. } => {
-                stats.errors.push(
-                    "Inquiry for person profile rejected (profile unpublished or inquiries disabled)"
-                        .to_string(),
-                );
-            }
-        }
+    ) else {
+        stats.errors.push(format!(
+            "Message thread start from {} rejected by local receive policy",
+            ctx.sender_did
+        ));
         return;
     };
 
     if let Some(existing) = post_state
-        .inquiries
+        .message_threads
         .iter()
-        .find(|i| i.inquiry_id == inquiry.inquiry_id)
+        .find(|t| t.thread_id == start.thread_id)
     {
         if are_dids_equal(&existing.counterparty_did, ctx.sender_did) {
             queue_ack_receipt(ctx, post_state, None);
         } else {
             stats.errors.push(format!(
-                "Rejected duplicate inquiry_id {} from different counterparty {}",
-                inquiry.inquiry_id, ctx.sender_did
+                "Rejected duplicate thread_id {} from different counterparty {}",
+                start.thread_id, ctx.sender_did
             ));
         }
+        return;
+    }
+
+    if post_state.message_threads.len() >= MAX_STORED_THREADS {
+        stats.errors.push(format!(
+            "Rejected new message thread {} from {}: local limit ({}) reached",
+            start.thread_id, ctx.sender_did, MAX_STORED_THREADS
+        ));
         return;
     }
 
     let sender_pk_hex = get_pubkey_from_user_id(ctx.sender_did)
         .map(|pk| hex::encode(pk.as_bytes()))
         .unwrap_or_default();
-    let frontend_target = crate::models::FrontendInquiryTarget::from(canonical_target);
-    let target_key = super::inquiry_rate_limit_key(&frontend_target);
+    let frontend_context = FrontendThreadContext::from(canonical_context);
+    let context_key = super::message_rate_limit_key(&frontend_context);
     if let Err(e) = post_state
-        .inquiry_rate_tracker
-        .record_inquiry(&sender_pk_hex, &target_key)
+        .message_rate_tracker
+        .record_thread(&sender_pk_hex, &context_key)
     {
         stats.errors.push(format!(
-            "Inquiry rate limit rejected for {}: {}",
+            "Message rate limit rejected for {}: {}",
             ctx.sender_did, e
         ));
         return;
     }
 
-    let ts = super::clamp_post_ts(inquiry.created_at, ctx.now_secs);
-    let (sender_name, sender_pic, is_contact) =
-        resolve_counterparty_info_for_session(ctx.state, ctx.session, ctx.sender_did, ctx.password);
-    stats.last_inquiry_notice_target = Some((inquiry.inquiry_id.clone(), sender_name.clone()));
-    post_state.inquiries.push(FrontendMarketInquiryItem {
-        inquiry_id: inquiry.inquiry_id.clone(),
-        role: "seller".to_string(),
-        target: frontend_target,
+    let ts = super::clamp_post_ts(start.created_at, ctx.now_secs);
+    stats.last_message_notice_target = Some((start.thread_id.clone(), sender_name.clone()));
+    post_state.message_threads.push(FrontendMessageThread {
+        thread_id: start.thread_id.clone(),
+        context: frontend_context,
         counterparty_did: ctx.sender_did.to_string(),
         counterparty_name: sender_name,
         counterparty_picture_url: sender_pic,
         is_contact,
-        status: "open".to_string(),
-        payment_uri: None,
-        amount_hint: None,
-        standard_uuid: None,
         created_at: ts,
         updated_at: ts,
         unread: true,
@@ -1175,65 +1146,39 @@ fn handle_market_inquiry(
             &ctx.envelope.reply_drops,
             humoco_market::MAX_CARD_DROPS,
         ),
-        messages: vec![FrontendInquiryChatMessage {
+        messages: vec![FrontendThreadMessage {
             msg_id: ctx.envelope.msg_id.clone(),
             sender: "them".to_string(),
-            text: Some(inquiry.message),
-            decision: None,
+            text: start.text.trim().to_string(),
             created_at: ts,
         }],
     });
-    stats.new_inquiries += 1;
+    stats.new_message_threads += 1;
     queue_ack_receipt(ctx, post_state, None);
 }
 
-fn extract_payment_uri_recipient(uri: &str) -> Option<String> {
-    let parsed = reqwest::Url::parse(uri.trim()).ok()?;
-    if !parsed.scheme().eq_ignore_ascii_case("humoco") {
-        return None;
-    }
-    let is_pay = parsed
-        .host_str()
-        .is_some_and(|h| h.eq_ignore_ascii_case("pay"))
-        || parsed.path().trim_matches('/').eq_ignore_ascii_case("pay");
-    if !is_pay {
-        return None;
-    }
-    let mut tos = parsed.query_pairs().filter(|(k, _)| k == "to");
-    let (_, first) = tos.next()?;
-    if tos.next().is_some() {
-        return None;
-    }
-    let trimmed = first.trim().to_string();
-    if trimmed.is_empty() {
-        None
-    } else {
-        Some(trimmed)
-    }
-}
-
-fn handle_market_inquiry_message(
+fn handle_message_thread_reply(
     ctx: &PostEnvelopeContext<'_>,
     post_state: &mut StoredPostState,
     stats: &mut PostDispatchStats,
 ) -> PostDispatchOutcome {
-    let msg = match serde_json::from_slice::<MarketInquiryMessage>(ctx.decrypted_bytes) {
+    let reply = match serde_json::from_slice::<MessageThreadReply>(ctx.decrypted_bytes) {
         Ok(m) => m,
         Err(e) => {
             stats
                 .errors
-                .push(format!("Failed to parse MarketInquiryMessage: {}", e));
+                .push(format!("Failed to parse MessageThreadReply: {}", e));
             return PostDispatchOutcome::Handled;
         }
     };
-    if let Err(e) = validate_market_inquiry_message(&msg) {
+    if let Err(e) = validate_message_thread_reply(&reply) {
         stats
             .errors
-            .push(format!("Invalid market inquiry message: {}", e));
+            .push(format!("Invalid message thread reply: {}", e));
         return PostDispatchOutcome::Handled;
     }
-    let Some(item) = post_state.inquiries.iter_mut().find(|i| {
-        i.inquiry_id == msg.inquiry_id && are_dids_equal(&i.counterparty_did, ctx.sender_did)
+    let Some(thread) = post_state.message_threads.iter_mut().find(|t| {
+        t.thread_id == reply.thread_id && are_dids_equal(&t.counterparty_did, ctx.sender_did)
     }) else {
         return if super::is_within_retry_window(ctx.envelope.created_at, ctx.now_secs) {
             PostDispatchOutcome::RetryLater
@@ -1242,91 +1187,48 @@ fn handle_market_inquiry_message(
         };
     };
 
-    let mut notice_inquiry_id: Option<String> = None;
-    if !item.messages.iter().any(|m| m.msg_id == msg.msg_id)
-        && item.messages.len() < MAX_INQUIRY_MESSAGES_PER_THREAD
-    {
-        let valid_decision = match msg.decision {
-            Some(d) => {
-                if item.role == "buyer" && item.status == "open" {
-                    Some(match d {
-                        MarketInquiryDecision::Confirm => "confirm".to_string(),
-                        MarketInquiryDecision::Decline => "decline".to_string(),
-                    })
-                } else {
-                    stats.errors.push(format!(
-                        "Ignored invalid inquiry decision on thread {}",
-                        msg.inquiry_id
-                    ));
-                    None
-                }
-            }
-            None => None,
-        };
-
-        if let Some(ref dec_str) = valid_decision {
-            if dec_str == "confirm" {
-                item.status = "confirmed".to_string();
-                if let Some(ref raw_uri) = msg.payment_uri {
-                    if extract_payment_uri_recipient(raw_uri)
-                        .is_some_and(|to_did| are_dids_equal(&to_did, &item.counterparty_did))
-                    {
-                        item.payment_uri = Some(raw_uri.clone());
-                    } else {
-                        stats.errors.push(format!(
-                            "Dropped mismatched inquiry payment URI for thread {}",
-                            msg.inquiry_id
-                        ));
-                    }
-                }
-                if msg.amount_hint.is_some() {
-                    item.amount_hint = msg.amount_hint.clone();
-                }
-                if msg.standard_uuid.is_some() {
-                    item.standard_uuid = msg.standard_uuid.clone();
-                }
-            } else {
-                item.status = "declined".to_string();
-            }
-        }
-
-        if !ctx.envelope.reply_drops.is_empty() {
-            let sanitized_reply =
-                crate::services::sync_endpoints::sanitize_untrusted_sync_descriptors(
-                    &ctx.envelope.reply_drops,
-                    humoco_market::MAX_CARD_DROPS,
-                );
-            if !sanitized_reply.is_empty() {
-                item.reply_syncs = sanitized_reply;
-            }
-        }
-
-        let msg_ts = super::clamp_post_ts(msg.created_at, ctx.now_secs);
-        item.messages.push(FrontendInquiryChatMessage {
-            msg_id: msg.msg_id.clone(),
-            sender: "them".to_string(),
-            text: msg.text.clone(),
-            decision: valid_decision,
-            created_at: msg_ts,
-        });
-        item.messages
-            .sort_by(|a, b| a.created_at.cmp(&b.created_at));
-        item.updated_at = item.updated_at.max(msg_ts);
-        item.unread = true;
-        stats.new_inquiry_messages += 1;
-        notice_inquiry_id = Some(item.inquiry_id.clone());
+    if thread.messages.iter().any(|m| m.msg_id == reply.msg_id) {
+        queue_ack_receipt(ctx, post_state, None);
+        return PostDispatchOutcome::Handled;
     }
 
-    if let Some(inq_id) = notice_inquiry_id {
-        let cp_name = resolve_counterparty_info_for_session(
-            ctx.state,
-            ctx.session,
-            ctx.sender_did,
-            ctx.password,
-        )
-        .0;
-        stats.last_inquiry_notice_target = Some((inq_id, cp_name));
+    if thread.messages.len() >= MAX_MESSAGES_PER_THREAD {
+        stats.errors.push(format!(
+            "Thread {} reached MAX_MESSAGES_PER_THREAD ({}); reply ignored without eviction",
+            reply.thread_id, MAX_MESSAGES_PER_THREAD
+        ));
+        queue_ack_receipt(ctx, post_state, None);
+        return PostDispatchOutcome::Handled;
     }
+
+    if !ctx.envelope.reply_drops.is_empty() {
+        let sanitized_reply = crate::services::sync_endpoints::sanitize_untrusted_sync_descriptors(
+            &ctx.envelope.reply_drops,
+            humoco_market::MAX_CARD_DROPS,
+        );
+        if !sanitized_reply.is_empty() {
+            thread.reply_syncs = sanitized_reply;
+        }
+    }
+
+    let msg_ts = super::clamp_post_ts(reply.created_at, ctx.now_secs);
+    thread.messages.push(FrontendThreadMessage {
+        msg_id: reply.msg_id.clone(),
+        sender: "them".to_string(),
+        text: reply.text.trim().to_string(),
+        created_at: msg_ts,
+    });
+    thread
+        .messages
+        .sort_by(|a, b| a.created_at.cmp(&b.created_at));
+    thread.updated_at = thread.updated_at.max(msg_ts);
+    thread.unread = true;
+    stats.new_thread_messages += 1;
+
+    let cp_name =
+        resolve_counterparty_info_for_session(ctx.state, ctx.session, ctx.sender_did, ctx.password)
+            .0;
+    stats.last_message_notice_target = Some((thread.thread_id.clone(), cp_name));
     queue_ack_receipt(ctx, post_state, None);
     PostDispatchOutcome::Handled
 }
@@ -1924,33 +1826,6 @@ mod tests {
         )
         .unwrap();
         assert!(after.unsupported_messages.is_empty());
-    }
-
-    #[test]
-    fn test_extract_payment_uri_recipient_enforces_scheme_pay_and_single_to() {
-        assert_eq!(
-            extract_payment_uri_recipient("humoco://pay?to=did:key:z1&amount=10"),
-            Some("did:key:z1".to_string())
-        );
-        assert_eq!(
-            extract_payment_uri_recipient("humoco:pay?to=did:key:z2"),
-            Some("did:key:z2".to_string())
-        );
-        assert_eq!(
-            extract_payment_uri_recipient("https://pay?to=did:key:z1"),
-            None
-        );
-        assert_eq!(
-            extract_payment_uri_recipient("humoco://send?to=did:key:z1"),
-            None
-        );
-        assert_eq!(
-            extract_payment_uri_recipient("humoco://pay?to=did:key:z1&to=did:key:z2"),
-            None
-        );
-        assert_eq!(extract_payment_uri_recipient("humoco://pay?to=%20"), None);
-        assert_eq!(extract_payment_uri_recipient("humoco://pay?amount=5"), None);
-        assert_eq!(extract_payment_uri_recipient("not-a-uri"), None);
     }
 
     #[tokio::test]

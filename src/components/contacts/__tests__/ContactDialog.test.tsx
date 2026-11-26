@@ -573,4 +573,50 @@ describe('ContactDialog Component', () => {
     fireEvent.click(screen.getByTestId('trust-level-1'));
     expect(screen.queryByTestId('unrated-trust-sync-hint')).not.toBeInTheDocument();
   });
+
+  it('shows contact-message-btn disabled without syncs and invokes onMessageContact when sync is present', async () => {
+    const onMessageContact = vi.fn();
+    const withoutSync: Contact = {
+      did: 'did:key:z6MkContactNoSync',
+      profile: { id: 'did:key:z6MkContactNoSync', firstName: 'NoSync' },
+      tags: [],
+      addedAt: '2026-01-01',
+      syncs: [],
+    };
+    const withSync: Contact = {
+      ...withoutSync,
+      did: 'did:key:z6MkContactWithSync',
+      syncs: [{ readUrl: 'https://sync.example/r', writeUrl: 'https://sync.example/w', dropPub: 'pub1' }],
+    };
+
+    const { rerender } = render(
+      <ContactDialog
+        isOpen={true}
+        onClose={mockOnClose}
+        onSave={mockOnSave}
+        existingContact={withoutSync}
+        onMessageContact={onMessageContact}
+      />
+    );
+
+    const disabledBtn = await screen.findByTestId('contact-message-btn');
+    expect(disabledBtn).toBeDisabled();
+    fireEvent.click(disabledBtn);
+    expect(onMessageContact).not.toHaveBeenCalled();
+
+    rerender(
+      <ContactDialog
+        isOpen={true}
+        onClose={mockOnClose}
+        onSave={mockOnSave}
+        existingContact={withSync}
+        onMessageContact={onMessageContact}
+      />
+    );
+
+    const enabledBtn = await screen.findByTestId('contact-message-btn');
+    expect(enabledBtn).toBeEnabled();
+    fireEvent.click(enabledBtn);
+    expect(onMessageContact).toHaveBeenCalledWith(withSync);
+  });
 });

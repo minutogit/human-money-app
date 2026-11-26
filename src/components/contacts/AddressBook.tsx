@@ -1,7 +1,11 @@
 // src/components/contacts/AddressBook.tsx
-import React from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Building2, QrCode, Search, UserPlus, Users, X } from 'lucide-react';
+import { useOptionalNavigation } from '../../context/NavigationContext';
+import { postService } from '../../services/postService';
+import type { Contact } from '../../types';
+import { isExactSameUserId } from '../../utils/userIdHelper';
 import { PageLayout } from '../ui/PageLayout';
 import { Button } from '../ui/Button';
 import { ConfirmationModal } from '../ui/ConfirmationModal';
@@ -13,6 +17,7 @@ import { GuardianSetupModal } from '../auth/GuardianSetupModal';
 import { QuickContactModal } from '../profile/QuickContactModal';
 import { WotNetworkOptionsPanel } from '../wot/WotNetworkOptionsPanel';
 import { WotTrustCircleCard } from '../wot/WotTrustCircleCard';
+import { ComposeMessageModal } from '../messages/ComposeMessageModal';
 import ContactDialog from './ContactDialog';
 import { AddContactModal } from './AddContactModal';
 import { ContactListItem } from './ContactListItem';
@@ -35,11 +40,35 @@ const AddressBook: React.FC<AddressBookProps> = ({
     initialContactPayload,
 }) => {
     const { t } = useTranslation();
+    const navigation = useOptionalNavigation();
+    const [composeContact, setComposeContact] = useState<Contact | null>(null);
     const state = useAddressBook({
         initialSearchQuery,
         initialOpenAddModal,
         initialContactPayload,
     });
+
+    const handleMessageContact = async (contact: Contact) => {
+        state.closeContactDialog();
+        try {
+            if (typeof postService?.getPostInboxSummary === 'function') {
+                const summary = await postService.getPostInboxSummary();
+                const existing = summary?.messageThreads?.find(
+                    (thread) =>
+                        thread.context.kind === 'direct' &&
+                        (thread.counterpartyDid === contact.did ||
+                            isExactSameUserId(thread.counterpartyDid, contact.did)),
+                );
+                if (existing) {
+                    navigation?.navigate({ view: 'messages', initialThreadId: existing.threadId });
+                    return;
+                }
+            }
+        } catch {
+            // Fall through to ComposeMessageModal if inbox check fails
+        }
+        setComposeContact(contact);
+    };
 
     const tagFiltersSlot = (
         <div className="flex items-center gap-2 overflow-x-auto pb-2 sm:pb-0 no-scrollbar scroll-smooth px-1 max-w-full">
@@ -359,7 +388,31 @@ const AddressBook: React.FC<AddressBookProps> = ({
                 initialProfile={state.initialAddProfile}
                 initialSyncUrls={state.initialAddSyncUrls}
                 initialSyncs={state.initialAddSyncs}
+                onMessageContact={handleMessageContact}
             />
+
+            {composeContact && (
+                <ComposeMessageModal
+                    isOpen={Boolean(composeContact)}
+                    onClose={() => setComposeContact(null)}
+                    recipientDid={composeContact.did}
+                    recipientName={
+                        [composeContact.profile?.firstName, composeContact.profile?.lastName]
+                            .filter(Boolean)
+                            .join(' ')
+                            .trim() ||
+                        composeContact.profile?.organization ||
+                        composeContact.did
+                    }
+                    recipientSyncs={composeContact.syncs || []}
+                    context={{ kind: 'direct' }}
+                    hasReachableSync={(composeContact.syncs?.length ?? 0) > 0}
+                    onSent={(thread) => {
+                        setComposeContact(null);
+                        navigation?.navigate({ view: 'messages', initialThreadId: thread.threadId });
+                    }}
+                />
+            )}
 
             <ConfirmationModal
                 isOpen={!!state.deleteRequest}

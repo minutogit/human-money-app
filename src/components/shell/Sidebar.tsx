@@ -7,6 +7,7 @@ import { useNavigation } from '../../context/NavigationContext';
 import { useUiMode } from '../../context/UiModeContext';
 import { profileService } from '../../services/profileService';
 import { integrityService } from '../../services/integrityService';
+import { postService } from '../../services/postService';
 import { error } from "@tauri-apps/plugin-log";
 import { stringifyError } from '../../utils/errorHelper';
 import { openOwnProfileEditor } from '../../utils/syncEvents';
@@ -27,13 +28,15 @@ import {
   Bug,
   BookOpen,
   Lock,
-  Store
+  Store,
+  MessageSquare
 } from 'lucide-react';
 
 export const INTERNAL_VIEWS = [
   'logged_in', 
   'wallet', 
   'marketplace',
+  'messages',
   'transaction_history', 
   'address_book', 
   'conflict_list', 
@@ -76,8 +79,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ openClaimsCount }) => {
   const currentView = appState.view;
   const isLoggedIn = isAuthenticated;
 
-  // Local state for fetched conflicts count if not passed via props
+  // Local state for fetched conflicts count and unread messages badge
   const [fetchedClaimsCount, setFetchedClaimsCount] = useState<number>(0);
+  const [unreadMessagesCount, setUnreadMessagesCount] = useState<number>(0);
   const effectiveOpenClaims = openClaimsCount !== undefined ? openClaimsCount : fetchedClaimsCount;
   const [userId, setUserId] = useState<string>('');
 
@@ -106,6 +110,30 @@ export const Sidebar: React.FC<SidebarProps> = ({ openClaimsCount }) => {
       window.removeEventListener('humoco:post-inbox-updated', onRefresh);
     };
   }, [openClaimsCount, isLoggedIn]);
+
+  useEffect(() => {
+    if (!isLoggedIn || typeof postService?.getPostInboxSummary !== 'function') {
+      setUnreadMessagesCount(0);
+      return;
+    }
+    let isMounted = true;
+    const loadUnreadMessages = () => {
+      Promise.resolve(postService.getPostInboxSummary())
+        .then((summary) => {
+          if (!isMounted) return;
+          const unread = (summary?.messageThreads || []).filter((t) => t.unread).length;
+          setUnreadMessagesCount(unread);
+        })
+        .catch(() => {});
+    };
+    loadUnreadMessages();
+    const onRefresh = () => loadUnreadMessages();
+    window.addEventListener('humoco:post-inbox-updated', onRefresh);
+    return () => {
+      isMounted = false;
+      window.removeEventListener('humoco:post-inbox-updated', onRefresh);
+    };
+  }, [isLoggedIn]);
 
   useEffect(() => {
     if (!isLoggedIn || typeof profileService?.getUserId !== 'function') {
@@ -151,6 +179,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ openClaimsCount }) => {
       items: [
         { id: 'address_book', label: t('contacts.addressBook'), icon: Contact, view: { view: 'address_book' } },
         { id: 'marketplace', label: t('marketplace.title'), icon: Store, view: { view: 'marketplace' } },
+        { id: 'messages', label: t('sidebar.messages', 'Nachrichten'), icon: MessageSquare, view: { view: 'messages' } },
       ]
     }
   ];
@@ -315,7 +344,17 @@ export const Sidebar: React.FC<SidebarProps> = ({ openClaimsCount }) => {
                         />
                         <span className="text-sm">{item.label}</span>
                       </div>
-                      {active && <ChevronRight size={14} className="text-theme-primary/50" />}
+                      <div className="flex items-center gap-1.5">
+                        {item.id === 'messages' && unreadMessagesCount > 0 && (
+                          <span
+                            data-testid="sidebar-unread-messages-badge"
+                            className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-theme-primary text-white"
+                          >
+                            {unreadMessagesCount}
+                          </span>
+                        )}
+                        {active && <ChevronRight size={14} className="text-theme-primary/50" />}
+                      </div>
                     </button>
                   );
                 })}

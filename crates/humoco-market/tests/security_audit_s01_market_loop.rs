@@ -15,14 +15,13 @@ use humoco_market::{
     seal_guardian_release_reply, seal_multi_class_slot_blob, seal_post_box,
     seal_recovery_master_payload, seal_slot_payload, sign_member_request_direct, split_secret_32,
     try_open_post_box_prepared, unseal_recovery_master_payload, validate_kdf_params,
-    validate_market_inquiry, validate_market_inquiry_message, validate_post_delivery_receipt,
+    validate_message_thread_reply, validate_message_thread_start, validate_post_delivery_receipt,
     validate_sync_prefix, validate_wot_handshake_assertion, verify_guardian_vault_entry,
     verify_rehearsal_answers, DropDescriptor, GuardianLocatorUpdate, GuardianReleasePayload,
-    GuardianRevoke, GuardianVaultEntry, GuardianVaultStore, InquiryRateTracker, InquiryTarget,
-    MarketError, MarketInquiry, MarketInquiryMessage, MemberPolicy, PostBoxEntry,
-    PostDeliveryReceipt, PostEnvelope, RecoveryKdfParams, RecoveryMasterPayload,
-    RecoveryRequestLink, WotHandshakeAssertion, DROP_POST_MAX_BYTES, MAX_GUARDIAN_WARDS,
-    SLOT_MAGIC, SLOT_MULTI_MAGIC,
+    GuardianRevoke, GuardianVaultEntry, GuardianVaultStore, MarketError, MemberPolicy,
+    MessageRateTracker, MessageThreadReply, MessageThreadStart, PostBoxEntry, PostDeliveryReceipt,
+    PostEnvelope, RecoveryKdfParams, RecoveryMasterPayload, RecoveryRequestLink, ThreadContext,
+    WotHandshakeAssertion, DROP_POST_MAX_BYTES, MAX_GUARDIAN_WARDS, SLOT_MAGIC, SLOT_MULTI_MAGIC,
 };
 
 fn make_key(seed: u8) -> SigningKey {
@@ -895,94 +894,100 @@ fn s01_f9_post_tier_and_payload_validation() {
         Err(MarketError::Validation(ref msg)) if msg.contains("sender_name exceeds maximum length")
     ));
 
-    let valid_inquiry = MarketInquiry {
-        inquiry_id: "inq-1".to_string(),
-        target: InquiryTarget::Ad {
+    let valid_start = MessageThreadStart {
+        thread_id: "thr-1".to_string(),
+        context: ThreadContext::Ad {
             ad_id: "0123456789abcdef".to_string(),
             ad_title: "Honey".to_string(),
         },
-        message: "hi".to_string(),
+        text: "hi".to_string(),
         created_at: 1_700_000_000,
     };
-    validate_market_inquiry(&valid_inquiry).unwrap();
+    validate_message_thread_start(&valid_start).unwrap();
     assert!(matches!(
-        validate_market_inquiry(&MarketInquiry {
-            message: format!("{}hi", " ".repeat(5000)),
-            ..valid_inquiry.clone()
+        validate_message_thread_start(&MessageThreadStart {
+            text: format!("{}hi", " ".repeat(5000)),
+            ..valid_start.clone()
         }),
-        Err(MarketError::Validation(ref msg)) if msg.contains("message raw length exceeds 2048 bytes")
+        Err(MarketError::Validation(ref msg)) if msg.contains("text raw length exceeds 2048 bytes")
     ));
     assert!(matches!(
-        validate_market_inquiry(&MarketInquiry {
-            inquiry_id: "i".repeat(129),
-            ..valid_inquiry
+        validate_message_thread_start(&MessageThreadStart {
+            thread_id: "i".repeat(129),
+            ..valid_start.clone()
         }),
-        Err(MarketError::Validation(ref msg)) if msg.contains("inquiry_id must be non-empty and <= 128 bytes")
+        Err(MarketError::Validation(ref msg)) if msg.contains("thread_id must be non-empty, <= 128 bytes")
+    ));
+    assert!(matches!(
+        validate_message_thread_start(&MessageThreadStart {
+            context: ThreadContext::Ad {
+                ad_id: "not-hex".to_string(),
+                ad_title: "Honey".to_string(),
+            },
+            ..valid_start
+        }),
+        Err(MarketError::Validation(ref msg)) if msg.contains("16 lowercase hex chars")
     ));
 
-    let base_msg = MarketInquiryMessage {
-        inquiry_id: "inq-1".to_string(),
+    let base_reply = MessageThreadReply {
+        thread_id: "thr-1".to_string(),
         msg_id: "msg-1".to_string(),
-        text: Some("ok".to_string()),
-        decision: None,
-        payment_uri: None,
-        amount_hint: None,
-        standard_uuid: None,
+        text: "ok".to_string(),
         created_at: 1_700_000_000,
     };
-    validate_market_inquiry_message(&base_msg).unwrap();
+    validate_message_thread_reply(&base_reply).unwrap();
     assert!(matches!(
-        validate_market_inquiry_message(&MarketInquiryMessage {
-            text: Some(format!("{}ok", " ".repeat(5000))),
-            ..base_msg.clone()
+        validate_message_thread_reply(&MessageThreadReply {
+            text: format!("{}ok", " ".repeat(5000)),
+            ..base_reply.clone()
         }),
-        Err(MarketError::Validation(ref msg)) if msg.contains("message text raw length exceeds 2048 bytes")
+        Err(MarketError::Validation(ref msg)) if msg.contains("text raw length exceeds 2048 bytes")
     ));
     assert!(matches!(
-        validate_market_inquiry_message(&MarketInquiryMessage {
+        validate_message_thread_reply(&MessageThreadReply {
             msg_id: "m".repeat(129),
-            ..base_msg.clone()
+            ..base_reply.clone()
         }),
-        Err(MarketError::Validation(ref msg)) if msg.contains("msg_id must be non-empty and <= 128 bytes")
+        Err(MarketError::Validation(ref msg)) if msg.contains("msg_id must be non-empty, <= 128 bytes")
     ));
     assert!(matches!(
-        validate_market_inquiry_message(&MarketInquiryMessage {
-            payment_uri: Some("humoco://pay?to=did:key:z123\r\nevil".to_string()),
-            ..base_msg
+        validate_message_thread_reply(&MessageThreadReply {
+            msg_id: "msg\r\nevil".to_string(),
+            ..base_reply
         }),
         Err(MarketError::Validation(ref msg)) if msg.contains("control characters")
     ));
 }
 
 #[test]
-fn s01_f9_inquiry_rate_tracker_bounds() {
-    // Invariant: InquiryRateTracker rejects blank keys, enforces 64 distinct target keys, and defaults max_per_target == 0 safely.
-    let mut tracker = InquiryRateTracker::default();
+fn s01_f9_message_rate_tracker_bounds() {
+    // Invariant: MessageRateTracker rejects blank keys, enforces 64 distinct context keys, and defaults max_per_context == 0 safely.
+    let mut tracker = MessageRateTracker::default();
     assert!(matches!(
-        tracker.record_inquiry("   ", "person"),
-        Err(MarketError::Validation(ref msg)) if msg.contains("sender and target cannot be empty")
+        tracker.record_thread("   ", "direct"),
+        Err(MarketError::Validation(ref msg)) if msg.contains("sender and context cannot be empty")
     ));
     assert!(matches!(
-        tracker.record_inquiry(&"aa".repeat(32), "   "),
-        Err(MarketError::Validation(ref msg)) if msg.contains("sender and target cannot be empty")
+        tracker.record_thread(&"aa".repeat(32), "   "),
+        Err(MarketError::Validation(ref msg)) if msg.contains("sender and context cannot be empty")
     ));
     for i in 0..64 {
         tracker
-            .record_inquiry(&"aa".repeat(32), &format!("person:skill_{}", i))
+            .record_thread(&"aa".repeat(32), &format!("skill:skill_{}", i))
             .unwrap();
     }
-    assert_eq!(tracker.inquiries.len(), 64);
+    assert_eq!(tracker.threads.len(), 64);
     assert!(matches!(
-        tracker.record_inquiry(&"aa".repeat(32), "person:skill_64"),
-        Err(MarketError::Validation(ref msg)) if msg.contains("maximum distinct targets (64)")
+        tracker.record_thread(&"aa".repeat(32), "skill:skill_64"),
+        Err(MarketError::Validation(ref msg)) if msg.contains("maximum distinct contexts (64)")
     ));
 
-    let mut zero_cap_tracker = InquiryRateTracker {
-        max_per_target: 0,
-        inquiries: Default::default(),
+    let mut zero_cap_tracker = MessageRateTracker {
+        max_per_context: 0,
+        threads: Default::default(),
     };
     zero_cap_tracker
-        .record_inquiry(&"bb".repeat(32), "person")
+        .record_thread(&"bb".repeat(32), "direct")
         .unwrap();
-    assert!(zero_cap_tracker.has_open_inquiry(&"bb".repeat(32), "person"));
+    assert!(zero_cap_tracker.has_open_thread(&"bb".repeat(32), "direct"));
 }

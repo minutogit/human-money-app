@@ -532,8 +532,8 @@ async fn run_coordinator_loop(app: tauri::AppHandle) {
                         || res.imported_wot_lists > 0
                         || res.new_sign_requests > 0
                         || res.new_wot_handshakes > 0
-                        || res.new_inquiries > 0
-                        || res.new_inquiry_messages > 0
+                        || res.new_message_threads > 0
+                        || res.new_thread_messages > 0
                         || res.new_tolerance_payments > 0;
                     had_activity = has_backup_changes;
                     if has_backup_changes {

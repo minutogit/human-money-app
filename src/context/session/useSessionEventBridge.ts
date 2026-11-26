@@ -148,8 +148,8 @@ export function useSessionEventBridge({
                             res.newSignRequests > 0 ||
                             res.newWotHandshakes > 0 ||
                             (res.importedWotLists ?? 0) > 0 ||
-                            res.newInquiries > 0 ||
-                            res.newInquiryMessages > 0 ||
+                            res.newMessageThreads > 0 ||
+                            res.newThreadMessages > 0 ||
                             (res.newTolerancePayments ?? 0) > 0 ||
                             res.prunedBoxes > 0;
                         if (hasInboxChanges) {

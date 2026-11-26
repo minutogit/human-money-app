@@ -1,0 +1,205 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { FrontendMessageThread, FrontendPostInboxSummary } from "../../../types";
+import { MessagesView } from "../MessagesView";
+import { postService } from "../../../services/postService";
+import { contactService } from "../../../services/contactService";
+import { marketService } from "../../../services/marketService";
+
+const mockNavigate = vi.fn();
+const mockGoBack = vi.fn();
+
+vi.mock("../../../context/NavigationContext", () => ({
+    useNavigation: () => ({
+        navigate: mockNavigate,
+        goBack: mockGoBack,
+    }),
+}));
+
+vi.mock("../../../context/SessionContext", () => ({
+    useOptionalSession: () => ({
+        protectAction: vi.fn(async <T,>(cb: (pw?: string | null) => Promise<T>) => cb(null)),
+    }),
+}));
+
+vi.mock("../../../services/postService", () => ({
+    postService: {
+        getPostInboxSummary: vi.fn(),
+        syncPostChannels: vi.fn().mockResolvedValue({
+            uploadedTo: 0,
+            polledSyncs: 1,
+            importedPayments: 0,
+            importedReceipts: 0,
+            importedSignatures: 0,
+            newSignRequests: 0,
+            newWotHandshakes: 0,
+            importedWotLists: 0,
+            newMessageThreads: 0,
+            newThreadMessages: 0,
+            prunedBoxes: 0,
+            deferredOutboxBoxes: 0,
+            errors: [],
+        }),
+        sendThreadReplyViaPost: vi.fn(),
+        markMessageThreadRead: vi.fn().mockResolvedValue(undefined),
+        dismissMessageThread: vi.fn().mockResolvedValue(undefined),
+    },
+}));
+
+vi.mock("../../../services/contactService", () => ({
+    contactService: {
+        getContacts: vi.fn().mockResolvedValue([]),
+        saveContact: vi.fn().mockResolvedValue(undefined),
+    },
+}));
+
+vi.mock("../../../services/marketService", () => ({
+    marketService: {
+        getMyMarketProfile: vi.fn(),
+        getMarketView: vi.fn(),
+    },
+}));
+
+function makeInbox(threads: FrontendMessageThread[]): FrontendPostInboxSummary {
+    return {
+        pendingSignRequests: [],
+        pendingWotHandshakes: [],
+        messageThreads: threads,
+        unacknowledgedPayments: [],
+        unsupportedMessages: [],
+        pendingTolerancePayments: [],
+    };
+}
+
+describe("MessagesView", () => {
+    const adThread: FrontendMessageThread = {
+        threadId: "thr_ad_1",
+        counterpartyDid: "did:key:z6MkAlice",
+        counterpartyName: "Alice",
+        context: { kind: "ad", adId: "ad_42", adTitle: "Fahrrad" },
+        messages: [{ msgId: "m1", sender: "peer", text: "Noch da?", createdAt: 2000 }],
+        createdAt: 2000,
+        updatedAt: 2000,
+        unread: true,
+        replySyncs: [{ readUrl: "https://sync.example/r", writeUrl: "https://sync.example/w", dropPub: "pub_alice" }],
+        isContact: false,
+    };
+
+    const directThread: FrontendMessageThread = {
+        threadId: "thr_direct_1",
+        counterpartyDid: "did:key:z6MkBob",
+        counterpartyName: "Bob",
+        context: { kind: "direct" },
+        messages: [{ msgId: "m2", sender: "me", text: "Hi Bob", createdAt: 1000 }],
+        createdAt: 1000,
+        updatedAt: 1000,
+        unread: false,
+        replySyncs: [{ readUrl: "https://sync.example/r", writeUrl: "https://sync.example/w", dropPub: "pub_bob" }],
+        isContact: true,
+    };
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        vi.mocked(postService.getPostInboxSummary).mockResolvedValue(
+            makeInbox([adThread, directThread]),
+        );
+        vi.mocked(contactService.getContacts).mockResolvedValue([]);
+        vi.mocked(marketService.getMyMarketProfile).mockResolvedValue({
+            profile: {
+                id: "did:key:z6MkMe",
+                firstName: "Me",
+                lastName: "",
+            },
+            visibility: {
+                name: "everyone",
+                organization: "contacts",
+                community: "everyone",
+                city: "everyone",
+                url: "contacts",
+                picture: "contacts",
+                street: "nobody",
+                email: "nobody",
+                phone: "nobody",
+                coordinates: "contacts",
+                gender: "nobody",
+            },
+            skills: [],
+            ads: [],
+            maxHops: 2,
+            allowInquiries: true,
+            published: true,
+            qrIsPartial: false,
+        });
+        vi.mocked(marketService.getMarketView).mockResolvedValue({
+            people: [],
+            board: [],
+            now: 1000,
+            storedCardCount: 0,
+        });
+    });
+
+    it("renders async banner and switches between All, Marketplace, and Contacts category filters", async () => {
+        render(<MessagesView />);
+
+        expect(await screen.findByTestId("messages-async-banner")).toBeInTheDocument();
+        expect(screen.getByTestId("message-thread-thr_ad_1")).toBeInTheDocument();
+        expect(screen.getByTestId("message-thread-thr_direct_1")).toBeInTheDocument();
+
+        fireEvent.click(screen.getByTestId("messages-filter-marketplace"));
+        expect(screen.getByTestId("message-thread-thr_ad_1")).toBeInTheDocument();
+        expect(screen.queryByTestId("message-thread-thr_direct_1")).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByTestId("messages-filter-contacts"));
+        expect(screen.queryByTestId("message-thread-thr_ad_1")).not.toBeInTheDocument();
+        expect(screen.getByTestId("message-thread-thr_direct_1")).toBeInTheDocument();
+    });
+
+    it("supports ad-specific filtering via initialFilterAdId and clearing the ad filter", async () => {
+        render(<MessagesView initialFilterAdId="ad_42" />);
+
+        expect(await screen.findByTestId("messages-ad-filter-chip")).toBeInTheDocument();
+        expect(screen.getByTestId("message-thread-thr_ad_1")).toBeInTheDocument();
+        expect(screen.queryByTestId("message-thread-thr_direct_1")).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole("button", { name: /Filter aufheben|Clear filter/i }));
+        expect(screen.queryByTestId("messages-ad-filter-chip")).not.toBeInTheDocument();
+        expect(screen.getByTestId("message-thread-thr_direct_1")).toBeInTheDocument();
+    });
+
+    it("triggers sync, sends reply, and navigates on pay button", async () => {
+        vi.mocked(postService.sendThreadReplyViaPost).mockResolvedValue({
+            ...directThread,
+            messages: [
+                ...directThread.messages,
+                { msgId: "m3", sender: "me", text: "Alles klar!", createdAt: 3000 },
+            ],
+        });
+
+        render(<MessagesView />);
+        expect(await screen.findByTestId("message-thread-thr_direct_1")).toBeInTheDocument();
+
+        fireEvent.change(screen.getByTestId("message-input-thr_direct_1"), {
+            target: { value: "Alles klar!" },
+        });
+        fireEvent.click(screen.getByTestId("message-send-btn-thr_direct_1"));
+
+        await waitFor(() => {
+            expect(postService.sendThreadReplyViaPost).toHaveBeenCalledWith(
+                "thr_direct_1",
+                "Alles klar!",
+                undefined,
+            );
+        });
+
+        fireEvent.click(screen.getByTestId("message-pay-btn-thr_ad_1"));
+        expect(mockNavigate).toHaveBeenCalledWith({
+            view: "send_vouchers",
+            initialRecipientId: "did:key:z6MkAlice",
+        });
+
+        fireEvent.click(screen.getByTestId("messages-sync-btn"));
+        await waitFor(() => {
+            expect(postService.syncPostChannels).toHaveBeenCalledTimes(1);
+        });
+    });
+});

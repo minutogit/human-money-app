@@ -76,13 +76,13 @@ pub struct StoredPostState {
     #[serde(default)]
     pub pending_wot_packages_by_msg_id: std::collections::BTreeMap<String, String>,
     #[serde(default)]
-    pub inquiries: Vec<crate::models::FrontendMarketInquiryItem>,
+    pub message_threads: Vec<crate::models::FrontendMessageThread>,
     #[serde(default)]
     pub unsupported_messages: Vec<crate::models::FrontendUnsupportedPostItem>,
     #[serde(default)]
     pub pending_tolerance_payments: Vec<StoredPendingTolerancePayment>,
     #[serde(default)]
-    pub inquiry_rate_tracker: humoco_market::InquiryRateTracker,
+    pub message_rate_tracker: humoco_market::MessageRateTracker,
     #[serde(default)]
     pub outbox_rotation_tick: u64,
     #[serde(default)]

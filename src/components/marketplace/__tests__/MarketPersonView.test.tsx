@@ -30,7 +30,26 @@ vi.mock('../../../services/contactService', () => ({
 
 vi.mock('../../../services/postService', () => ({
   postService: {
-    sendMarketInquiryViaPost: vi.fn().mockResolvedValue(undefined),
+    getPostInboxSummary: vi.fn().mockResolvedValue({
+      pendingSignRequests: [],
+      pendingWotHandshakes: [],
+      messageThreads: [],
+      unacknowledgedPayments: [],
+      unsupportedMessages: [],
+      pendingTolerancePayments: [],
+    }),
+    startMessageThreadViaPost: vi.fn().mockResolvedValue({
+      threadId: 'thr_bob_1',
+      counterpartyDid: 'did:key:z6MkuBob456',
+      counterpartyName: 'Bob Builder',
+      context: { kind: 'direct' },
+      messages: [],
+      createdAt: 1000,
+      updatedAt: 1000,
+      unread: false,
+      replySyncs: [],
+      isContact: false,
+    }),
   },
 }));
 
@@ -48,12 +67,13 @@ vi.mock('../../../context/NavigationContext', () => ({
   }),
 }));
 
-vi.mock('../../../context/SessionContext', () => ({
-  useSession: () => ({
-    protectAction: vi.fn(async <T,>(cb: (pw?: string) => Promise<T>) => cb('mock-password')),
-  }),
-  useOptionalSession: () => null,
-}));
+vi.mock('../../../context/SessionContext', () => {
+  const protectAction = vi.fn(async <T,>(cb: (pw?: string) => Promise<T>) => cb('mock-password'));
+  return {
+    useSession: () => ({ protectAction }),
+    useOptionalSession: () => ({ protectAction }),
+  };
+});
 
 describe('MarketPersonView Component', () => {
   const basePerson: FrontendMarketPerson = {
@@ -356,37 +376,49 @@ describe('MarketPersonView Component', () => {
     });
   });
 
-  it('opens inquiry modal, warns when sync is missing, submits via postService, and surfaces errors', async () => {
-    vi.mocked(postService.sendMarketInquiryViaPost)
+  it('opens compose message modal, warns when sync is missing, submits via postService, and surfaces errors', async () => {
+    vi.mocked(postService.startMessageThreadViaPost)
       .mockRejectedValueOnce(new Error('Sync delivery failed'))
-      .mockResolvedValueOnce({} as never);
+      .mockResolvedValueOnce({
+        threadId: 'thr_bob_1',
+        counterpartyDid: basePerson.did,
+        counterpartyName: 'Bob Builder',
+        context: { kind: 'direct' },
+        messages: [],
+        createdAt: 1000,
+        updatedAt: 1000,
+        unread: false,
+        replySyncs: [],
+        isContact: false,
+      });
 
     render(<MarketPersonView person={{ ...basePerson, cardSyncs: [] }} onBack={vi.fn()} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /Anfrage senden|Send Inquiry/i }));
+    fireEvent.click(screen.getByTestId('market-person-message-btn'));
 
-    expect(screen.getByText(/keinen Sync-Dienst auf ihrer Visitenkarte|does not currently have a sync service/i)).toBeInTheDocument();
+    expect(screen.getByTestId('compose-no-sync-warning')).toBeInTheDocument();
 
-    const textarea = screen.getByPlaceholderText(/Kurze Notiz|Short note/i);
+    const textarea = screen.getByTestId('compose-message-input');
     fireEvent.change(textarea, { target: { value: '  Hallo Bob, passt Samstag?  ' } });
 
-    const submitButtons = screen.getAllByRole('button', { name: /Anfrage senden|Send Inquiry/i });
-    fireEvent.click(submitButtons[submitButtons.length - 1]);
+    fireEvent.click(screen.getByTestId('compose-message-submit'));
 
     expect(await screen.findByText('Sync delivery failed')).toBeInTheDocument();
-    expect(postService.sendMarketInquiryViaPost).toHaveBeenCalledWith(
+    expect(postService.startMessageThreadViaPost).toHaveBeenCalledWith(
       basePerson.did,
-      { kind: 'person', skillTitle: undefined },
+      { kind: 'direct' },
       'Hallo Bob, passt Samstag?',
       [],
       'mock-password'
     );
 
-    fireEvent.click(submitButtons[submitButtons.length - 1]);
-    expect(await screen.findByText(/Anfrage erfolgreich gesendet!|Inquiry successfully sent!/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('compose-message-submit'));
+    expect(await screen.findByTestId('compose-message-feedback')).toHaveTextContent(
+      /Nachricht gesendet|Message sent/i
+    );
   });
 
-  it('hides inquiry triggers when allowInquiries is false', () => {
+  it('hides skill and ad message triggers when allowInquiries is false', () => {
     render(
       <MarketPersonView
         person={{
@@ -398,7 +430,7 @@ describe('MarketPersonView Component', () => {
       />
     );
 
-    expect(screen.queryByRole('button', { name: /Anfrage senden|Send Inquiry/i })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('market-person-message-btn')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Anfragen$|^Inquire$/i })).not.toBeInTheDocument();
   });
 

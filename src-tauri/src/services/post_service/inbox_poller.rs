@@ -6,7 +6,7 @@ use human_money_core::models::profile::UserIdentity;
 use human_money_core::models::secure_container::{PayloadType, SecureContainer};
 use humoco_market::{
     is_own_dummy_post_box, prepare_post_senders, try_open_post_box_prepared,
-    PAYLOAD_MARKET_INQUIRY_MESSAGE_V1, PAYLOAD_MARKET_INQUIRY_V1, PAYLOAD_POST_RECEIPT_V1,
+    PAYLOAD_MESSAGE_THREAD_REPLY_V1, PAYLOAD_MESSAGE_THREAD_START_V1, PAYLOAD_POST_RECEIPT_V1,
     POST_SLOT_MAGIC, POST_TTL_SECS,
 };
 use log::warn;
@@ -43,9 +43,9 @@ const MAX_POST_SLOTS_TOTAL: usize = 256;
 pub const POST_POLL_COOLDOWN_SECS: u64 = 30;
 const MAX_POST_MSG_ID_LEN: usize = 128;
 
-/// Marks a marketplace inquiry thread as read atomically under `state.service`.
-pub fn mark_inquiry_read_impl(
-    inquiry_id: String,
+/// Marks an asynchronous message thread as read atomically under `state.service`.
+pub fn mark_message_thread_read_impl(
+    thread_id: String,
     password: Option<String>,
     state: &AppState,
 ) -> Result<(), FrontendError> {
@@ -55,13 +55,52 @@ pub fn mark_inquiry_read_impl(
     let mut post_state: StoredPostState =
         load_store_or_default(&mut service, STORE_POST_STATE, pw).map_err(FrontendError::from)?;
     let mut changed = false;
-    for inq in &mut post_state.inquiries {
-        if inq.inquiry_id == inquiry_id && inq.unread {
-            inq.unread = false;
+    for thread in &mut post_state.message_threads {
+        if thread.thread_id == thread_id && thread.unread {
+            thread.unread = false;
             changed = true;
         }
     }
     if changed {
+        save_post_state_with_service(state, &mut service, &post_state, pw)?;
+    }
+    Ok(())
+}
+
+/// Dismisses (deletes) an asynchronous message thread and frees any incoming rate-tracker slot.
+pub fn dismiss_message_thread_impl(
+    thread_id: String,
+    password: Option<String>,
+    state: &AppState,
+) -> Result<(), FrontendError> {
+    let (mut service, resolved_pw) = state
+        .authorize_and_lock_secret(crate::state::RequiredAccess::DailyPay, password.as_deref())?;
+    let pw = resolved_pw.as_deref().map(String::as_str);
+    let mut post_state: StoredPostState =
+        load_store_or_default(&mut service, STORE_POST_STATE, pw).map_err(FrontendError::from)?;
+    let keys_to_resolve: Vec<(String, String)> = post_state
+        .message_threads
+        .iter()
+        .filter(|t| t.thread_id == thread_id)
+        .filter_map(|t| {
+            get_pubkey_from_user_id(&t.counterparty_did).ok().map(|pk| {
+                (
+                    hex::encode(pk.as_bytes()),
+                    super::message_rate_limit_key(&t.context),
+                )
+            })
+        })
+        .collect();
+    for (sender_hex, context_key) in keys_to_resolve {
+        post_state
+            .message_rate_tracker
+            .resolve_thread(&sender_hex, &context_key);
+    }
+    let before = post_state.message_threads.len();
+    post_state
+        .message_threads
+        .retain(|t| t.thread_id != thread_id);
+    if post_state.message_threads.len() != before {
         save_post_state_with_service(state, &mut service, &post_state, pw)?;
     }
     Ok(())
@@ -304,27 +343,6 @@ pub fn dismiss_pending_post_item_impl(
                 h.msg_id != id && scoped_processed_msg_key(&h.sender_did, &h.msg_id) != id
             });
         }
-        "inquiry" => {
-            let keys_to_resolve: Vec<(String, String)> = post_state
-                .inquiries
-                .iter()
-                .filter(|i| i.inquiry_id == id && i.role == "seller" && i.status == "open")
-                .filter_map(|i| {
-                    get_pubkey_from_user_id(&i.counterparty_did).ok().map(|pk| {
-                        (
-                            hex::encode(pk.as_bytes()),
-                            super::inquiry_rate_limit_key(&i.target),
-                        )
-                    })
-                })
-                .collect();
-            for (sender_hex, target_key) in keys_to_resolve {
-                post_state
-                    .inquiry_rate_tracker
-                    .resolve_inquiry(&sender_hex, &target_key);
-            }
-            post_state.inquiries.retain(|i| i.inquiry_id != id);
-        }
         "unsupported" => {
             post_state.unsupported_messages.retain(|u| u.msg_id != id);
         }
@@ -361,14 +379,14 @@ pub fn get_post_inbox_summary_impl(
         .collect();
     let resolver = CounterpartyInfoResolver::load_for_session_read_only(state, &session, pw)?;
 
-    for inq in &mut post_state.inquiries {
-        let (name, pic, is_contact) = resolver.resolve(&inq.counterparty_did);
-        inq.counterparty_name = name;
-        inq.counterparty_picture_url = pic;
-        inq.is_contact = is_contact;
+    for thread in &mut post_state.message_threads {
+        let (name, pic, is_contact) = resolver.resolve(&thread.counterparty_did);
+        thread.counterparty_name = name;
+        thread.counterparty_picture_url = pic;
+        thread.is_contact = is_contact;
     }
     post_state
-        .inquiries
+        .message_threads
         .sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
 
     for req in &mut post_state.pending_sign_requests {
@@ -412,7 +430,7 @@ pub fn get_post_inbox_summary_impl(
     Ok(FrontendPostInboxSummary {
         pending_sign_requests: post_state.pending_sign_requests,
         pending_wot_handshakes: post_state.pending_wot_handshakes,
-        inquiries: post_state.inquiries,
+        message_threads: post_state.message_threads,
         unacknowledged_payments,
         unsupported_messages: post_state.unsupported_messages,
         pending_tolerance_payments,
@@ -456,10 +474,10 @@ type AuthorizedSenderKey = (String, VerifyingKey);
 struct AuthorizedSenders {
     full: Vec<AuthorizedSenderKey>,
     card_signers: Vec<AuthorizedSenderKey>,
-    inquiry: Vec<AuthorizedSenderKey>,
+    messaging: Vec<AuthorizedSenderKey>,
 }
 
-fn has_active_inquiry_listing(
+fn has_active_messaging_listing(
     state: &AppState,
     service: &mut human_money_core::app_service::AppService,
     now_secs: u64,
@@ -590,14 +608,14 @@ fn collect_candidate_slot_sources(
                 }
             }
 
-            let has_inquiry_listing =
-                has_active_inquiry_listing(state, service, now_secs, password);
-            if ui_prefs.post_accept_from_contacts || has_inquiry_listing {
+            let has_messaging_listing =
+                has_active_messaging_listing(state, service, now_secs, password);
+            if ui_prefs.post_accept_from_contacts || has_messaging_listing {
                 match load_store_opt(service, STORE_MARKET_CARDS, password) {
                     Ok(Some(store)) => {
                         for sc in store.cards.values() {
                             if !((ui_prefs.post_accept_from_contacts && sc.hops <= 2)
-                                || has_inquiry_listing)
+                                || has_messaging_listing)
                             {
                                 continue;
                             }
@@ -633,11 +651,11 @@ fn collect_candidate_slot_sources(
                     &disabled_set,
                 );
             }
-            for inq in &post_state.inquiries {
+            for thread in &post_state.message_threads {
                 push_sync_slot_targets(
                     &mut direct,
                     &mut index_urls,
-                    &inq.reply_syncs,
+                    &thread.reply_syncs,
                     None,
                     &disabled_set,
                 );
@@ -667,13 +685,13 @@ fn collect_authorized_post_senders(
         |service| {
             let mut auth = Vec::new();
             let mut card_signers = Vec::new();
-            let mut inquiry = Vec::new();
+            let mut messaging = Vec::new();
 
             if ui_prefs.post_accept_from_contacts {
                 if let Ok(contacts) = state.load_contacts(service, password) {
                     for c in contacts {
                         // Allow all explicitly saved AddressBook contacts (including unrated)
-                        // so initial WotHandshakeAssertion packages reach pending_wot_handshakes.
+                        // so initial WotHandshakeAssertion and Direct message threads reach the inbox.
                         if let Ok(vk) = get_pubkey_from_user_id(&c.did) {
                             auth.push((c.did.clone(), vk));
                         }
@@ -687,14 +705,14 @@ fn collect_authorized_post_senders(
                 }
             }
 
-            for item in &post_state.inquiries {
+            for item in &post_state.message_threads {
                 if let Ok(vk) = get_pubkey_from_user_id(&item.counterparty_did) {
                     auth.push((item.counterparty_did.clone(), vk));
                 }
             }
 
-            let has_inquiry_listing =
-                has_active_inquiry_listing(state, service, now_secs, password);
+            let has_messaging_listing =
+                has_active_messaging_listing(state, service, now_secs, password);
 
             match load_store_opt(service, STORE_MARKET_CARDS, password) {
                 Ok(Some(cs)) => {
@@ -703,8 +721,8 @@ fn collect_authorized_post_senders(
                             if ui_prefs.post_accept_from_contacts && sc.hops <= 2 {
                                 card_signers.push((sc.card.payload.did.clone(), vk));
                             }
-                            if has_inquiry_listing {
-                                inquiry.push((sc.card.payload.did.clone(), vk));
+                            if has_messaging_listing {
+                                messaging.push((sc.card.payload.did.clone(), vk));
                             }
                         }
                     }
@@ -724,13 +742,13 @@ fn collect_authorized_post_senders(
             card_signers.sort_by(|a, b| a.1.as_bytes().cmp(b.1.as_bytes()));
             card_signers.dedup_by(|a, b| a.1.as_bytes() == b.1.as_bytes());
 
-            inquiry.sort_by(|a, b| a.1.as_bytes().cmp(b.1.as_bytes()));
-            inquiry.dedup_by(|a, b| a.1.as_bytes() == b.1.as_bytes());
+            messaging.sort_by(|a, b| a.1.as_bytes().cmp(b.1.as_bytes()));
+            messaging.dedup_by(|a, b| a.1.as_bytes() == b.1.as_bytes());
 
             Ok(AuthorizedSenders {
                 full: auth,
                 card_signers,
-                inquiry,
+                messaging,
             })
         },
     )
@@ -741,7 +759,7 @@ fn compute_post_senders_fingerprint(
     my_prefix: Option<&str>,
     full: &[AuthorizedSenderKey],
     card_signers: &[AuthorizedSenderKey],
-    inquiry: &[AuthorizedSenderKey],
+    messaging: &[AuthorizedSenderKey],
 ) -> String {
     let mut hasher = sha2::Sha256::new();
     hasher.update(b"HMC_POST_SENDERS_FP_V1\0");
@@ -751,7 +769,7 @@ fn compute_post_senders_fingerprint(
     for (tag, list) in [
         (b"full" as &[u8], full),
         (b"card", card_signers),
-        (b"inq", inquiry),
+        (b"msg", messaging),
     ] {
         hasher.update(b"\0");
         hasher.update(tag);
@@ -1127,17 +1145,17 @@ fn build_post_notices(stats: &PostDispatchStats, now_secs: u64) -> Vec<FrontendA
             imported_signatures: 0,
             new_sign_requests: 0,
             new_wot_handshakes: 0,
-            new_inquiries: 0,
-            new_inquiry_messages: 0,
+            new_message_threads: 0,
+            new_thread_messages: 0,
             imported_cards: 0,
             new_ads: 0,
             counterparty_name: None,
-            inquiry_id: None,
+            thread_id: None,
         });
     }
-    if stats.new_inquiries > 0 || stats.new_inquiry_messages > 0 {
-        let (inq_id, cp_name) = if stats.new_inquiries + stats.new_inquiry_messages == 1 {
-            match &stats.last_inquiry_notice_target {
+    if stats.new_message_threads > 0 || stats.new_thread_messages > 0 {
+        let (thread_id, cp_name) = if stats.new_message_threads + stats.new_thread_messages == 1 {
+            match &stats.last_message_notice_target {
                 Some((id, name)) => (Some(id.clone()), name.clone()),
                 None => (None, None),
             }
@@ -1146,7 +1164,7 @@ fn build_post_notices(stats: &PostDispatchStats, now_secs: u64) -> Vec<FrontendA
         };
         post_notices.push(FrontendAppNotice {
             id: uuid::Uuid::new_v4().to_string(),
-            kind: "inquiry".to_string(),
+            kind: "message".to_string(),
             created_at: now_secs,
             read: false,
             imported_payments: 0,
@@ -1154,12 +1172,12 @@ fn build_post_notices(stats: &PostDispatchStats, now_secs: u64) -> Vec<FrontendA
             imported_signatures: 0,
             new_sign_requests: 0,
             new_wot_handshakes: 0,
-            new_inquiries: stats.new_inquiries,
-            new_inquiry_messages: stats.new_inquiry_messages,
+            new_message_threads: stats.new_message_threads,
+            new_thread_messages: stats.new_thread_messages,
             imported_cards: 0,
             new_ads: 0,
             counterparty_name: cp_name,
-            inquiry_id: inq_id,
+            thread_id,
         });
     }
     if stats.new_wot_handshakes > 0 || stats.new_sign_requests > 0 || stats.imported_signatures > 0
@@ -1174,12 +1192,12 @@ fn build_post_notices(stats: &PostDispatchStats, now_secs: u64) -> Vec<FrontendA
             imported_signatures: stats.imported_signatures,
             new_sign_requests: stats.new_sign_requests,
             new_wot_handshakes: stats.new_wot_handshakes,
-            new_inquiries: 0,
-            new_inquiry_messages: 0,
+            new_message_threads: 0,
+            new_thread_messages: 0,
             imported_cards: 0,
             new_ads: 0,
             counterparty_name: None,
-            inquiry_id: None,
+            thread_id: None,
         });
     }
     post_notices
@@ -1312,19 +1330,19 @@ pub async fn sync_post_channels_with_options_impl(
         let (direct_slot_fetches, candidate_read_urls) =
             collect_candidate_slot_sources(state, &session, &poll_params)?;
 
-        // 3. Build authorized_senders, card_signers, and inquiry_only_senders
+        // 3. Build authorized_senders, card_signers, and messaging_only_senders
         let authorized_groups =
             collect_authorized_post_senders(state, &session, &ui_prefs, &post_state, now_secs, pw)?;
         let authorized_senders = authorized_groups.full;
         let card_signer_senders = authorized_groups.card_signers;
-        let inquiry_only_senders = authorized_groups.inquiry;
+        let messaging_only_senders = authorized_groups.messaging;
 
         let senders_fp = compute_post_senders_fingerprint(
             &signing_ctx.identity.user_id,
             signing_ctx.sync_ctx.my_prefix.as_deref(),
             &authorized_senders,
             &card_signer_senders,
-            &inquiry_only_senders,
+            &messaging_only_senders,
         );
         let use_conditional_cache =
             poll_cache.last_senders_fingerprint.as_deref() == Some(senders_fp.as_str());
@@ -1375,8 +1393,8 @@ pub async fn sync_post_channels_with_options_impl(
         // 5. Decrypt all entries, sort by dependency rank & created_at, and dispatch
         enum SenderPrivilege {
             Full,
-            CardSignerAndMaybeInquiry(bool),
-            InquiryOnly,
+            CardSignerAndMaybeMessaging(bool),
+            MessagingOnly,
         }
         struct DecryptedEnvelopeItem {
             dep_rank: u8,
@@ -1389,14 +1407,14 @@ pub async fn sync_post_channels_with_options_impl(
         }
 
         let mut decrypted_items: Vec<DecryptedEnvelopeItem> = Vec::new();
-        let (prepared_authorized, prepared_card_signers, prepared_inquiry_only) =
+        let (prepared_authorized, prepared_card_signers, prepared_messaging_only) =
             if fetched_slots.is_empty() {
                 (Vec::new(), Vec::new(), Vec::new())
             } else {
                 (
                     prepare_post_senders(&signing_ctx.sync_ctx.my_ed_sk, &authorized_senders),
                     prepare_post_senders(&signing_ctx.sync_ctx.my_ed_sk, &card_signer_senders),
-                    prepare_post_senders(&signing_ctx.sync_ctx.my_ed_sk, &inquiry_only_senders),
+                    prepare_post_senders(&signing_ctx.sync_ctx.my_ed_sk, &messaging_only_senders),
                 )
             };
         for (source_tag, slot_bytes) in fetched_slots {
@@ -1447,17 +1465,17 @@ pub async fn sync_post_channels_with_options_impl(
                             None
                         };
                         if let Some((did, env)) = card_attempt {
-                            let also_inquiry = prepared_inquiry_only
+                            let also_messaging = prepared_messaging_only
                                 .iter()
                                 .any(|s| are_dids_equal(&s.sender_did, &did));
                             (
                                 did,
                                 env,
-                                SenderPrivilege::CardSignerAndMaybeInquiry(also_inquiry),
+                                SenderPrivilege::CardSignerAndMaybeMessaging(also_messaging),
                             )
-                        } else if !prepared_inquiry_only.is_empty() {
-                            match try_open_post_box_prepared(&prepared_inquiry_only, &box_entry) {
-                                Ok(Some((did, env))) => (did, env, SenderPrivilege::InquiryOnly),
+                        } else if !prepared_messaging_only.is_empty() {
+                            match try_open_post_box_prepared(&prepared_messaging_only, &box_entry) {
+                                Ok(Some((did, env))) => (did, env, SenderPrivilege::MessagingOnly),
                                 _ => continue,
                             }
                         } else {
@@ -1523,17 +1541,17 @@ pub async fn sync_post_channels_with_options_impl(
                     continue;
                 };
 
-                let is_inquiry_payload = container.c
-                    == PayloadType::Generic(PAYLOAD_MARKET_INQUIRY_V1.to_string())
+                let is_messaging_payload = container.c
+                    == PayloadType::Generic(PAYLOAD_MESSAGE_THREAD_START_V1.to_string())
                     || container.c
-                        == PayloadType::Generic(PAYLOAD_MARKET_INQUIRY_MESSAGE_V1.to_string());
+                        == PayloadType::Generic(PAYLOAD_MESSAGE_THREAD_REPLY_V1.to_string());
                 let allowed_payload = match privilege {
                     SenderPrivilege::Full => true,
-                    SenderPrivilege::CardSignerAndMaybeInquiry(also_inquiry) => {
+                    SenderPrivilege::CardSignerAndMaybeMessaging(also_messaging) => {
                         container.c == PayloadType::VoucherForSigning
-                            || (also_inquiry && is_inquiry_payload)
+                            || (also_messaging && is_messaging_payload)
                     }
-                    SenderPrivilege::InquiryOnly => is_inquiry_payload,
+                    SenderPrivilege::MessagingOnly => is_messaging_payload,
                 };
                 if !allowed_payload {
                     continue;
@@ -1542,13 +1560,13 @@ pub async fn sync_post_channels_with_options_impl(
                 let dep_rank = match &container.c {
                     PayloadType::TrustAssertion => 0,
                     PayloadType::Generic(ref s)
-                        if s == PAYLOAD_MARKET_INQUIRY_V1
+                        if s == PAYLOAD_MESSAGE_THREAD_START_V1
                             || s == humoco_market::PAYLOAD_GUARDIAN_ASSIGN_V1 =>
                     {
                         0
                     }
                     PayloadType::Generic(ref s)
-                        if s == PAYLOAD_MARKET_INQUIRY_MESSAGE_V1
+                        if s == PAYLOAD_MESSAGE_THREAD_REPLY_V1
                             || s == humoco_market::PAYLOAD_GUARDIAN_LOCATOR_V1 =>
                     {
                         2
@@ -1766,8 +1784,8 @@ pub async fn sync_post_channels_with_options_impl(
         new_sign_requests: stats.new_sign_requests,
         new_wot_handshakes: stats.new_wot_handshakes,
         imported_wot_lists: stats.imported_wot_lists,
-        new_inquiries: stats.new_inquiries,
-        new_inquiry_messages: stats.new_inquiry_messages,
+        new_message_threads: stats.new_message_threads,
+        new_thread_messages: stats.new_thread_messages,
         new_tolerance_payments: stats.new_tolerance_payments,
         pruned_boxes: stats.pruned_boxes,
         deferred_outbox_boxes: flush_outcome.deferred_count,

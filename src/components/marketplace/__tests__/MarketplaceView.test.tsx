@@ -211,7 +211,7 @@ describe('MarketplaceView Component', () => {
   const mockInbox: FrontendPostInboxSummary = {
     pendingSignRequests: [],
     pendingWotHandshakes: [],
-    inquiries: [],
+    messageThreads: [],
     unacknowledgedPayments: [],
   };
 
@@ -380,7 +380,7 @@ describe('MarketplaceView Component', () => {
     });
   });
 
-  it('switches to Mine tab and displays business card, my ads, and inquiries', async () => {
+  it('switches to Mine tab and displays business card and my ads', async () => {
     render(<MarketplaceView />);
 
     await waitFor(() => {
@@ -394,7 +394,7 @@ describe('MarketplaceView Component', () => {
       expect(screen.getByText(/Meine Visitenkarte|My Business Card/i)).toBeInTheDocument();
       expect(screen.getByText(/Meine Inserate|My Ads/i)).toBeInTheDocument();
       expect(screen.getByText('Gartenarbeit am Wochenende')).toBeInTheDocument();
-      expect(screen.getAllByText(/Anfragen|Inquiries/i).length).toBeGreaterThan(0);
+      expect(screen.getByTestId('my-active-ad-my-ad-1')).toBeInTheDocument();
     });
 
     // In Mine tab, "Visitenkarte bearbeiten" secondary button is shown in header
@@ -840,8 +840,8 @@ describe('MarketplaceView Component', () => {
           importedSignatures: 0,
           newSignRequests: 0,
           newWotHandshakes: 0,
-          newInquiries: 0,
-          newInquiryMessages: 0,
+          newMessageThreads: 0,
+          newThreadMessages: 0,
           errors: [],
         });
       }
@@ -950,8 +950,8 @@ describe('MarketplaceView Component', () => {
           importedSignatures: 0,
           newSignRequests: 0,
           newWotHandshakes: 0,
-          newInquiries: 0,
-          newInquiryMessages: 0,
+          newMessageThreads: 0,
+          newThreadMessages: 0,
           errors: [],
         });
       }
@@ -1029,9 +1029,11 @@ describe('MarketplaceView Component', () => {
       initialRecipientId: 'did:key:z6MkuAlice',
     });
 
-    // Inquire on Alice card opens MarketPersonView with inquiry modal for her ad
+    // Inquire on Alice card opens MarketPersonView with compose modal for her ad
     fireEvent.click(within(aliceCard).getByRole('button', { name: /^Anfragen$|^Inquire$/i }));
-    expect(await screen.findByText(/Inserat: Bio Honey 500g/)).toBeInTheDocument();
+    expect(await screen.findByTestId('compose-context-label')).toHaveTextContent(
+      /Bio Honey 500g/,
+    );
 
     fireEvent.click(screen.getByRole('button', { name: /^Abbrechen$|^Cancel$/i }));
     fireEvent.click(screen.getByRole('button', { name: /Zurück|Back/i }));
@@ -1044,25 +1046,22 @@ describe('MarketplaceView Component', () => {
     });
   });
 
-  it('displays unread inquiry badge, navigates with paymentUri on inquiry Pay, and dismisses inquiry via IPC', async () => {
-    const inboxWithUnread: FrontendPostInboxSummary = {
+  it('opens filtered messages view when clicking message counter on own ad in Mine tab', async () => {
+    const inboxWithAdThreads: FrontendPostInboxSummary = {
       ...mockInbox,
-      inquiries: [
+      messageThreads: [
         {
-          inquiryId: 'inq-badge-1',
-          role: 'buyer',
+          threadId: 'thr-ad-own-1',
           counterpartyDid: 'did:key:z6MkuAlice',
           counterpartyName: 'Alice Honey Farm',
           isContact: true,
-          status: 'confirmed',
-          paymentUri: 'humoco://pay?to=did:key:z6MkuAlice&amount=5',
-          target: { kind: 'ad', adId: 'ad-alice-1', adTitle: 'Bio Honey 500g' },
+          context: { kind: 'ad', adId: 'my-ad-1', adTitle: 'Gartenarbeit am Wochenende' },
           createdAt: nowSecs - 600,
           updatedAt: nowSecs - 300,
           unread: true,
           replySyncs: [],
           messages: [
-            { msgId: 'm1', sender: 'them', text: 'Gerne!', decision: 'confirm', createdAt: nowSecs - 300 },
+            { msgId: 'm1', sender: 'peer', text: 'Wann geht es los?', createdAt: nowSecs - 300 },
           ],
         },
       ],
@@ -1070,33 +1069,20 @@ describe('MarketplaceView Component', () => {
 
     const baseImpl = (invoke as Mock).getMockImplementation()!;
     (invoke as Mock).mockImplementation((cmd: string, args?: unknown) => {
-      if (cmd === 'get_post_inbox_summary') return Promise.resolve(inboxWithUnread);
+      if (cmd === 'get_post_inbox_summary') return Promise.resolve(inboxWithAdThreads);
       return baseImpl(cmd, args);
     });
 
-    render(<MarketplaceView />);
-    const unreadBadge = await screen.findByTestId('marketplace-unread-inquiries-badge');
-    expect(unreadBadge).toHaveTextContent('1');
-
-    fireEvent.click(screen.getByRole('button', { name: /Meins|Mine/i }));
-    const payBtn = await screen.findByTestId('inquiry-pay-btn-inq-badge-1');
-    fireEvent.click(payBtn);
+    render(<MarketplaceView initialTab="mine" />);
+    const openMsgsBtn = await screen.findByTestId('ad-messages-pill-my-ad-1');
+    expect(openMsgsBtn).toBeEnabled();
+    expect(openMsgsBtn).toHaveTextContent(/1 · 1 (Neu|New)/i);
+    expect(screen.queryByTestId('ad-messages-pill-ad-own-on-board')).not.toBeInTheDocument();
+    fireEvent.click(openMsgsBtn);
 
     expect(mockNavigate).toHaveBeenCalledWith({
-      view: 'send_vouchers',
-      initialRecipientId: 'did:key:z6MkuAlice',
-      initialPaymentUri: 'humoco://pay?to=did:key:z6MkuAlice&amount=5',
-    });
-
-    const thread = screen.getByTestId('inquiry-thread-inq-badge-1');
-    fireEvent.click(within(thread).getByTitle(/Entfernen|Remove/i));
-
-    await waitFor(() => {
-      expect(invoke).toHaveBeenCalledWith('dismiss_pending_post_item', {
-        itemKind: 'inquiry',
-        id: 'inq-badge-1',
-        password: undefined,
-      });
+      view: 'messages',
+      initialFilterAdId: 'my-ad-1',
     });
   });
 

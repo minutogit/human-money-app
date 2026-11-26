@@ -309,8 +309,8 @@ describe('StatusChip Component', () => {
             importedSignatures: 0,
             newSignRequests: 0,
             newWotHandshakes: 0,
-            newInquiries: 0,
-            newInquiryMessages: 0,
+            newMessageThreads: 0,
+            newThreadMessages: 0,
             prunedBoxes: 0,
             errors: [],
         });
@@ -416,8 +416,8 @@ describe('StatusChip Component', () => {
                 importedSignatures: 0,
                 newSignRequests: 0,
                 newWotHandshakes: 0,
-                newInquiries: 0,
-                newInquiryMessages: 0,
+                newMessageThreads: 0,
+                newThreadMessages: 0,
                 prunedBoxes: 0,
                 errors: [],
             });

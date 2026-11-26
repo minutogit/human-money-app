@@ -6,7 +6,7 @@ export interface DescribedAppNotice {
     title: string;
     subtitle: string;
     target: AppState;
-    category: "payment" | "inquiry" | "market" | "trust";
+    category: "payment" | "message" | "market" | "trust";
 }
 
 export function describeAppNotice(notice: FrontendAppNotice, t: TFunction): DescribedAppNotice {
@@ -21,24 +21,24 @@ export function describeAppNotice(notice: FrontendAppNotice, t: TFunction): Desc
                 target: { view: "wallet" },
             };
 
-        case "inquiry": {
-            const total = Math.max(1, notice.newInquiries + notice.newInquiryMessages);
+        case "message": {
+            const total = Math.max(1, notice.newMessageThreads + notice.newThreadMessages);
             const title =
-                notice.newInquiries > 0 && notice.newInquiryMessages === 0
-                    ? t("common.noticeNewInquiryTitle", "Neue Marktplatz-Anfrage")
-                    : t("common.noticeInquiryMessageTitle", "Neue Nachricht zur Anfrage");
+                notice.newMessageThreads > 0 && notice.newThreadMessages === 0
+                    ? t("common.noticeNewMessageTitle", "Neue Nachricht")
+                    : t("common.noticeMessageReplyTitle", "Neue Antwort erhalten");
             const subtitle = notice.counterpartyName
-                ? t("common.noticeInquiryWithPerson", "Von {{name}}", {
+                ? t("common.noticeMessageWithPerson", "Von {{name}}", {
                       name: notice.counterpartyName,
                   })
-                : t("common.noticeInquiryDesc", "{{count}} neue Anfrage-Aktivität(en)", {
+                : t("common.noticeMessageDesc", "{{count}} neue Nachricht(en)", {
                       count: total,
                   });
             return {
-                category: "inquiry",
+                category: "message",
                 title,
                 subtitle,
-                target: { view: "marketplace", initialTab: "mine" },
+                target: { view: "messages", ...(notice.threadId ? { initialThreadId: notice.threadId } : {}) },
             };
         }
 

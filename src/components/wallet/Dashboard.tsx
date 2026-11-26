@@ -39,7 +39,7 @@ export function Dashboard() {
                     pendingWotHandshakes={data.pendingWotHandshakes}
                     pendingTolerancePayments={data.pendingTolerancePayments}
                     unsupportedMessages={data.unsupportedMessages}
-                    openSellerInquiriesCount={data.openSellerInquiriesCount}
+                    unreadMessagesCount={data.unreadMessagesCount}
                     isOpeningSignRequest={data.isOpeningSignRequest}
                     integrityReport={data.integrityReport}
                     protectionStatus={data.protectionStatus}

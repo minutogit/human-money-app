@@ -114,8 +114,8 @@ export const NotificationBell: React.FC = () => {
                 (mkt?.importedCards ?? 0) > 0 ||
                 (mkt?.newAds ?? 0) > 0 ||
                 (post?.importedPayments ?? 0) > 0 ||
-                (post?.newInquiries ?? 0) > 0 ||
-                (post?.newInquiryMessages ?? 0) > 0 ||
+                (post?.newMessageThreads ?? 0) > 0 ||
+                (post?.newThreadMessages ?? 0) > 0 ||
                 (post?.newWotHandshakes ?? 0) > 0 ||
                 (post?.importedWotLists ?? 0) > 0 ||
                 (post?.newSignRequests ?? 0) > 0 ||
@@ -198,11 +198,11 @@ export const NotificationBell: React.FC = () => {
 
     const unreadCount = notices.filter((n) => !n.read).length;
 
-    const renderCategoryIcon = (category: "payment" | "inquiry" | "market" | "trust") => {
+    const renderCategoryIcon = (category: "payment" | "message" | "market" | "trust") => {
         switch (category) {
             case "payment":
                 return <Wallet size={15} className="text-emerald-600" />;
-            case "inquiry":
+            case "message":
                 return <MessageSquare size={15} className="text-theme-primary" />;
             case "market":
                 return <Store size={15} className="text-sky-600" />;

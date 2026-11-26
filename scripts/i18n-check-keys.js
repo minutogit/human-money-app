@@ -30,6 +30,7 @@ const VALID_DOMAINS = [
   'error',
   'gender',
   'marketplace',
+  'messages',
   'help',
   'helpCenter',
   'statusChip',

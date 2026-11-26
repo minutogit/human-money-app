@@ -8,6 +8,7 @@ import { settingsService } from '../../../services/settingsService';
 import { transferService } from '../../../services/transferService';
 import { contactService } from '../../../services/contactService';
 import { marketService } from '../../../services/marketService';
+import { postService } from '../../../services/postService';
 import { recoveryService } from '../../../services/recoveryService';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { AggregatedBalance, VoucherSummary, AppConfigDto, IntegrityReport } from '../../../types';
@@ -18,6 +19,7 @@ vi.mock('../../../services/settingsService');
 vi.mock('../../../services/transferService');
 vi.mock('../../../services/contactService');
 vi.mock('../../../services/marketService');
+vi.mock('../../../services/postService');
 vi.mock('../../../services/recoveryService');
 vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({
     writeText: vi.fn(),
@@ -139,6 +141,25 @@ describe('Dashboard Component', () => {
         mockIntegrityReport = null;
         vi.mocked(writeText).mockResolvedValue(undefined);
         vi.mocked(recoveryService.getRecoveryProtectionStatus).mockResolvedValue(null as never);
+        vi.mocked(postService.getPostInboxSummary).mockResolvedValue({
+            pendingSignRequests: [],
+            pendingWotHandshakes: [],
+            messageThreads: [],
+            unacknowledgedPayments: [],
+        });
+        vi.mocked(postService.syncPostChannels).mockResolvedValue({
+            uploadedTo: 0,
+            polledSyncs: 0,
+            importedPayments: 0,
+            importedReceipts: 0,
+            importedSignatures: 0,
+            newSignRequests: 0,
+            newWotHandshakes: 0,
+            newMessageThreads: 0,
+            newThreadMessages: 0,
+            prunedBoxes: 0,
+            errors: [],
+        });
         vi.mocked(marketService.getSyncOverviewStatus).mockResolvedValue({
             connectedCount: 0,
             pendingCount: 0,
@@ -436,5 +457,34 @@ describe('Dashboard Component', () => {
             expect(screen.getByText('Minuto Standard')).toBeInTheDocument();
         });
         expect(screen.queryByTestId('first-steps-checklist')).not.toBeInTheDocument();
+    });
+
+    it('renders unread-messages-dashboard-card when inbox has unread threads and navigates to messages view on click', async () => {
+        vi.mocked(postService.getPostInboxSummary).mockResolvedValue({
+            pendingSignRequests: [],
+            pendingWotHandshakes: [],
+            messageThreads: [
+                {
+                    threadId: 'thr-dash-1',
+                    counterpartyDid: 'did:key:zBob',
+                    counterpartyName: 'Bob',
+                    context: { kind: 'direct' },
+                    messages: [{ msgId: 'm1', sender: 'peer', text: 'Hi', createdAt: 1000 }],
+                    createdAt: 1000,
+                    updatedAt: 1000,
+                    unread: true,
+                    replySyncs: [],
+                    isContact: true,
+                },
+            ],
+            unacknowledgedPayments: [],
+        });
+
+        render(<Dashboard />);
+
+        const card = await screen.findByTestId('unread-messages-dashboard-card');
+        expect(card).toHaveTextContent('dashboard.unreadMessagesCount:1');
+        fireEvent.click(card);
+        expect(mockNavigate).toHaveBeenCalledWith({ view: 'messages' });
     });
 });

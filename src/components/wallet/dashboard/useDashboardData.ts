@@ -55,7 +55,7 @@ export function useDashboardData() {
     const [pendingWotHandshakes, setPendingWotHandshakes] = useState<FrontendPendingWotHandshake[]>([]);
     const [pendingTolerancePayments, setPendingTolerancePayments] = useState<FrontendPendingTolerancePayment[]>([]);
     const [unsupportedMessages, setUnsupportedMessages] = useState<FrontendUnsupportedPostItem[]>([]);
-    const [openSellerInquiriesCount, setOpenSellerInquiriesCount] = useState(0);
+    const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
     const [isOpeningSignRequest, setIsOpeningSignRequest] = useState<string | null>(null);
     const [expiringSoonCount, setExpiringSoonCount] = useState(0);
     const [isLoading, setIsLoading] = useState(true);
@@ -199,10 +199,8 @@ export function useDashboardData() {
                     setPendingWotHandshakes(summary.pendingWotHandshakes || []);
                     setPendingTolerancePayments(summary.pendingTolerancePayments || []);
                     setUnsupportedMessages(summary.unsupportedMessages || []);
-                    setOpenSellerInquiriesCount(
-                        (summary.inquiries || []).filter(
-                            (inq) => inq.unread || (inq.role === 'seller' && inq.status === 'open'),
-                        ).length,
+                    setUnreadMessagesCount(
+                        (summary.messageThreads || []).filter((thread) => thread.unread).length,
                     );
                 })
                 .catch(() => {});
@@ -403,7 +401,7 @@ export function useDashboardData() {
         pendingWotHandshakes,
         pendingTolerancePayments,
         unsupportedMessages,
-        openSellerInquiriesCount,
+        unreadMessagesCount,
         isOpeningSignRequest,
         expiringSoonCount,
         isLoading,

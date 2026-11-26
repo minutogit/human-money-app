@@ -44,7 +44,7 @@ interface DashboardBannersProps {
     pendingWotHandshakes: FrontendPendingWotHandshake[];
     pendingTolerancePayments?: FrontendPendingTolerancePayment[];
     unsupportedMessages?: FrontendUnsupportedPostItem[];
-    openSellerInquiriesCount: number;
+    unreadMessagesCount: number;
     isOpeningSignRequest: string | null;
     integrityReport: IntegrityReport | null;
     protectionStatus: RecoveryProtectionStatusDto | null;
@@ -77,7 +77,7 @@ export function DashboardBanners({
     pendingWotHandshakes,
     pendingTolerancePayments = [],
     unsupportedMessages = [],
-    openSellerInquiriesCount,
+    unreadMessagesCount,
     isOpeningSignRequest,
     integrityReport,
     protectionStatus,
@@ -606,13 +606,13 @@ export function DashboardBanners({
                 </Card>
             )}
 
-            {openSellerInquiriesCount > 0 && (
+            {unreadMessagesCount > 0 && (
                 <Card
                     variant="glass"
                     className="py-2.5 px-4 flex items-center justify-between border-l-4 border-l-emerald-500 cursor-pointer bg-emerald-50/40"
                     hover
-                    onClick={() => onNavigate({ view: 'marketplace', initialTab: 'mine' })}
-                    data-testid="pending-seller-inquiries-dashboard-card"
+                    onClick={() => onNavigate({ view: 'messages' })}
+                    data-testid="unread-messages-dashboard-card"
                 >
                     <div className="flex items-center gap-4">
                         <div className="p-2 rounded-xl bg-emerald-600 text-white shrink-0">
@@ -620,11 +620,14 @@ export function DashboardBanners({
                         </div>
                         <div>
                             <p className="font-bold text-sm text-theme-secondary">
-                                {t('dashboard.openSellerInquiriesCount', {
-                                    count: openSellerInquiriesCount,
+                                {t('dashboard.unreadMessagesCount', {
+                                    count: unreadMessagesCount,
+                                    defaultValue: '{{count}} ungelesene Nachricht(en)',
                                 })}
                             </p>
-                            <p className="text-xs opacity-70">{t('dashboard.openSellerInquiriesHint')}</p>
+                            <p className="text-xs opacity-70">
+                                {t('dashboard.unreadMessagesHint', 'Nachrichten öffnen zum Lesen und Antworten')}
+                            </p>
                         </div>
                     </div>
                     <ArrowUpRight size={18} className="opacity-30" />

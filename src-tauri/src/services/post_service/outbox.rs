@@ -2,17 +2,17 @@ use chrono::Utc;
 use human_money_core::models::secure_container::{EncryptionType, PayloadType, SecureContainer};
 use human_money_core::ValidatedUserId;
 use humoco_market::{
-    merge_and_pack_post_slot, pack_post_slot, validate_market_inquiry,
-    validate_market_inquiry_message, validate_wot_handshake_assertion, DropDescriptor,
-    MarketInquiry, MarketInquiryDecision, MarketInquiryMessage, PostBoxEntry,
-    WotHandshakeAssertion, DROP_POST_MAX_BYTES, MAX_INQUIRY_MESSAGES_PER_THREAD,
-    PAYLOAD_MARKET_INQUIRY_MESSAGE_V1, PAYLOAD_MARKET_INQUIRY_V1,
+    merge_and_pack_post_slot, pack_post_slot, validate_message_thread_reply,
+    validate_message_thread_start, validate_wot_handshake_assertion, DropDescriptor,
+    MessageThreadReply, MessageThreadStart, PostBoxEntry, WotHandshakeAssertion,
+    DROP_POST_MAX_BYTES, MAX_MESSAGES_PER_THREAD, MAX_STORED_THREADS,
+    PAYLOAD_MESSAGE_THREAD_REPLY_V1, PAYLOAD_MESSAGE_THREAD_START_V1,
 };
 use log::warn;
 
 use crate::models::{
-    FrontendContact, FrontendError, FrontendInquiryChatMessage, FrontendMarketInquiryItem,
-    FrontendPostDepositResult, FrontendSyncDescriptor, FrontendUserProfile,
+    FrontendContact, FrontendError, FrontendMessageThread, FrontendPostDepositResult,
+    FrontendSyncDescriptor, FrontendThreadContext, FrontendThreadMessage, FrontendUserProfile,
 };
 use crate::services::common::{
     are_dids_equal, normalize_sync_url, DropChannelSigner, SyncIdentityContext,
@@ -22,11 +22,11 @@ use crate::state::{AppState, StoredPostState};
 use crate::sync_client::{self as sync_client, PutSlotOutcome};
 
 use super::{
-    enqueue_post_envelope, inquiry_rate_limit_key, load_post_signing_context_for_service,
+    enqueue_post_envelope, load_post_signing_context_for_service,
     load_post_signing_context_for_session, load_post_state_for_session,
     load_post_state_with_service, lookup_counterparty_syncs, merge_and_save_post_state,
     merge_post_state_with_service, resolve_counterparty_info_for_session, scoped_processed_msg_key,
-    seal_post_container_bytes,
+    seal_post_container_bytes, thread_dedup_key,
 };
 use crate::services::sync_endpoints::{
     canonical_drop_pub_hex, is_endpoint_revoked, sanitize_untrusted_frontend_sync_descriptors,
@@ -314,8 +314,8 @@ fn collect_flush_context(
                         note_descriptor_health(d);
                     }
                 }
-                for inq in &post_state.inquiries {
-                    for d in &inq.reply_syncs {
+                for thread in &post_state.message_threads {
+                    for d in &thread.reply_syncs {
                         note_descriptor_health(d);
                     }
                 }
@@ -395,9 +395,9 @@ fn collect_flush_context(
                             }
                         }
                     }
-                    for inq in &post_state.inquiries {
-                        if inq.counterparty_did.trim() == rcpt {
-                            for d in &inq.reply_syncs {
+                    for thread in &post_state.message_threads {
+                        if thread.counterparty_did.trim() == rcpt {
+                            for d in &thread.reply_syncs {
                                 if is_endpoint_revoked(&d.status) {
                                     continue;
                                 }
@@ -475,11 +475,11 @@ fn collect_flush_context(
                             }
                         }
                     }
-                    for inq in &post_state.inquiries {
-                        let can_inq = crate::state::canonicalize_did(&inq.counterparty_did)
-                            .unwrap_or_else(|_| inq.counterparty_did.clone());
-                        if can_inq == can_rcpt {
-                            for d in &inq.reply_syncs {
+                    for thread in &post_state.message_threads {
+                        let can_thread = crate::state::canonicalize_did(&thread.counterparty_did)
+                            .unwrap_or_else(|_| thread.counterparty_did.clone());
+                        if can_thread == can_rcpt {
+                            for d in &thread.reply_syncs {
                                 if is_endpoint_revoked(&d.status) {
                                     continue;
                                 }
@@ -1799,15 +1799,16 @@ pub async fn accept_wot_handshake_impl(
     }
 }
 
-/// Initiates a 1-step marketplace inquiry thread to a seller or person via Post.
-pub async fn send_market_inquiry_via_post_impl(
+/// Starts a new asynchronous message thread (`Direct`, `Ad`, or `Skill`) via Post,
+/// automatically appending as a reply if an identical `(counterparty, Direct | Ad)` thread exists.
+pub async fn start_message_thread_via_post_impl(
     recipient_did: String,
-    target: crate::models::FrontendInquiryTarget,
-    message: String,
+    context: FrontendThreadContext,
+    text: String,
     recipient_syncs: Vec<FrontendSyncDescriptor>,
     password: Option<String>,
     state: &AppState,
-) -> Result<FrontendMarketInquiryItem, FrontendError> {
+) -> Result<FrontendMessageThread, FrontendError> {
     let (session, resolved_pw) = state.authorize_and_begin_session_secret(
         crate::state::RequiredAccess::DailyPay,
         password.as_deref(),
@@ -1818,34 +1819,67 @@ pub async fn send_market_inquiry_via_post_impl(
     let recipient_did = validated_recipient.as_str().to_string();
     let recipient_ed_pk = validated_recipient.public_key();
     let now_secs = sync_client::current_unix_timestamp();
-    let inquiry_id = uuid::Uuid::new_v4().to_string();
-
-    let inquiry = MarketInquiry {
-        inquiry_id: inquiry_id.clone(),
-        target: target.clone().into(),
-        message: message.clone(),
-        created_at: now_secs,
-    };
-    validate_market_inquiry(&inquiry).map_err(FrontendError::from)?;
+    let clean_text = text.trim().to_string();
     let recipient_syncs = sanitize_untrusted_frontend_sync_descriptors(
         &recipient_syncs,
         humoco_market::MAX_CARD_DROPS,
     );
 
+    let thread_id = uuid::Uuid::new_v4().to_string();
+    let start = MessageThreadStart {
+        thread_id: thread_id.clone(),
+        context: context.clone().into(),
+        text: clean_text.clone(),
+        created_at: now_secs,
+    };
+    validate_message_thread_start(&start).map_err(FrontendError::from)?;
+
+    let _post_guard = state.post_op_lock.lock().await;
+    let dedup_key = thread_dedup_key(&context);
+    let existing_thread_id = {
+        let mut post_state = load_post_state_for_session(state, &session, pw)?;
+        let baseline = post_state.clone();
+        let matched = dedup_key.as_ref().and_then(|key| {
+            post_state.message_threads.iter_mut().find(|t| {
+                are_dids_equal(&t.counterparty_did, &recipient_did)
+                    && thread_dedup_key(&t.context).as_deref() == Some(key.as_str())
+            })
+        });
+        if let Some(existing) = matched {
+            let tid = existing.thread_id.clone();
+            if existing.reply_syncs.is_empty() && !recipient_syncs.is_empty() {
+                existing.reply_syncs = recipient_syncs.clone();
+                merge_and_save_post_state(state, &session, &baseline, &mut post_state, pw)?;
+            }
+            Some(tid)
+        } else {
+            None
+        }
+    };
+
+    if let Some(existing_id) = existing_thread_id {
+        return send_thread_reply_locked(state, &session, pw, existing_id, clean_text).await;
+    }
+
+    let msg_id = uuid::Uuid::new_v4().to_string();
+    let mut post_state = load_post_state_for_session(state, &session, pw)?;
+    if post_state.message_threads.len() >= MAX_STORED_THREADS {
+        return Err(FrontendError::from(format!(
+            "Maximum stored message threads ({}) reached",
+            MAX_STORED_THREADS
+        )));
+    }
+    let baseline = post_state.clone();
     let signing_ctx = load_post_signing_context_for_session(state, &session, pw)?;
 
     let container_bytes = seal_post_container_bytes(
         &signing_ctx.identity,
         &recipient_did,
-        PayloadType::Generic(PAYLOAD_MARKET_INQUIRY_V1.to_string()),
-        &inquiry,
-        "inquiry",
+        PayloadType::Generic(PAYLOAD_MESSAGE_THREAD_START_V1.to_string()),
+        &start,
+        "message thread start",
     )?;
 
-    let _post_guard = state.post_op_lock.lock().await;
-    let msg_id = uuid::Uuid::new_v4().to_string();
-    let mut post_state = load_post_state_for_session(state, &session, pw)?;
-    let baseline = post_state.clone();
     enqueue_post_envelope(
         &mut post_state,
         &signing_ctx.identity.user_id,
@@ -1879,7 +1913,7 @@ pub async fn send_market_inquiry_via_post_impl(
         return Err(FrontendError::with_code(
             "error.post.recipientUnreachable",
             format!(
-                "Recipient sync inbox unreachable for marketplace inquiry. Errors: {:?}",
+                "Recipient sync inbox unreachable for message thread. Errors: {:?}",
                 flush_outcome.errors
             ),
         ));
@@ -1888,7 +1922,7 @@ pub async fn send_market_inquiry_via_post_impl(
     if !recipient_syncs.is_empty() {
         state.with_session_required(
             &session,
-            "Wallet session changed before saving inquiry recipient syncs",
+            "Wallet session changed before saving thread recipient syncs",
             |service| {
                 if let Err(e) = state.update_contact_from_card(
                     service,
@@ -1898,7 +1932,7 @@ pub async fn send_market_inquiry_via_post_impl(
                     pw,
                 ) {
                     warn!(
-                        "Failed to save inquiry recipient syncs on contact: {}",
+                        "Failed to save message thread recipient syncs on contact: {}",
                         e.message
                     );
                 }
@@ -1910,31 +1944,25 @@ pub async fn send_market_inquiry_via_post_impl(
     let (counterparty_name, counterparty_picture_url, is_contact) =
         resolve_counterparty_info_for_session(state, &session, &recipient_did, pw);
 
-    let item = FrontendMarketInquiryItem {
-        inquiry_id,
-        role: "buyer".to_string(),
-        target,
+    let thread = FrontendMessageThread {
+        thread_id,
+        context,
         counterparty_did: recipient_did.clone(),
         counterparty_name,
         counterparty_picture_url,
         is_contact,
-        status: "open".to_string(),
-        payment_uri: None,
-        amount_hint: None,
-        standard_uuid: None,
         created_at: now_secs,
         updated_at: now_secs,
         unread: false,
         reply_syncs: recipient_syncs.clone(),
-        messages: vec![FrontendInquiryChatMessage {
+        messages: vec![FrontendThreadMessage {
             msg_id,
             sender: "me".to_string(),
-            text: Some(message),
-            decision: None,
+            text: clean_text,
             created_at: now_secs,
         }],
     };
-    post_state.inquiries.push(item.clone());
+    post_state.message_threads.push(thread.clone());
     merge_and_save_post_state(state, &session, &baseline, &mut post_state, pw)?;
 
     let own_baseline = post_state.clone();
@@ -1952,130 +1980,92 @@ pub async fn send_market_inquiry_via_post_impl(
         let _ = merge_and_save_post_state(state, &session, &own_baseline, &mut post_state, pw);
     }
 
-    Ok(item)
+    Ok(thread)
 }
 
-/// Appends a chat message and/or seller decision (`confirm`/`decline`) to an existing inquiry thread.
-#[allow(clippy::too_many_arguments)]
-pub async fn send_market_inquiry_message_via_post_impl(
-    inquiry_id: String,
-    text: Option<String>,
-    decision: Option<String>,
-    payment_uri: Option<String>,
-    amount_hint: Option<String>,
-    standard_uuid: Option<String>,
+/// Appends a reply message to an existing asynchronous message thread.
+pub async fn send_thread_reply_via_post_impl(
+    thread_id: String,
+    text: String,
     password: Option<String>,
     state: &AppState,
-) -> Result<FrontendMarketInquiryItem, FrontendError> {
+) -> Result<FrontendMessageThread, FrontendError> {
     let (session, resolved_pw) = state.authorize_and_begin_session_secret(
         crate::state::RequiredAccess::DailyPay,
         password.as_deref(),
     )?;
     let pw = resolved_pw.as_deref().map(String::as_str);
-    let dec = match decision
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| s.to_ascii_lowercase())
-        .as_deref()
-    {
-        Some("confirm") => Some(MarketInquiryDecision::Confirm),
-        Some("decline") => Some(MarketInquiryDecision::Decline),
-        Some(other) => return Err(FrontendError::from(format!("Invalid decision: {}", other))),
-        None => None,
-    };
-
-    let clean_text = text.and_then(|s| {
-        let trimmed = s.trim().to_string();
-        if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed)
-        }
-    });
-
     let _post_guard = state.post_op_lock.lock().await;
+    send_thread_reply_locked(state, &session, pw, thread_id, text).await
+}
+
+async fn send_thread_reply_locked(
+    state: &AppState,
+    session: &SessionToken,
+    pw: Option<&str>,
+    thread_id: String,
+    text: String,
+) -> Result<FrontendMessageThread, FrontendError> {
+    let clean_text = text.trim().to_string();
     let now_secs = sync_client::current_unix_timestamp();
-    let mut post_state = load_post_state_for_session(state, &session, pw)?;
+    let mut post_state = load_post_state_for_session(state, session, pw)?;
     let baseline = post_state.clone();
 
-    let (item_idx, counterparty_did, target, has_reply_syncs) = {
-        let (idx, item) = post_state
-            .inquiries
+    let (thread_idx, counterparty_did, has_reply_syncs) = {
+        let (idx, thread) = post_state
+            .message_threads
             .iter()
             .enumerate()
-            .find(|(_, i)| i.inquiry_id == inquiry_id)
-            .ok_or_else(|| FrontendError::from(format!("Inquiry {} not found", inquiry_id)))?;
+            .find(|(_, t)| t.thread_id == thread_id)
+            .ok_or_else(|| {
+                FrontendError::from(format!("Message thread {} not found", thread_id))
+            })?;
 
-        if item.messages.len() >= MAX_INQUIRY_MESSAGES_PER_THREAD {
+        if thread.messages.len() >= MAX_MESSAGES_PER_THREAD {
             return Err(FrontendError::from(format!(
-                "Inquiry thread reached maximum message limit ({})",
-                MAX_INQUIRY_MESSAGES_PER_THREAD
+                "Message thread reached maximum message limit ({})",
+                MAX_MESSAGES_PER_THREAD
             )));
-        }
-        if dec.is_some() {
-            if item.role != "seller" {
-                return Err(FrontendError::from(
-                    "Only the seller can confirm or decline an inquiry".to_string(),
-                ));
-            }
-            if item.status != "open" {
-                return Err(FrontendError::from(
-                    "Inquiry status has already been decided".to_string(),
-                ));
-            }
         }
         (
             idx,
-            item.counterparty_did.clone(),
-            item.target.clone(),
-            !item.reply_syncs.is_empty(),
+            thread.counterparty_did.clone(),
+            !thread.reply_syncs.is_empty(),
         )
     };
 
     if !has_reply_syncs {
-        let discovered_syncs = lookup_counterparty_syncs(state, &session, &counterparty_did, pw);
+        let discovered_syncs = lookup_counterparty_syncs(state, session, &counterparty_did, pw);
         if discovered_syncs.is_empty() {
             return Err(FrontendError::from(
                 "Counterparty has no sync service configured for replies".to_string(),
             ));
         }
-        post_state.inquiries[item_idx].reply_syncs = discovered_syncs;
+        post_state.message_threads[thread_idx].reply_syncs = discovered_syncs;
     }
 
-    let (wire_payment_uri, wire_amount_hint, wire_standard_uuid) =
-        if dec == Some(MarketInquiryDecision::Confirm) {
-            (payment_uri, amount_hint, standard_uuid)
-        } else {
-            (None, None, None)
-        };
-
     let msg_id = uuid::Uuid::new_v4().to_string();
-    let msg_payload = MarketInquiryMessage {
-        inquiry_id: inquiry_id.clone(),
+    let reply_payload = MessageThreadReply {
+        thread_id: thread_id.clone(),
         msg_id: msg_id.clone(),
         text: clean_text.clone(),
-        decision: dec,
-        payment_uri: wire_payment_uri.clone(),
-        amount_hint: wire_amount_hint.clone(),
-        standard_uuid: wire_standard_uuid.clone(),
         created_at: now_secs,
     };
-    validate_market_inquiry_message(&msg_payload).map_err(FrontendError::from)?;
+    validate_message_thread_reply(&reply_payload).map_err(FrontendError::from)?;
 
     let validated_counterparty =
         ValidatedUserId::parse(&counterparty_did).map_err(FrontendError::from)?;
     let counterparty_did = validated_counterparty.as_str().to_string();
     let recipient_ed_pk = validated_counterparty.public_key();
 
-    let signing_ctx = load_post_signing_context_for_session(state, &session, pw)?;
+    let signing_ctx = load_post_signing_context_for_session(state, session, pw)?;
 
     let container_bytes = seal_post_container_bytes(
         &signing_ctx.identity,
         &counterparty_did,
-        PayloadType::Generic(PAYLOAD_MARKET_INQUIRY_MESSAGE_V1.to_string()),
-        &msg_payload,
-        "inquiry message",
+        PayloadType::Generic(PAYLOAD_MESSAGE_THREAD_REPLY_V1.to_string()),
+        &reply_payload,
+        "message thread reply",
     )?;
 
     enqueue_post_envelope(
@@ -2099,7 +2089,7 @@ pub async fn send_market_inquiry_message_via_post_impl(
 
     let flush_outcome = flush_post_slots_with_scope(
         state,
-        &session,
+        session,
         &mut post_state,
         None,
         &[],
@@ -2111,58 +2101,29 @@ pub async fn send_market_inquiry_message_via_post_impl(
         return Err(FrontendError::with_code(
             "error.post.recipientUnreachable",
             format!(
-                "Recipient sync inbox unreachable for inquiry message. Errors: {:?}",
+                "Recipient sync inbox unreachable for thread reply. Errors: {:?}",
                 flush_outcome.errors
             ),
         ));
     }
 
-    if dec.is_some() {
-        post_state.inquiry_rate_tracker.resolve_inquiry(
-            &hex::encode(recipient_ed_pk.as_bytes()),
-            &inquiry_rate_limit_key(&target),
-        );
-    }
-
-    let dec_str = dec.map(|d| match d {
-        MarketInquiryDecision::Confirm => "confirm".to_string(),
-        MarketInquiryDecision::Decline => "decline".to_string(),
-    });
-
-    let item = &mut post_state.inquiries[item_idx];
-    item.messages.push(FrontendInquiryChatMessage {
+    let thread = &mut post_state.message_threads[thread_idx];
+    thread.messages.push(FrontendThreadMessage {
         msg_id,
         sender: "me".to_string(),
         text: clean_text,
-        decision: dec_str.clone(),
         created_at: now_secs,
     });
-    if let Some(ref d) = dec_str {
-        if d == "confirm" {
-            item.status = "confirmed".to_string();
-            if wire_payment_uri.is_some() {
-                item.payment_uri = wire_payment_uri;
-            }
-            if wire_amount_hint.is_some() {
-                item.amount_hint = wire_amount_hint;
-            }
-            if wire_standard_uuid.is_some() {
-                item.standard_uuid = wire_standard_uuid;
-            }
-        } else {
-            item.status = "declined".to_string();
-        }
-    }
-    item.updated_at = now_secs;
-    item.unread = false;
+    thread.updated_at = now_secs;
+    thread.unread = false;
 
-    let mut updated_item = item.clone();
-    merge_and_save_post_state(state, &session, &baseline, &mut post_state, pw)?;
+    let mut updated_thread = thread.clone();
+    merge_and_save_post_state(state, session, &baseline, &mut post_state, pw)?;
 
     let own_baseline = post_state.clone();
     let _own_outcome = flush_post_slots_with_scope(
         state,
-        &session,
+        session,
         &mut post_state,
         None,
         &[],
@@ -2171,14 +2132,14 @@ pub async fn send_market_inquiry_message_via_post_impl(
     )
     .await;
     if post_state.outbox_rotation_tick != own_baseline.outbox_rotation_tick {
-        let _ = merge_and_save_post_state(state, &session, &own_baseline, &mut post_state, pw);
+        let _ = merge_and_save_post_state(state, session, &own_baseline, &mut post_state, pw);
     }
 
     let (name, pic, is_contact) =
-        resolve_counterparty_info_for_session(state, &session, &updated_item.counterparty_did, pw);
-    updated_item.counterparty_name = name;
-    updated_item.counterparty_picture_url = pic;
-    updated_item.is_contact = is_contact;
+        resolve_counterparty_info_for_session(state, session, &updated_thread.counterparty_did, pw);
+    updated_thread.counterparty_name = name;
+    updated_thread.counterparty_picture_url = pic;
+    updated_thread.is_contact = is_contact;
 
-    Ok(updated_item)
+    Ok(updated_thread)
 }

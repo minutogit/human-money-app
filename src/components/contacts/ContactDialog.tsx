@@ -17,7 +17,8 @@ import { readFromClipboard } from '../../utils/clipboard';
 import { parseContactCard, parseHumocoInput, normalizeSyncUrlInput } from '../../utils/humocoUri';
 import { isExactSameUserId, isSameRootIdentity } from '../../utils/userIdHelper';
 import { notifySyncStatusUpdated } from '../../utils/syncEvents';
-import { Clipboard, CheckCircle2, AlertCircle, Server, Trash2 } from 'lucide-react';
+import { Clipboard, CheckCircle2, AlertCircle, Server, Trash2, MessageSquare } from 'lucide-react';
+import { ComposeMessageModal } from '../messages/ComposeMessageModal';
 
 interface ContactDialogProps {
     isOpen: boolean;
@@ -28,6 +29,7 @@ interface ContactDialogProps {
     initialDid?: string;
     initialSyncUrls?: string[];
     initialSyncs?: FrontendSyncDescriptor[];
+    onMessageContact?: (contact: Contact) => void;
 }
 
 const ContactDialog: React.FC<ContactDialogProps> = ({
@@ -39,6 +41,7 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
     initialDid,
     initialSyncUrls,
     initialSyncs,
+    onMessageContact,
 }) => {
     const { t } = useTranslation();
     const session = useOptionalSession();
@@ -60,6 +63,7 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
     const [isSaving, setIsSaving] = useState(false);
     const [isResolvingCard, setIsResolvingCard] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [isComposeOpen, setIsComposeOpen] = useState(false);
     const [ownUserId, setOwnUserId] = useState<string>('');
     const [ownUserIdLoaded, setOwnUserIdLoaded] = useState<boolean>(false);
     const [allContacts, setAllContacts] = useState<Contact[]>([]);
@@ -427,7 +431,15 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
         }
     };
 
+    const activeMessageSyncs = (existingContact?.syncs || syncs).filter(
+        (s) => s.status !== 'revoked' && Boolean((s.writeUrl || s.readUrl || '').trim()),
+    );
+    const hasMessageSync = activeMessageSyncs.length > 0;
+    const contactDisplayName =
+        `${firstName} ${lastName}`.trim() || organization || did;
+
     return (
+        <>
         <ModalShell
             isOpen={isOpen}
             onClose={onClose}
@@ -440,7 +452,7 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
                     <UserAvatar
                         size={64}
                         pictureUrl={existingContact?.profile.pictureUrl || initialProfile?.pictureUrl}
-                        name={`${firstName} ${lastName}`.trim() || organization || did}
+                        name={contactDisplayName}
                     />
                     <div className="min-w-0 flex-1">
                         <h2 className="text-xl font-extrabold text-theme-secondary">
@@ -455,7 +467,34 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
                 </div>
             }
             footer={
-                <div className="flex gap-3">
+                <div className="flex gap-2 flex-wrap">
+                    {existingContact && !isExactSelf && !isOwnSubaccount && (
+                        <button
+                            type="button"
+                            data-testid="contact-message-btn"
+                            disabled={!hasMessageSync}
+                            title={
+                                !hasMessageSync
+                                    ? t(
+                                          'messages.contactNoSyncTooltip',
+                                          'Kein Sync-Dienst bei diesem Kontakt hinterlegt',
+                                      )
+                                    : t('messages.messageContactBtn', 'Nachricht')
+                            }
+                            onClick={() => {
+                                if (!hasMessageSync || !existingContact) return;
+                                if (onMessageContact) {
+                                    onMessageContact(existingContact);
+                                } else {
+                                    setIsComposeOpen(true);
+                                }
+                            }}
+                            className="py-3 px-4 rounded-xl border border-theme-primary/30 bg-theme-primary/5 text-theme-primary font-bold hover:bg-theme-primary/15 disabled:opacity-40 disabled:cursor-not-allowed transition-colors flex items-center gap-1.5"
+                        >
+                            <MessageSquare size={15} />
+                            <span>{t('messages.messageContactBtn', 'Nachricht')}</span>
+                        </button>
+                    )}
                     <button
                         type="button"
                         onClick={onClose}
@@ -962,6 +1001,18 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
                     )}
             </div>
         </ModalShell>
+        {existingContact && (
+            <ComposeMessageModal
+                isOpen={isComposeOpen}
+                onClose={() => setIsComposeOpen(false)}
+                recipientDid={existingContact.did}
+                recipientName={contactDisplayName}
+                recipientSyncs={activeMessageSyncs}
+                context={{ kind: 'direct' }}
+                hasReachableSync={hasMessageSync}
+            />
+        )}
+        </>
     );
 };
 

@@ -78,15 +78,13 @@ describe('MineTab Component', () => {
   const mockInbox: FrontendPostInboxSummary = {
     pendingSignRequests: [],
     pendingWotHandshakes: [],
-    inquiries: [
+    messageThreads: [
       {
-        inquiryId: 'inq-1',
-        role: 'seller',
+        threadId: 'thr-1',
         counterpartyDid: 'did:key:z6MkuSender',
         counterpartyName: 'Interessent Peter',
         isContact: false,
-        status: 'open',
-        target: { kind: 'ad', adId: 'ad-1', adTitle: 'IT-Beratung kostenlos' },
+        context: { kind: 'ad', adId: 'ad-active-1', adTitle: 'IT-Beratung kostenlos' },
         createdAt: nowSecs - 3600,
         updatedAt: nowSecs - 3600,
         unread: true,
@@ -94,7 +92,7 @@ describe('MineTab Component', () => {
         messages: [
           {
             msgId: 'msg-1',
-            sender: 'them',
+            sender: 'peer',
             text: 'Hallo, ich hätte Interesse an einer Beratung.',
             createdAt: nowSecs - 3600,
           },
@@ -225,8 +223,8 @@ describe('MineTab Component', () => {
     expect(onRenewAd).toHaveBeenCalledWith(expect.objectContaining({ id: 'ad-active-1' }));
   });
 
-  it('renders inquiries section with chat messages and handles reply', () => {
-    const onSendInquiryMessage = vi.fn().mockResolvedValue(undefined);
+  it('renders ad message counter pill with unread count and invokes onOpenAdMessages on click', () => {
+    const onOpenAdMessages = vi.fn();
 
     render(
       <MineTab
@@ -239,52 +237,48 @@ describe('MineTab Component', () => {
         onEditAd={vi.fn()}
         onRenewAd={vi.fn()}
         onDeleteAd={vi.fn()}
-        onSendInquiryMessage={onSendInquiryMessage}
+        onOpenAdMessages={onOpenAdMessages}
       />
     );
 
-    expect(screen.getByText(/Interessent Peter/i)).toBeInTheDocument();
-    expect(screen.getByText('Hallo, ich hätte Interesse an einer Beratung.')).toBeInTheDocument();
-    expect(screen.getByTestId('inquiry-confirm-btn-inq-1')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('inquiry-confirm-btn-inq-1'));
-    expect(onSendInquiryMessage).toHaveBeenCalledWith('inq-1', {
-      text: undefined,
-      decision: 'confirm',
-    });
+    const pill = screen.getByTestId('ad-messages-pill-ad-active-1');
+    expect(pill).toHaveTextContent(/1 · 1 (Neu|New)/i);
+    fireEvent.click(pill);
+    expect(onOpenAdMessages).toHaveBeenCalledWith('ad-active-1');
   });
 
-  it('shows pay button on confirmed buyer inquiry even without paymentUri and passes counterpartyDid', () => {
-    const onPayInquiry = vi.fn();
-    const inboxWithConfirmedSent: FrontendPostInboxSummary = {
+  it('shows total thread count without unread label when threads are already read, and omits pill for unmatched ads', () => {
+    const onOpenAdMessages = vi.fn();
+    const inboxWithReadAndDirect: FrontendPostInboxSummary = {
       ...mockInbox,
-      inquiries: [
+      messageThreads: [
         {
-          inquiryId: 'inq-sent-1',
-          role: 'buyer',
-          counterpartyDid: 'did:key:z6MkuSeller',
-          counterpartyName: 'Bäcker Bernd',
+          ...mockInbox.messageThreads[0],
+          unread: false,
+        },
+        {
+          threadId: 'thr-2',
+          counterpartyDid: 'did:key:z6MkuOther',
+          counterpartyName: 'Bob',
           isContact: true,
-          status: 'confirmed',
-          target: { kind: 'ad', adId: 'ad-2', adTitle: 'Sauerteigbrot' },
+          context: { kind: 'ad', adId: 'ad-active-1', adTitle: 'IT-Beratung kostenlos' },
           createdAt: nowSecs - 1200,
           updatedAt: nowSecs - 600,
           unread: false,
           replySyncs: [],
-          messages: [
-            {
-              msgId: 'm1',
-              sender: 'me',
-              text: 'Noch 2 Brote da?',
-              createdAt: nowSecs - 1200,
-            },
-            {
-              msgId: 'm2',
-              sender: 'them',
-              text: 'Gerne ab 16 Uhr',
-              decision: 'confirm',
-              createdAt: nowSecs - 600,
-            },
-          ],
+          messages: [{ msgId: 'm2', sender: 'me', text: 'Gerne', createdAt: nowSecs - 600 }],
+        },
+        {
+          threadId: 'thr-direct',
+          counterpartyDid: 'did:key:z6MkuDirect',
+          counterpartyName: 'Clara',
+          isContact: true,
+          context: { kind: 'direct' },
+          createdAt: nowSecs - 900,
+          updatedAt: nowSecs - 900,
+          unread: true,
+          replySyncs: [],
+          messages: [{ msgId: 'm3', sender: 'peer', text: 'Hallo', createdAt: nowSecs - 900 }],
         },
       ],
     };
@@ -292,7 +286,7 @@ describe('MineTab Component', () => {
     render(
       <MineTab
         myProfile={mockMyProfile}
-        inbox={inboxWithConfirmedSent}
+        inbox={inboxWithReadAndDirect}
         onOpenProfileEditor={vi.fn()}
         onOpenShareCard={vi.fn()}
         onTogglePublished={vi.fn()}
@@ -300,13 +294,14 @@ describe('MineTab Component', () => {
         onEditAd={vi.fn()}
         onRenewAd={vi.fn()}
         onDeleteAd={vi.fn()}
-        onPayInquiry={onPayInquiry}
+        onOpenAdMessages={onOpenAdMessages}
       />
     );
 
-    const payBtn = screen.getByTestId('inquiry-pay-btn-inq-sent-1');
-    fireEvent.click(payBtn);
-    expect(onPayInquiry).toHaveBeenCalledWith('did:key:z6MkuSeller', undefined);
+    const pill = screen.getByTestId('ad-messages-pill-ad-active-1');
+    expect(pill).toHaveTextContent('2');
+    expect(pill).not.toHaveTextContent(/Neu|New/i);
+    expect(screen.queryByTestId('ad-messages-pill-ad-expired-1')).not.toBeInTheDocument();
   });
 
   it('hides renew buttons on active Event ads and offers reschedule button on expired Event ads', () => {
@@ -481,7 +476,7 @@ describe('MineTab Component', () => {
     });
   });
 
-  it('renders empty ads and empty inquiries states and wires create and edit triggers', () => {
+  it('renders empty ads state cleanly and wires create and edit triggers', () => {
     const onCreateAd = vi.fn();
     const onEditAd = vi.fn();
 
@@ -491,7 +486,7 @@ describe('MineTab Component', () => {
     };
     const emptyInbox: FrontendPostInboxSummary = {
       ...mockInbox,
-      inquiries: [],
+      messageThreads: [],
     };
 
     const { rerender } = render(
@@ -509,7 +504,7 @@ describe('MineTab Component', () => {
     );
 
     expect(screen.getByText(/Du hast aktuell keine aktiven Inserate|You currently have no active ads/i)).toBeInTheDocument();
-    expect(screen.getByText(/Noch keine Anfragen vorhanden|No inquiries yet/i)).toBeInTheDocument();
+    expect(screen.queryByTestId('ad-messages-pill-ad-active-1')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('create-ad-btn'));
     expect(onCreateAd).toHaveBeenCalledTimes(1);
@@ -633,84 +628,5 @@ describe('MineTab Component', () => {
     fireEvent.click(ctaBtn);
     expect(onEditAd).toHaveBeenCalledWith(expect.objectContaining({ id: 'ev-draft-expired' }));
     expect(onToggleAdPublished).not.toHaveBeenCalled();
-  });
-
-  it('supports InquiryThreadCard Enter reply, error retention, decline, markRead, dismiss, and no-reply-channel warning', async () => {
-    const onSendInquiryMessage = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('Postbox unreachable'))
-      .mockResolvedValueOnce(undefined);
-    const onMarkInquiryRead = vi.fn();
-    const onDismissInquiry = vi.fn().mockResolvedValue(undefined);
-
-    const { rerender } = render(
-      <MineTab
-        myProfile={mockMyProfile}
-        inbox={mockInbox}
-        onOpenProfileEditor={vi.fn()}
-        onOpenShareCard={vi.fn()}
-        onTogglePublished={vi.fn()}
-        onCreateAd={vi.fn()}
-        onEditAd={vi.fn()}
-        onRenewAd={vi.fn()}
-        onDeleteAd={vi.fn()}
-        onSendInquiryMessage={onSendInquiryMessage}
-        onMarkInquiryRead={onMarkInquiryRead}
-        onDismissInquiry={onDismissInquiry}
-      />
-    );
-
-    fireEvent.click(screen.getByTestId('inquiry-thread-inq-1'));
-    expect(onMarkInquiryRead).toHaveBeenCalledWith('inq-1');
-
-    const input = screen.getByTestId('inquiry-input-inq-1');
-    fireEvent.change(input, { target: { value: 'Passt morgen um 10?' } });
-    fireEvent.keyDown(input, { key: 'Enter', shiftKey: false });
-
-    expect(await screen.findByText('Postbox unreachable')).toBeInTheDocument();
-    expect(input).toHaveValue('Passt morgen um 10?');
-
-    fireEvent.click(screen.getByTestId('inquiry-decline-btn-inq-1'));
-    await waitFor(() => {
-      expect(onSendInquiryMessage).toHaveBeenLastCalledWith('inq-1', {
-        text: 'Passt morgen um 10?',
-        decision: 'decline',
-      });
-    });
-
-    fireEvent.click(within(screen.getByTestId('inquiry-thread-inq-1')).getByTitle(/Entfernen|Remove/i));
-    await waitFor(() => {
-      expect(onDismissInquiry).toHaveBeenCalledWith('inq-1');
-    });
-
-    const noSyncInbox: FrontendPostInboxSummary = {
-      ...mockInbox,
-      inquiries: [
-        {
-          ...mockInbox.inquiries[0],
-          inquiryId: 'inq-nosync',
-          isContact: false,
-          replySyncs: [],
-        },
-      ],
-    };
-
-    rerender(
-      <MineTab
-        myProfile={mockMyProfile}
-        inbox={noSyncInbox}
-        onOpenProfileEditor={vi.fn()}
-        onOpenShareCard={vi.fn()}
-        onTogglePublished={vi.fn()}
-        onCreateAd={vi.fn()}
-        onEditAd={vi.fn()}
-        onRenewAd={vi.fn()}
-        onDeleteAd={vi.fn()}
-        onSendInquiryMessage={onSendInquiryMessage}
-      />
-    );
-
-    expect(screen.getByText(/Kein Rückkanal|No reply channel/i)).toBeInTheDocument();
-    expect(screen.queryByTestId('inquiry-input-inq-nosync')).not.toBeInTheDocument();
   });
 });

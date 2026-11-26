@@ -4,12 +4,11 @@ use humoco_market::{
     compute_dummy_tag16, compute_post_tag16, create_dummy_post_box, decode_post_slot,
     derive_dummy_key, derive_post_box_key, derive_post_shared_secret, encode_post_slot,
     is_own_dummy_post_box, pack_post_slot, prepare_post_senders, seal_post_box,
-    try_open_post_box_from_sender, try_open_post_box_prepared, validate_market_inquiry,
-    validate_market_inquiry_message, validate_post_delivery_receipt,
-    validate_wot_handshake_assertion, DropDescriptor, InquiryRateTracker, InquiryTarget,
-    MarketError, MarketInquiry, MarketInquiryDecision, MarketInquiryMessage, PostDeliveryReceipt,
-    PostEnvelope, WotHandshakeAssertion, DROP_POST_MAX_BYTES, MAX_INQUIRY_CHARS, POST_BOX_TIERS,
-    POST_SLOT_MAGIC,
+    try_open_post_box_from_sender, try_open_post_box_prepared, validate_message_thread_reply,
+    validate_message_thread_start, validate_post_delivery_receipt,
+    validate_wot_handshake_assertion, DropDescriptor, MarketError, MessageRateTracker,
+    MessageThreadReply, MessageThreadStart, PostDeliveryReceipt, PostEnvelope, ThreadContext,
+    WotHandshakeAssertion, DROP_POST_MAX_BYTES, MAX_MESSAGE_CHARS, POST_BOX_TIERS, POST_SLOT_MAGIC,
 };
 use proptest::prelude::*;
 
@@ -416,148 +415,128 @@ fn test_decode_post_slot_corruptions() {
 }
 
 #[test]
-fn test_market_inquiry_models_and_rate_limiting() {
-    let ad_target = InquiryTarget::Ad {
+fn test_message_thread_models_and_rate_limiting() {
+    let ad_context = ThreadContext::Ad {
         ad_id: "0123456789abcdef".to_string(),
         ad_title: "Fresh Bio Honey".to_string(),
     };
-    let inquiry = MarketInquiry {
-        inquiry_id: "inq-123".to_string(),
-        target: ad_target,
-        message: "Hello! Is this still available for pickup this weekend?".to_string(),
+    let start_ad = MessageThreadStart {
+        thread_id: "thr-123".to_string(),
+        context: ad_context,
+        text: "Hello! Is this still available for pickup this weekend?".to_string(),
         created_at: 1700000000,
     };
-    assert_eq!(validate_market_inquiry(&inquiry), Ok(()));
+    assert_eq!(validate_message_thread_start(&start_ad), Ok(()));
 
-    // Person inquiry variant
-    let person_inquiry = MarketInquiry {
-        inquiry_id: "inq-456".to_string(),
-        target: InquiryTarget::Person {
-            skill_title: Some("Honey Maker".to_string()),
+    let start_skill = MessageThreadStart {
+        thread_id: "thr-456".to_string(),
+        context: ThreadContext::Skill {
+            skill_title: "Honey Maker".to_string(),
         },
-        message: "Hi, can you make custom honey?".to_string(),
+        text: "Hi, can you make custom honey?".to_string(),
         created_at: 1700000000,
     };
-    assert_eq!(validate_market_inquiry(&person_inquiry), Ok(()));
+    assert_eq!(validate_message_thread_start(&start_skill), Ok(()));
+
+    let start_direct = MessageThreadStart {
+        thread_id: "thr-789".to_string(),
+        context: ThreadContext::Direct,
+        text: "Hi, just saying hello!".to_string(),
+        created_at: 1700000000,
+    };
+    assert_eq!(validate_message_thread_start(&start_direct), Ok(()));
 
     // Empty message
-    let mut empty_msg = inquiry.clone();
-    empty_msg.message = "   ".to_string();
+    let mut empty_msg = start_ad.clone();
+    empty_msg.text = "   ".to_string();
     assert_validation_err(
-        validate_market_inquiry(&empty_msg),
-        "message cannot be empty",
+        validate_message_thread_start(&empty_msg),
+        "text cannot be empty",
     );
 
-    // Message exceeding 280 chars
-    let mut long_msg = inquiry.clone();
-    long_msg.message = "A".repeat(MAX_INQUIRY_CHARS + 1);
+    // Text exceeding 500 chars
+    let mut long_msg = start_ad.clone();
+    long_msg.text = "A".repeat(MAX_MESSAGE_CHARS + 1);
     assert_validation_err(
-        validate_market_inquiry(&long_msg),
-        "message length 281 exceeds MAX_INQUIRY_CHARS (280)",
+        validate_message_thread_start(&long_msg),
+        "text length 501 exceeds MAX_MESSAGE_CHARS (500)",
     );
 
-    // Exact 280 chars is accepted
-    long_msg.message = "A".repeat(MAX_INQUIRY_CHARS);
-    assert_eq!(validate_market_inquiry(&long_msg), Ok(()));
+    // Exact 500 chars is accepted
+    long_msg.text = "A".repeat(MAX_MESSAGE_CHARS);
+    assert_eq!(validate_message_thread_start(&long_msg), Ok(()));
 
-    // Thread message & decision testing
-    let msg_confirm = MarketInquiryMessage {
-        inquiry_id: "inq-123".to_string(),
-        msg_id: "msg-1".to_string(),
-        text: Some("Yes, pickup available!".to_string()),
-        decision: Some(MarketInquiryDecision::Confirm),
-        payment_uri: Some("humoco://pay?to=did:key:zAlice&amount=5".to_string()),
-        amount_hint: Some("5 Minuto".to_string()),
-        standard_uuid: None,
-        created_at: 1700001000,
+    // Control characters in context title rejected
+    let mut bad_title = start_skill.clone();
+    bad_title.context = ThreadContext::Skill {
+        skill_title: "Honey\nSpoof".to_string(),
     };
-    assert_eq!(validate_market_inquiry_message(&msg_confirm), Ok(()));
+    assert_validation_err(
+        validate_message_thread_start(&bad_title),
+        "control characters",
+    );
 
-    let msg_text_only = MarketInquiryMessage {
-        inquiry_id: "inq-123".to_string(),
+    // Thread reply testing
+    let reply_ok = MessageThreadReply {
+        thread_id: "thr-123".to_string(),
         msg_id: "msg-2".to_string(),
-        text: Some("Does 4pm work?".to_string()),
-        decision: None,
-        payment_uri: None,
-        amount_hint: None,
-        standard_uuid: None,
+        text: "Does 4pm work?".to_string(),
         created_at: 1700002000,
     };
-    assert_eq!(validate_market_inquiry_message(&msg_text_only), Ok(()));
+    assert_eq!(validate_message_thread_reply(&reply_ok), Ok(()));
 
-    let mut empty_both = msg_text_only.clone();
-    empty_both.text = None;
+    let mut blank_reply = reply_ok.clone();
+    blank_reply.text = "   ".to_string();
     assert_validation_err(
-        validate_market_inquiry_message(&empty_both),
-        "message must include either text or a decision",
+        validate_message_thread_reply(&blank_reply),
+        "text cannot be empty",
     );
 
-    let mut blank_text = msg_text_only.clone();
-    blank_text.text = Some("   ".to_string());
+    let mut long_reply = reply_ok.clone();
+    long_reply.text = "B".repeat(MAX_MESSAGE_CHARS + 1);
     assert_validation_err(
-        validate_market_inquiry_message(&blank_text),
-        "message text cannot be blank",
+        validate_message_thread_reply(&long_reply),
+        "text length 501 exceeds MAX_MESSAGE_CHARS (500)",
     );
 
-    let mut long_note = msg_confirm.clone();
-    long_note.text = Some("B".repeat(MAX_INQUIRY_CHARS + 1));
-    assert_validation_err(
-        validate_market_inquiry_message(&long_note),
-        "message text length 281 exceeds MAX_INQUIRY_CHARS (280)",
-    );
-
-    // Exact 280 chars thread message accepted; non-humoco payment_uri rejected
-    long_note.text = Some("B".repeat(MAX_INQUIRY_CHARS));
-    assert_eq!(validate_market_inquiry_message(&long_note), Ok(()));
-
-    let mut bad_pay_uri = msg_confirm.clone();
-    bad_pay_uri.payment_uri = Some("https://evil.example/pay".to_string());
-    assert_validation_err(
-        validate_market_inquiry_message(&bad_pay_uri),
-        "payment_uri must start with 'humoco://pay?'",
-    );
+    long_reply.text = "B".repeat(MAX_MESSAGE_CHARS);
+    assert_eq!(validate_message_thread_reply(&long_reply), Ok(()));
 
     // Rate tracker testing (max 3 for testing)
-    let mut tracker = InquiryRateTracker::new(3);
-    let target_key = "ad:0123456789abcdef";
+    let mut tracker = MessageRateTracker::new(3);
+    let context_key = "ad:0123456789abcdef";
 
-    let buyer_1 = "aaaa".repeat(16);
-    let buyer_2 = "bbbb".repeat(16);
-    let buyer_3 = "cccc".repeat(16);
-    let buyer_4 = "dddd".repeat(16);
+    let sender_1 = "aaaa".repeat(16);
+    let sender_2 = "bbbb".repeat(16);
+    let sender_3 = "cccc".repeat(16);
+    let sender_4 = "dddd".repeat(16);
 
-    // Record buyer 1
-    assert_eq!(tracker.record_inquiry(&buyer_1, target_key), Ok(()));
-    assert_eq!(tracker.open_count(target_key), 1);
-    assert!(tracker.has_open_inquiry(&buyer_1, target_key));
+    assert_eq!(tracker.record_thread(&sender_1, context_key), Ok(()));
+    assert_eq!(tracker.open_count(context_key), 1);
+    assert!(tracker.has_open_thread(&sender_1, context_key));
 
-    // Duplicate inquiry from buyer 1 rejected
-    let dup_err = tracker.record_inquiry(&buyer_1, target_key);
+    let dup_err = tracker.record_thread(&sender_1, context_key);
     assert_validation_err(
         dup_err,
-        "already has an open inquiry for target ad:0123456789abcdef",
+        "already has an open tracked thread for context ad:0123456789abcdef",
     );
 
-    // Record buyer 2 and 3
-    assert_eq!(tracker.record_inquiry(&buyer_2, target_key), Ok(()));
-    assert_eq!(tracker.record_inquiry(&buyer_3, target_key), Ok(()));
-    assert_eq!(tracker.open_count(target_key), 3);
+    assert_eq!(tracker.record_thread(&sender_2, context_key), Ok(()));
+    assert_eq!(tracker.record_thread(&sender_3, context_key), Ok(()));
+    assert_eq!(tracker.open_count(context_key), 3);
 
-    // Buyer 4 exceeds limit (max 3)
-    let cap_err = tracker.record_inquiry(&buyer_4, target_key);
+    let cap_err = tracker.record_thread(&sender_4, context_key);
     assert_validation_err(
         cap_err,
-        "Target ad:0123456789abcdef reached maximum open inquiries (3)",
+        "Context ad:0123456789abcdef reached maximum open tracked threads (3)",
     );
 
-    // Resolve buyer 1
-    assert!(tracker.resolve_inquiry(&buyer_1, target_key));
-    assert_eq!(tracker.open_count(target_key), 2);
-    assert!(!tracker.has_open_inquiry(&buyer_1, target_key));
+    assert!(tracker.resolve_thread(&sender_1, context_key));
+    assert_eq!(tracker.open_count(context_key), 2);
+    assert!(!tracker.has_open_thread(&sender_1, context_key));
 
-    // Now buyer 4 can record
-    assert_eq!(tracker.record_inquiry(&buyer_4, target_key), Ok(()));
-    assert_eq!(tracker.open_count(target_key), 3);
+    assert_eq!(tracker.record_thread(&sender_4, context_key), Ok(()));
+    assert_eq!(tracker.open_count(context_key), 3);
 }
 
 #[test]
@@ -601,20 +580,20 @@ fn test_auxiliary_payload_validations() {
         "proposed_level must be 0 or 1, got 2",
     );
 
-    // InquiryTarget target_key tests
-    let ad_t = InquiryTarget::Ad {
+    // ThreadContext context_key tests
+    let ad_t = ThreadContext::Ad {
         ad_id: "abcdef0123456789".to_string(),
         ad_title: "Title".to_string(),
     };
-    assert_eq!(ad_t.target_key(), "ad:abcdef0123456789");
+    assert_eq!(ad_t.context_key(), "ad:abcdef0123456789");
 
-    let person_t = InquiryTarget::Person {
-        skill_title: Some("Garden Work".to_string()),
+    let skill_t = ThreadContext::Skill {
+        skill_title: "Garden Work".to_string(),
     };
-    assert_eq!(person_t.target_key(), "person:garden work");
+    assert_eq!(skill_t.context_key(), "skill:garden work");
 
-    let general_t = InquiryTarget::Person { skill_title: None };
-    assert_eq!(general_t.target_key(), "person");
+    let direct_t = ThreadContext::Direct;
+    assert_eq!(direct_t.context_key(), "direct");
 }
 
 // ---------------------------------------------------------------------------
@@ -765,37 +744,50 @@ fn s02_x3_deny_unknown_fields_on_market_and_post_wire_structs() {
         "extra",
     );
 
-    let ok_ad_target: InquiryTarget =
+    let ok_ad_ctx: ThreadContext =
         serde_json::from_str(r#"{"kind":"ad","ad_id":"0123456789abcdef","ad_title":"Honey"}"#)
             .unwrap();
-    assert_eq!(ok_ad_target.target_key(), "ad:0123456789abcdef");
+    assert_eq!(ok_ad_ctx.context_key(), "ad:0123456789abcdef");
     assert_unknown_field_err(
-        serde_json::from_str::<InquiryTarget>(
+        serde_json::from_str::<ThreadContext>(
             r#"{"kind":"ad","ad_id":"0123456789abcdef","ad_title":"Honey","extra":1}"#,
         ),
         "extra",
     );
 
-    let ok_person_target: InquiryTarget =
-        serde_json::from_str(r#"{"kind":"person","skill_title":"Baking"}"#).unwrap();
-    assert_eq!(ok_person_target.target_key(), "person:baking");
+    let ok_skill_ctx: ThreadContext =
+        serde_json::from_str(r#"{"kind":"skill","skill_title":"Baking"}"#).unwrap();
+    assert_eq!(ok_skill_ctx.context_key(), "skill:baking");
     assert_unknown_field_err(
-        serde_json::from_str::<InquiryTarget>(
-            r#"{"kind":"person","skill_title":"Baking","extra":1}"#,
+        serde_json::from_str::<ThreadContext>(
+            r#"{"kind":"skill","skill_title":"Baking","extra":1}"#,
         ),
         "extra",
     );
 
-    let ok_inq: MarketInquiry = serde_json::from_str(
-        r#"{"inquiry_id":"i1","target":{"kind":"person"},"message":"Hi","created_at":100}"#,
+    let ok_direct_ctx: ThreadContext = serde_json::from_str(r#"{"kind":"direct"}"#).unwrap();
+    assert_eq!(ok_direct_ctx.context_key(), "direct");
+    assert_unknown_field_err(
+        serde_json::from_str::<ThreadContext>(r#"{"kind":"direct","extra":1}"#),
+        "extra",
+    );
+
+    let ok_start: MessageThreadStart = serde_json::from_str(
+        r#"{"thread_id":"t1","context":{"kind":"direct"},"text":"Hi","created_at":100}"#,
     )
     .unwrap();
-    assert_eq!(ok_inq.inquiry_id, "i1");
+    assert_eq!(ok_start.thread_id, "t1");
     assert_unknown_field_err(
-        serde_json::from_str::<MarketInquiry>(
-            r#"{"inquiry_id":"i1","target":{"kind":"person"},"message":"Hi","created_at":100,"extra":1}"#,
+        serde_json::from_str::<MessageThreadStart>(
+            r#"{"thread_id":"t1","context":{"kind":"direct"},"text":"Hi","created_at":100,"decision":"confirm"}"#,
         ),
-        "extra",
+        "decision",
+    );
+    assert_unknown_field_err(
+        serde_json::from_str::<MessageThreadReply>(
+            r#"{"thread_id":"t1","msg_id":"m1","text":"Hi","created_at":100,"payment_uri":"humoco://pay?to=x"}"#,
+        ),
+        "payment_uri",
     );
 
     let ok_receipt: PostDeliveryReceipt = serde_json::from_str(

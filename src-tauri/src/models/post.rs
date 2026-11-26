@@ -40,77 +40,94 @@ pub struct FrontendPendingWotHandshake {
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub struct FrontendInquiryChatMessage {
+pub struct FrontendThreadMessage {
     pub msg_id: String,
     pub sender: String, // "me" | "them"
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub text: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub decision: Option<String>, // "confirm" | "decline"
+    pub text: String,
     pub created_at: u64,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
-pub enum FrontendInquiryTarget {
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum FrontendThreadContext {
+    Direct,
     Ad {
         #[serde(rename = "adId")]
         ad_id: String,
         #[serde(rename = "adTitle")]
         ad_title: String,
     },
-    Person {
-        #[serde(
-            rename = "skillTitle",
-            default,
-            skip_serializing_if = "Option::is_none"
-        )]
-        skill_title: Option<String>,
+    Skill {
+        #[serde(rename = "skillTitle")]
+        skill_title: String,
     },
 }
 
-impl From<FrontendInquiryTarget> for humoco_market::InquiryTarget {
-    fn from(target: FrontendInquiryTarget) -> Self {
-        match target {
-            FrontendInquiryTarget::Ad { ad_id, ad_title } => Self::Ad { ad_id, ad_title },
-            FrontendInquiryTarget::Person { skill_title } => Self::Person { skill_title },
+impl<'de> serde::Deserialize<'de> for FrontendThreadContext {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+        enum FrontendThreadContextWire {
+            Direct {},
+            Ad {
+                #[serde(rename = "adId")]
+                ad_id: String,
+                #[serde(rename = "adTitle")]
+                ad_title: String,
+            },
+            Skill {
+                #[serde(rename = "skillTitle")]
+                skill_title: String,
+            },
+        }
+
+        match FrontendThreadContextWire::deserialize(deserializer)? {
+            FrontendThreadContextWire::Direct {} => Ok(Self::Direct),
+            FrontendThreadContextWire::Ad { ad_id, ad_title } => Ok(Self::Ad { ad_id, ad_title }),
+            FrontendThreadContextWire::Skill { skill_title } => Ok(Self::Skill { skill_title }),
         }
     }
 }
 
-impl From<humoco_market::InquiryTarget> for FrontendInquiryTarget {
-    fn from(target: humoco_market::InquiryTarget) -> Self {
-        match target {
-            humoco_market::InquiryTarget::Ad { ad_id, ad_title } => Self::Ad { ad_id, ad_title },
-            humoco_market::InquiryTarget::Person { skill_title } => Self::Person { skill_title },
+impl From<FrontendThreadContext> for humoco_market::ThreadContext {
+    fn from(ctx: FrontendThreadContext) -> Self {
+        match ctx {
+            FrontendThreadContext::Direct => Self::Direct,
+            FrontendThreadContext::Ad { ad_id, ad_title } => Self::Ad { ad_id, ad_title },
+            FrontendThreadContext::Skill { skill_title } => Self::Skill { skill_title },
+        }
+    }
+}
+
+impl From<humoco_market::ThreadContext> for FrontendThreadContext {
+    fn from(ctx: humoco_market::ThreadContext) -> Self {
+        match ctx {
+            humoco_market::ThreadContext::Direct => Self::Direct,
+            humoco_market::ThreadContext::Ad { ad_id, ad_title } => Self::Ad { ad_id, ad_title },
+            humoco_market::ThreadContext::Skill { skill_title } => Self::Skill { skill_title },
         }
     }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub struct FrontendMarketInquiryItem {
-    pub inquiry_id: String,
-    pub role: String, // "seller" | "buyer"
-    pub target: FrontendInquiryTarget,
+pub struct FrontendMessageThread {
+    pub thread_id: String,
+    pub context: FrontendThreadContext,
     pub counterparty_did: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub counterparty_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub counterparty_picture_url: Option<String>,
     pub is_contact: bool,
-    pub status: String, // "open" | "confirmed" | "declined"
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub payment_uri: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub amount_hint: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub standard_uuid: Option<String>,
     pub created_at: u64,
     pub updated_at: u64,
     pub unread: bool,
     pub reply_syncs: Vec<FrontendSyncDescriptor>,
-    pub messages: Vec<FrontendInquiryChatMessage>,
+    pub messages: Vec<FrontendThreadMessage>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -140,7 +157,7 @@ pub struct FrontendPendingTolerancePayment {
 pub struct FrontendPostInboxSummary {
     pub pending_sign_requests: Vec<FrontendPendingSignRequest>,
     pub pending_wot_handshakes: Vec<FrontendPendingWotHandshake>,
-    pub inquiries: Vec<FrontendMarketInquiryItem>,
+    pub message_threads: Vec<FrontendMessageThread>,
     pub unacknowledged_payments: Vec<String>,
     #[serde(default)]
     pub unsupported_messages: Vec<FrontendUnsupportedPostItem>,
@@ -160,8 +177,8 @@ pub struct FrontendPostSyncResult {
     pub new_wot_handshakes: usize,
     #[serde(default)]
     pub imported_wot_lists: usize,
-    pub new_inquiries: usize,
-    pub new_inquiry_messages: usize,
+    pub new_message_threads: usize,
+    pub new_thread_messages: usize,
     #[serde(default)]
     pub new_tolerance_payments: usize,
     pub pruned_boxes: usize,
@@ -175,11 +192,11 @@ pub struct FrontendPostSyncResult {
 
 #[cfg(test)]
 mod tests {
-    use super::FrontendInquiryTarget;
+    use super::FrontendThreadContext;
 
     #[test]
-    fn s10_x1_frontend_inquiry_target_camel_case_wire_format_and_deny_unknown_fields() {
-        let ad = FrontendInquiryTarget::Ad {
+    fn s10_x1_frontend_thread_context_camel_case_wire_format_and_deny_unknown_fields() {
+        let ad = FrontendThreadContext::Ad {
             ad_id: "0123456789abcdef".to_string(),
             ad_title: "Forest Honey".to_string(),
         };
@@ -189,33 +206,30 @@ mod tests {
             r#"{"kind":"ad","adId":"0123456789abcdef","adTitle":"Forest Honey"}"#
         );
         assert_eq!(
-            serde_json::from_str::<FrontendInquiryTarget>(&ad_json).unwrap(),
+            serde_json::from_str::<FrontendThreadContext>(&ad_json).unwrap(),
             ad
         );
 
-        let person_skill = FrontendInquiryTarget::Person {
-            skill_title: Some("Carpentry".to_string()),
+        let skill = FrontendThreadContext::Skill {
+            skill_title: "Carpentry".to_string(),
         };
-        let person_skill_json = serde_json::to_string(&person_skill).unwrap();
+        let skill_json = serde_json::to_string(&skill).unwrap();
+        assert_eq!(skill_json, r#"{"kind":"skill","skillTitle":"Carpentry"}"#);
         assert_eq!(
-            person_skill_json,
-            r#"{"kind":"person","skillTitle":"Carpentry"}"#
-        );
-        assert_eq!(
-            serde_json::from_str::<FrontendInquiryTarget>(&person_skill_json).unwrap(),
-            person_skill
+            serde_json::from_str::<FrontendThreadContext>(&skill_json).unwrap(),
+            skill
         );
 
-        let person_general = FrontendInquiryTarget::Person { skill_title: None };
-        let person_general_json = serde_json::to_string(&person_general).unwrap();
-        assert_eq!(person_general_json, r#"{"kind":"person"}"#);
+        let direct = FrontendThreadContext::Direct;
+        let direct_json = serde_json::to_string(&direct).unwrap();
+        assert_eq!(direct_json, r#"{"kind":"direct"}"#);
         assert_eq!(
-            serde_json::from_str::<FrontendInquiryTarget>(&person_general_json).unwrap(),
-            person_general
+            serde_json::from_str::<FrontendThreadContext>(&direct_json).unwrap(),
+            direct
         );
 
         // Zero-Compat: snake_case fields and unknown fields must be rejected.
-        let snake_ad_err = serde_json::from_str::<FrontendInquiryTarget>(
+        let snake_ad_err = serde_json::from_str::<FrontendThreadContext>(
             r#"{"kind":"ad","ad_id":"0123456789abcdef","adTitle":"Forest Honey"}"#,
         )
         .unwrap_err()
@@ -225,51 +239,60 @@ mod tests {
             "unexpected snake_case ad error: {snake_ad_err}"
         );
 
-        let snake_person_err = serde_json::from_str::<FrontendInquiryTarget>(
-            r#"{"kind":"person","skill_title":"Carpentry"}"#,
+        let snake_skill_err = serde_json::from_str::<FrontendThreadContext>(
+            r#"{"kind":"skill","skill_title":"Carpentry"}"#,
         )
         .unwrap_err()
         .to_string();
         assert!(
-            snake_person_err.contains("unknown field") && snake_person_err.contains("skill_title"),
-            "unexpected snake_case person error: {snake_person_err}"
+            snake_skill_err.contains("unknown field") && snake_skill_err.contains("skill_title"),
+            "unexpected snake_case skill error: {snake_skill_err}"
         );
 
-        let extra_err = serde_json::from_str::<FrontendInquiryTarget>(
+        let extra_direct_err =
+            serde_json::from_str::<FrontendThreadContext>(r#"{"kind":"direct","extra":1}"#)
+                .unwrap_err()
+                .to_string();
+        assert!(
+            extra_direct_err.contains("unknown field") && extra_direct_err.contains("extra"),
+            "unexpected extra field error on direct: {extra_direct_err}"
+        );
+
+        let extra_ad_err = serde_json::from_str::<FrontendThreadContext>(
             r#"{"kind":"ad","adId":"0123456789abcdef","adTitle":"Forest Honey","extra":1}"#,
         )
         .unwrap_err()
         .to_string();
         assert!(
-            extra_err.contains("unknown field") && extra_err.contains("extra"),
-            "unexpected extra field error: {extra_err}"
+            extra_ad_err.contains("unknown field") && extra_ad_err.contains("extra"),
+            "unexpected extra field error on ad: {extra_ad_err}"
         );
     }
 
     #[test]
-    fn test_frontend_inquiry_target_market_roundtrip() {
-        let ad = FrontendInquiryTarget::Ad {
-            ad_id: "ad-42".into(),
+    fn test_frontend_thread_context_market_roundtrip() {
+        let ad = FrontendThreadContext::Ad {
+            ad_id: "0123456789abcdef".into(),
             ad_title: "Organic Apples".into(),
         };
-        let market_ad = humoco_market::InquiryTarget::from(ad.clone());
+        let market_ad = humoco_market::ThreadContext::from(ad.clone());
         assert_eq!(
             market_ad,
-            humoco_market::InquiryTarget::Ad {
-                ad_id: "ad-42".into(),
+            humoco_market::ThreadContext::Ad {
+                ad_id: "0123456789abcdef".into(),
                 ad_title: "Organic Apples".into(),
             }
         );
-        assert_eq!(FrontendInquiryTarget::from(market_ad), ad);
+        assert_eq!(FrontendThreadContext::from(market_ad), ad);
 
-        for person in [
-            FrontendInquiryTarget::Person {
-                skill_title: Some("Plumbing".into()),
+        for ctx in [
+            FrontendThreadContext::Skill {
+                skill_title: "Plumbing".into(),
             },
-            FrontendInquiryTarget::Person { skill_title: None },
+            FrontendThreadContext::Direct,
         ] {
-            let market_person = humoco_market::InquiryTarget::from(person.clone());
-            assert_eq!(FrontendInquiryTarget::from(market_person), person);
+            let market_ctx = humoco_market::ThreadContext::from(ctx.clone());
+            assert_eq!(FrontendThreadContext::from(market_ctx), ctx);
         }
     }
 }

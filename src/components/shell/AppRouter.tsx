@@ -25,6 +25,7 @@ import { SupportView } from '../support/SupportView';
 import { BugReportView } from '../support/BugReportView';
 import { HelpCenterView } from '../support/HelpCenterView';
 import { MarketplaceView } from '../marketplace/MarketplaceView';
+import { MessagesView } from '../messages/MessagesView';
 import { useTranslation } from 'react-i18next';
 
 interface AppRouterProps {
@@ -226,6 +227,14 @@ export const AppRouter: React.FC<AppRouterProps> = ({ onFinishLaunchItem }) => {
                     initialSelectedDid={appState.selectedDid}
                     initialTab={appState.initialTab}
                     initialOpenEditor={appState.initialOpenEditor}
+                />
+            );
+        case "messages":
+            return (
+                <MessagesView
+                    onBack={goBack}
+                    initialThreadId={appState.initialThreadId}
+                    initialFilterAdId={appState.initialFilterAdId}
                 />
             );
         default:

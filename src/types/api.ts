@@ -272,4 +272,5 @@ export type AppState =
     | { view: "conflict_list" }
     | { view: "wallet"; initialStatusFilter?: string; initialStandardFilter?: string; initialFilter?: 'all' | 'received' | 'own' | 'expiringSoon' }
     | { view: "marketplace"; selectedDid?: string; initialTab?: 'board' | 'people' | 'mine'; initialOpenEditor?: boolean }
+    | { view: "messages"; initialThreadId?: string; initialFilterAdId?: string }
     | { view: "help_center"; topic?: HelpTopicId; previousView?: AppState };

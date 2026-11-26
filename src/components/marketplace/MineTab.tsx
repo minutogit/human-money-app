@@ -13,10 +13,9 @@ import {
     AlertCircle,
     ChevronDown,
     ChevronUp,
-    Inbox,
+    MessageSquare,
 } from 'lucide-react';
 import {
-    Contact,
     FrontendMyAd,
     FrontendMyMarketProfile,
     FrontendPostInboxSummary,
@@ -25,13 +24,11 @@ import { Button } from '../ui/Button';
 import { ConfirmationModal } from '../ui/ConfirmationModal';
 import { Advanced } from '../ui/Advanced';
 import { MyProfileCard } from '../profile/MyProfileCard';
-import { InquiryThreadCard } from './InquiryThreadCard';
 import { formatEventDateTime, getAdKindBadgeClass } from '../../utils/adEventFormat';
 
 export interface MineTabProps {
     myProfile: FrontendMyMarketProfile;
     inbox: FrontendPostInboxSummary;
-    contacts?: Contact[];
     onOpenProfileEditor: () => void;
     onOpenShareCard: () => void;
     onTogglePublished: (published: boolean) => Promise<void>;
@@ -41,22 +38,12 @@ export interface MineTabProps {
     onRenewAd: (ad: FrontendMyAd) => void;
     onQuickRenewAd?: (ad: FrontendMyAd) => Promise<void> | void;
     onDeleteAd: (id: string) => Promise<void>;
-    onSendInquiryMessage?: (
-        inquiryId: string,
-        options: { text?: string; decision?: 'confirm' | 'decline' }
-    ) => Promise<void>;
-    onMarkInquiryRead?: (inquiryId: string) => Promise<void> | void;
-    onPayInquiry?: (counterpartyDid: string, paymentUri?: string | null) => void;
-    onDismissInquiry?: (inquiryId: string) => Promise<void>;
-    onAddContact?: (did: string, suggestedName?: string | null) => void;
-    onViewCard?: (did: string) => void;
-    hasCardForDid?: (did: string) => boolean;
+    onOpenAdMessages?: (adId: string) => void;
 }
 
 export const MineTab: React.FC<MineTabProps> = ({
     myProfile,
     inbox,
-    contacts = [],
     onOpenProfileEditor,
     onOpenShareCard,
     onTogglePublished,
@@ -66,13 +53,7 @@ export const MineTab: React.FC<MineTabProps> = ({
     onRenewAd,
     onQuickRenewAd,
     onDeleteAd,
-    onSendInquiryMessage,
-    onMarkInquiryRead,
-    onPayInquiry,
-    onDismissInquiry,
-    onAddContact,
-    onViewCard,
-    hasCardForDid,
+    onOpenAdMessages,
 }) => {
     const { t, i18n } = useTranslation();
     const [isExpiredOpen, setIsExpiredOpen] = useState(false);
@@ -131,9 +112,34 @@ export const MineTab: React.FC<MineTabProps> = ({
         );
     };
 
-    const inquiries = inbox.inquiries || [];
-    const totalInquiriesCount = inquiries.length;
-    const unreadInquiriesCount = inquiries.filter((i) => i.unread).length;
+    const threads = inbox.messageThreads || [];
+    const renderAdMessagesPill = (adId: string) => {
+        const matching = threads.filter(
+            (thread) => thread.context.kind === 'ad' && thread.context.adId === adId,
+        );
+        if (matching.length === 0) return null;
+        const unread = matching.filter((thread) => thread.unread).length;
+        return (
+            <button
+                type="button"
+                data-testid={`ad-messages-pill-${adId}`}
+                onClick={() => onOpenAdMessages?.(adId)}
+                title={t('marketplace.openAdMessagesTooltip', 'Nachrichten zu diesem Inserat öffnen')}
+                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
+                    unread > 0
+                        ? 'bg-theme-primary text-white border-theme-primary'
+                        : 'bg-theme-primary/10 text-theme-primary border-theme-primary/25 hover:bg-theme-primary/20'
+                }`}
+            >
+                <MessageSquare size={11} />
+                <span>
+                    {unread > 0
+                        ? `${matching.length} · ${unread} ${t('common.newBadge', 'Neu')}`
+                        : matching.length}
+                </span>
+            </button>
+        );
+    };
 
     return (
         <div className="space-y-8">
@@ -252,6 +258,7 @@ export const MineTab: React.FC<MineTabProps> = ({
 
                                     {/* Action buttons */}
                                     <div className="flex items-center gap-2 flex-wrap self-end sm:self-auto shrink-0">
+                                        {renderAdMessagesPill(ad.id)}
                                         {onToggleAdPublished && (
                                             <Button
                                                 size="xs"
@@ -359,6 +366,7 @@ export const MineTab: React.FC<MineTabProps> = ({
 
                                     {/* Draft actions */}
                                     <div className="flex items-center gap-2 flex-wrap self-end sm:self-auto shrink-0">
+                                        {renderAdMessagesPill(ad.id)}
                                         {isExpiredEventDraft ? (
                                             <Button
                                                 size="xs"
@@ -445,6 +453,7 @@ export const MineTab: React.FC<MineTabProps> = ({
                                             </div>
                                         </div>
                                         <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+                                            {renderAdMessagesPill(ad.id)}
                                             {ad.kind === 'event' ? (
                                                 <Button
                                                     size="xs"
@@ -495,54 +504,6 @@ export const MineTab: React.FC<MineTabProps> = ({
                                 ))}
                             </div>
                         )}
-                    </div>
-                )}
-            </div>
-
-            {/* ======================================================== */}
-            {/* (c) Anfragen & Nachrichten                              */}
-            {/* ======================================================== */}
-            <div className="space-y-4 pt-4 border-t border-theme-subtle/60">
-                <div className="flex items-center justify-between">
-                    <h3 className="text-xs font-black uppercase tracking-wider text-theme-secondary flex items-center gap-2">
-                        <Inbox size={14} className="text-theme-primary" />
-                        <span>{t('marketplace.inquiriesTitle', 'Anfragen')}</span>
-                        {totalInquiriesCount > 0 && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-theme-primary/10 text-theme-primary">
-                                {totalInquiriesCount}
-                            </span>
-                        )}
-                        {unreadInquiriesCount > 0 && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white">
-                                {unreadInquiriesCount} {t('common.newBadge', 'Neu')}
-                            </span>
-                        )}
-                    </h3>
-                </div>
-
-                {inquiries.length > 0 ? (
-                    <div className="space-y-3">
-                        {inquiries.map((inq) => (
-                            <InquiryThreadCard
-                                key={inq.inquiryId}
-                                item={inq}
-                                contacts={contacts}
-                                onSendMessage={onSendInquiryMessage}
-                                onMarkRead={onMarkInquiryRead}
-                                onPay={onPayInquiry}
-                                onDismiss={onDismissInquiry ? () => onDismissInquiry(inq.inquiryId) : undefined}
-                                onAddContact={onAddContact}
-                                onViewCard={
-                                    onViewCard && (!hasCardForDid || hasCardForDid(inq.counterpartyDid))
-                                        ? onViewCard
-                                        : undefined
-                                }
-                            />
-                        ))}
-                    </div>
-                ) : (
-                    <div className="p-6 rounded-2xl bg-bg-app border border-theme-subtle text-center text-xs text-theme-light">
-                        {t('marketplace.noInquiries', 'Noch keine Anfragen vorhanden.')}
                     </div>
                 )}
             </div>

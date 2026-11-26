@@ -411,12 +411,12 @@ pub async fn sync_market_channels_with_options(
                     imported_signatures: 0,
                     new_sign_requests: 0,
                     new_wot_handshakes: 0,
-                    new_inquiries: 0,
-                    new_inquiry_messages: 0,
+                    new_message_threads: 0,
+                    new_thread_messages: 0,
                     imported_cards,
                     new_ads,
                     counterparty_name: None,
-                    inquiry_id: None,
+                    thread_id: None,
                 });
             }
             crate::state::apply_app_notices_update(

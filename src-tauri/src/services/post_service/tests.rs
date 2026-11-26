@@ -2,12 +2,12 @@ use std::collections::HashMap;
 
 use chrono::Utc;
 use human_money_core::models::secure_container::{ContainerConfig, PrivacyMode};
-use humoco_market::{InquiryTarget, DROP_POST_MAX_BYTES};
+use humoco_market::{ThreadContext, DROP_POST_MAX_BYTES};
 
 use super::*;
 use crate::models::{
-    FrontendAdInput, FrontendContact, FrontendInquiryTarget, FrontendSaveMyMarketProfileRequest,
-    FrontendSyncDescriptor, FrontendUserProfile, TransactionRecord,
+    FrontendAdInput, FrontendContact, FrontendSaveMyMarketProfileRequest, FrontendSyncDescriptor,
+    FrontendThreadContext, FrontendUserProfile, TransactionRecord,
 };
 use crate::services::fs_helpers::TempDirGuard;
 use crate::services::market_service::{
@@ -1005,8 +1005,8 @@ async fn test_async_wot_handshake_auto_accept_and_mutual_sync() {
 }
 
 #[tokio::test]
-async fn test_1_step_marketplace_inquiry_confirm_chat_and_dismiss() {
-    let dir_guard = TempDirGuard(temp_test_dir("market_inquiry_cycle_test"));
+async fn test_async_messaging_cycle_dedup_mark_read_and_dismiss() {
+    let dir_guard = TempDirGuard(temp_test_dir("async_messaging_cycle_test"));
     let password = "TestPassword123!";
     let fix = setup_two_party_sync_fixture(&dir_guard.0, password, Some(1), true).await;
 
@@ -1030,10 +1030,10 @@ async fn test_1_step_marketplace_inquiry_confirm_chat_and_dismiss() {
         password,
     );
 
-    let inq_item = send_market_inquiry_via_post_impl(
+    let started = start_message_thread_via_post_impl(
         fix.bob_did.clone(),
-        FrontendInquiryTarget::Ad {
-            ad_id,
+        FrontendThreadContext::Ad {
+            ad_id: ad_id.clone(),
             ad_title: "Forest Honey".to_string(),
         },
         "Do you have 2 jars available?".to_string(),
@@ -1048,44 +1048,30 @@ async fn test_1_step_marketplace_inquiry_confirm_chat_and_dismiss() {
         sync_post_channels_impl(None, None, None, Some(password.to_string()), &fix.bob_state)
             .await
             .unwrap();
-    assert_eq!(bob_sync_1.new_inquiries, 1);
+    assert_eq!(bob_sync_1.new_message_threads, 1);
     let bob_post_1 = load_post_state(&fix.bob_state, Some(password)).unwrap();
-    let seller_inq = &bob_post_1.inquiries[0];
-    assert_eq!(seller_inq.role, "seller");
-    assert!(seller_inq.unread);
+    let bob_thread = &bob_post_1.message_threads[0];
+    assert!(bob_thread.unread);
+    assert_eq!(bob_thread.messages.len(), 1);
+    let notices = crate::services::market_service::get_app_notices_impl(
+        Some(password.to_string()),
+        &fix.bob_state,
+    )
+    .unwrap()
+    .notices;
+    assert!(notices
+        .iter()
+        .any(|n| n.kind == "message" && n.thread_id.as_deref() == Some(&bob_thread.thread_id)));
 
-    let pay_uri = format!("humoco://pay?to={}", fix.bob_did);
-    let rep_res = send_market_inquiry_message_via_post_impl(
-        seller_inq.inquiry_id.clone(),
-        Some("Yes, 2 jars reserved!".to_string()),
-        Some("confirm".to_string()),
-        Some(pay_uri.clone()),
-        Some("20 Minuto".to_string()),
-        None,
+    let rep_res = send_thread_reply_via_post_impl(
+        bob_thread.thread_id.clone(),
+        "Yes, 2 jars reserved!".to_string(),
         Some(password.to_string()),
         &fix.bob_state,
     )
     .await
     .unwrap();
-    assert_eq!(rep_res.status, "confirmed");
     assert_eq!(rep_res.messages.len(), 2);
-
-    let second_err = send_market_inquiry_message_via_post_impl(
-        seller_inq.inquiry_id.clone(),
-        None,
-        Some("decline".to_string()),
-        None,
-        None,
-        None,
-        Some(password.to_string()),
-        &fix.bob_state,
-    )
-    .await
-    .expect_err("Second decision change must be rejected");
-    assert_eq!(
-        second_err.message,
-        "Inquiry status has already been decided"
-    );
 
     let alice_sync = sync_post_channels_impl(
         None,
@@ -1096,7 +1082,7 @@ async fn test_1_step_marketplace_inquiry_confirm_chat_and_dismiss() {
     )
     .await
     .unwrap();
-    assert_eq!(alice_sync.new_inquiry_messages, 1);
+    assert_eq!(alice_sync.new_thread_messages, 1);
     assert!(
         alice_sync.errors.is_empty(),
         "errors: {:?}",
@@ -1104,16 +1090,11 @@ async fn test_1_step_marketplace_inquiry_confirm_chat_and_dismiss() {
     );
 
     let alice_post = load_post_state(&fix.alice_state, Some(password)).unwrap();
-    assert_eq!(alice_post.inquiries[0].status, "confirmed");
-    assert_eq!(alice_post.inquiries[0].messages.len(), 2);
-    assert!(alice_post.inquiries[0].unread);
-    assert_eq!(
-        alice_post.inquiries[0].payment_uri.as_deref(),
-        Some(pay_uri.as_str())
-    );
+    assert_eq!(alice_post.message_threads[0].messages.len(), 2);
+    assert!(alice_post.message_threads[0].unread);
 
-    mark_inquiry_read_impl(
-        inq_item.inquiry_id.clone(),
+    mark_message_thread_read_impl(
+        started.thread_id.clone(),
         Some(password.to_string()),
         &fix.alice_state,
     )
@@ -1121,49 +1102,115 @@ async fn test_1_step_marketplace_inquiry_confirm_chat_and_dismiss() {
     assert!(
         !load_post_state(&fix.alice_state, Some(password))
             .unwrap()
-            .inquiries[0]
+            .message_threads[0]
             .unread
     );
 
-    let follow_up = send_market_inquiry_message_via_post_impl(
-        inq_item.inquiry_id.clone(),
-        Some("Can I pick them up at 5pm?".to_string()),
-        None,
-        None,
-        None,
-        None,
+    // Second start on same (counterparty, Ad { ad_id }) must deduplicate into existing thread!
+    let dedup_follow_up = start_message_thread_via_post_impl(
+        fix.bob_did.clone(),
+        FrontendThreadContext::Ad {
+            ad_id,
+            ad_title: "Forest Honey".to_string(),
+        },
+        "Can I pick them up at 5pm?".to_string(),
+        fix.bob_syncs.clone(),
         Some(password.to_string()),
         &fix.alice_state,
     )
     .await
     .unwrap();
-    assert_eq!(follow_up.messages.len(), 3);
+    assert_eq!(dedup_follow_up.thread_id, started.thread_id);
+    assert_eq!(dedup_follow_up.messages.len(), 3);
+    assert_eq!(
+        load_post_state(&fix.alice_state, Some(password))
+            .unwrap()
+            .message_threads
+            .len(),
+        1
+    );
 
     let bob_sync_2 =
         sync_post_channels_impl(None, None, None, Some(password.to_string()), &fix.bob_state)
             .await
             .unwrap();
-    assert_eq!(bob_sync_2.new_inquiry_messages, 1);
+    assert_eq!(bob_sync_2.new_thread_messages, 1);
     assert_eq!(
         load_post_state(&fix.bob_state, Some(password))
             .unwrap()
-            .inquiries[0]
+            .message_threads[0]
             .messages
             .len(),
         3
     );
 
-    dismiss_pending_post_item_impl(
-        "inquiry".to_string(),
-        inq_item.inquiry_id,
+    dismiss_message_thread_impl(
+        started.thread_id,
         Some(password.to_string()),
         &fix.alice_state,
     )
     .unwrap();
     assert!(load_post_state(&fix.alice_state, Some(password))
         .unwrap()
-        .inquiries
+        .message_threads
         .is_empty());
+}
+
+#[tokio::test]
+async fn test_direct_message_contact_policy_without_published_market_card() {
+    let dir_guard = TempDirGuard(temp_test_dir("direct_contact_no_card_test"));
+    let password = "TestPassword123!";
+    let fix = setup_two_party_sync_fixture(&dir_guard.0, password, Some(1), true).await;
+
+    // Bob intentionally has NO published marketplace profile!
+    // Invariant 1: Alice (in Bob's contacts) can still start a Direct thread and dedup on second send.
+    let direct_1 = start_message_thread_via_post_impl(
+        fix.bob_did.clone(),
+        FrontendThreadContext::Direct,
+        "Hello Bob directly without market card!".to_string(),
+        fix.bob_syncs.clone(),
+        Some(password.to_string()),
+        &fix.alice_state,
+    )
+    .await
+    .unwrap();
+
+    let bob_sync =
+        sync_post_channels_impl(None, None, None, Some(password.to_string()), &fix.bob_state)
+            .await
+            .unwrap();
+    assert_eq!(bob_sync.new_message_threads, 1);
+    let bob_ps = load_post_state(&fix.bob_state, Some(password)).unwrap();
+    assert_eq!(bob_ps.message_threads.len(), 1);
+    assert_eq!(
+        bob_ps.message_threads[0].context,
+        FrontendThreadContext::Direct
+    );
+
+    let direct_2 = start_message_thread_via_post_impl(
+        fix.bob_did.clone(),
+        FrontendThreadContext::Direct,
+        "Second direct ping stays in same thread!".to_string(),
+        fix.bob_syncs.clone(),
+        Some(password.to_string()),
+        &fix.alice_state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(direct_2.thread_id, direct_1.thread_id);
+    assert_eq!(direct_2.messages.len(), 2);
+
+    // Invariant 2: Stranger (is_contact = false) with unpublished card must be rejected by receive policy.
+    let session_bob = fix.bob_state.begin_session_op().unwrap();
+    let rejected = super::check_message_thread_context(
+        &fix.bob_state,
+        &session_bob,
+        &humoco_market::ThreadContext::Direct,
+        false,
+        crate::sync_client::current_unix_timestamp(),
+        Some(password),
+    );
+    assert_eq!(rejected, None);
 }
 
 #[tokio::test]
@@ -1475,17 +1522,17 @@ async fn test_unreachable_recipient_returns_error_and_locked_dispatch_defers_msg
     assert!(write_url.ends_with("/sync.php"));
     assert!(!saved.access_pubkey.is_empty());
 
-    let inq_err = send_market_inquiry_via_post_impl(
+    let msg_err = start_message_thread_via_post_impl(
         bob_did.clone(),
-        FrontendInquiryTarget::Person { skill_title: None },
+        FrontendThreadContext::Direct,
         "Hallo Bob".to_string(),
         vec![],
         Some(password.to_string()),
         &alice_state,
     )
     .await
-    .expect_err("Sending market inquiry with zero reachable recipient syncs must return Err");
-    assert_eq!(inq_err.code, "error.post.recipientUnreachable");
+    .expect_err("Starting message thread with zero reachable recipient syncs must return Err");
+    assert_eq!(msg_err.code, "error.post.recipientUnreachable");
 
     let locked_dir = dir_guard.0.join("locked");
     std::fs::create_dir_all(&locked_dir).unwrap();
@@ -1947,9 +1994,9 @@ async fn test_post_prefix_routing_reply_drops_and_ack_isolation() {
     );
     publish_seller_profile(&bob_state, "Bob", vec![], password).await;
 
-    let item = send_market_inquiry_via_post_impl(
+    let item = start_message_thread_via_post_impl(
         bob_did,
-        FrontendInquiryTarget::Person { skill_title: None },
+        FrontendThreadContext::Direct,
         "Hallo vom Privatkonto".to_string(),
         vec![b_desc],
         Some(password.to_string()),
@@ -1957,18 +2004,18 @@ async fn test_post_prefix_routing_reply_drops_and_ack_isolation() {
     )
     .await
     .unwrap();
-    assert!(!item.inquiry_id.is_empty());
+    assert!(!item.thread_id.is_empty());
 
     let bob_poll =
         sync_post_channels_impl(None, None, None, Some(password.to_string()), &bob_state)
             .await
             .unwrap();
     assert!(bob_poll.errors.is_empty(), "errors: {:?}", bob_poll.errors);
-    assert_eq!(bob_poll.new_inquiries, 1);
+    assert_eq!(bob_poll.new_message_threads, 1);
     assert_eq!(
         get_post_inbox_summary_impl(Some(password.to_string()), &bob_state)
             .unwrap()
-            .inquiries[0]
+            .message_threads[0]
             .counterparty_did,
         alice_privat_did
     );
@@ -2421,7 +2468,6 @@ async fn k2_h21_dispatch_rejects_spoofed_trust_assertion_and_mismatched_payment_
             .unwrap()
     };
     let bob_did = human_money_core::test_utils::ACTORS.bob.user_id.clone();
-    let charlie_did = human_money_core::test_utils::ACTORS.charlie.user_id.clone();
     let session = alice_state.begin_session_op().unwrap();
     let now_secs = 1_760_000_000u64;
 
@@ -2472,38 +2518,37 @@ async fn k2_h21_dispatch_rejects_spoofed_trust_assertion_and_mismatched_payment_
         stats.errors
     );
 
-    // 2. H21: MarketInquiryMessage confirm payment_uri pointing to Charlie on Bob's thread is dropped.
-    ps.inquiries.push(crate::models::FrontendMarketInquiryItem {
-        inquiry_id: "inq-1".into(),
-        role: "buyer".into(),
-        target: FrontendInquiryTarget::Person { skill_title: None },
-        counterparty_did: bob_did.clone(),
-        counterparty_name: Some("Bob".into()),
-        counterparty_picture_url: None,
-        is_contact: true,
-        status: "open".into(),
-        payment_uri: None,
-        amount_hint: None,
-        standard_uuid: None,
-        created_at: now_secs - 10,
-        updated_at: now_secs - 10,
-        unread: false,
-        reply_syncs: Vec::new(),
-        messages: Vec::new(),
-    });
-    let inq_msg = humoco_market::MarketInquiryMessage {
-        inquiry_id: "inq-1".into(),
-        msg_id: "m-1".into(),
-        text: Some("Pay here".into()),
-        decision: Some(humoco_market::MarketInquiryDecision::Confirm),
-        payment_uri: Some(format!("humoco://pay?to={}&amount=10.00", charlie_did)),
-        amount_hint: None,
-        standard_uuid: None,
+    // 2. Cap invariant: 201st incoming MessageThreadReply does NOT silently evict any of the 200 existing messages.
+    ps.message_threads
+        .push(crate::models::FrontendMessageThread {
+            thread_id: "thr-cap".into(),
+            context: FrontendThreadContext::Direct,
+            counterparty_did: bob_did.clone(),
+            counterparty_name: Some("Bob".into()),
+            counterparty_picture_url: None,
+            is_contact: true,
+            created_at: now_secs - 500,
+            updated_at: now_secs - 10,
+            unread: false,
+            reply_syncs: Vec::new(),
+            messages: (0..humoco_market::MAX_MESSAGES_PER_THREAD)
+                .map(|idx| crate::models::FrontendThreadMessage {
+                    msg_id: format!("m-{idx}"),
+                    sender: "them".into(),
+                    text: format!("msg {idx}"),
+                    created_at: now_secs - 500 + idx as u64,
+                })
+                .collect(),
+        });
+    let overflow_reply = humoco_market::MessageThreadReply {
+        thread_id: "thr-cap".into(),
+        msg_id: "m-200".into(),
+        text: "overflow reply".into(),
         created_at: now_secs,
     };
-    let inq_bytes = serde_json::to_vec(&inq_msg).unwrap();
-    let env_h21 = PostEnvelope::new("m-1", &bob_did, now_secs, Vec::new(), Vec::new());
-    let ctx_h21 = super::handlers::PostEnvelopeContext {
+    let reply_bytes = serde_json::to_vec(&overflow_reply).unwrap();
+    let env_cap = PostEnvelope::new("m-200", &bob_did, now_secs, Vec::new(), Vec::new());
+    let ctx_cap = super::handlers::PostEnvelopeContext {
         state: &alice_state,
         session: &session,
         app: None,
@@ -2513,28 +2558,30 @@ async fn k2_h21_dispatch_rejects_spoofed_trust_assertion_and_mismatched_payment_
         my_ed_sk: &my_ed_sk,
         own_reply_syncs: &[],
         sender_did: &bob_did,
-        envelope: &env_h21,
+        envelope: &env_cap,
         tag16: &[2u8; 16],
-        decrypted_bytes: &inq_bytes,
+        decrypted_bytes: &reply_bytes,
         now_secs,
     };
-    let mut stats_h21 = super::handlers::PostDispatchStats::default();
+    let mut stats_cap = super::handlers::PostDispatchStats::default();
     super::handlers::dispatch_post_payload(
-        &ctx_h21,
-        &PayloadType::Generic(humoco_market::PAYLOAD_MARKET_INQUIRY_MESSAGE_V1.into()),
+        &ctx_cap,
+        &PayloadType::Generic(humoco_market::PAYLOAD_MESSAGE_THREAD_REPLY_V1.into()),
         &mut ps,
         &mut baseline,
-        &mut stats_h21,
+        &mut stats_cap,
     )
     .await;
-    assert!(ps.inquiries[0].payment_uri.is_none());
+    assert_eq!(ps.message_threads[0].messages.len(), 200);
+    assert_eq!(ps.message_threads[0].messages[0].msg_id, "m-0");
+    assert_eq!(ps.message_threads[0].messages[199].msg_id, "m-199");
     assert!(
-        stats_h21
+        stats_cap
             .errors
             .iter()
-            .any(|e| e.contains("Dropped mismatched inquiry payment URI")),
-        "expected mismatched payment_uri error, got {:?}",
-        stats_h21.errors
+            .any(|e| e.contains("MAX_MESSAGES_PER_THREAD")),
+        "expected cap error, got {:?}",
+        stats_cap.errors
     );
 }
 
@@ -2871,18 +2918,18 @@ async fn s10_f9_f10_incoming_container_validation_skew_and_ssrf_bounds() {
     publish_seller_profile(&bob_state, "Bob", vec![], password).await;
 
     let now = crate::sync_client::current_unix_timestamp();
-    let inq_bytes = serde_json::to_vec(&humoco_market::MarketInquiry {
-        inquiry_id: "inq-unsigned".to_string(),
-        target: InquiryTarget::Person { skill_title: None },
-        message: "hi".to_string(),
+    let msg_bytes = serde_json::to_vec(&humoco_market::MessageThreadStart {
+        thread_id: "thr-unsigned".to_string(),
+        context: ThreadContext::Direct,
+        text: "hi".to_string(),
         created_at: now,
     })
     .unwrap();
     let mut unsigned_inq = SecureContainer::seal(
         &alice_id,
         &ContainerConfig::TargetDid(bob_did.clone(), PrivacyMode::TrialDecryption),
-        &inq_bytes,
-        PayloadType::Generic(humoco_market::PAYLOAD_MARKET_INQUIRY_V1.to_string()),
+        &msg_bytes,
+        PayloadType::Generic(humoco_market::PAYLOAD_MESSAGE_THREAD_START_V1.to_string()),
     )
     .unwrap();
     unsigned_inq.signature.clear();
@@ -2890,8 +2937,8 @@ async fn s10_f9_f10_incoming_container_validation_skew_and_ssrf_bounds() {
     let cleartext_inq = SecureContainer::seal(
         &alice_id,
         &ContainerConfig::Cleartext,
-        &inq_bytes,
-        PayloadType::Generic(humoco_market::PAYLOAD_MARKET_INQUIRY_V1.to_string()),
+        &msg_bytes,
+        PayloadType::Generic(humoco_market::PAYLOAD_MESSAGE_THREAD_START_V1.to_string()),
     )
     .unwrap();
     assert_eq!(cleartext_inq.et, EncryptionType::None);
@@ -2969,7 +3016,7 @@ async fn s10_f9_f10_incoming_container_validation_skew_and_ssrf_bounds() {
         sync_post_channels_impl(None, None, None, Some(password.to_string()), &bob_state)
             .await
             .unwrap();
-    assert_eq!(bob_sync.new_inquiries, 0);
+    assert_eq!(bob_sync.new_message_threads, 0);
     assert_eq!(bob_sync.new_sign_requests, 1);
     assert!(bob_sync.errors.iter().any(|e| e.contains("signature")));
     assert!(bob_sync.errors.iter().any(|e| e.contains("non-asymmetric")));
@@ -3123,9 +3170,9 @@ async fn s10_f3_unreachable_recipient_inquiry_never_leaks_phantom_own_upload() {
         status: "active".to_string(),
         ..Default::default()
     };
-    let err = send_market_inquiry_via_post_impl(
+    let err = start_message_thread_via_post_impl(
         bob_did,
-        FrontendInquiryTarget::Person { skill_title: None },
+        FrontendThreadContext::Direct,
         "Hallo Bob".to_string(),
         vec![dead_rcpt_sync],
         Some(password.to_string()),
@@ -3136,12 +3183,12 @@ async fn s10_f3_unreachable_recipient_inquiry_never_leaks_phantom_own_upload() {
     assert_eq!(err.code, "error.post.recipientUnreachable");
     assert!(
         alice_srv.slots.lock().unwrap().is_empty(),
-        "Failed recipient inquiry delivery must not deposit phantom box onto own sync server"
+        "Failed recipient message delivery must not deposit phantom box onto own sync server"
     );
 }
 
 #[tokio::test]
-async fn s10_f3_canonical_ad_title_and_person_rate_limit_bucket() {
+async fn s10_f3_canonical_ad_title_and_skill_rate_limit_bucket() {
     let dir_guard = TempDirGuard(temp_test_dir("s10_f3_rate_limit"));
     let password = "TestPassword123!";
     let fix = setup_two_party_sync_fixture(&dir_guard.0, password, Some(1), true).await;
@@ -3168,9 +3215,9 @@ async fn s10_f3_canonical_ad_title_and_person_rate_limit_bucket() {
     .unwrap();
     let ad_id = prof.ads[0].id.clone();
 
-    send_market_inquiry_via_post_impl(
+    start_message_thread_via_post_impl(
         fix.bob_did.clone(),
-        FrontendInquiryTarget::Ad {
+        FrontendThreadContext::Ad {
             ad_id: ad_id.clone(),
             ad_title: "SPOOFED TITLE".to_string(),
         },
@@ -3183,13 +3230,13 @@ async fn s10_f3_canonical_ad_title_and_person_rate_limit_bucket() {
     .unwrap();
 
     for (skill, body) in [
-        ("Skill 0", "Person inquiry 0"),
+        ("Skill 0", "Skill message 0"),
         ("Skill BypassAttempt", "Blocked bypass"),
     ] {
-        send_market_inquiry_via_post_impl(
+        start_message_thread_via_post_impl(
             fix.bob_did.clone(),
-            FrontendInquiryTarget::Person {
-                skill_title: Some(skill.to_string()),
+            FrontendThreadContext::Skill {
+                skill_title: skill.to_string(),
             },
             body.to_string(),
             fix.bob_syncs.clone(),
@@ -3204,41 +3251,36 @@ async fn s10_f3_canonical_ad_title_and_person_rate_limit_bucket() {
         sync_post_channels_impl(None, None, None, Some(password.to_string()), &fix.bob_state)
             .await
             .unwrap();
-    assert_eq!(bob_sync.new_inquiries, 2);
+    assert_eq!(bob_sync.new_message_threads, 2);
 
     let bob_ps = load_post_state(&fix.bob_state, Some(password)).unwrap();
-    let ad_inq = bob_ps
-        .inquiries
+    let ad_thread = bob_ps
+        .message_threads
         .iter()
-        .find(|i| matches!(&i.target, FrontendInquiryTarget::Ad { .. }))
+        .find(|t| matches!(&t.context, FrontendThreadContext::Ad { .. }))
         .unwrap();
     assert_eq!(
-        ad_inq.target,
-        FrontendInquiryTarget::Ad {
+        ad_thread.context,
+        FrontendThreadContext::Ad {
             ad_id,
             ad_title: "Genuine Honey".to_string(),
         }
     );
 
-    let person_inq_id = bob_ps
-        .inquiries
+    let skill_thread_id = bob_ps
+        .message_threads
         .iter()
-        .find(|i| matches!(&i.target, FrontendInquiryTarget::Person { .. }))
+        .find(|t| matches!(&t.context, FrontendThreadContext::Skill { .. }))
         .unwrap()
-        .inquiry_id
+        .thread_id
         .clone();
-    dismiss_pending_post_item_impl(
-        "inquiry".to_string(),
-        person_inq_id,
-        Some(password.to_string()),
-        &fix.bob_state,
-    )
-    .unwrap();
+    dismiss_message_thread_impl(skill_thread_id, Some(password.to_string()), &fix.bob_state)
+        .unwrap();
 
-    send_market_inquiry_via_post_impl(
+    start_message_thread_via_post_impl(
         fix.bob_did,
-        FrontendInquiryTarget::Person {
-            skill_title: Some("Skill AfterDismiss".to_string()),
+        FrontendThreadContext::Skill {
+            skill_title: "Skill AfterDismiss".to_string(),
         },
         "Now allowed".to_string(),
         fix.bob_syncs,
@@ -3252,7 +3294,7 @@ async fn s10_f3_canonical_ad_title_and_person_rate_limit_bucket() {
         sync_post_channels_impl(None, None, None, Some(password.to_string()), &fix.bob_state)
             .await
             .unwrap();
-    assert_eq!(bob_sync_after.new_inquiries, 1);
+    assert_eq!(bob_sync_after.new_message_threads, 1);
 }
 
 #[test]
@@ -3269,30 +3311,25 @@ fn s10_f4_f5_timeout_zero_summary_and_3way_merge_safety() {
         create_test_state(setup_test_app(&wallet_dir, "Alice", ALICE_PHRASE, password));
 
     let mut ps = StoredPostState::default();
-    ps.inquiries.push(crate::models::FrontendMarketInquiryItem {
-        inquiry_id: "inq-zero".to_string(),
-        role: "seller".to_string(),
-        target: FrontendInquiryTarget::Person { skill_title: None },
-        counterparty_did: bob_did.clone(),
-        counterparty_name: None,
-        counterparty_picture_url: None,
-        is_contact: false,
-        status: "open".to_string(),
-        payment_uri: None,
-        amount_hint: None,
-        standard_uuid: None,
-        created_at: 100,
-        updated_at: 100,
-        unread: true,
-        reply_syncs: vec![],
-        messages: vec![crate::models::FrontendInquiryChatMessage {
-            msg_id: "m1".to_string(),
-            sender: "them".to_string(),
-            text: Some("hi".to_string()),
-            decision: None,
+    ps.message_threads
+        .push(crate::models::FrontendMessageThread {
+            thread_id: "thr-zero".to_string(),
+            context: FrontendThreadContext::Direct,
+            counterparty_did: bob_did.clone(),
+            counterparty_name: None,
+            counterparty_picture_url: None,
+            is_contact: false,
             created_at: 100,
-        }],
-    });
+            updated_at: 100,
+            unread: true,
+            reply_syncs: vec![],
+            messages: vec![crate::models::FrontendThreadMessage {
+                msg_id: "m1".to_string(),
+                sender: "them".to_string(),
+                text: "hi".to_string(),
+                created_at: 100,
+            }],
+        });
     save_test_contact(
         &alice_state,
         &bob_did,
@@ -3326,20 +3363,20 @@ fn s10_f4_f5_timeout_zero_summary_and_3way_merge_safety() {
 
     let summary = get_post_inbox_summary_impl(None, &reloaded_state)
         .expect("get_post_inbox_summary_impl must succeed under timeout == 0 using caches");
-    assert_eq!(summary.inquiries.len(), 1);
+    assert_eq!(summary.message_threads.len(), 1);
     assert_eq!(
-        summary.inquiries[0].counterparty_name.as_deref(),
+        summary.message_threads[0].counterparty_name.as_deref(),
         Some("Cached Bob")
     );
-    assert!(summary.inquiries[0].is_contact);
+    assert!(summary.message_threads[0].is_contact);
 
     let mut base = StoredPostState::default();
     base.pruned_outbox_tag16s.insert("tomb-a".to_string());
     base.replied_sign_request_ids
         .insert(scoped_processed_msg_key(&bob_did, "req-1"));
-    let mut inq_base = summary.inquiries[0].clone();
-    inq_base.unread = true;
-    base.inquiries.push(inq_base);
+    let mut thr_base = summary.message_threads[0].clone();
+    thr_base.unread = true;
+    base.message_threads.push(thr_base);
 
     let mut latest = base.clone();
     latest.pruned_outbox_tag16s.clear();
@@ -3355,7 +3392,7 @@ fn s10_f4_f5_timeout_zero_summary_and_3way_merge_safety() {
         });
 
     let mut working = base.clone();
-    working.inquiries[0].unread = false;
+    working.message_threads[0].unread = false;
     working
         .pending_wot_handshakes
         .push(crate::models::FrontendPendingWotHandshake {
@@ -3374,7 +3411,7 @@ fn s10_f4_f5_timeout_zero_summary_and_3way_merge_safety() {
     }
     assert!(!working.pruned_outbox_tag16s.contains("tomb-a"));
     assert_eq!(working.pending_wot_handshakes.len(), 2);
-    assert!(!working.inquiries[0].unread);
+    assert!(!working.message_threads[0].unread);
 }
 
 #[tokio::test]
@@ -3658,21 +3695,21 @@ fn test_post_time_window_clamp_and_tombstone_cap_invariants() {
     ));
 
     assert_eq!(
-        inquiry_rate_limit_key(&FrontendInquiryTarget::Ad {
+        message_rate_limit_key(&FrontendThreadContext::Ad {
             ad_id: "ad-42".to_string(),
             ad_title: "Honey".to_string(),
         }),
         "ad:ad-42"
     );
     assert_eq!(
-        inquiry_rate_limit_key(&FrontendInquiryTarget::Person {
-            skill_title: Some("Honey".to_string()),
+        message_rate_limit_key(&FrontendThreadContext::Skill {
+            skill_title: "Honey".to_string(),
         }),
-        "person"
+        "skill"
     );
     assert_eq!(
-        inquiry_rate_limit_key(&FrontendInquiryTarget::Person { skill_title: None }),
-        "person"
+        message_rate_limit_key(&FrontendThreadContext::Direct),
+        "direct"
     );
 
     let mut tombstones = std::collections::BTreeSet::new();

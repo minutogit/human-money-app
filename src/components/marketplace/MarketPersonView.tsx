@@ -34,7 +34,8 @@ import {
     Contact,
     FrontendForwardCardExport,
     Ad,
-    InquiryTarget,
+    FrontendMessageThread,
+    ThreadContext,
 } from '../../types';
 import { useNavigation } from '../../context/NavigationContext';
 import { useSession } from '../../context/SessionContext';
@@ -43,6 +44,7 @@ import { marketService } from '../../services/marketService';
 import { postService } from '../../services/postService';
 import { useRateLimitCooldown } from '../../hooks/useRateLimitCooldown';
 import ContactDialog from '../contacts/ContactDialog';
+import { ComposeMessageModal } from '../messages/ComposeMessageModal';
 import { ShareCardModal } from './ShareCardModal';
 import { AdCard, resolveAuthorHops } from './AdCard';
 import { copyToClipboard } from '../../utils/clipboard';
@@ -52,7 +54,6 @@ import { logger } from '../../utils/log';
 import { Advanced } from '../ui/Advanced';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
-import { ModalShell } from '../ui/ModalShell';
 import { openUrl } from '@tauri-apps/plugin-opener';
 
 export interface MarketPersonViewProps {
@@ -87,27 +88,22 @@ export const MarketPersonView: React.FC<MarketPersonViewProps> = ({
     const [isShareModalOpen, setIsShareModalOpen] = useState(false);
     const [forwardError, setForwardError] = useState<string | null>(null);
 
-    // Inquiries
-    const [inquiryModalOpen, setInquiryModalOpen] = useState(false);
-    const [inquiryTarget, setInquiryTarget] = useState<InquiryTarget>({ kind: 'person' });
-    const [inquiryMessage, setInquiryMessage] = useState('');
-    const [isSendingInquiry, setIsSendingInquiry] = useState(false);
-    const [inquiryFeedback, setInquiryFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+    // Messages
+    const [composeOpen, setComposeOpen] = useState(false);
+    const [composeContext, setComposeContext] = useState<ThreadContext>({ kind: 'direct' });
+    const [existingThreads, setExistingThreads] = useState<FrontendMessageThread[]>([]);
 
     const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const inquiryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const mountedRef = useRef(true);
     const syncSeqRef = useRef(0);
     const contactsSeqRef = useRef(0);
     const forwardSeqRef = useRef(0);
-    const inquirySeqRef = useRef(0);
 
     useEffect(() => {
         mountedRef.current = true;
         return () => {
             mountedRef.current = false;
             if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
-            if (inquiryTimerRef.current) clearTimeout(inquiryTimerRef.current);
         };
     }, []);
 
@@ -161,13 +157,23 @@ export const MarketPersonView: React.FC<MarketPersonViewProps> = ({
 
     useEffect(() => {
         loadContacts();
+        if (typeof postService?.getPostInboxSummary === 'function') {
+            postService
+                .getPostInboxSummary()
+                .then((summary) => {
+                    if (mountedRef.current && Array.isArray(summary?.messageThreads)) {
+                        setExistingThreads(summary.messageThreads);
+                    }
+                })
+                .catch(() => undefined);
+        }
     }, [loadContacts]);
 
     const paymentRecipientId = currentPerson.recipientDid || currentPerson.did;
     const existingContact = Array.isArray(contacts)
         ? findContactByDid(contacts, paymentRecipientId)
         : undefined;
-    const hasReachableInquirySync =
+    const hasReachableMessageSync =
         (currentPerson.cardSyncs?.length ?? 0) > 0 || (existingContact?.syncs?.length ?? 0) > 0;
 
     const handleCopyDid = async () => {
@@ -230,67 +236,48 @@ export const MarketPersonView: React.FC<MarketPersonViewProps> = ({
         }
     };
 
-    // Inquiry flow
-    const openInquiryForPerson = (skillTitle?: string) => {
-        setInquiryTarget({ kind: 'person', skillTitle });
-        setInquiryMessage('');
-        setInquiryFeedback(null);
-        setInquiryModalOpen(true);
-    };
+    // Messaging flow
+    const findExistingThread = useCallback(
+        (ctx: ThreadContext): FrontendMessageThread | undefined => {
+            if (ctx.kind === 'skill') return undefined;
+            return existingThreads.find((thread) => {
+                const samePeer =
+                    thread.counterpartyDid === paymentRecipientId ||
+                    isExactSameUserId(thread.counterpartyDid, paymentRecipientId);
+                if (!samePeer) return false;
+                if (ctx.kind === 'direct') return thread.context.kind === 'direct';
+                return thread.context.kind === 'ad' && thread.context.adId === ctx.adId;
+            });
+        },
+        [existingThreads, paymentRecipientId],
+    );
 
-    const openInquiryForAd = (ad: Ad) => {
-        setInquiryTarget({ kind: 'ad', adId: ad.id, adTitle: ad.title });
-        setInquiryMessage('');
-        setInquiryFeedback(null);
-        setInquiryModalOpen(true);
-    };
+    const openMessageForContext = useCallback(
+        (ctx: ThreadContext) => {
+            const match = findExistingThread(ctx);
+            if (match) {
+                navigate({ view: 'messages', initialThreadId: match.threadId });
+                return;
+            }
+            setComposeContext(ctx);
+            setComposeOpen(true);
+        },
+        [findExistingThread, navigate],
+    );
+
+    const openDirectMessage = () => openMessageForContext({ kind: 'direct' });
+    const openSkillMessage = (skillTitle?: string) =>
+        openMessageForContext(skillTitle ? { kind: 'skill', skillTitle } : { kind: 'direct' });
+    const openAdMessage = useCallback(
+        (ad: Ad) => openMessageForContext({ kind: 'ad', adId: ad.id, adTitle: ad.title }),
+        [openMessageForContext],
+    );
 
     useEffect(() => {
         if (initialInquiryAd) {
-            openInquiryForAd(initialInquiryAd);
+            openAdMessage(initialInquiryAd);
         }
-    }, [initialInquiryAd]);
-
-    const handleSendInquiry = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!inquiryMessage.trim()) return;
-
-        const seq = ++inquirySeqRef.current;
-        setIsSendingInquiry(true);
-        setInquiryFeedback(null);
-        try {
-            await protectAction(async (pwd) => {
-                return await postService.sendMarketInquiryViaPost(
-                    paymentRecipientId,
-                    inquiryTarget,
-                    inquiryMessage.trim(),
-                    currentPerson.cardSyncs,
-                    pwd || undefined
-                );
-            });
-            if (!mountedRef.current || seq !== inquirySeqRef.current) return;
-            setInquiryFeedback({
-                type: 'success',
-                message: t('marketplace.inquirySentSuccess', 'Anfrage erfolgreich gesendet!'),
-            });
-            if (inquiryTimerRef.current) clearTimeout(inquiryTimerRef.current);
-            inquiryTimerRef.current = setTimeout(() => {
-                if (mountedRef.current) {
-                    setInquiryModalOpen(false);
-                }
-            }, 1500);
-        } catch (err) {
-            if (!mountedRef.current || seq !== inquirySeqRef.current) return;
-            setInquiryFeedback({
-                type: 'error',
-                message: translateError(err, t),
-            });
-        } finally {
-            if (mountedRef.current && seq === inquirySeqRef.current) {
-                setIsSendingInquiry(false);
-            }
-        }
-    };
+    }, [initialInquiryAd, openAdMessage]);
 
     const initialSyncUrls = useMemo(
         () => currentPerson.cardSyncs?.map((s) => s.writeUrl || s.readUrl).filter(Boolean),
@@ -357,16 +344,17 @@ export const MarketPersonView: React.FC<MarketPersonViewProps> = ({
                         )}
                     </Button>
 
-                    {/* General Inquiry Action */}
-                    {currentPerson.allowInquiries && (
+                    {/* Direct Message Action */}
+                    {(currentPerson.allowInquiries || Boolean(existingContact)) && (
                         <Button
                             variant="outline"
                             size="sm"
-                            onClick={() => openInquiryForPerson()}
+                            onClick={openDirectMessage}
                             className="gap-2 shadow-sm"
+                            data-testid="market-person-message-btn"
                         >
                             <MessageSquare size={15} />
-                            <span>{t('marketplace.sendInquiryBtn', 'Anfrage senden')}</span>
+                            <span>{t('messages.writeMessageBtn', 'Nachricht senden')}</span>
                         </Button>
                     )}
 
@@ -684,7 +672,7 @@ export const MarketPersonView: React.FC<MarketPersonViewProps> = ({
                                         <Button
                                             size="xs"
                                             variant="outline"
-                                            onClick={() => openInquiryForPerson(skill.title)}
+                                            onClick={() => openSkillMessage(skill.title)}
                                             className="flex items-center gap-1.5"
                                         >
                                             <MessageSquare size={12} />
@@ -733,7 +721,7 @@ export const MarketPersonView: React.FC<MarketPersonViewProps> = ({
                                     authorHops={authorHops}
                                     mediaAutoLoadMaxHops={mediaAutoLoadMaxHops}
                                     wifiOnly={wifiOnly}
-                                    onInquire={() => openInquiryForAd(ad)}
+                                    onInquire={() => openAdMessage(ad)}
                                     onPay={() => handlePay()}
                                 />
                             );
@@ -800,112 +788,29 @@ export const MarketPersonView: React.FC<MarketPersonViewProps> = ({
                 />
             )}
 
-            {/* Inquiry Modal */}
-            <ModalShell
-                isOpen={inquiryModalOpen}
-                onClose={() => setInquiryModalOpen(false)}
-                maxWidth="md"
-                title={
-                    <div className="flex items-center gap-2.5">
-                        <div className="w-9 h-9 rounded-xl bg-theme-primary/10 text-theme-primary flex items-center justify-center">
-                            <MessageSquare size={18} />
-                        </div>
-                        <div>
-                            <h2 className="text-base font-bold text-theme-secondary">
-                                {t('marketplace.inquiryModalTitle', 'Anfrage senden')}
-                            </h2>
-                            <p className="text-xs text-theme-light truncate">
-                                {t('marketplace.inquiryTo', { name: displayName, defaultValue: 'An: {{name}}' })}
-                            </p>
-                        </div>
-                    </div>
+            <ComposeMessageModal
+                isOpen={composeOpen}
+                onClose={() => setComposeOpen(false)}
+                recipientDid={paymentRecipientId}
+                recipientName={displayName}
+                recipientSyncs={
+                    (currentPerson.cardSyncs?.length ?? 0) > 0
+                        ? currentPerson.cardSyncs
+                        : (existingContact?.syncs ?? [])
                 }
-            >
-                <form onSubmit={handleSendInquiry} className="space-y-4 pt-2">
-                    {!hasReachableInquirySync && (
-                        <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2">
-                            <p>{t('marketplace.inquiryNoSyncHint')}</p>
-                            <Button
-                                type="button"
-                                size="xs"
-                                variant="secondary"
-                                onClick={() => {
-                                    setInquiryModalOpen(false);
-                                    setIsContactDialogOpen(true);
-                                }}
-                            >
-                                {t('marketplace.addToContacts', 'Ins Adressbuch')}
-                            </Button>
-                        </div>
-                    )}
-                    {inquiryFeedback && (
-                        <div
-                            className={`p-3 rounded-xl text-xs border ${
-                                inquiryFeedback.type === 'success'
-                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                    : 'bg-rose-50 text-rose-800 border-rose-200'
-                            }`}
-                        >
-                            {inquiryFeedback.message}
-                        </div>
-                    )}
-
-                    <div className="p-3 rounded-xl bg-bg-app border border-theme-subtle text-xs text-theme-secondary space-y-1">
-                        <span className="text-[10px] uppercase font-bold text-theme-light tracking-wider block">
-                            {t('marketplace.inquiryTargetLabel', 'Betrifft')}
-                        </span>
-                        <p className="font-semibold">
-                            {inquiryTarget.kind === 'ad'
-                                ? `Inserat: ${inquiryTarget.adTitle}`
-                                : inquiryTarget.skillTitle
-                                ? `Fähigkeit: ${inquiryTarget.skillTitle}`
-                                : t('marketplace.generalInquiry', 'Allgemeine Anfrage')}
-                        </p>
-                    </div>
-
-                    <div className="space-y-1.5">
-                        <div className="flex items-center justify-between">
-                            <label className="text-[11px] font-bold text-theme-secondary">
-                                {t('marketplace.inquiryMessageLabel', 'Nachricht (max. 280 Zeichen)')}
-                            </label>
-                            <span className="text-[10px] text-theme-light">
-                                {inquiryMessage.trim().length} / 280
-                            </span>
-                        </div>
-                        <textarea
-                            value={inquiryMessage}
-                            onChange={(e) => setInquiryMessage(e.target.value)}
-                            placeholder={t(
-                                'marketplace.inquiryMessagePlaceholder',
-                                'Kurze Notiz, z. B. gewünschter Abholzeitpunkt...'
-                            )}
-                            className="w-full bg-white border border-theme-subtle rounded-2xl p-3 text-xs font-medium text-theme-secondary focus:ring-2 focus:ring-theme-primary/10 outline-none min-h-[100px] resize-y"
-                            maxLength={280}
-                            required
-                        />
-                    </div>
-
-                    <div className="flex items-center justify-end gap-2 pt-2 border-t border-theme-subtle/50">
-                        <Button
-                            variant="secondary"
-                            type="button"
-                            onClick={() => setInquiryModalOpen(false)}
-                            disabled={isSendingInquiry}
-                        >
-                            {t('common.cancel', 'Abbrechen')}
-                        </Button>
-                        <Button
-                            variant="primary"
-                            type="submit"
-                            disabled={isSendingInquiry || !inquiryMessage.trim()}
-                        >
-                            {isSendingInquiry
-                                ? t('marketplace.sendingInquiry', 'Wird gesendet...')
-                                : t('marketplace.sendInquiryBtn', 'Anfrage senden')}
-                        </Button>
-                    </div>
-                </form>
-            </ModalShell>
+                context={composeContext}
+                hasReachableSync={hasReachableMessageSync}
+                onAddContactClick={() => {
+                    setComposeOpen(false);
+                    setIsContactDialogOpen(true);
+                }}
+                onSent={(thread) => {
+                    setExistingThreads((prev) => [
+                        thread,
+                        ...prev.filter((t) => t.threadId !== thread.threadId),
+                    ]);
+                }}
+            />
         </div>
     );
 };

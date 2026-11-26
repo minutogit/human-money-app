@@ -510,7 +510,7 @@ describe('TransactionHistoryView', () => {
             pendingSignRequests: [],
             pendingWotHandshakes: [],
             pendingTolerancePayments: [],
-            inquiries: [],
+            messageThreads: [],
             unsupportedMessages: [],
             unacknowledgedPayments: ['bundle-pending-2'],
         });

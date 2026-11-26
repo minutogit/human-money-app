@@ -39,16 +39,17 @@ pub const POST_TTL_SECS: u64 = 21 * 86_400; // 21 days (§2)
 pub const POST_BOX_TIERS: [usize; 4] = [4_096, 16_384, 65_536, 262_144]; // 4 KB / 16 KB / 64 KB / 256 KB (§6.1)
 
 pub const PAYLOAD_POST_RECEIPT_V1: &str = "post_delivery_receipt_v1";
-pub const PAYLOAD_MARKET_INQUIRY_V1: &str = "market_inquiry_v1";
-pub const PAYLOAD_MARKET_INQUIRY_MESSAGE_V1: &str = "market_inquiry_message_v1";
+pub const PAYLOAD_MESSAGE_THREAD_START_V1: &str = "message_thread_start_v1";
+pub const PAYLOAD_MESSAGE_THREAD_REPLY_V1: &str = "message_thread_reply_v1";
 
-pub const MAX_INQUIRY_CHARS: usize = 280;
-pub const MAX_INQUIRY_MESSAGES_PER_THREAD: usize = 20;
-pub const DEFAULT_MAX_OPEN_INQUIRIES_PER_LISTING: usize = 20;
-pub const MAX_INQUIRY_TRACKER_TARGETS: usize = 64;
+pub const MAX_MESSAGE_CHARS: usize = 500;
+pub const MAX_MESSAGES_PER_THREAD: usize = 200;
+pub const MAX_STORED_THREADS: usize = 100;
+pub const DEFAULT_MAX_OPEN_THREADS_PER_CONTEXT: usize = 20;
+pub const MAX_MESSAGE_TRACKER_CONTEXTS: usize = 64;
 const MAX_POST_ID_BYTES: usize = 128;
 const MAX_SENDER_NAME_CHARS: usize = 128;
-const MAX_RAW_INQUIRY_TEXT_BYTES: usize = 2048;
+pub const MAX_RAW_MESSAGE_TEXT_BYTES: usize = 2_048;
 const MAX_RAW_TITLE_BYTES: usize = 512;
 const MAX_WOT_SYNC_JSON_BYTES: usize = 256 * 1024;
 
@@ -712,288 +713,211 @@ pub fn validate_wot_handshake_assertion(
     Ok(())
 }
 
-/// Target of a 1-step marketplace inquiry (§6.4).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum InquiryTarget {
-    Ad {
-        ad_id: String,
-        ad_title: String,
-    },
-    Person {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        skill_title: Option<String>,
-    },
+/// Context of an asynchronous message thread.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ThreadContext {
+    Direct,
+    Ad { ad_id: String, ad_title: String },
+    Skill { skill_title: String },
 }
 
-impl InquiryTarget {
-    pub fn target_key(&self) -> String {
-        match self {
-            InquiryTarget::Ad { ad_id, .. } => format!("ad:{}", ad_id),
-            InquiryTarget::Person { skill_title } => match skill_title {
-                Some(title) => format!("person:{}", title.trim().to_lowercase()),
-                None => "person".to_string(),
-            },
+impl<'de> serde::Deserialize<'de> for ThreadContext {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+        enum ThreadContextWire {
+            Direct {},
+            Ad { ad_id: String, ad_title: String },
+            Skill { skill_title: String },
+        }
+
+        match ThreadContextWire::deserialize(deserializer)? {
+            ThreadContextWire::Direct {} => Ok(Self::Direct),
+            ThreadContextWire::Ad { ad_id, ad_title } => Ok(Self::Ad { ad_id, ad_title }),
+            ThreadContextWire::Skill { skill_title } => Ok(Self::Skill { skill_title }),
         }
     }
 }
 
-/// 1-Step Marketplace Inquiry payload (§6.4).
+impl ThreadContext {
+    pub fn context_key(&self) -> String {
+        match self {
+            ThreadContext::Direct => "direct".to_string(),
+            ThreadContext::Ad { ad_id, .. } => format!("ad:{}", ad_id),
+            ThreadContext::Skill { skill_title } => {
+                format!("skill:{}", skill_title.trim().to_lowercase())
+            }
+        }
+    }
+}
+
+/// First message starting an asynchronous thread (`message_thread_start_v1`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct MarketInquiry {
-    pub inquiry_id: String,
-    pub target: InquiryTarget,
-    pub message: String, // strictly validated: 1..=280 chars!
+pub struct MessageThreadStart {
+    pub thread_id: String,
+    pub context: ThreadContext,
+    pub text: String, // strictly validated: 1..=500 chars!
     pub created_at: u64,
 }
 
-pub fn validate_market_inquiry(inquiry: &MarketInquiry) -> Result<(), MarketError> {
-    if inquiry.inquiry_id.trim().is_empty() || inquiry.inquiry_id.len() > MAX_POST_ID_BYTES {
+fn validate_post_id(id: &str, label: &str) -> Result<(), MarketError> {
+    if id.trim().is_empty() || id.len() > MAX_POST_ID_BYTES || id.chars().any(char::is_control) {
         return Err(MarketError::Validation(format!(
-            "inquiry_id must be non-empty and <= {} bytes",
-            MAX_POST_ID_BYTES
+            "{} must be non-empty, <= {} bytes, and free of control characters",
+            label, MAX_POST_ID_BYTES
         )));
     }
-    match &inquiry.target {
-        InquiryTarget::Ad { ad_id, ad_title } => {
+    Ok(())
+}
+
+fn validate_message_text(text: &str) -> Result<(), MarketError> {
+    if text.len() > MAX_RAW_MESSAGE_TEXT_BYTES {
+        return Err(MarketError::Validation(format!(
+            "text raw length exceeds {} bytes",
+            MAX_RAW_MESSAGE_TEXT_BYTES
+        )));
+    }
+    let msg_chars = text.trim().chars().count();
+    if msg_chars == 0 {
+        return Err(MarketError::Validation("text cannot be empty".to_string()));
+    }
+    if msg_chars > MAX_MESSAGE_CHARS {
+        return Err(MarketError::Validation(format!(
+            "text length {} exceeds MAX_MESSAGE_CHARS ({})",
+            msg_chars, MAX_MESSAGE_CHARS
+        )));
+    }
+    Ok(())
+}
+
+fn validate_context_title(title: &str, label: &str, max_chars: usize) -> Result<(), MarketError> {
+    if title.len() > MAX_RAW_TITLE_BYTES || title.chars().any(char::is_control) {
+        return Err(MarketError::Validation(format!(
+            "{} exceeds {} raw bytes or contains control characters",
+            label, MAX_RAW_TITLE_BYTES
+        )));
+    }
+    let count = title.trim().chars().count();
+    if count == 0 || count > max_chars {
+        return Err(MarketError::Validation(format!(
+            "{} length {} must be between 1 and {}",
+            label, count, max_chars
+        )));
+    }
+    Ok(())
+}
+
+pub fn validate_message_thread_start(start: &MessageThreadStart) -> Result<(), MarketError> {
+    validate_post_id(&start.thread_id, "thread_id")?;
+    match &start.context {
+        ThreadContext::Direct => {}
+        ThreadContext::Ad { ad_id, ad_title } => {
             if ad_id.len() != 16 || !ad_id.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')) {
                 return Err(MarketError::Validation(format!(
                     "ad_id must be exactly 16 lowercase hex chars, got {}",
                     ad_id
                 )));
             }
-            if ad_title.len() > MAX_RAW_TITLE_BYTES {
-                return Err(MarketError::Validation(format!(
-                    "ad_title raw length exceeds {} bytes",
-                    MAX_RAW_TITLE_BYTES
-                )));
-            }
-            let title_trimmed = ad_title.trim();
-            let title_count = title_trimmed.chars().count();
-            if title_count == 0 || title_count > MAX_AD_TITLE_CHARS {
-                return Err(MarketError::Validation(format!(
-                    "ad_title length {} must be between 1 and {}",
-                    title_count, MAX_AD_TITLE_CHARS
-                )));
-            }
+            validate_context_title(ad_title, "ad_title", MAX_AD_TITLE_CHARS)?;
         }
-        InquiryTarget::Person { skill_title } => {
-            if let Some(ref title) = skill_title {
-                if title.len() > MAX_RAW_TITLE_BYTES {
-                    return Err(MarketError::Validation(format!(
-                        "skill_title raw length exceeds {} bytes",
-                        MAX_RAW_TITLE_BYTES
-                    )));
-                }
-                let title_trimmed = title.trim();
-                let title_count = title_trimmed.chars().count();
-                if title_count == 0 || title_count > MAX_SKILL_TITLE_CHARS {
-                    return Err(MarketError::Validation(format!(
-                        "skill_title length {} must be between 1 and {}",
-                        title_count, MAX_SKILL_TITLE_CHARS
-                    )));
-                }
-            }
+        ThreadContext::Skill { skill_title } => {
+            validate_context_title(skill_title, "skill_title", MAX_SKILL_TITLE_CHARS)?;
         }
     }
-    if inquiry.message.len() > MAX_RAW_INQUIRY_TEXT_BYTES {
-        return Err(MarketError::Validation(format!(
-            "message raw length exceeds {} bytes",
-            MAX_RAW_INQUIRY_TEXT_BYTES
-        )));
-    }
-    let msg_chars = inquiry.message.trim().chars().count();
-    if msg_chars == 0 {
-        return Err(MarketError::Validation(
-            "message cannot be empty".to_string(),
-        ));
-    }
-    if msg_chars > MAX_INQUIRY_CHARS {
-        return Err(MarketError::Validation(format!(
-            "message length {} exceeds MAX_INQUIRY_CHARS ({})",
-            msg_chars, MAX_INQUIRY_CHARS
-        )));
-    }
-    Ok(())
+    validate_message_text(&start.text)
 }
 
-/// Seller decision on a marketplace inquiry.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MarketInquiryDecision {
-    Confirm,
-    Decline,
-}
-
-/// Follow-up chat message or seller decision within an existing marketplace inquiry thread.
+/// Follow-up message within an existing asynchronous thread (`message_thread_reply_v1`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MarketInquiryMessage {
-    pub inquiry_id: String,
+#[serde(deny_unknown_fields)]
+pub struct MessageThreadReply {
+    pub thread_id: String,
     pub msg_id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub text: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub decision: Option<MarketInquiryDecision>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub payment_uri: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub amount_hint: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub standard_uuid: Option<String>,
+    pub text: String, // strictly validated: 1..=500 chars!
     pub created_at: u64,
 }
 
-pub fn validate_market_inquiry_message(msg: &MarketInquiryMessage) -> Result<(), MarketError> {
-    if msg.inquiry_id.trim().is_empty() || msg.inquiry_id.len() > MAX_POST_ID_BYTES {
-        return Err(MarketError::Validation(format!(
-            "inquiry_id must be non-empty and <= {} bytes",
-            MAX_POST_ID_BYTES
-        )));
-    }
-    if msg.msg_id.trim().is_empty() || msg.msg_id.len() > MAX_POST_ID_BYTES {
-        return Err(MarketError::Validation(format!(
-            "msg_id must be non-empty and <= {} bytes",
-            MAX_POST_ID_BYTES
-        )));
-    }
-    if msg.decision.is_none() && msg.text.is_none() {
-        return Err(MarketError::Validation(
-            "message must include either text or a decision".to_string(),
-        ));
-    }
-    if let Some(ref txt) = msg.text {
-        if txt.len() > MAX_RAW_INQUIRY_TEXT_BYTES {
-            return Err(MarketError::Validation(format!(
-                "message text raw length exceeds {} bytes",
-                MAX_RAW_INQUIRY_TEXT_BYTES
-            )));
-        }
-        let trimmed_chars = txt.trim().chars().count();
-        if trimmed_chars == 0 {
-            return Err(MarketError::Validation(
-                "message text cannot be blank".to_string(),
-            ));
-        }
-        if trimmed_chars > MAX_INQUIRY_CHARS {
-            return Err(MarketError::Validation(format!(
-                "message text length {} exceeds MAX_INQUIRY_CHARS ({})",
-                trimmed_chars, MAX_INQUIRY_CHARS
-            )));
-        }
-    }
-    if let Some(ref payment_uri) = msg.payment_uri {
-        if payment_uri.len() > 512 || payment_uri.chars().any(char::is_control) {
-            return Err(MarketError::Validation(
-                "payment_uri exceeds maximum length 512 or contains control characters".to_string(),
-            ));
-        }
-        let trimmed = payment_uri.trim();
-        if !trimmed.to_ascii_lowercase().starts_with("humoco://pay?") {
-            return Err(MarketError::Validation(
-                "payment_uri must start with 'humoco://pay?'".to_string(),
-            ));
-        }
-    }
-    if let Some(ref amount_hint) = msg.amount_hint {
-        if amount_hint.len() > 128 {
-            return Err(MarketError::Validation(
-                "amount_hint exceeds maximum raw length 128".to_string(),
-            ));
-        }
-        let count = amount_hint.trim().chars().count();
-        if count == 0 || count > 64 {
-            return Err(MarketError::Validation(
-                "amount_hint must be 1..=64 characters".to_string(),
-            ));
-        }
-    }
-    if let Some(ref standard_uuid) = msg.standard_uuid {
-        if standard_uuid.len() > 128 {
-            return Err(MarketError::Validation(
-                "standard_uuid exceeds maximum raw length 128".to_string(),
-            ));
-        }
-        let count = standard_uuid.trim().chars().count();
-        if count == 0 || count > 128 {
-            return Err(MarketError::Validation(
-                "standard_uuid must be 1..=128 characters".to_string(),
-            ));
-        }
-    }
-    Ok(())
+pub fn validate_message_thread_reply(reply: &MessageThreadReply) -> Result<(), MarketError> {
+    validate_post_id(&reply.thread_id, "thread_id")?;
+    validate_post_id(&reply.msg_id, "msg_id")?;
+    validate_message_text(&reply.text)
 }
 
-/// Rate-limit tracker for marketplace inquiries per target key (§6.4).
+/// Rate-limit tracker for open message threads per context key.
 ///
-/// Prevents spam by restricting open inquiries to at most 1 per `(sender_pubkey_hex, target_key)`
-/// and at most `max_per_target` (default 20) total open inquiries per `target_key`.
+/// Prevents spam by restricting open tracked threads to at most 1 per `(sender_pubkey_hex, context_key)`
+/// and at most `max_per_context` (default 20) total per `context_key`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct InquiryRateTracker {
-    pub max_per_target: usize,
-    pub inquiries: BTreeMap<String, BTreeSet<String>>,
+pub struct MessageRateTracker {
+    pub max_per_context: usize,
+    pub threads: BTreeMap<String, BTreeSet<String>>,
 }
 
-impl Default for InquiryRateTracker {
+impl Default for MessageRateTracker {
     fn default() -> Self {
         Self {
-            max_per_target: DEFAULT_MAX_OPEN_INQUIRIES_PER_LISTING,
-            inquiries: BTreeMap::new(),
+            max_per_context: DEFAULT_MAX_OPEN_THREADS_PER_CONTEXT,
+            threads: BTreeMap::new(),
         }
     }
 }
 
-impl InquiryRateTracker {
-    pub fn new(max_per_target: usize) -> Self {
+impl MessageRateTracker {
+    pub fn new(max_per_context: usize) -> Self {
         Self {
-            max_per_target: if max_per_target == 0 {
-                DEFAULT_MAX_OPEN_INQUIRIES_PER_LISTING
+            max_per_context: if max_per_context == 0 {
+                DEFAULT_MAX_OPEN_THREADS_PER_CONTEXT
             } else {
-                max_per_target
+                max_per_context
             },
-            inquiries: BTreeMap::new(),
+            threads: BTreeMap::new(),
         }
     }
 
-    pub fn record_inquiry(
+    pub fn record_thread(
         &mut self,
         sender_pubkey_hex: &str,
-        target_key: &str,
+        context_key: &str,
     ) -> Result<(), MarketError> {
         let sender = sender_pubkey_hex.trim().to_ascii_lowercase();
-        let target = target_key.trim().to_string();
-        if sender.is_empty() || target.is_empty() {
+        let context = context_key.trim().to_string();
+        if sender.is_empty() || context.is_empty() {
             return Err(MarketError::Validation(
-                "Inquiry rate tracker sender and target cannot be empty".to_string(),
+                "Message rate tracker sender and context cannot be empty".to_string(),
             ));
         }
-        if !self.inquiries.contains_key(&target)
-            && self.inquiries.len() >= MAX_INQUIRY_TRACKER_TARGETS
+        if !self.threads.contains_key(&context)
+            && self.threads.len() >= MAX_MESSAGE_TRACKER_CONTEXTS
         {
             return Err(MarketError::Validation(format!(
-                "Inquiry tracker reached maximum distinct targets ({})",
-                MAX_INQUIRY_TRACKER_TARGETS
+                "Message tracker reached maximum distinct contexts ({})",
+                MAX_MESSAGE_TRACKER_CONTEXTS
             )));
         }
 
-        let limit = if self.max_per_target == 0 {
-            DEFAULT_MAX_OPEN_INQUIRIES_PER_LISTING
+        let limit = if self.max_per_context == 0 {
+            DEFAULT_MAX_OPEN_THREADS_PER_CONTEXT
         } else {
-            self.max_per_target
+            self.max_per_context
         };
-        let entry = self.inquiries.entry(target.clone()).or_default();
+        let entry = self.threads.entry(context.clone()).or_default();
 
         if entry.contains(&sender) {
             return Err(MarketError::Validation(format!(
-                "Sender {} already has an open inquiry for target {}",
-                sender, target
+                "Sender {} already has an open tracked thread for context {}",
+                sender, context
             )));
         }
 
         if entry.len() >= limit {
             return Err(MarketError::Validation(format!(
-                "Target {} reached maximum open inquiries ({})",
-                target, limit
+                "Context {} reached maximum open tracked threads ({})",
+                context, limit
             )));
         }
 
@@ -1001,14 +925,14 @@ impl InquiryRateTracker {
         Ok(())
     }
 
-    pub fn resolve_inquiry(&mut self, sender_pubkey_hex: &str, target_key: &str) -> bool {
+    pub fn resolve_thread(&mut self, sender_pubkey_hex: &str, context_key: &str) -> bool {
         let sender = sender_pubkey_hex.trim().to_ascii_lowercase();
-        let target = target_key.trim();
+        let context = context_key.trim();
 
-        if let Some(set) = self.inquiries.get_mut(target) {
+        if let Some(set) = self.threads.get_mut(context) {
             let removed = set.remove(&sender);
             if set.is_empty() {
-                self.inquiries.remove(target);
+                self.threads.remove(context);
             }
             removed
         } else {
@@ -1016,17 +940,17 @@ impl InquiryRateTracker {
         }
     }
 
-    pub fn open_count(&self, target_key: &str) -> usize {
-        self.inquiries
-            .get(target_key.trim())
+    pub fn open_count(&self, context_key: &str) -> usize {
+        self.threads
+            .get(context_key.trim())
             .map(|s| s.len())
             .unwrap_or(0)
     }
 
-    pub fn has_open_inquiry(&self, sender_pubkey_hex: &str, target_key: &str) -> bool {
+    pub fn has_open_thread(&self, sender_pubkey_hex: &str, context_key: &str) -> bool {
         let sender = sender_pubkey_hex.trim().to_ascii_lowercase();
-        self.inquiries
-            .get(target_key.trim())
+        self.threads
+            .get(context_key.trim())
             .map(|s| s.contains(&sender))
             .unwrap_or(false)
     }
