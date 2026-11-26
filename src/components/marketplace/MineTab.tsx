@@ -50,6 +50,7 @@ export interface MineTabProps {
     onDismissInquiry?: (inquiryId: string) => Promise<void>;
     onAddContact?: (did: string, suggestedName?: string | null) => void;
     onViewCard?: (did: string) => void;
+    hasCardForDid?: (did: string) => boolean;
 }
 
 export const MineTab: React.FC<MineTabProps> = ({
@@ -71,6 +72,7 @@ export const MineTab: React.FC<MineTabProps> = ({
     onDismissInquiry,
     onAddContact,
     onViewCard,
+    hasCardForDid,
 }) => {
     const { t, i18n } = useTranslation();
     const [isExpiredOpen, setIsExpiredOpen] = useState(false);
@@ -530,7 +532,11 @@ export const MineTab: React.FC<MineTabProps> = ({
                                 onPay={onPayInquiry}
                                 onDismiss={onDismissInquiry ? () => onDismissInquiry(inq.inquiryId) : undefined}
                                 onAddContact={onAddContact}
-                                onViewCard={onViewCard}
+                                onViewCard={
+                                    onViewCard && (!hasCardForDid || hasCardForDid(inq.counterpartyDid))
+                                        ? onViewCard
+                                        : undefined
+                                }
                             />
                         ))}
                     </div>

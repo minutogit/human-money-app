@@ -87,6 +87,7 @@ export const COMMAND_ACCESS_POLICY = {
     get_my_market_profile: "unlocked",
     get_ad_image: "unlocked",
     get_market_view: "unlocked",
+    get_known_card_names: "unlocked",
     export_forward_card: "unlocked",
     resolve_card_recipient: "unlocked",
     get_app_notices: "unlocked",

@@ -849,10 +849,11 @@ describe('WoT Contacts & Trust Ratings', () => {
       const actionBtn = screen.getByText(/transfer\.wotImport\.updateContactAction|Adjust Trust Rating/i);
       fireEvent.click(actionBtn);
 
-      // ContactDialog should now be open with sender DID
+      // ContactDialog should now be open without exposing raw did:key in Simple mode
       await waitFor(() => {
-        expect(screen.getByDisplayValue('did:key:zAliceSender')).toBeInTheDocument();
+        expect(screen.getByTestId('contact-firstname-input')).toHaveValue('Alice');
       });
+      expect(screen.queryByDisplayValue('did:key:zAliceSender')).not.toBeInTheDocument();
     });
   });
 });

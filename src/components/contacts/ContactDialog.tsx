@@ -15,7 +15,7 @@ import { ModalShell } from '../ui/ModalShell';
 import { TrustLevelRadioCards } from './TrustLevelRadioCards';
 import { readFromClipboard } from '../../utils/clipboard';
 import { parseContactCard, parseHumocoInput, normalizeSyncUrlInput } from '../../utils/humocoUri';
-import { isExactSameUserId, isSameRootIdentity, truncateUserId } from '../../utils/userIdHelper';
+import { isExactSameUserId, isSameRootIdentity } from '../../utils/userIdHelper';
 import { notifySyncStatusUpdated } from '../../utils/syncEvents';
 import { Clipboard, CheckCircle2, AlertCircle, Server, Trash2 } from 'lucide-react';
 
@@ -27,6 +27,7 @@ interface ContactDialogProps {
     initialProfile?: Partial<PublicProfile> | null;
     initialDid?: string;
     initialSyncUrls?: string[];
+    initialSyncs?: FrontendSyncDescriptor[];
 }
 
 const ContactDialog: React.FC<ContactDialogProps> = ({
@@ -37,6 +38,7 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
     initialProfile,
     initialDid,
     initialSyncUrls,
+    initialSyncs,
 }) => {
     const { t } = useTranslation();
     const session = useOptionalSession();
@@ -172,13 +174,16 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
             setTrustLevel(existingContact.trustLevel ?? null);
             setSyncs(existingContact.syncs ? [...existingContact.syncs].slice(0, 3) : []);
         } else {
-            const initSyncs: FrontendSyncDescriptor[] = (initialSyncUrls || []).slice(0, 3).map(url => ({
-                writeUrl: url,
-                readUrl: '',
-                dropPub: '',
-                failCount: 0,
-                status: 'unverified',
-            }));
+            const initSyncs: FrontendSyncDescriptor[] =
+                initialSyncs && initialSyncs.length > 0
+                    ? initialSyncs.slice(0, 3)
+                    : (initialSyncUrls || []).slice(0, 3).map(url => ({
+                          writeUrl: url,
+                          readUrl: '',
+                          dropPub: '',
+                          failCount: 0,
+                          status: 'unverified',
+                      }));
             if (initialProfile) {
                 setFirstName(initialProfile.firstName || '');
                 setLastName(initialProfile.lastName || '');
@@ -206,7 +211,7 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
         setSyncInputUrl('');
         setSyncError(null);
         setConfirmDeleteKey(null);
-    }, [existingContact, initialProfile, initialDid, initialSyncUrls, isOpen]);
+    }, [existingContact, initialProfile, initialDid, initialSyncUrls, initialSyncs, isOpen]);
 
     const applyContactCard = async (rawText: string) => {
         const parsedInput = parseHumocoInput(rawText);
@@ -441,9 +446,11 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
                         <h2 className="text-xl font-extrabold text-theme-secondary">
                             {existingContact ? t('contacts.editContact') : t('contacts.addNewContact')}
                         </h2>
-                        <div className="mt-0.5 text-theme-light text-sm">
-                            {did ? <TechId value={did} kind="did" /> : t('contacts.enterDidBelow')}
-                        </div>
+                        <Advanced>
+                            <div className="mt-0.5 text-theme-light text-sm">
+                                {did ? <TechId value={did} kind="did" /> : t('contacts.enterDidBelow')}
+                            </div>
+                        </Advanced>
                     </div>
                 </div>
             }
@@ -514,18 +521,27 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
                                     placeholder={t('contacts.didPlaceholder')}
                                     className="w-full bg-white border border-theme-subtle rounded-xl px-4 py-2.5 text-theme-secondary placeholder:text-theme-placeholder focus:outline-none focus:ring-2 focus:ring-theme-primary/20 disabled:opacity-50 font-mono text-sm shadow-sm"
                                 />
-                                {isExactSelf && (
-                                    <div
-                                        data-testid="self-active-profile-warning"
-                                        className="mt-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800 flex items-start gap-2"
-                                    >
-                                        <AlertCircle size={15} className="shrink-0 mt-0.5 text-amber-600" />
-                                        <span>{t('contacts.selfActiveProfileHint')}</span>
-                                    </div>
-                                )}
                             </div>
                         );
-                        return existingContact ? <Advanced>{didField}</Advanced> : didField;
+                        const selfWarning = isExactSelf ? (
+                            <div
+                                data-testid="self-active-profile-warning"
+                                className="mt-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800 flex items-start gap-2"
+                            >
+                                <AlertCircle size={15} className="shrink-0 mt-0.5 text-amber-600" />
+                                <span>{t('contacts.selfActiveProfileHint')}</span>
+                            </div>
+                        ) : null;
+                        return (
+                            <>
+                                {existingContact || Boolean(initialDid) ? (
+                                    <Advanced>{didField}</Advanced>
+                                ) : (
+                                    didField
+                                )}
+                                {selfWarning}
+                            </>
+                        );
                     })()}
 
                     <div className="grid grid-cols-2 gap-4">
@@ -776,7 +792,7 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
                                                     .filter(Boolean)
                                                     .join(' ') ||
                                                 siblingContact.profile.organization ||
-                                                truncateUserId(siblingContact.did),
+                                                t('contacts.unnamedContact', 'Unbenannter Nutzer'),
                                         })}
                                     </span>
                                 </div>
@@ -790,14 +806,27 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
                                     <span>{t('contacts.ownSubaccountTrustHint')}</span>
                                 </div>
                             ) : (
-                                <TrustLevelRadioCards
-                                    value={displayedTrustLevel}
-                                    onChange={(lvl) => {
-                                        setHasManualTrustOverride(true);
-                                        setTrustLevel(lvl);
-                                    }}
-                                    allowUnrated={true}
-                                />
+                                <>
+                                    <TrustLevelRadioCards
+                                        value={displayedTrustLevel}
+                                        onChange={(lvl) => {
+                                            setHasManualTrustOverride(true);
+                                            setTrustLevel(lvl);
+                                        }}
+                                        allowUnrated={true}
+                                    />
+                                    {displayedTrustLevel === null && (
+                                        <p
+                                            data-testid="unrated-trust-sync-hint"
+                                            className="text-[11px] text-theme-light leading-snug bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2"
+                                        >
+                                            {t(
+                                                'contacts.trustLevelUnratedSyncHint',
+                                                'Hinweis: Der automatische Abgleich von Visitenkarten und Vertrauensnetz wird erst ab Vertrauensstufe 1 aktiviert.',
+                                            )}
+                                        </p>
+                                    )}
+                                </>
                             )}
                         </div>
 

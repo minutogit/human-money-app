@@ -26,7 +26,12 @@ interface MarketplaceModalsProps {
     isShareModalOpen: boolean;
     isImportModalOpen: boolean;
     isPublishPromptOpen: boolean;
-    addContactTarget: { did: string; suggestedName?: string | null } | null;
+    addContactTarget: {
+        did: string;
+        suggestedName?: string | null;
+        pictureUrl?: string | null;
+        replySyncs?: import('../../types').FrontendSyncDescriptor[];
+    } | null;
     onCloseAdEditor: () => void;
     onSaveAd: (input: FrontendAdInput) => Promise<void>;
     onCloseRenewModal: () => void;
@@ -137,19 +142,38 @@ export function MarketplaceModals({
                 cancelText={t('common.cancel', 'Abbrechen')}
             />
 
-            {addContactTarget && (
-                <ContactDialog
-                    isOpen={!!addContactTarget}
-                    onClose={onCloseContactDialog}
-                    onSave={onSaveContactFromInquiry}
-                    initialDid={addContactTarget.did}
-                    initialProfile={
-                        addContactTarget.suggestedName
-                            ? { firstName: addContactTarget.suggestedName }
-                            : undefined
-                    }
-                />
-            )}
+            {addContactTarget && (() => {
+                const trimmedName = addContactTarget.suggestedName?.trim() || '';
+                const parts = trimmedName ? trimmedName.split(/\s+/) : [];
+                const nameProfile =
+                    parts.length > 1
+                        ? {
+                              firstName: parts.slice(0, -1).join(' '),
+                              lastName: parts[parts.length - 1],
+                          }
+                        : parts.length === 1 && parts[0]
+                          ? { firstName: parts[0] }
+                          : {};
+                const initialProfile =
+                    trimmedName || addContactTarget.pictureUrl
+                        ? {
+                              ...nameProfile,
+                              ...(addContactTarget.pictureUrl
+                                  ? { pictureUrl: addContactTarget.pictureUrl }
+                                  : {}),
+                          }
+                        : undefined;
+                return (
+                    <ContactDialog
+                        isOpen={!!addContactTarget}
+                        onClose={onCloseContactDialog}
+                        onSave={onSaveContactFromInquiry}
+                        initialDid={addContactTarget.did}
+                        initialProfile={initialProfile}
+                        initialSyncs={addContactTarget.replySyncs}
+                    />
+                );
+            })()}
         </>
     );
 }

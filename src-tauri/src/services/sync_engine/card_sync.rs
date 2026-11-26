@@ -62,16 +62,22 @@ fn is_known_offender(service: &AppService, did: &str) -> bool {
 fn contact_display_label(c: &crate::models::FrontendContact) -> String {
     let first = c.profile.first_name.as_deref().unwrap_or("").trim();
     let last = c.profile.last_name.as_deref().unwrap_or("").trim();
-    match (first.is_empty(), last.is_empty()) {
+    let full = match (first.is_empty(), last.is_empty()) {
         (false, false) => format!("{} {}", first, last),
         (false, true) => first.to_string(),
         (true, false) => last.to_string(),
-        (true, true) => c
-            .profile
-            .organization
-            .clone()
-            .unwrap_or_else(|| c.did.clone()),
+        (true, true) => String::new(),
+    };
+    if !full.is_empty() {
+        return full;
     }
+    if let Some(org) = c.profile.organization.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        return org.to_string();
+    }
+    if let Some(com) = c.profile.community.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        return com.to_string();
+    }
+    "Unbenannter Kontakt".to_string()
 }
 
 pub async fn discover_available_syncs_impl(
@@ -142,7 +148,8 @@ pub async fn discover_available_syncs_impl(
                         continue;
                     }
                     let profile = humoco_market::extract_public_profile(&sc.card);
-                    let author = profile.first_name.as_deref().unwrap_or("Visitenkarte");
+                    let author = crate::state::format_public_profile_name(&profile)
+                        .unwrap_or_else(|| "Visitenkarte".to_string());
                     let trust = trust_by_did
                         .get(&sc.card.payload.did)
                         .copied()
@@ -153,7 +160,7 @@ pub async fn discover_available_syncs_impl(
                                 .and_then(|c| trust_by_did.get(&c).copied().flatten())
                         });
                     for d in &sc.card.payload.drops {
-                        contact_entries.push((d.clone().into(), trust, author.to_string()));
+                        contact_entries.push((d.clone().into(), trust, author.clone()));
                     }
                 }
 
@@ -2621,7 +2628,7 @@ mod tests {
         assert_eq!(contact_display_label(&mk_contact(Some(" Alice "), None, Some("Org"))), "Alice");
         assert_eq!(contact_display_label(&mk_contact(Some("  "), Some(" Doe "), Some("Org"))), "Doe");
         assert_eq!(contact_display_label(&mk_contact(None, None, Some("Bakery"))), "Bakery");
-        assert_eq!(contact_display_label(&mk_contact(None, None, None)), "did:key:z6MkFallbackDid");
+        assert_eq!(contact_display_label(&mk_contact(None, None, None)), "Unbenannter Kontakt");
 
         let now = 10_000u64;
         let base_ep = FrontendSyncDescriptor {

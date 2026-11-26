@@ -3,7 +3,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, ChevronDown, ChevronUp, Handshake, RefreshCw } from 'lucide-react';
 import { FrontendPendingWotHandshake } from '../../types';
-import { truncateUserId } from '../../utils/userIdHelper';
+import { Advanced } from '../ui/Advanced';
 import { Button } from '../ui/Button';
 import { TechId } from '../ui/TechId';
 import { TrustLevelRadioCards } from './TrustLevelRadioCards';
@@ -88,7 +88,7 @@ export const PendingHandshakesList: React.FC<PendingHandshakesListProps> = ({
             {isExpanded && (
                 <div className="space-y-4 pt-2 border-t border-sky-200/60 animate-in fade-in duration-200">
                     {pendingHandshakes.map((h) => {
-                        const name = h.senderName || truncateUserId(h.senderDid);
+                        const name = h.senderName || t('contacts.unknownPerson', 'Unbekannte Person');
                         const clampedProposed =
                             h.proposedLevel >= 0 && h.proposedLevel <= 3 ? h.proposedLevel : 1;
                         const currentLevel = acceptedLevels[h.msgId] ?? clampedProposed;
@@ -110,7 +110,9 @@ export const PendingHandshakesList: React.FC<PendingHandshakesListProps> = ({
                                                 { name },
                                             )}
                                         </p>
-                                        <TechId value={h.senderDid} kind="did" />
+                                        <Advanced>
+                                            <TechId value={h.senderDid} kind="did" />
+                                        </Advanced>
                                     </div>
                                 </div>
 

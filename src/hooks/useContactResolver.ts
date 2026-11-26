@@ -1,14 +1,20 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { contactService } from '../services/contactService';
-import { Contact } from '../types';
+import { marketService } from '../services/marketService';
+import { Contact, FrontendKnownCardSummary } from '../types';
 import { APP_EVENTS } from '../utils/appEvents';
-import { truncateUserId } from '../utils/userIdHelper';
+import {
+    extractCanonicalDid,
+    findByDidKey,
+} from '../utils/userIdHelper';
 
 const CACHE_TTL_MS = 2_000;
 
 interface ContactCacheSnapshot {
     contacts: Contact[];
     contactMap: Map<string, Contact>;
+    cardMap: Map<string, FrontendKnownCardSummary>;
 }
 
 interface MockTrackableFn {
@@ -17,6 +23,7 @@ interface MockTrackableFn {
 
 const EMPTY_CONTACTS: Contact[] = [];
 const EMPTY_CONTACT_MAP = new Map<string, Contact>();
+const EMPTY_CARD_MAP = new Map<string, FrontendKnownCardSummary>();
 
 let cachedSnapshot: ContactCacheSnapshot | null = null;
 let cachedAt = 0;
@@ -39,6 +46,29 @@ function buildContactMap(contacts: Contact[]): Map<string, Contact> {
     for (const contact of contacts) {
         if (contact?.did && !map.has(contact.did)) {
             map.set(contact.did, contact);
+        }
+    }
+    for (const contact of contacts) {
+        if (!contact?.did) continue;
+        const can = extractCanonicalDid(contact.did);
+        if (can && !map.has(can)) {
+            map.set(can, contact);
+        }
+    }
+    return map;
+}
+
+function buildCardMap(cards: FrontendKnownCardSummary[]): Map<string, FrontendKnownCardSummary> {
+    const map = new Map<string, FrontendKnownCardSummary>();
+    for (const card of cards) {
+        if (card?.did && !map.has(card.did)) {
+            map.set(card.did, card);
+        }
+    }
+    for (const card of cards) {
+        const can = card.canonicalDid || extractCanonicalDid(card.did);
+        if (can && !map.has(can)) {
+            map.set(can, card);
         }
     }
     return map;
@@ -110,11 +140,17 @@ async function fetchContactsShared(forceRefresh: boolean): Promise<ContactCacheS
         try {
             const callPromise = fetcher();
             lastMockCallCount = getMockCallCount(fetcher);
-            const rawList = await callPromise;
+            const cardNamesPromise =
+                typeof marketService?.getKnownCardNames === 'function'
+                    ? marketService.getKnownCardNames().catch(() => [] as FrontendKnownCardSummary[])
+                    : Promise.resolve([] as FrontendKnownCardSummary[]);
+            const [rawList, rawCards] = await Promise.all([callPromise, cardNamesPromise]);
             const list = rawList || [];
+            const cards = Array.isArray(rawCards) ? rawCards : [];
             const snapshot: ContactCacheSnapshot = {
                 contacts: list,
                 contactMap: buildContactMap(list),
+                cardMap: buildCardMap(cards),
             };
             if (requestEpoch === cacheEpoch) {
                 cachedSnapshot = snapshot;
@@ -148,6 +184,15 @@ function ensureWindowListeners(): void {
         }
     });
 
+    window.addEventListener(APP_EVENTS.MARKET_CARD_UPDATED, () => {
+        resetCacheState();
+        if (subscribers.size > 0) {
+            void fetchContactsShared(true).catch((error) => {
+                console.error('Failed to refresh cards after update:', error);
+            });
+        }
+    });
+
     window.addEventListener(APP_EVENTS.SESSION_LOCKED, () => {
         invalidateContactResolverCache();
     });
@@ -159,12 +204,16 @@ function ensureWindowListeners(): void {
  * the address book for fraud detection.
  */
 export function useContactResolver() {
+    const { t } = useTranslation();
     const initialSnapshot = getValidCacheSnapshot();
     const [contacts, setContacts] = useState<Contact[]>(
         () => initialSnapshot?.contacts ?? EMPTY_CONTACTS
     );
     const [contactMap, setContactMap] = useState<Map<string, Contact>>(
         () => initialSnapshot?.contactMap ?? EMPTY_CONTACT_MAP
+    );
+    const [cardMap, setCardMap] = useState<Map<string, FrontendKnownCardSummary>>(
+        () => initialSnapshot?.cardMap ?? EMPTY_CARD_MAP
     );
     const [isLoading, setIsLoading] = useState<boolean>(() => !initialSnapshot);
     const isMountedRef = useRef(true);
@@ -175,6 +224,7 @@ export function useContactResolver() {
             if (isMountedRef.current) {
                 setContacts(snapshot.contacts);
                 setContactMap(snapshot.contactMap);
+                setCardMap(snapshot.cardMap);
             }
         } catch (error) {
             if (isMountedRef.current) {
@@ -197,10 +247,12 @@ export function useContactResolver() {
             if (cachedSnapshot) {
                 setContacts(cachedSnapshot.contacts);
                 setContactMap(cachedSnapshot.contactMap);
+                setCardMap(cachedSnapshot.cardMap);
                 setIsLoading(false);
             } else {
                 setContacts(EMPTY_CONTACTS);
                 setContactMap(EMPTY_CONTACT_MAP);
+                setCardMap(EMPTY_CARD_MAP);
             }
         };
 
@@ -210,6 +262,7 @@ export function useContactResolver() {
         if (valid) {
             setContacts(valid.contacts);
             setContactMap(valid.contactMap);
+            setCardMap(valid.cardMap);
             setIsLoading(false);
         } else {
             setIsLoading(true);
@@ -219,6 +272,7 @@ export function useContactResolver() {
                     if (!active || fetchEpoch !== cacheEpoch) return;
                     setContacts(snapshot.contacts);
                     setContactMap(snapshot.contactMap);
+                    setCardMap(snapshot.cardMap);
                 })
                 .catch((error) => {
                     if (!active || fetchEpoch !== cacheEpoch) return;
@@ -242,44 +296,53 @@ export function useContactResolver() {
      * Resolves a DID and/or provided name to a displayable string.
      *
      * Hierarchy:
-     * 1. Address Book: If the DID matches a contact, use the contact name.
-     * 2. Provided Name: If present and not "Anonymous", use it.
-     * 3. Truncated DID: If DID is present, show truncated version.
-     * 4. Fallback: "Unknown Sender"
+     * 1. Address Book: If the DID matches a contact (exact or canonical), use the contact name.
+     * 2. Card Store: Known business card display name.
+     * 3. Provided Name: If present, not "Anonymous", and not a raw DID string.
+     * 4. Expert Mode: Truncated DID; Simple Mode: localized human fallback.
+     * 5. Fallback: "Unknown Sender"
      */
     const resolveIdentity = useCallback(
         (did?: string | null, providedName?: string | null): string => {
             if (did) {
-                const contact = contactMap.get(did);
+                const contact = findByDidKey(contactMap, did);
                 if (contact?.profile) {
-                    const { firstName, lastName, organization } = contact.profile;
+                    const { firstName, lastName, organization, community } = contact.profile;
                     const nameParts = [firstName, lastName].filter(Boolean);
                     if (nameParts.length > 0) return nameParts.join(' ');
                     if (organization) return organization;
+                    if (community) return community;
+                }
+
+                const card = findByDidKey(cardMap, did);
+                if (card?.displayName?.trim()) {
+                    return card.displayName.trim();
                 }
             }
 
+            const trimmedProvided = providedName?.trim();
             if (
-                providedName &&
-                providedName.trim() !== '' &&
-                providedName.toLowerCase() !== 'anonymous'
+                trimmedProvided &&
+                trimmedProvided.toLowerCase() !== 'anonymous' &&
+                !trimmedProvided.startsWith('did:') &&
+                !trimmedProvided.includes('@did:')
             ) {
-                return providedName;
+                return trimmedProvided;
             }
 
             if (did) {
-                return truncateUserId(did);
+                return t('contacts.unknownPerson', 'Unbekannte Person');
             }
 
             return 'Unknown Sender';
         },
-        [contactMap]
+        [contactMap, cardMap, t]
     );
 
     const isKnownContact = useCallback(
         (did?: string | null): boolean => {
             if (!did) return false;
-            return contactMap.has(did);
+            return Boolean(findByDidKey(contactMap, did));
         },
         [contactMap]
     );

@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Shield, ShieldCheck, ShieldAlert, ArrowRight } from 'lucide-react';
+import { useUiMode } from '../../context/UiModeContext';
 import { VoucherTrustDto } from '../../types';
 
 export interface TrustBadgeProps {
@@ -18,6 +19,7 @@ export const TrustBadge: React.FC<TrustBadgeProps> = ({
   binaryTrust = false,
 }) => {
   const { t } = useTranslation();
+  const { isExpert } = useUiMode();
   const [showPopover, setShowPopover] = useState(false);
   const [coords, setCoords] = useState<{ top: number; left: number; isAbove: boolean }>({
     top: 0,
@@ -209,12 +211,18 @@ export const TrustBadge: React.FC<TrustBadgeProps> = ({
               </span>
               <div className="flex flex-wrap items-center gap-1 font-mono text-[11px] text-sky-300">
                 <span>{t('voucher.trustPathYou')}</span>
-                {trust.bestPathNames.map((name, i) => (
-                  <React.Fragment key={i}>
-                    <ArrowRight size={10} className="text-white/40" />
-                    <span>{name}</span>
-                  </React.Fragment>
-                ))}
+                {trust.bestPathNames.map((name, i) => {
+                  const isDidLike = !name || name.startsWith('did:') || name.includes('@did:');
+                  const displayName = isDidLike
+                    ? (isExpert && name ? name : t('contacts.unknownPerson', 'Unbekannte Person'))
+                    : name;
+                  return (
+                    <React.Fragment key={i}>
+                      <ArrowRight size={10} className="text-white/40" />
+                      <span>{displayName}</span>
+                    </React.Fragment>
+                  );
+                })}
               </div>
             </div>
           )}

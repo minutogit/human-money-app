@@ -552,4 +552,25 @@ describe('ContactDialog Component', () => {
     });
     expect(mockOnClose).not.toHaveBeenCalled();
   });
+
+  it('hides prefilled DID input in Simple mode and shows sync hint while trustLevel is null', () => {
+    const { container } = render(
+      <UiModeProvider initialMode="simple">
+        <ContactDialog
+          isOpen={true}
+          onClose={mockOnClose}
+          onSave={mockOnSave}
+          initialDid="did:key:z6MkPrefilled123456"
+          initialProfile={{ firstName: 'Clara' }}
+        />
+      </UiModeProvider>
+    );
+
+    expect(screen.queryByTestId('contact-did-input')).not.toBeInTheDocument();
+    expect(container.textContent).not.toContain('did:key:');
+    expect(screen.getByTestId('unrated-trust-sync-hint')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('trust-level-1'));
+    expect(screen.queryByTestId('unrated-trust-sync-hint')).not.toBeInTheDocument();
+  });
 });

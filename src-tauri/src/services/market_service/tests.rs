@@ -2951,3 +2951,141 @@ async fn wave3_market_mutations_wake_coordinator_and_reject_own_card_import() {
         .unwrap();
     assert!(alice_state.sync_control_snapshot().pending_wake.market);
 }
+
+#[test]
+fn wave4_market_view_enriches_address_book_and_get_known_card_names() {
+    use ed25519_dalek::SigningKey;
+    use human_money_core::crypto::create_user_id;
+
+    let base_dir = temp_test_dir("wave4_market_enrichment");
+    let pw = "PwWave4Market123!";
+    let alice_state = create_test_state(setup_test_app(
+        &base_dir.path().join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        pw,
+    ));
+
+    let bob_sk = SigningKey::from_bytes(&[71u8; 32]);
+    let bob_root = create_user_id(&bob_sk.verifying_key(), None).unwrap();
+    let bob_prefixed = create_user_id(&bob_sk.verifying_key(), Some("bakery")).unwrap();
+    let carol_sk = SigningKey::from_bytes(&[72u8; 32]);
+    let carol_did = create_user_id(&carol_sk.verifying_key(), None).unwrap();
+
+    let now = chrono::Utc::now().timestamp().max(0) as u64;
+    let ad = humoco_market::Ad {
+        id: "0123456789abcdef".to_string(),
+        kind: humoco_market::AdKind::Offer,
+        title: "Fresh Bread".to_string(),
+        text: Some("Sourdough".to_string()),
+        pricing: Some("5 Min".to_string()),
+        published_at: now - 60,
+        renewed_at: None,
+        expires_at: now + 86_400,
+        allow_inquiries: true,
+        is_remote: false,
+        image_token: None,
+        event_at: None,
+        event_all_day: false,
+    };
+    let bob_card = humoco_market::sign_sd_card(
+        humoco_market::CardPayloadInput {
+            did: bob_prefixed.clone(),
+            v: 1,
+            valid_until: now + 86_400,
+            max_hops: 2,
+            ad_count: 1,
+            allow_inquiries: true,
+            drops: vec![],
+        },
+        vec![
+            (
+                humoco_market::CardItem::Name {
+                    first_name: Some("CardBob".to_string()),
+                    last_name: None,
+                },
+                2,
+            ),
+            (humoco_market::CardItem::Ad(ad), 2),
+        ],
+        &bob_sk,
+    )
+    .unwrap();
+    let carol_expired = humoco_market::sign_sd_card(
+        humoco_market::CardPayloadInput {
+            did: carol_did.clone(),
+            v: 1,
+            valid_until: now + 60,
+            max_hops: 2,
+            ad_count: 0,
+            allow_inquiries: false,
+            drops: vec![],
+        },
+        vec![(humoco_market::CardItem::Organization("Old Org".to_string()), 2)],
+        &carol_sk,
+    )
+    .unwrap();
+
+    {
+        let mut s = alice_state.service.lock().unwrap();
+        let mut store = humoco_market::CardStore::default();
+        store.cards.insert(
+            bob_prefixed.clone(),
+            humoco_market::StoredCard {
+                card_wire: humoco_market::render_wire(
+                    &bob_card,
+                    1,
+                    humoco_market::WireFilter::Full,
+                )
+                .unwrap(),
+                card: bob_card,
+                hops: 1,
+                received_at: now,
+            },
+        );
+        store.cards.insert(
+            carol_did.clone(),
+            humoco_market::StoredCard {
+                card_wire: carol_expired.jws.clone() + "~",
+                card: humoco_market::verify_sd_card(&(carol_expired.jws + "~")).unwrap(),
+                hops: 1,
+                received_at: now,
+            },
+        );
+        alice_state.save_card_store(&mut s, &store, Some(pw)).unwrap();
+        alice_state
+            .save_contact(
+                &mut s,
+                crate::models::FrontendContact {
+                    did: bob_root.clone(),
+                    profile: FrontendUserProfile {
+                        first_name: Some("Onkel Bob".to_string()),
+                        ..Default::default()
+                    },
+                    tags: vec![],
+                    added_at: "2026-01-01T00:00:00Z".to_string(),
+                    notes: None,
+                    trust_level: Some(2),
+                    desired_hops: None,
+                    has_peer_list: false,
+                    peer_list_updated_at: None,
+                    syncs: vec![],
+                },
+                Some(pw),
+            )
+            .unwrap();
+    }
+
+    let snap = get_market_view_impl(Some(pw.to_string()), &alice_state).unwrap();
+    let bob_person = snap.people.iter().find(|p| p.recipient_did == bob_prefixed).unwrap();
+    assert!(bob_person.is_in_address_book);
+    assert_eq!(bob_person.profile.first_name.as_deref(), Some("Onkel Bob"));
+    assert_eq!(snap.board[0].owner_name, "Onkel Bob");
+
+    let known = get_known_card_names_impl(Some(pw.to_string()), &alice_state).unwrap();
+    assert_eq!(known.len(), 1);
+    assert_eq!(known[0].did, bob_prefixed);
+    assert_eq!(known[0].canonical_did, bob_root);
+    assert_eq!(known[0].display_name.as_deref(), Some("CardBob"));
+    assert_eq!(known[0].active_ads_count, 1);
+}

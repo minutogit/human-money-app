@@ -700,6 +700,7 @@ pub fn run() {
             delete_ad,
             get_ad_image,
             get_market_view,
+            get_known_card_names,
             export_forward_card,
             resolve_card_recipient,
             import_contact_card,

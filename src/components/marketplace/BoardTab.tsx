@@ -7,6 +7,7 @@ import { AdCard, resolveAuthorHops } from './AdCard';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { calculateDistanceKm, normalizeCoordinates } from '../../utils/geoUtils';
+import { findByDidKey, isExactSameUserId, isSameRootIdentity } from '../../utils/userIdHelper';
 
 export interface BoardTabProps {
     items: FrontendBoardItem[];
@@ -93,8 +94,9 @@ export const BoardTab: React.FC<BoardTabProps> = ({
                 if (!item.ad.isRemote) {
                     const targetDid = item.recipientDid || item.ownerDid;
                     const ownerPerson =
-                        (people || []).find((p) => (p.recipientDid || p.did) === targetDid) ||
-                        (people || []).find((p) => p.did === item.ownerDid);
+                        (people || []).find((p) => isExactSameUserId(p.recipientDid || p.did, targetDid)) ||
+                        (people || []).find((p) => isExactSameUserId(p.did, item.ownerDid)) ||
+                        (people || []).find((p) => isSameRootIdentity(p.did, targetDid));
                     const ownerCoords = ownerPerson?.profile.coordinates;
                     if (!ownerCoords) {
                         return false;
@@ -252,7 +254,7 @@ export const BoardTab: React.FC<BoardTabProps> = ({
                                 authorHops={
                                     item.isOwn
                                         ? 0
-                                        : (hopsByDid.get(targetOwnerDid) ?? hopsByDid.get(item.ownerDid) ?? 99)
+                                        : (findByDidKey(hopsByDid, targetOwnerDid) ?? findByDidKey(hopsByDid, item.ownerDid) ?? 99)
                                 }
                                 mediaAutoLoadMaxHops={mediaAutoLoadMaxHops}
                                 wifiOnly={wifiOnly}

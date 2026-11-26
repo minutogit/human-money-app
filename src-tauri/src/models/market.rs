@@ -546,6 +546,20 @@ pub struct FrontendMarketPerson {
     pub trust: FrontendTrustTier,
     pub can_forward: bool,
     pub card_syncs: Vec<FrontendSyncDescriptor>,
+    #[serde(default)]
+    pub is_in_address_book: bool,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FrontendKnownCardSummary {
+    pub did: String,
+    pub canonical_did: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture_url: Option<String>,
+    pub active_ads_count: usize,
 }
 
 impl From<humoco_market::MarketPerson> for FrontendMarketPerson {
@@ -564,6 +578,7 @@ impl From<humoco_market::MarketPerson> for FrontendMarketPerson {
             trust: p.trust.into(),
             can_forward: p.can_forward,
             card_syncs: p.card_drops.into_iter().map(Into::into).collect(),
+            is_in_address_book: false,
         }
     }
 }

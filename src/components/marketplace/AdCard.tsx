@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { MessageSquare, ArrowRight, Clock, Calendar, Tag, ChevronDown, ChevronUp, User, Globe, ImageOff, Image as ImageIcon, Edit3 } from 'lucide-react';
 import { Ad, FrontendEntrySource, FrontendTrustTier } from '../../types';
 import { Button } from '../ui/Button';
+import { Advanced } from '../ui/Advanced';
 import { TrustBadge } from '../ui/TrustBadge';
 import { truncateUserId } from '../../utils/userIdHelper';
 import { isMeteredOrCellularConnection } from '../../utils/networkStatus';
@@ -160,9 +161,10 @@ export const AdCard: React.FC<AdCardProps> = ({
                 : t('marketplace.adKindEvent', 'Termin');
 
     const trimmedName = ownerName.trim();
-    const displayName = trimmedName.startsWith('did:key:')
-        ? truncateUserId(trimmedName)
-        : (trimmedName || truncateUserId(ownerDid));
+    const displayName =
+        trimmedName && !trimmedName.startsWith('did:key:') && !trimmedName.includes('@did:key:')
+            ? trimmedName
+            : t('marketplace.unknownPerson', 'Unbekannte Person');
 
     const trustDto = useMemo(() => {
         if (!trust) return null;
@@ -336,6 +338,11 @@ export const AdCard: React.FC<AdCardProps> = ({
                         <span className="text-xs font-bold text-theme-secondary group-hover:text-theme-primary truncate block transition-colors">
                             {displayName}
                         </span>
+                        <Advanced>
+                            <span className="text-[10px] font-mono text-theme-light truncate block">
+                                {truncateUserId(ownerDid)}
+                            </span>
+                        </Advanced>
                     </div>
                     {!isOwn && <TrustBadge trust={trustDto} size="sm" binaryTrust />}
                 </button>

@@ -317,10 +317,19 @@ describe('PeopleTab Component', () => {
       },
     ];
 
-    render(<PeopleTab people={richPeople} onSelectPerson={vi.fn()} />);
+    const { container } = render(
+      <PeopleTab
+        people={richPeople.map((p, idx) =>
+          idx === 0 ? { ...p, isInAddressBook: true } : p
+        )}
+        onSelectPerson={vi.fn()}
+      />
+    );
 
     expect(screen.getByText('Solidarhof e.V.')).toBeInTheDocument();
-    expect(screen.getByText('did:key:z6MkpTHR8VNsBxYAAWHu...dvktH')).toBeInTheDocument();
+    expect(screen.getByText(/Im Adressbuch|In address book/i)).toBeInTheDocument();
+    expect(screen.getByText(/Unbekannte Person|Unknown person/i)).toBeInTheDocument();
+    expect(container.textContent).not.toContain('did:key:');
     expect(screen.getByText(/^2 Inserate$|^2 ads$/i)).toBeInTheDocument();
     expect(screen.getByText('Skill 1')).toBeInTheDocument();
     expect(screen.getByText('Skill 2')).toBeInTheDocument();

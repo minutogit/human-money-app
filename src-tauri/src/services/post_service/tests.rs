@@ -3790,3 +3790,107 @@ async fn wave2_post_cooldown_skips_inbox_poll_without_blocking_outbox() {
     assert_eq!(res.uploaded_to, 1);
     assert_eq!(own_server.slots.lock().unwrap().len(), 1);
 }
+
+#[test]
+fn wave4_counterparty_resolver_cache_and_dynamic_inbox_enrichment() {
+    let dir_guard = TempDirGuard(temp_test_dir("wave4_post_resolver"));
+    let password = "TestPassword123!";
+    let alice_state = create_test_state(setup_test_app(
+        &dir_guard.0.join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    ));
+    let bob_state = create_test_state(setup_test_app(
+        &dir_guard.0.join("bob"),
+        "Bob",
+        BOB_PHRASE,
+        password,
+    ));
+    let (bob_did, bob_sk) = bob_state
+        .service
+        .lock()
+        .unwrap()
+        .with_wallet_and_identity(|_, id| (id.user_id.clone(), id.signing_key.clone()))
+        .unwrap();
+
+    let now = crate::sync_client::current_unix_timestamp();
+    let bob_card = humoco_market::sign_sd_card(
+        humoco_market::CardPayloadInput {
+            did: bob_did.clone(),
+            v: 1,
+            valid_until: now + 86_400,
+            max_hops: 2,
+            ad_count: 0,
+            allow_inquiries: true,
+            drops: vec![],
+        },
+        vec![(
+            humoco_market::CardItem::Name {
+                first_name: Some("CardBob".to_string()),
+                last_name: Some("Cache".to_string()),
+            },
+            2,
+        )],
+        &bob_sk,
+    )
+    .unwrap();
+    let mut store = humoco_market::CardStore::default();
+    store.cards.insert(
+        bob_did.clone(),
+        humoco_market::StoredCard {
+            card_wire: humoco_market::render_wire(&bob_card, 1, humoco_market::WireFilter::Full)
+                .unwrap(),
+            card: bob_card,
+            hops: 1,
+            received_at: now,
+        },
+    );
+
+    {
+        let mut s = alice_state.service.lock().unwrap();
+        alice_state.save_card_store(&mut s, &store, Some(password)).unwrap();
+        let mut ps = super::load_post_state_with_service(&mut s, Some(password)).unwrap();
+        ps.pending_sign_requests.push(crate::models::FrontendPendingSignRequest {
+            msg_id: "sr-1".to_string(),
+            sender_did: bob_did.clone(),
+            sender_name: None,
+            created_at: now,
+            reply_syncs: vec![],
+            container_bytes: vec![],
+        });
+        ps.pending_wot_handshakes.push(crate::models::FrontendPendingWotHandshake {
+            msg_id: "wh-1".to_string(),
+            sender_did: bob_did.clone(),
+            sender_name: Some("Stale".to_string()),
+            proposed_level: 2,
+            reply_requested: false,
+            created_at: now,
+        });
+        super::save_post_state_with_service(&alice_state, &mut s, &ps, Some(password)).unwrap();
+    }
+
+    let summary = super::inbox_poller::get_post_inbox_summary_impl(
+        Some(password.to_string()),
+        &alice_state,
+    )
+    .unwrap();
+    assert_eq!(summary.pending_sign_requests[0].sender_name.as_deref(), Some("CardBob Cache"));
+    assert_eq!(summary.pending_wot_handshakes[0].sender_name.as_deref(), Some("CardBob Cache"));
+
+    // Verify timeout == 0 (!can_decrypt_disk) CounterpartyInfoResolver falls back to cached card_store
+    let token = {
+        let mut s = alice_state.service.lock().unwrap();
+        s.lock_session();
+        alice_state.session_token_for_service(&s).unwrap()
+    };
+    let resolver = super::CounterpartyInfoResolver::load_for_session_read_only(
+        &alice_state,
+        &token,
+        None,
+    )
+    .unwrap();
+    let (name, _, is_contact) = resolver.resolve(&bob_did);
+    assert_eq!(name.as_deref(), Some("CardBob Cache"));
+    assert!(!is_contact);
+}

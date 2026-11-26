@@ -136,8 +136,10 @@ const AddressBook: React.FC<AddressBookProps> = ({
                         <ContactListItem
                             key={contact.did}
                             contact={contact}
-                            isGuardian={state.guardianDids.has(contact.did)}
-                            isGuardianWard={state.guardianWardDids.has(contact.did)}
+                            isGuardian={state.isGuardianFor(contact.did)}
+                            isGuardianWard={state.isWardFor(contact.did)}
+                            knownCard={state.findKnownCardForContact(contact.did)}
+                            onOpenCard={state.navigation ? state.handleOpenContactCard : undefined}
                             onShareWot={state.handleShareContactWot}
                             onEdit={state.openEditContactDialog}
                             onDelete={state.setDeleteRequest}
@@ -287,11 +289,12 @@ const AddressBook: React.FC<AddressBookProps> = ({
             <AddContactModal
                 isOpen={state.isAddContactModalOpen}
                 onClose={() => state.setIsAddContactModalOpen(false)}
-                onOpenManualAdd={(initialDid, initialProfile, initialSyncUrls) => {
+                onOpenManualAdd={(initialDid, initialProfile, initialSyncUrls, initialSyncs) => {
                     state.setEditingContact(null);
                     state.setInitialAddDid(initialDid);
                     state.setInitialAddProfile(initialProfile);
                     state.setInitialAddSyncUrls(initialSyncUrls);
+                    state.setInitialAddSyncs(initialSyncs);
                     state.setIsDialogOpen(true);
                 }}
                 onContactAdded={state.loadContacts}
@@ -355,6 +358,7 @@ const AddressBook: React.FC<AddressBookProps> = ({
                 initialDid={state.initialAddDid}
                 initialProfile={state.initialAddProfile}
                 initialSyncUrls={state.initialAddSyncUrls}
+                initialSyncs={state.initialAddSyncs}
             />
 
             <ConfirmationModal

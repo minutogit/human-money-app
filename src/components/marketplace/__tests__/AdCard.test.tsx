@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AdCard, clearAdImageCache, resolveAuthorHops } from '../AdCard';
 import { Ad } from '../../../types';
 import { marketService } from '../../../services/marketService';
+import { UiModeProvider } from '../../../context/UiModeContext';
 
 describe('AdCard Component', () => {
   beforeEach(() => {
@@ -415,28 +416,46 @@ describe('AdCard Component', () => {
     expect(paragraph).toHaveClass('line-clamp-2');
   });
 
-  it('renders singular one-day label, expired zero-day label, and fallback owner display names', () => {
-    const { rerender } = render(
-      <AdCard
-        ad={{ ...mockAdOffer, expiresAt: nowSecs - 10 }}
-        ownerDid="did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH"
-        ownerName="   "
-        daysLeft={1}
-      />
+  it('renders singular one-day label, expired zero-day label, and redacts raw DID fallback in Simple Mode while revealing in Expert Mode', () => {
+    const { container, rerender } = render(
+      <UiModeProvider initialMode="simple">
+        <AdCard
+          ad={{ ...mockAdOffer, expiresAt: nowSecs - 10 }}
+          ownerDid="did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH"
+          ownerName="   "
+          daysLeft={1}
+        />
+      </UiModeProvider>
     );
 
     expect(screen.getByText(/^noch 1 Tag$|^1 day left$/i)).toBeInTheDocument();
-    expect(screen.getByText('did:key:z6MkpTHR8VNsBxYAAWHu...dvktH')).toBeInTheDocument();
+    expect(screen.getByText(/Unknown person|Unbekannte Person/i)).toBeInTheDocument();
+    expect(container.textContent).not.toContain('did:key:');
 
     rerender(
-      <AdCard
-        ad={{ ...mockAdOffer, expiresAt: nowSecs - 10 }}
-        ownerDid="did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH"
-        ownerName="did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH"
-      />
+      <UiModeProvider initialMode="simple">
+        <AdCard
+          ad={{ ...mockAdOffer, expiresAt: nowSecs - 10 }}
+          ownerDid="did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH"
+          ownerName="did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH"
+        />
+      </UiModeProvider>
     );
 
     expect(screen.getByText(/noch 0 Tage|0 days left/i)).toBeInTheDocument();
+    expect(screen.getByText(/Unknown person|Unbekannte Person/i)).toBeInTheDocument();
+    expect(container.textContent).not.toContain('did:key:');
+
+    rerender(
+      <UiModeProvider initialMode="expert">
+        <AdCard
+          ad={{ ...mockAdOffer, expiresAt: nowSecs - 10 }}
+          ownerDid="did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH"
+          ownerName="did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH"
+        />
+      </UiModeProvider>
+    );
+
     expect(screen.getByText('did:key:z6MkpTHR8VNsBxYAAWHu...dvktH')).toBeInTheDocument();
   });
 

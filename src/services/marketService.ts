@@ -8,6 +8,7 @@ import {
     FrontendAdInput,
     FrontendForwardCardExport,
     FrontendImportCardResult,
+    FrontendKnownCardSummary,
     FrontendResolvedCardRecipient,
     FrontendMemberPolicyDto,
     FrontendSyncSetupDraft,
@@ -104,6 +105,10 @@ export const marketService = {
 
     getMarketView: async (password?: string): Promise<FrontendMarketSnapshot> => {
         return await invoke<FrontendMarketSnapshot>("get_market_view", password ? { password } : {});
+    },
+
+    getKnownCardNames: async (password?: string): Promise<FrontendKnownCardSummary[]> => {
+        return await invoke<FrontendKnownCardSummary[]>("get_known_card_names", password ? { password } : {});
     },
 
     exportForwardCard: async (did: string, password?: string): Promise<FrontendForwardCardExport> => {

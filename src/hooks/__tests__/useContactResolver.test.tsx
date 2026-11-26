@@ -2,11 +2,18 @@ import { renderHook, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useContactResolver, invalidateContactResolverCache } from '../useContactResolver';
 import { contactService } from '../../services/contactService';
+import { marketService } from '../../services/marketService';
 import { Contact } from '../../types';
 
 vi.mock('../../services/contactService', () => ({
     contactService: {
         getContacts: vi.fn(),
+    },
+}));
+
+vi.mock('../../services/marketService', () => ({
+    marketService: {
+        getKnownCardNames: vi.fn().mockResolvedValue([]),
     },
 }));
 
@@ -69,11 +76,40 @@ describe('useContactResolver', () => {
         expect(result.current.resolveIdentity(alice.did, 'Spoofed Name')).toBe('Alice Wonder');
         // Organization fallback in address book
         expect(result.current.resolveIdentity(orgContact.did)).toBe('Bakery Guild');
-        // Unknown DID uses provided name unless Anonymous/empty
+        // Unknown DID uses provided name unless Anonymous/empty, and hides raw did:key in Simple Mode
         expect(result.current.resolveIdentity('did:key:zOther123456', 'External User')).toBe('External User');
-        expect(result.current.resolveIdentity('did:key:zOther123456', 'Anonymous')).toContain('did:key');
+        expect(result.current.resolveIdentity('did:key:zOther123456', 'Anonymous')).toMatch(/Unknown person|Unbekannte Person/i);
         // Fallback when neither DID nor name is available
         expect(result.current.resolveIdentity(null, '  ')).toBe('Unknown Sender');
+    });
+
+    it('matches prefixed subaccount DIDs via canonical root, resolves CardStore names, and never leaks raw DIDs', async () => {
+        const rootDid = 'did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH';
+        const subDid = `shop:ab12@${rootDid}`;
+        const cardDid = 'did:key:z6MkhaXGzCsKoDbKyW31111111111111111111111';
+        vi.mocked(contactService.getContacts).mockResolvedValue([
+            { ...alice, did: rootDid, profile: { ...alice.profile, id: rootDid } },
+        ]);
+        vi.mocked(marketService.getKnownCardNames).mockResolvedValue([
+            {
+                did: `cafe:cd34@${cardDid}`,
+                canonicalDid: cardDid,
+                displayName: 'Cafe Card',
+                pictureUrl: null,
+                activeAdsCount: 1,
+            },
+        ]);
+
+        const { result } = renderHook(() => useContactResolver());
+
+        await waitFor(() => {
+            expect(result.current.isLoading).toBe(false);
+        });
+
+        expect(result.current.isKnownContact(subDid)).toBe(true);
+        expect(result.current.resolveIdentity(subDid)).toBe('Alice Wonder');
+        expect(result.current.resolveIdentity(cardDid, 'Anonymous')).toBe('Cafe Card');
+        expect(result.current.resolveIdentity('did:key:z6MkUnrelated11111111111111111111111111', 'Anonymous')).toMatch(/Unknown person|Unbekannte Person/i);
     });
 
     it('deduplicates concurrent fetches and shares cached contacts across mounted hooks', async () => {

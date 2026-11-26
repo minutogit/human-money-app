@@ -568,6 +568,7 @@ fn format_name_parts(
     first_name: Option<&str>,
     last_name: Option<&str>,
     organization: Option<&str>,
+    community: Option<&str>,
 ) -> Option<String> {
     let first = first_name.unwrap_or("").trim();
     let last = last_name.unwrap_or("").trim();
@@ -579,6 +580,10 @@ fn format_name_parts(
     if !org.is_empty() {
         return Some(org.to_string());
     }
+    let com = community.unwrap_or("").trim();
+    if !com.is_empty() {
+        return Some(com.to_string());
+    }
     None
 }
 
@@ -586,12 +591,7 @@ fn find_card_in_store<'a>(
     card_store: &'a humoco_market::CardStore,
     did: &str,
 ) -> Option<&'a humoco_market::StoredCard> {
-    card_store.cards.get(did.trim()).or_else(|| {
-        card_store
-            .cards
-            .values()
-            .find(|sc| are_dids_equal(&sc.card.payload.did, did))
-    })
+    crate::state::find_card_in_store(card_store, did)
 }
 
 /// Batch counterparty resolver loaded once per session call to avoid N+1 disk decryption.
@@ -639,7 +639,7 @@ impl CounterpartyInfoResolver {
                         }
                     }
                 } else {
-                    None
+                    state.read_cache_slot_for_service(service, |c| &c.card_store)
                 };
                 Ok(Self {
                     contacts,
@@ -666,6 +666,7 @@ impl CounterpartyInfoResolver {
                 c.profile.first_name.as_deref(),
                 c.profile.last_name.as_deref(),
                 c.profile.organization.as_deref(),
+                c.profile.community.as_deref(),
             );
             picture_url = c
                 .profile
@@ -681,11 +682,7 @@ impl CounterpartyInfoResolver {
                 if let Some(stored) = find_card_in_store(card_store, trimmed) {
                     let card_prof = humoco_market::extract_public_profile(&stored.card);
                     if name.is_none() {
-                        name = format_name_parts(
-                            card_prof.first_name.as_deref(),
-                            card_prof.last_name.as_deref(),
-                            card_prof.organization.as_deref(),
-                        );
+                        name = crate::state::format_public_profile_name(&card_prof);
                     }
                     if picture_url.is_none() {
                         picture_url = card_prof
@@ -727,6 +724,7 @@ pub(crate) fn resolve_counterparty_info_with_service(
                 c.profile.first_name.as_deref(),
                 c.profile.last_name.as_deref(),
                 c.profile.organization.as_deref(),
+                c.profile.community.as_deref(),
             );
             picture_url = c
                 .profile
@@ -748,11 +746,7 @@ pub(crate) fn resolve_counterparty_info_with_service(
                 if let Some(stored) = find_card_in_store(&card_store, trimmed) {
                     let card_prof = humoco_market::extract_public_profile(&stored.card);
                     if name.is_none() {
-                        name = format_name_parts(
-                            card_prof.first_name.as_deref(),
-                            card_prof.last_name.as_deref(),
-                            card_prof.organization.as_deref(),
-                        );
+                        name = crate::state::format_public_profile_name(&card_prof);
                     }
                     if picture_url.is_none() {
                         picture_url = card_prof

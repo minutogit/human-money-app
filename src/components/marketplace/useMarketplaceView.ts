@@ -87,6 +87,8 @@ export function useMarketplaceView({
     const [addContactTarget, setAddContactTarget] = useState<{
         did: string;
         suggestedName?: string | null;
+        pictureUrl?: string | null;
+        replySyncs?: import('../../types').FrontendSyncDescriptor[];
     } | null>(null);
     const [isLoading, setIsLoading] = useState<boolean>(true);
     const [isSyncing, setIsSyncing] = useState<boolean>(false);
@@ -267,6 +269,8 @@ export function useMarketplaceView({
         window.addEventListener(MY_PROFILE_UPDATED_EVENT, handleProfileUpdate);
         window.addEventListener(APP_NOTICES_UPDATED_EVENT, handleNoticesUpdate);
         window.addEventListener(APP_EVENTS.MARKET_CARD_UPDATED, handleMarketCardUpdate);
+        window.addEventListener(APP_EVENTS.CONTACTS_UPDATED, handleMarketCardUpdate);
+        window.addEventListener(APP_EVENTS.WOT_UPDATED, handleMarketCardUpdate);
 
         return () => {
             window.removeEventListener(APP_EVENTS.POST_INBOX_UPDATED, handleInboxUpdate);
@@ -274,6 +278,8 @@ export function useMarketplaceView({
             window.removeEventListener(MY_PROFILE_UPDATED_EVENT, handleProfileUpdate);
             window.removeEventListener(APP_NOTICES_UPDATED_EVENT, handleNoticesUpdate);
             window.removeEventListener(APP_EVENTS.MARKET_CARD_UPDATED, handleMarketCardUpdate);
+            window.removeEventListener(APP_EVENTS.CONTACTS_UPDATED, handleMarketCardUpdate);
+            window.removeEventListener(APP_EVENTS.WOT_UPDATED, handleMarketCardUpdate);
         };
     }, [refreshInbox, refreshSyncStatus, refreshData]);
 
@@ -484,7 +490,7 @@ export function useMarketplaceView({
             await contactService.saveContact(contact, pwd || undefined);
         });
         setAddContactTarget(null);
-        await refreshInbox();
+        await Promise.all([refreshInbox(), refreshData(false)]);
     };
 
     const handlePayInquiry = (counterpartyDid: string, paymentUri?: string | null) => {
@@ -583,9 +589,7 @@ export function useMarketplaceView({
                 isExactSameUserId(p.recipientDid || p.did, selectedPersonDid),
             ) ||
             snapshot.people.find((p) => isExactSameUserId(p.did, selectedPersonDid)) ||
-            (!selectedPersonDid.includes('@')
-                ? snapshot.people.find((p) => isSameRootIdentity(p.did, selectedPersonDid))
-                : undefined) ||
+            snapshot.people.find((p) => isSameRootIdentity(p.did, selectedPersonDid)) ||
             null
         );
     }, [selectedPersonDid, snapshot]);

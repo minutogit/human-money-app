@@ -375,6 +375,20 @@ pub fn get_post_inbox_summary_impl(
         .inquiries
         .sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
 
+    for req in &mut post_state.pending_sign_requests {
+        let (name, _, _) = resolver.resolve(&req.sender_did);
+        if name.is_some() {
+            req.sender_name = name;
+        }
+    }
+
+    for hs in &mut post_state.pending_wot_handshakes {
+        let (name, _, _) = resolver.resolve(&hs.sender_did);
+        if name.is_some() {
+            hs.sender_name = name;
+        }
+    }
+
     for item in &mut post_state.unsupported_messages {
         if item.sender_name.is_none() {
             let (name, _, _) = resolver.resolve(&item.sender_did);

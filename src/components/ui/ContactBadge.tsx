@@ -3,7 +3,9 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { UserPlus, IdCard } from "lucide-react";
 import { Contact } from "../../types";
-import { isExactSameUserId } from "../../utils/userIdHelper";
+import { findContactByDid } from "../../utils/userIdHelper";
+import { Advanced } from "./Advanced";
+import { TechId } from "./TechId";
 import { UserAvatar } from "./UserAvatar";
 
 interface ContactBadgeProps {
@@ -16,12 +18,6 @@ interface ContactBadgeProps {
     onAddContact?: (did: string, suggestedName?: string | null) => void;
     onViewCard?: (did: string) => void;
 }
-
-const truncateDid = (did: string | null | undefined) => {
-    if (!did) return "Anonymous";
-    if (did.length <= 20) return did;
-    return `${did.substring(0, 10)}...${did.substring(did.length - 6)}`;
-};
 
 export const ContactBadge: React.FC<ContactBadgeProps> = ({
     did,
@@ -42,7 +38,7 @@ export const ContactBadge: React.FC<ContactBadgeProps> = ({
         );
     }
 
-    const contact = contacts.find((c) => isExactSameUserId(c.did, did));
+    const contact = findContactByDid(contacts, did);
 
     const sizeConfig = {
         sm: {
@@ -74,7 +70,10 @@ export const ContactBadge: React.FC<ContactBadgeProps> = ({
         const contactName =
             contact.profile.firstName || contact.profile.lastName
                 ? `${contact.profile.firstName || ""} ${contact.profile.lastName || ""}`.trim()
-                : contact.profile.organization || fallbackName || t("common.anonymous", "Anonymous");
+                : contact.profile.organization ||
+                  contact.profile.community ||
+                  fallbackName ||
+                  t("contacts.unnamedContact", "Unbenannter Nutzer");
 
         return (
             <div
@@ -93,12 +92,11 @@ export const ContactBadge: React.FC<ContactBadgeProps> = ({
                     >
                         {contactName}
                     </p>
-                    <p
-                        className={`${config.text} text-theme-light font-mono opacity-60 truncate`}
-                        title={contact.did}
-                    >
-                        {truncateDid(contact.did)}
-                    </p>
+                    <Advanced>
+                        <div className="mt-0.5">
+                            <TechId value={contact.did} kind="did" />
+                        </div>
+                    </Advanced>
                 </div>
                 {onViewCard && (
                     <button
@@ -133,7 +131,11 @@ export const ContactBadge: React.FC<ContactBadgeProps> = ({
         );
     }
 
-    const displayFallback = fallbackName?.trim() || null;
+    const displayFallback =
+        fallbackName?.trim() && !fallbackName.trim().startsWith("did:") && !fallbackName.trim().includes("@did:")
+            ? fallbackName.trim()
+            : null;
+    const labelText = displayFallback || t("contacts.unknownPerson", "Unbekannte Person");
 
     return (
         <div className={`flex items-center ${config.gap} ${config.padding} bg-slate-50 border border-slate-200 rounded-2xl`}>
@@ -141,23 +143,20 @@ export const ContactBadge: React.FC<ContactBadgeProps> = ({
                 size={config.avatar}
                 rounded="xl"
                 pictureUrl={fallbackPictureUrl}
-                name={displayFallback || did}
+                name={labelText}
             />
             <div className="flex-1 min-w-0 flex flex-col">
-                {displayFallback ? (
-                    <>
-                        <p className={`${config.name} font-bold text-theme-secondary truncate`} title={displayFallback}>
-                            {displayFallback}
-                        </p>
-                        <p className={`${config.text} text-theme-light font-mono truncate opacity-70`} title={did}>
-                            {truncateDid(did)}
-                        </p>
-                    </>
-                ) : (
-                    <p className={`${config.text} text-theme-light font-mono font-bold truncate`} title={did}>
-                        {truncateDid(did)}
-                    </p>
-                )}
+                <p
+                    className={`${config.name} font-bold text-theme-secondary truncate`}
+                    title={labelText}
+                >
+                    {labelText}
+                </p>
+                <Advanced>
+                    <div className="mt-0.5">
+                        <TechId value={did} kind="did" />
+                    </div>
+                </Advanced>
             </div>
             {(onViewCard || onAddContact) && (
                 <div className="flex items-center gap-1 shrink-0">

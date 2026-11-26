@@ -2,14 +2,14 @@ use tauri::State;
 
 use crate::models::{
     FrontendAdInput, FrontendError, FrontendForwardCardExport, FrontendImportCardResult,
-    FrontendMarketSnapshot, FrontendMyMarketProfile, FrontendSaveMyMarketProfileRequest,
-    StoredAppNotices,
+    FrontendKnownCardSummary, FrontendMarketSnapshot, FrontendMyMarketProfile,
+    FrontendSaveMyMarketProfileRequest, StoredAppNotices,
 };
 use crate::services::market_service::{
     clear_app_notices_impl, delete_ad_impl, export_forward_card_impl, get_ad_image_impl,
-    get_app_notices_impl, get_market_view_impl, get_my_market_profile_impl,
-    import_contact_card_impl, mark_app_notices_read_impl, renew_ad_impl,
-    resolve_card_recipient_impl, save_my_market_profile_impl, set_ad_published_impl,
+    get_app_notices_impl, get_known_card_names_impl, get_market_view_impl,
+    get_my_market_profile_impl, import_contact_card_impl, mark_app_notices_read_impl,
+    renew_ad_impl, resolve_card_recipient_impl, save_my_market_profile_impl, set_ad_published_impl,
     set_card_published_impl, upsert_ad_impl,
 };
 use crate::state::AppState;
@@ -95,6 +95,14 @@ pub fn get_market_view(
     state: State<'_, AppState>,
 ) -> Result<FrontendMarketSnapshot, FrontendError> {
     get_market_view_impl(password, &state)
+}
+
+#[tauri::command]
+pub fn get_known_card_names(
+    password: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Vec<FrontendKnownCardSummary>, FrontendError> {
+    get_known_card_names_impl(password, &state)
 }
 
 #[tauri::command]

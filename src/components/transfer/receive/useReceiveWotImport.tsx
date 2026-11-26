@@ -5,6 +5,7 @@ import { wotService } from '../../../services/wotService';
 import { contactService } from '../../../services/contactService';
 import { logger } from '../../../utils/log';
 import { stringifyError, translateError } from '../../../utils/errorHelper';
+import { findContactByDid } from '../../../utils/userIdHelper';
 import type { ProtectActionFn } from '../../../utils/fileIo';
 import type { Contact, WotImportResultDto } from '../../../types';
 import type { ResultModalState } from './useReceiveModals';
@@ -67,7 +68,7 @@ export function useReceiveWotImport({
         try {
             const allContacts = await contactService.getContacts();
             setWotExistingContact(
-                allContacts.find((c) => c.did === wotImportModalData.senderDid) || null,
+                findContactByDid(allContacts, wotImportModalData.senderDid) || null,
             );
         } catch {
             setWotExistingContact(null);

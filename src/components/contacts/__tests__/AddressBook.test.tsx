@@ -20,10 +20,12 @@ vi.mock('../../../context/SessionContext', () => {
   };
 });
 
+const mockNavigate = vi.fn();
 const mockNavigateToSettingsSection = vi.fn();
 const mockGoBack = vi.fn();
 vi.mock('../../../context/NavigationContext', () => ({
   useOptionalNavigation: () => ({
+    navigate: mockNavigate,
     navigateToSettingsSection: mockNavigateToSettingsSection,
     goBack: mockGoBack,
   }),
@@ -964,5 +966,35 @@ describe('AddressBook Component', () => {
     expect(screen.getByTestId('wot-trust-circle-total')).toHaveTextContent(/7/);
     expect(screen.getByTestId('wot-trust-circle-direct')).toHaveTextContent(/2/);
     expect(screen.getByTestId('wot-trust-circle-extended')).toHaveTextContent(/\+5/);
+  });
+
+  it('shows business card jump button for contacts with known cards and navigates to marketplace', async () => {
+    mockNavigate.mockClear();
+    (invoke as Mock).mockImplementation((cmd: string) => {
+      if (cmd === 'get_contacts') return Promise.resolve(mockContacts);
+      if (cmd === 'get_known_card_names') {
+        return Promise.resolve([
+          {
+            did: 'shop:ab12@did:key:z123',
+            canonicalDid: 'did:key:z123',
+            displayName: 'John Card',
+            pictureUrl: null,
+            activeAdsCount: 2,
+          },
+        ]);
+      }
+      return Promise.resolve(undefined);
+    });
+
+    render(<AddressBook onBack={mockOnBack} />);
+
+    const cardBtn = await screen.findByTestId('open-contact-card-did:key:z123');
+    expect(cardBtn).toHaveTextContent('2');
+    fireEvent.click(cardBtn);
+
+    expect(mockNavigate).toHaveBeenCalledWith({
+      view: 'marketplace',
+      selectedDid: 'shop:ab12@did:key:z123',
+    });
   });
 });

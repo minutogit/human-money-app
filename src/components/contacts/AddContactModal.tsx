@@ -17,20 +17,31 @@ import { ExpertTabsLayout } from '../ui/ExpertTabsLayout';
 import { Disclosure } from '../ui/Disclosure';
 import { readFromClipboard } from '../../utils/clipboard';
 import { marketService } from '../../services/marketService';
+import { contactService } from '../../services/contactService';
 import { profileService } from '../../services/profileService';
 import { parseHumocoInput } from '../../utils/humocoUri';
-import { isExactSameUserId } from '../../utils/userIdHelper';
+import {
+    findContactByDid,
+    isExactSameUserId,
+    isSameRootIdentity,
+} from '../../utils/userIdHelper';
 import { notifySyncStatusUpdated } from '../../utils/syncEvents';
 import { useSession } from '../../context/SessionContext';
 import { openFileAsBytes } from '../../utils/fileIo';
 import { logger } from '../../utils/log';
 import { stringifyError, translateError } from '../../utils/errorHelper';
 import type { PublicProfile } from '../../types';
+import type { FrontendSyncDescriptor } from '../../types/market';
 
 export interface AddContactModalProps {
     isOpen: boolean;
     onClose: () => void;
-    onOpenManualAdd: (initialDid?: string, initialProfile?: Partial<PublicProfile>, initialSyncUrls?: string[]) => void;
+    onOpenManualAdd: (
+        initialDid?: string,
+        initialProfile?: Partial<PublicProfile>,
+        initialSyncUrls?: string[],
+        initialSyncs?: FrontendSyncDescriptor[],
+    ) => void;
     onContactAdded: () => Promise<void> | void;
     onSuccess: (message: string) => void;
     onError: (message: string) => void;
@@ -148,6 +159,14 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
             if (!isStillCurrent()) return;
 
             if (res && res.status === 'accepted') {
+                const existingContacts =
+                    (typeof contactService?.getContacts === 'function'
+                        ? await contactService.getContacts().catch(() => [])
+                        : []) || [];
+                if (!isStillCurrent()) return;
+                const alreadyInAddressBook = Boolean(
+                    res.did && findContactByDid(existingContacts, res.did),
+                );
                 await onContactAdded();
                 if (!isStillCurrent()) return;
                 // H1: never forward a consumed hmc_grant_* one-shot token to an unlocked background probe
@@ -159,6 +178,59 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
                 marketService.probeContactSyncs?.(false, probePassword)
                     ?.then(() => notifySyncStatusUpdated())
                     ?.catch(() => {});
+
+                if (res.did && !alreadyInAddressBook) {
+                    const snap =
+                        typeof marketService.getMarketView === 'function'
+                            ? await marketService.getMarketView().catch(() => null)
+                            : null;
+                    if (!isStillCurrent()) return;
+                    const matchedPerson = snap?.people?.find(
+                        (p) =>
+                            isExactSameUserId(p.recipientDid || p.did, res.did!) ||
+                            isExactSameUserId(p.did, res.did!) ||
+                            isSameRootIdentity(p.did, res.did!),
+                    );
+                    let initialProfile: Partial<PublicProfile> | undefined = matchedPerson?.profile
+                        ? {
+                              firstName: matchedPerson.profile.firstName,
+                              lastName: matchedPerson.profile.lastName,
+                              organization: matchedPerson.profile.organization,
+                              pictureUrl: matchedPerson.profile.pictureUrl,
+                          }
+                        : undefined;
+                    if (!initialProfile && typeof marketService.getKnownCardNames === 'function') {
+                        const cards = await marketService.getKnownCardNames().catch(() => []);
+                        if (!isStillCurrent()) return;
+                        const known = cards.find(
+                            (c) =>
+                                isExactSameUserId(c.did, res.did!) ||
+                                isSameRootIdentity(c.did, res.did!),
+                        );
+                        if (known?.displayName) {
+                            const parts = known.displayName.trim().split(/\s+/);
+                            initialProfile =
+                                parts.length > 1
+                                    ? {
+                                          firstName: parts.slice(0, -1).join(' '),
+                                          lastName: parts[parts.length - 1],
+                                          pictureUrl: known.pictureUrl || undefined,
+                                      }
+                                    : {
+                                          firstName: parts[0],
+                                          pictureUrl: known.pictureUrl || undefined,
+                                      };
+                        }
+                    }
+                    const cardSyncs = matchedPerson?.cardSyncs;
+                    const syncUrls = cardSyncs
+                        ?.map((s) => s.writeUrl || s.readUrl)
+                        .filter(Boolean);
+                    onClose();
+                    onOpenManualAdd(res.did, initialProfile, syncUrls, cardSyncs);
+                    return;
+                }
+
                 onSuccess(
                     res.replaced
                         ? t('marketplace.importUpdatedDesc', 'Visitenkarte erfolgreich aktualisiert.')

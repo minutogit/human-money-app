@@ -7,7 +7,6 @@ import { TrustBadge } from '../ui/TrustBadge';
 import { UserAvatar } from '../ui/UserAvatar';
 import { Input } from '../ui/Input';
 import { Button } from '../ui/Button';
-import { truncateUserId } from '../../utils/userIdHelper';
 import { calculateDistanceKm, normalizeCoordinates } from '../../utils/geoUtils';
 
 export interface PeopleTabProps {
@@ -134,7 +133,9 @@ export const PeopleTab: React.FC<PeopleTabProps> = ({
                         const displayName =
                             nameParts.length > 0
                                 ? nameParts.join(' ')
-                                : person.profile.organization || truncateUserId(person.did);
+                                : person.profile.organization ||
+                                  person.profile.community ||
+                                  t('marketplace.unknownPerson', 'Unbekannte Person');
 
                         const locationParts = [person.profile.address?.city, person.profile.community].filter(Boolean);
                         const locationText = locationParts.join(' · ');
@@ -163,6 +164,14 @@ export const PeopleTab: React.FC<PeopleTabProps> = ({
                                                 <h3 className="text-sm font-bold text-theme-secondary truncate" title={displayName}>
                                                     {displayName}
                                                 </h3>
+                                                {person.isInAddressBook && (
+                                                    <span
+                                                        data-testid={`person-in-addressbook-${person.did}`}
+                                                        className="inline-flex items-center px-2 py-0.5 mt-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                                    >
+                                                        {t('marketplace.inAddressBookBadge', 'Im Adressbuch')}
+                                                    </span>
+                                                )}
                                                 {locationText && (
                                                     <p className="text-[11px] text-theme-light truncate flex items-center gap-1 mt-0.5" title={locationText}>
                                                         <MapPin size={11} className="shrink-0 text-theme-primary" />

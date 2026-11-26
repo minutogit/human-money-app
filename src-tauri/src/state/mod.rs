@@ -20,7 +20,10 @@ pub use contacts_repo::{
     apply_revocation_notice_to_address_book, clear_revocation, is_revocation_effective,
     merge_contact_syncs,
 };
-pub(crate) use contacts_repo::{apply_contact_sync_health_batch, apply_contact_update_from_card};
+pub(crate) use contacts_repo::{
+    apply_contact_sync_health_batch, apply_contact_update_from_card, find_card_in_store,
+    find_contact_in_book, format_public_profile_name, lookup_contact_name, resolve_display_name,
+};
 pub(crate) use profile_cache::{active_own_sync_descriptor, EncryptedBatchCommit};
 pub use session_auth::{PendingProfileLock, ProfileSessionLock, RequiredAccess};
 pub(crate) use storage::{apply_app_notices_update, merge_btree_map_3way, merge_sync_state_3way};
@@ -37,8 +40,6 @@ pub use storage::{
 };
 pub use wot_repo::{canonicalize_did, DidWotSigner};
 
-#[cfg(test)]
-use contacts_repo::lookup_contact_name;
 #[cfg(test)]
 use wot_repo::truncate_did;
 

@@ -9,6 +9,7 @@ import { QrScannerModal } from '../ui/QrScannerModal';
 import { ContactBadge } from '../ui/ContactBadge';
 import { readFromClipboard } from '../../utils/clipboard';
 import { parseHumocoInput, normalizeUserIdInput } from '../../utils/humocoUri';
+import { findContactByDid } from '../../utils/userIdHelper';
 import { logger } from '../../utils/log';
 import { stringifyError } from '../../utils/errorHelper';
 import { Contact, TrustStatus } from '../../types';
@@ -56,7 +57,7 @@ export function RecipientSelector({
       .slice(0, 6);
   }, [contacts, searchQuery]);
 
-  const currentContact = contacts.find(c => c.did === recipientId);
+  const currentContact = findContactByDid(contacts, recipientId);
 
   const handleInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const rawVal = e.target.value;

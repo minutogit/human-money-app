@@ -17,7 +17,6 @@ import {
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { ToleranceConfirmationModal } from '../../transfer/receive/ToleranceConfirmationModal';
-import { truncateUserId } from '../../../utils/userIdHelper';
 import { recoveryService } from '../../../services/recoveryService';
 import { useOptionalSession } from '../../../context/SessionContext';
 import type { useNavigation } from '../../../context/NavigationContext';
@@ -371,7 +370,7 @@ export function DashboardBanners({
                 const senderName =
                     req.senderName ||
                     resolveIdentity(req.senderDid, null) ||
-                    truncateUserId(req.senderDid);
+                    t('contacts.unknownPerson', 'Unbekannte Person');
                 const isOpening = isOpeningSignRequest === req.msgId;
                 return (
                     <Card
@@ -447,7 +446,7 @@ export function DashboardBanners({
                                     const senderLabel =
                                         item.senderName ||
                                         resolveIdentity(item.senderDid, null) ||
-                                        truncateUserId(item.senderDid);
+                                        t('contacts.unknownPerson', 'Unbekannte Person');
                                     return (
                                         <div
                                             key={item.msgId}
@@ -555,7 +554,7 @@ export function DashboardBanners({
                                     const senderLabel =
                                         item.senderName ||
                                         resolveIdentity(item.senderDid, null) ||
-                                        truncateUserId(item.senderDid);
+                                        t('contacts.unknownPerson', 'Unbekannte Person');
                                     return (
                                         <div
                                             key={item.msgId}

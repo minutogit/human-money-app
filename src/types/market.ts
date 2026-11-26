@@ -170,6 +170,15 @@ export interface FrontendMarketPerson {
     trust: FrontendTrustTier;
     canForward: boolean;
     cardSyncs: FrontendSyncDescriptor[];
+    isInAddressBook?: boolean;
+}
+
+export interface FrontendKnownCardSummary {
+    did: string;
+    canonicalDid: string;
+    displayName?: string | null;
+    pictureUrl?: string | null;
+    activeAdsCount: number;
 }
 
 export interface FrontendMarketSnapshot {

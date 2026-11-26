@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MarketPersonView } from '../MarketPersonView';
+import { UiModeProvider } from '../../../context/UiModeContext';
 import { Contact, FrontendMarketPerson } from '../../../types';
 import { marketService } from '../../../services/marketService';
 import { contactService } from '../../../services/contactService';
@@ -273,21 +274,40 @@ describe('MarketPersonView Component', () => {
     const subDid = 'shop:ab12@did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH';
     const onBack = vi.fn();
 
-    render(
-      <MarketPersonView
-        person={{
-          ...basePerson,
-          did: 'did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH',
-          recipientDid: subDid,
-        }}
-        onBack={onBack}
-      />
+    const { container } = render(
+      <UiModeProvider initialMode="simple">
+        <MarketPersonView
+          person={{
+            ...basePerson,
+            did: 'did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH',
+            recipientDid: subDid,
+            profile: { id: subDid },
+            skills: [],
+          }}
+          onBack={onBack}
+        />
+      </UiModeProvider>
+    );
+    expect(container.textContent).not.toContain('did:key:');
+    expect(screen.getByText(/Unbekannte Person|Unknown person/i)).toBeInTheDocument();
+
+    const expertRender = render(
+      <UiModeProvider initialMode="expert">
+        <MarketPersonView
+          person={{
+            ...basePerson,
+            did: 'did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH',
+            recipientDid: subDid,
+          }}
+          onBack={onBack}
+        />
+      </UiModeProvider>
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /Zurück|Back/i }));
+    fireEvent.click(expertRender.getAllByRole('button', { name: /Zurück|Back/i })[1]);
     expect(onBack).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole('button', { name: /^Bezahlen$|^Pay$/i }));
+    fireEvent.click(expertRender.getAllByRole('button', { name: /^Bezahlen$|^Pay$/i })[1]);
     expect(mockNavigate).toHaveBeenCalledWith({
       view: 'send_vouchers',
       initialRecipientId: subDid,

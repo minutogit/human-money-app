@@ -14,9 +14,11 @@ import { isRateLimitErrorMessage } from '../../sync/rateLimitManager';
 import { wakeSyncCoordinator } from '../../sync/syncBridge';
 import {
     Contact,
+    FrontendKnownCardSummary,
     FrontendMarketSyncResult,
     FrontendPendingWotHandshake,
     FrontendPostSyncResult,
+    FrontendSyncDescriptor,
     FrontendSyncOverviewStatus,
     PublicProfile,
     WotProviderDto,
@@ -32,7 +34,11 @@ import {
     showTransientSyncToast,
     SYNC_STATUS_UPDATED_EVENT,
 } from '../../utils/syncEvents';
-import { isExactSameUserId, truncateUserId } from '../../utils/userIdHelper';
+import {
+    extractCanonicalDid,
+    isExactSameUserId,
+    isSameRootIdentity,
+} from '../../utils/userIdHelper';
 
 export interface AddressBookFeedback {
     type: 'success' | 'error' | 'warning' | 'info';
@@ -84,6 +90,8 @@ export function useAddressBook({
     const [initialAddDid, setInitialAddDid] = useState<string | undefined>(undefined);
     const [initialAddProfile, setInitialAddProfile] = useState<Partial<PublicProfile> | undefined>(undefined);
     const [initialAddSyncUrls, setInitialAddSyncUrls] = useState<string[] | undefined>(undefined);
+    const [initialAddSyncs, setInitialAddSyncs] = useState<FrontendSyncDescriptor[] | undefined>(undefined);
+    const [knownCards, setKnownCards] = useState<FrontendKnownCardSummary[]>([]);
     const [isAddContactModalOpen, setIsAddContactModalOpen] = useState(initialOpenAddModal || false);
     const [isQuickContactModalOpen, setIsQuickContactModalOpen] = useState(false);
     const [isNetworkOptionsOpen, setIsNetworkOptionsOpen] = useState(false);
@@ -136,7 +144,7 @@ export function useAddressBook({
         const seq = ++loadSeqRef.current;
         setIsLoading(true);
         try {
-            const [contactsResult, summaryResult, providersResult, postInbox, dropStatus, protectionStatus] =
+            const [contactsResult, summaryResult, providersResult, postInbox, dropStatus, protectionStatus, cardNames] =
                 await Promise.all([
                     contactService.getContacts(),
                     wotService.getSummary().catch((e) => {
@@ -150,10 +158,14 @@ export function useAddressBook({
                     postService.getPostInboxSummary().catch(() => null),
                     marketService.getSyncOverviewStatus().catch(() => null),
                     recoveryService.getRecoveryProtectionStatus().catch(() => null),
+                    typeof marketService?.getKnownCardNames === 'function'
+                        ? marketService.getKnownCardNames().catch(() => [] as FrontendKnownCardSummary[])
+                        : Promise.resolve([] as FrontendKnownCardSummary[]),
                 ]);
 
             if (!mountedRef.current || seq !== loadSeqRef.current) return;
             setContacts(contactsResult);
+            setKnownCards(Array.isArray(cardNames) ? cardNames : []);
             setWotSummary(summaryResult ?? null);
             setProviders(providersResult ?? []);
             setSyncOverview(dropStatus ?? null);
@@ -203,6 +215,7 @@ export function useAddressBook({
 
     useAppEvent(APP_EVENTS.POST_INBOX_UPDATED, loadContacts);
     useAppEvent(APP_EVENTS.WOT_UPDATED, loadContacts);
+    useAppEvent(APP_EVENTS.MARKET_CARD_UPDATED, loadContacts);
 
     useEffect(() => {
         if (initialSearchQuery) {
@@ -242,7 +255,7 @@ export function useAddressBook({
                 const displayName =
                     [contact.profile.firstName, contact.profile.lastName].filter(Boolean).join(' ') ||
                     contact.profile.organization ||
-                    truncateUserId(contact.did);
+                    t('contacts.unnamedContact', 'Unbenannter Nutzer');
                 setFeedbackMsg({
                     type: 'success',
                     message: t('contacts.contactAddedReciprocalHint', { name: displayName }),
@@ -376,7 +389,7 @@ export function useAddressBook({
                     setFeedbackMsg({
                         type: 'success',
                         message: t('contacts.providerImportSuccess', {
-                            name: result.providerName || truncateUserId(result.senderDid),
+                            name: result.providerName || t('contacts.unknownPerson', 'Unbekannte Person'),
                             count: result.providerMemberCount ?? 0,
                         }),
                     });
@@ -629,6 +642,7 @@ export function useAddressBook({
         setInitialAddDid(undefined);
         setInitialAddProfile(undefined);
         setInitialAddSyncUrls(undefined);
+        setInitialAddSyncs(undefined);
         setIsAddContactModalOpen(true);
     };
 
@@ -642,7 +656,49 @@ export function useAddressBook({
         setInitialAddDid(undefined);
         setInitialAddProfile(undefined);
         setInitialAddSyncUrls(undefined);
+        setInitialAddSyncs(undefined);
     };
+
+    const findKnownCardForContact = useCallback(
+        (did: string): FrontendKnownCardSummary | undefined => {
+            return (
+                knownCards.find((card) => isExactSameUserId(card.did, did)) ||
+                knownCards.find((card) => isSameRootIdentity(card.did, did))
+            );
+        },
+        [knownCards],
+    );
+
+    const handleOpenContactCard = useCallback(
+        (did: string) => {
+            const card = findKnownCardForContact(did);
+            navigation?.navigate({
+                view: 'marketplace',
+                selectedDid: card?.did || did,
+            });
+        },
+        [findKnownCardForContact, navigation],
+    );
+
+    const isGuardianFor = useCallback(
+        (did: string): boolean => {
+            const can = extractCanonicalDid(did);
+            return Array.from(guardianDids).some(
+                (g) => isExactSameUserId(g, did) || (can !== '' && extractCanonicalDid(g) === can),
+            );
+        },
+        [guardianDids],
+    );
+
+    const isWardFor = useCallback(
+        (did: string): boolean => {
+            const can = extractCanonicalDid(did);
+            return Array.from(guardianWardDids).some(
+                (w) => isExactSameUserId(w, did) || (can !== '' && extractCanonicalDid(w) === can),
+            );
+        },
+        [guardianWardDids],
+    );
 
     const allTags = useMemo(
         () => Array.from(new Set(contacts.flatMap((c) => c.tags))),
@@ -682,6 +738,12 @@ export function useAddressBook({
         initialAddDid,
         initialAddProfile,
         initialAddSyncUrls,
+        initialAddSyncs,
+        knownCards,
+        findKnownCardForContact,
+        handleOpenContactCard,
+        isGuardianFor,
+        isWardFor,
         isAddContactModalOpen,
         setIsAddContactModalOpen,
         isQuickContactModalOpen,
@@ -755,6 +817,7 @@ export function useAddressBook({
         setInitialAddDid,
         setInitialAddProfile,
         setInitialAddSyncUrls,
+        setInitialAddSyncs,
         setIsDialogOpen,
     };
 }

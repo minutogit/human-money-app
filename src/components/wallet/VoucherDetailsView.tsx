@@ -14,7 +14,7 @@ import {
 import type { VoucherStatus } from '../../types';
 import { useNavigation } from '../../context/NavigationContext';
 import { getMissingProfileHint } from '../../utils/signatureHints';
-import { isExactSameUserId, isSameRootIdentity } from '../../utils/userIdHelper';
+import { findContactByDid, isExactSameUserId, isSameRootIdentity } from '../../utils/userIdHelper';
 import { Card } from '../ui/Card';
 import { TrustBadge } from '../ui/TrustBadge';
 import { HelpIcon } from '../ui/HelpIcon';
@@ -221,7 +221,7 @@ export function VoucherDetailsView() {
                             onManageContact={() => {
                                 state.setPendingContactDID(voucher.creator.id);
                                 state.setExistingContact(
-                                    state.contacts.find((c) => isExactSameUserId(c.did, voucher.creator.id)) || null,
+                                    findContactByDid(state.contacts, voucher.creator.id) || null,
                                 );
                                 state.setShowContactDialog(true);
                             }}

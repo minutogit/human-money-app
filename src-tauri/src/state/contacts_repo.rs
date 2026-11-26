@@ -223,9 +223,7 @@ impl AppState {
         } else {
             let card_syncs: Vec<crate::models::FrontendSyncDescriptor> =
                 match self.load_card_store_or_cached(service, password) {
-                    Ok(store) => store
-                        .cards
-                        .get(&contact.did)
+                    Ok(store) => find_card_in_store(&store, &contact.did)
                         .map(|sc| {
                             sanitize_untrusted_sync_descriptors(
                                 &sc.card.payload.drops,
@@ -781,29 +779,101 @@ pub(super) fn enrich_contact_with_wot(
     }
 }
 
-fn format_contact_display_name(c: &FrontendContact) -> Option<String> {
-    let first = c.profile.first_name.as_deref().unwrap_or("").trim();
-    let last = c.profile.last_name.as_deref().unwrap_or("").trim();
-    let name = match (first.is_empty(), last.is_empty()) {
+pub(crate) fn format_public_profile_name(
+    profile: &human_money_core::models::profile::PublicProfile,
+) -> Option<String> {
+    let first = profile.first_name.as_deref().unwrap_or("").trim();
+    let last = profile.last_name.as_deref().unwrap_or("").trim();
+    let full = match (first.is_empty(), last.is_empty()) {
         (false, false) => format!("{} {}", first, last),
         (false, true) => first.to_string(),
         (true, false) => last.to_string(),
-        (true, true) => c
-            .profile
-            .organization
-            .as_deref()
-            .unwrap_or("")
-            .trim()
-            .to_string(),
+        (true, true) => String::new(),
     };
-    if name.is_empty() {
-        None
-    } else {
-        Some(name)
+    if !full.is_empty() {
+        return Some(full);
     }
+    let org = profile.organization.as_deref().unwrap_or("").trim();
+    if !org.is_empty() {
+        return Some(org.to_string());
+    }
+    let com = profile.community.as_deref().unwrap_or("").trim();
+    if !com.is_empty() {
+        return Some(com.to_string());
+    }
+    None
 }
 
-pub(super) fn lookup_contact_name(
+fn format_contact_display_name(c: &FrontendContact) -> Option<String> {
+    let first = c.profile.first_name.as_deref().unwrap_or("").trim();
+    let last = c.profile.last_name.as_deref().unwrap_or("").trim();
+    let full = match (first.is_empty(), last.is_empty()) {
+        (false, false) => format!("{} {}", first, last),
+        (false, true) => first.to_string(),
+        (true, false) => last.to_string(),
+        (true, true) => String::new(),
+    };
+    if !full.is_empty() {
+        return Some(full);
+    }
+    let org = c.profile.organization.as_deref().unwrap_or("").trim();
+    if !org.is_empty() {
+        return Some(org.to_string());
+    }
+    let com = c.profile.community.as_deref().unwrap_or("").trim();
+    if !com.is_empty() {
+        return Some(com.to_string());
+    }
+    None
+}
+
+pub(crate) fn find_contact_in_book<'a>(
+    book: &'a FrontendAddressBook,
+    target_did: &str,
+) -> Option<&'a FrontendContact> {
+    let trimmed_target = target_did.trim();
+    if trimmed_target.is_empty() {
+        return None;
+    }
+    if let Some((_, exact_contact)) = book
+        .contacts
+        .iter()
+        .find(|(k, _)| k.trim() == trimmed_target)
+    {
+        return Some(exact_contact);
+    }
+    let can_target = canonicalize_did(trimmed_target).ok()?;
+    book.contacts
+        .values()
+        .find(|c| canonicalize_did(&c.did).ok().as_ref() == Some(&can_target))
+}
+
+pub(crate) fn find_card_in_store<'a>(
+    store: &'a humoco_market::CardStore,
+    did: &str,
+) -> Option<&'a humoco_market::StoredCard> {
+    let trimmed = did.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(exact) = store.cards.get(trimmed) {
+        if !exact.card.disclosures.is_empty() {
+            return Some(exact);
+        }
+    }
+    let can_target = canonicalize_did(trimmed).ok()?;
+    store
+        .cards
+        .values()
+        .filter(|sc| {
+            !sc.card.disclosures.is_empty()
+                && canonicalize_did(&sc.card.payload.did).ok().as_ref() == Some(&can_target)
+        })
+        .max_by_key(|sc| sc.card.payload.v)
+        .or_else(|| store.cards.get(trimmed))
+}
+
+pub(crate) fn lookup_contact_name(
     contacts_map: Option<&FrontendAddressBook>,
     target_did: &str,
 ) -> Option<String> {
@@ -827,6 +897,19 @@ pub(super) fn lookup_contact_name(
         }
     }
     None
+}
+
+pub(crate) fn resolve_display_name(
+    contacts_map: Option<&FrontendAddressBook>,
+    card_store: Option<&humoco_market::CardStore>,
+    target_did: &str,
+) -> Option<String> {
+    lookup_contact_name(contacts_map, target_did).or_else(|| {
+        let store = card_store?;
+        let sc = find_card_in_store(store, target_did)?;
+        let prof = humoco_market::extract_public_profile(&sc.card);
+        format_public_profile_name(&prof)
+    })
 }
 
 /// Applies disclosed business card profile fields to an existing address-book contact.
@@ -899,18 +982,33 @@ pub(crate) fn apply_contact_update_from_card(
         return false;
     }
     let mut updated = false;
+    let mut apply_to_contact = |contact: &mut FrontendContact| {
+        if !sanitized_syncs.is_empty() {
+            let merged = merge_contact_syncs(&contact.syncs, &sanitized_syncs);
+            if contact.syncs != merged {
+                contact.syncs = merged;
+                updated = true;
+            }
+        }
+        if let Some(prof) = card_profile {
+            if apply_card_profile_to_contact(contact, prof) {
+                updated = true;
+            }
+        }
+    };
+
+    let mut exact_matched = false;
     for (k, contact) in address_book.contacts.iter_mut() {
         if k.trim() == trimmed_card_did {
-            if !sanitized_syncs.is_empty() {
-                let merged = merge_contact_syncs(&contact.syncs, &sanitized_syncs);
-                if contact.syncs != merged {
-                    contact.syncs = merged;
-                    updated = true;
-                }
-            }
-            if let Some(prof) = card_profile {
-                if apply_card_profile_to_contact(contact, prof) {
-                    updated = true;
+            exact_matched = true;
+            apply_to_contact(contact);
+        }
+    }
+    if !exact_matched {
+        if let Ok(can_card) = canonicalize_did(trimmed_card_did) {
+            for contact in address_book.contacts.values_mut() {
+                if canonicalize_did(&contact.did).ok().as_ref() == Some(&can_card) {
+                    apply_to_contact(contact);
                 }
             }
         }

@@ -46,9 +46,10 @@ import ContactDialog from '../contacts/ContactDialog';
 import { ShareCardModal } from './ShareCardModal';
 import { AdCard, resolveAuthorHops } from './AdCard';
 import { copyToClipboard } from '../../utils/clipboard';
-import { truncateUserId, isExactSameUserId } from '../../utils/userIdHelper';
+import { truncateUserId, findContactByDid, isExactSameUserId, isSameRootIdentity } from '../../utils/userIdHelper';
 import { translateError, stringifyError } from '../../utils/errorHelper';
 import { logger } from '../../utils/log';
+import { Advanced } from '../ui/Advanced';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
 import { ModalShell } from '../ui/ModalShell';
@@ -161,7 +162,7 @@ export const MarketPersonView: React.FC<MarketPersonViewProps> = ({
 
     const paymentRecipientId = currentPerson.recipientDid || currentPerson.did;
     const existingContact = Array.isArray(contacts)
-        ? contacts.find((c) => isExactSameUserId(c.did, paymentRecipientId))
+        ? findContactByDid(contacts, paymentRecipientId)
         : undefined;
     const hasReachableInquirySync =
         (currentPerson.cardSyncs?.length ?? 0) > 0 || (existingContact?.syncs?.length ?? 0) > 0;
@@ -298,7 +299,7 @@ export const MarketPersonView: React.FC<MarketPersonViewProps> = ({
         fullName ||
         currentPerson.profile.organization ||
         currentPerson.profile.community ||
-        truncateUserId(currentPerson.did);
+        t('marketplace.unknownPerson', 'Unbekannte Person');
 
     const formattedDate = currentPerson.asOf ? new Date(currentPerson.asOf * 1000).toLocaleDateString() : '';
 
@@ -445,15 +446,17 @@ export const MarketPersonView: React.FC<MarketPersonViewProps> = ({
 
                         {/* Metadata row */}
                         <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] text-theme-light">
-                            <button
-                                type="button"
-                                onClick={handleCopyDid}
-                                title={paymentRecipientId}
-                                className="inline-flex items-center gap-1.5 font-mono bg-bg-app hover:bg-theme-subtle/30 px-2.5 py-1 rounded-lg border border-theme-subtle/50 transition-colors cursor-pointer"
-                            >
-                                <span>{truncateUserId(paymentRecipientId)}</span>
-                                {copiedDid ? <Check size={12} className="text-theme-success" /> : <Copy size={12} />}
-                            </button>
+                            <Advanced>
+                                <button
+                                    type="button"
+                                    onClick={handleCopyDid}
+                                    title={paymentRecipientId}
+                                    className="inline-flex items-center gap-1.5 font-mono bg-bg-app hover:bg-theme-subtle/30 px-2.5 py-1 rounded-lg border border-theme-subtle/50 transition-colors cursor-pointer"
+                                >
+                                    <span>{truncateUserId(paymentRecipientId)}</span>
+                                    {copiedDid ? <Check size={12} className="text-theme-success" /> : <Copy size={12} />}
+                                </button>
+                            </Advanced>
 
                             {formattedDate && (
                                 <span className="flex items-center gap-1 opacity-75">
@@ -750,11 +753,30 @@ export const MarketPersonView: React.FC<MarketPersonViewProps> = ({
                 initialDid={paymentRecipientId}
                 initialProfile={currentPerson.profile}
                 initialSyncUrls={initialSyncUrls}
+                initialSyncs={currentPerson.cardSyncs}
                 onSave={async (saved) => {
                     await protectAction(async (pwd) => {
                         await contactService.saveContact(saved, pwd || undefined);
                     });
                     await loadContacts();
+                    if (typeof marketService?.getMarketView === 'function') {
+                        const snap = await marketService.getMarketView().catch(() => null);
+                        if (mountedRef.current && snap?.people) {
+                            const updated =
+                                snap.people.find((p) =>
+                                    isExactSameUserId(p.recipientDid || p.did, paymentRecipientId),
+                                ) ||
+                                snap.people.find((p) =>
+                                    isExactSameUserId(p.did, paymentRecipientId),
+                                ) ||
+                                snap.people.find((p) =>
+                                    isSameRootIdentity(p.did, paymentRecipientId),
+                                );
+                            if (updated) {
+                                setCurrentPerson(updated);
+                            }
+                        }
+                    }
                 }}
             />
 

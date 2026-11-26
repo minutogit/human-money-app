@@ -12,7 +12,7 @@ import {
     Users,
 } from 'lucide-react';
 import { formatLastSyncLabel } from '../../utils/appNotices';
-import { isExactSameUserId } from '../../utils/userIdHelper';
+import { isExactSameUserId, isSameRootIdentity } from '../../utils/userIdHelper';
 import { Button } from '../ui/Button';
 import { PageLayout } from '../ui/PageLayout';
 import { PageLoadingState } from '../ui/PageState';
@@ -340,8 +340,28 @@ export function MarketplaceView({
                             onMarkInquiryRead={view.handleMarkInquiryRead}
                             onPayInquiry={view.handlePayInquiry}
                             onDismissInquiry={view.handleDismissInquiry}
-                            onAddContact={(did, suggestedName) =>
-                                view.setAddContactTarget({ did, suggestedName })
+                            onAddContact={(did, suggestedName) => {
+                                const matchingInquiry = (view.inboxSummary?.inquiries || []).find(
+                                    (inq) =>
+                                        isExactSameUserId(inq.counterpartyDid, did) ||
+                                        isSameRootIdentity(inq.counterpartyDid, did),
+                                );
+                                view.setAddContactTarget({
+                                    did,
+                                    suggestedName,
+                                    pictureUrl: matchingInquiry?.counterpartyPictureUrl,
+                                    replySyncs: matchingInquiry?.replySyncs,
+                                });
+                            }}
+                            hasCardForDid={(did) =>
+                                Boolean(
+                                    view.snapshot?.people.some(
+                                        (p) =>
+                                            isExactSameUserId(p.recipientDid || p.did, did) ||
+                                            isExactSameUserId(p.did, did) ||
+                                            isSameRootIdentity(p.did, did),
+                                    ),
+                                )
                             }
                             onViewCard={(did) => {
                                 const match =
@@ -350,6 +370,9 @@ export function MarketplaceView({
                                     ) ||
                                     view.snapshot?.people.find((p) =>
                                         isExactSameUserId(p.did, did),
+                                    ) ||
+                                    view.snapshot?.people.find((p) =>
+                                        isSameRootIdentity(p.did, did),
                                     );
                                 if (match) {
                                     view.setSelectedPersonDid(match.recipientDid || match.did);

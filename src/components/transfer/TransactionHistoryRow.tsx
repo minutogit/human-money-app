@@ -50,7 +50,7 @@ export function TransactionHistoryRow({
     const canSaveAsContact =
         Boolean(counterpartyDid) &&
         counterpartyDid.toLowerCase() !== 'anonymous' &&
-        counterpartyDid.startsWith('did:') &&
+        counterpartyDid.toLowerCase().includes('did:') &&
         !isKnownContact(counterpartyDid);
 
     return (

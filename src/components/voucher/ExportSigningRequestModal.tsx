@@ -13,6 +13,7 @@ import { Button } from "../ui/Button";
 import { AppConfigDto, Contact } from "../../types";
 import { updateLastUsedDirectory } from "../../utils/settingsUtils";
 import { normalizeUserIdInput, parseHumocoInput } from "../../utils/humocoUri";
+import { findContactByDid } from "../../utils/userIdHelper";
 import { RefreshCw, UploadCloud, CheckCircle2 } from "lucide-react";
 
 interface ExportSigningRequestModalProps {
@@ -253,7 +254,7 @@ export function ExportSigningRequestModal({
                                     </label>
                                     <select
                                         className="w-full px-4 py-2.5 border border-theme-subtle rounded-xl bg-bg-input text-theme-primary focus:outline-none focus:ring-2 focus:ring-theme-primary/20 text-xs font-semibold"
-                                        value={availableContacts.some(c => c.did === recipientId) ? recipientId : ""}
+                                        value={findContactByDid(availableContacts, recipientId)?.did || ""}
                                         onChange={(e) => {
                                             if (e.target.value) {
                                                 cardResolveGenRef.current += 1;

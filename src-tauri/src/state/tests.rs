@@ -2754,3 +2754,114 @@ fn test_sync_wake_request_is_empty_and_merge_each_flag() {
         super::AppFacadeError::App(human_money_core::error::AppError::StateConflict { message }) if message == "conflict msg"
     ));
 }
+
+#[test]
+fn wave4_prefix_canonical_card_update_display_resolution_and_wot_bridge_from_card() {
+    use ed25519_dalek::SigningKey;
+    use human_money_core::crypto::create_user_id;
+    use human_money_core::models::profile::PublicProfile;
+
+    let mut book = crate::models::FrontendAddressBook::default();
+    let bob_sk = SigningKey::from_bytes(&[42u8; 32]);
+    let bob_root = create_user_id(&bob_sk.verifying_key(), None).unwrap();
+    let bob_prefixed = create_user_id(&bob_sk.verifying_key(), Some("shop")).unwrap();
+
+    book.contacts.insert(
+        bob_root.clone(),
+        crate::models::FrontendContact {
+            did: bob_root.clone(),
+            profile: crate::models::FrontendUserProfile {
+                first_name: Some("Onkel Bob".to_string()),
+                ..Default::default()
+            },
+            tags: vec![],
+            added_at: "2026-01-01T00:00:00Z".to_string(),
+            notes: None,
+            trust_level: Some(2),
+            desired_hops: None,
+            has_peer_list: false,
+            peer_list_updated_at: None,
+            syncs: vec![],
+        },
+    );
+
+    let now = 1_750_000_000u64;
+    let card = humoco_market::sign_sd_card(
+        humoco_market::CardPayloadInput {
+            did: bob_prefixed.clone(),
+            v: 1,
+            valid_until: now + 86_400,
+            max_hops: 2,
+            ad_count: 0,
+            allow_inquiries: true,
+            drops: vec![],
+        },
+        vec![(
+            humoco_market::CardItem::Name {
+                first_name: Some("Robert".to_string()),
+                last_name: Some("Baker".to_string()),
+            },
+            2,
+        )],
+        &bob_sk,
+    )
+    .unwrap();
+    let mut store = humoco_market::CardStore::default();
+    let env = humoco_market::CardEnvelope {
+        card_wire: humoco_market::render_wire(&card, 1, humoco_market::WireFilter::Full).unwrap(),
+        hops: 1,
+    };
+    assert!(matches!(
+        humoco_market::accept_envelope(&mut store, &env, now, 100, None, &|_| false),
+        humoco_market::AcceptOutcome::Accepted { .. }
+    ));
+
+    let card_prof = humoco_market::extract_public_profile(&card);
+    let drop = crate::models::FrontendSyncDescriptor {
+        write_url: "https://sync.example.org/sync.php".to_string(),
+        read_url: "https://sync.example.org/d".to_string(),
+        drop_pub: "aa".repeat(32),
+        ..Default::default()
+    };
+    assert!(super::apply_contact_update_from_card(
+        &mut book,
+        &bob_prefixed,
+        &[drop],
+        Some(&card_prof),
+    ));
+    let updated_bob = book.contacts.get(&bob_root).unwrap();
+    assert_eq!(updated_bob.profile.first_name.as_deref(), Some("Onkel Bob"));
+    assert_eq!(updated_bob.syncs.len(), 1);
+
+    assert_eq!(
+        super::resolve_display_name(Some(&book), Some(&store), &bob_prefixed).as_deref(),
+        Some("Onkel Bob")
+    );
+    let org_only = PublicProfile {
+        id: Some(bob_root),
+        organization: Some("Guild".to_string()),
+        community: Some("Valley".to_string()),
+        ..Default::default()
+    };
+    assert_eq!(
+        super::format_public_profile_name(&org_only).as_deref(),
+        Some("Guild")
+    );
+    assert_eq!(
+        super::format_public_profile_name(&PublicProfile {
+            community: Some("Valley".to_string()),
+            ..org_only
+        })
+        .as_deref(),
+        Some("Guild")
+    );
+    assert_eq!(
+        super::format_public_profile_name(&PublicProfile {
+            id: Some("did:key:zX".to_string()),
+            community: Some("Valley".to_string()),
+            ..Default::default()
+        })
+        .as_deref(),
+        Some("Valley")
+    );
+}

@@ -124,3 +124,43 @@ export function isSameRootIdentity(a: string, b: string): boolean {
     const cb = extractCanonicalDid(b);
     return Boolean(ca && cb && ca.startsWith(DID_KEY_PREFIX) && ca === cb);
 }
+
+/**
+ * Finds a matching contact by exact DID first, falling back to canonical root DID
+ * so prefixed IDs (`shop@did:key:...`) and bare root IDs (`did:key:...`) resolve reliably.
+ */
+export function findContactByDid<T extends { did: string }>(
+    contacts: readonly T[],
+    did?: string | null,
+): T | undefined {
+    const trimmed = (did || "").trim();
+    if (!trimmed) return undefined;
+    return (
+        contacts.find((c) => isExactSameUserId(c.did, trimmed)) ??
+        contacts.find((c) => isSameRootIdentity(c.did, trimmed))
+    );
+}
+
+/**
+ * Looks up a value in a DID-keyed Map by exact DID first, falling back to canonical root DID.
+ */
+export function findByDidKey<V>(
+    map: ReadonlyMap<string, V>,
+    did?: string | null,
+): V | undefined {
+    const trimmed = (did || "").trim();
+    if (!trimmed) return undefined;
+    if (map.has(trimmed)) {
+        return map.get(trimmed);
+    }
+    const ca = extractCanonicalDid(trimmed);
+    if (ca && map.has(ca)) {
+        return map.get(ca);
+    }
+    for (const [k, v] of map.entries()) {
+        if (isSameRootIdentity(k, trimmed)) {
+            return v;
+        }
+    }
+    return undefined;
+}

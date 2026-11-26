@@ -7,6 +7,7 @@ import { Advanced } from '../ui/Advanced';
 import { TechId } from '../ui/TechId';
 import { UserAvatar } from '../ui/UserAvatar';
 import { formatAmount, getDecimalFractionLength } from '../../utils/format';
+import { findContactByDid } from '../../utils/userIdHelper';
 import type { ConfirmedTransferSnapshot } from './sendTransferHelpers';
 import type { Contact, VoucherSummary } from '../../types';
 
@@ -47,7 +48,7 @@ export function SendConfirmPanel({
     const modalRecipientId = confirmedSnapshot?.recipientId ?? recipientId;
     const modalStats = confirmedSnapshot?.selectionStats ?? selectionStats;
     const modalPrivacyMode = confirmedSnapshot?.privacyMode ?? privacyMode;
-    const matched = contacts.find((c) => c.did === modalRecipientId);
+    const matched = findContactByDid(contacts, modalRecipientId);
     const matchedName = matched
         ? [`${matched.profile.firstName || ''}`, `${matched.profile.lastName || ''}`]
               .join(' ')
@@ -111,18 +112,12 @@ export function SendConfirmPanel({
                                 <p className="text-[10px] font-black text-theme-light uppercase tracking-widest">
                                     {t('transfer.confirmRecipient')}
                                 </p>
-                                {matchedName ? (
-                                    <>
-                                        <p className="text-sm font-black text-theme-secondary truncate">
-                                            {matchedName}
-                                        </p>
-                                        <Advanced>
-                                            <TechId value={modalRecipientId} kind="did" />
-                                        </Advanced>
-                                    </>
-                                ) : (
+                                <p className="text-sm font-black text-theme-secondary truncate">
+                                    {matchedName || t('contacts.unknownPerson', 'Unbekannte Person')}
+                                </p>
+                                <Advanced>
                                     <TechId value={modalRecipientId} kind="did" />
-                                )}
+                                </Advanced>
                             </div>
                         </div>
                         <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100">

@@ -12,7 +12,9 @@ import { Button } from "../ui/Button";
 import { AlertBanner } from "../ui/AlertBanner";
 import { L2QuorumBadge } from "../ui/L2QuorumBadge";
 import { TrustBadge } from "../ui/TrustBadge";
+import { Advanced } from "../ui/Advanced";
 import { TechId } from "../ui/TechId";
+import { useContactResolver } from "../../hooks/useContactResolver";
 import { ToleranceConfirmationModal } from "./receive/ToleranceConfirmationModal";
 import {
     classifyToleranceError,
@@ -50,6 +52,7 @@ interface ReceiveSuccessViewProps {
 export function ReceiveSuccessView({ payload, pendingCommit, launchItem, onFinishLaunchItem, onApproveOnTrust, onDone }: ReceiveSuccessViewProps) {
     const { t } = useTranslation();
     const session = useOptionalSession();
+    const { resolveIdentity } = useContactResolver();
     const [activePayload, setActivePayload] = useState<ReceiveSuccessPayload>(payload);
     const [trustStatus, setTrustStatus] = useState<TrustStatus>("clean");
     const [trustByLocalId, setTrustByLocalId] = useState<Record<string, VoucherTrustDto>>({});
@@ -569,12 +572,17 @@ export function ReceiveSuccessView({ payload, pendingCommit, launchItem, onFinis
                             </span>
                             <div className="p-4 bg-theme-subtle/10 rounded-2xl border border-theme-subtle/20">
                                 <p className="text-sm font-black text-theme-primary truncate">
-                                    {activePayload.senderProfileName || t('transfer.receiveSuccess.unknownSender')}
+                                    {(activePayload.senderId
+                                        ? resolveIdentity(activePayload.senderId, activePayload.senderProfileName)
+                                        : activePayload.senderProfileName) ||
+                                        t('transfer.receiveSuccess.unknownSender')}
                                 </p>
                                 {activePayload.senderId ? (
-                                    <div className="mt-1.5">
-                                        <TechId value={activePayload.senderId} kind="did" />
-                                    </div>
+                                    <Advanced>
+                                        <div className="mt-1.5">
+                                            <TechId value={activePayload.senderId} kind="did" />
+                                        </div>
+                                    </Advanced>
                                 ) : (
                                     <p className="text-[10px] font-bold text-theme-light mt-1">
                                         {t('transfer.receiveSuccess.noDidDisclosed')}
