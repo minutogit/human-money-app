@@ -24,8 +24,8 @@ use crate::settings::{
 };
 use crate::state::{
     apply_revocation_notice, apply_revocation_notice_to_address_book, canonicalize_did,
-    clear_revocation, is_revocation_effective, AppState, StoredSyncState, CONTACTS_DATA_NAME,
-    MARKET_CARD_STORE_KEY,
+    clear_revocation, is_revocation_effective, load_store_or_default, save_store, AppState,
+    ProfileBatchCommit, StoredSyncState, STORE_ADDRESS_BOOK, STORE_MARKET_CARDS,
 };
 use crate::sync_client::{self, PutSlotOutcome, SyncRevocationNotice};
 
@@ -109,9 +109,7 @@ fn collect_contact_sync_entries_from_service(
         }
     }
 
-    let store: humoco_market::CardStore =
-        crate::state::load_encrypted_json_or_default(service, MARKET_CARD_STORE_KEY, pw)
-            .map_err(FrontendError::from)?;
+    let store = load_store_or_default(service, STORE_MARKET_CARDS, pw).map_err(FrontendError::from)?;
     for sc in store.cards.values() {
         if is_known_offender(service, &sc.card.payload.did) {
             continue;
@@ -635,9 +633,8 @@ pub(crate) async fn probe_contact_syncs_with_session(
             let own_sync_fe = crate::services::common::load_active_own_sync_descriptor(
                 state, service, password,
             );
-            let ab: FrontendAddressBook =
-                crate::state::load_encrypted_json_or_default(service, CONTACTS_DATA_NAME, password)
-                    .map_err(FrontendError::from)?;
+            let ab = load_store_or_default(service, STORE_ADDRESS_BOOK, password)
+                .map_err(FrontendError::from)?;
             let targets: Vec<(String, String, FrontendSyncDescriptor)> = ab
                 .contacts
                 .into_iter()
@@ -701,9 +698,8 @@ pub(crate) async fn probe_contact_syncs_with_session(
     }
 
     let final_book_opt = state.with_session(session, |service| {
-        let mut fresh_ab: FrontendAddressBook =
-            crate::state::load_encrypted_json_or_default(service, CONTACTS_DATA_NAME, password)
-                .map_err(FrontendError::from)?;
+        let mut fresh_ab = load_store_or_default(service, STORE_ADDRESS_BOOK, password)
+            .map_err(FrontendError::from)?;
         let mut contacts_modified = false;
 
         for (contact_key, orig_norm_write, probed_ep) in &probed_updates {
@@ -730,7 +726,7 @@ pub(crate) async fn probe_contact_syncs_with_session(
         }
 
         if contacts_modified {
-            crate::state::save_encrypted_json(service, CONTACTS_DATA_NAME, &fresh_ab, password)
+            save_store(service, STORE_ADDRESS_BOOK, &fresh_ab, password)
                 .map_err(FrontendError::from)?;
             state.set_cached_contacts_for_service(service, Some(fresh_ab.clone()));
         }
@@ -1107,7 +1103,7 @@ pub async fn set_selected_upload_syncs_with_options_impl(
                 );
                 let result_syncs = policy.market_selected_syncs.clone();
 
-                let mut batch = crate::state::EncryptedBatchCommit::new();
+                let mut batch = ProfileBatchCommit::new();
                 batch.security_policy(policy);
                 if let Some(prof) = updated_profile {
                     batch.own_market_profile(prof);
@@ -1271,12 +1267,8 @@ fn load_card_upload_context(
                 .filter(|c| now_secs < c.payload.valid_until);
 
             let reg = state.get_or_load_wot_register(service, password).ok();
-            let store: humoco_market::CardStore = crate::state::load_encrypted_json_or_default(
-                service,
-                MARKET_CARD_STORE_KEY,
-                password,
-            )
-            .map_err(FrontendError::from)?;
+            let store = load_store_or_default(service, STORE_MARKET_CARDS, password)
+                .map_err(FrontendError::from)?;
             let own_coords = service
                 .with_wallet(|wallet| {
                     wallet
@@ -2246,7 +2238,7 @@ mod tests {
 
         {
             let mut s = state.service.lock().unwrap();
-            let mut batch = crate::state::EncryptedBatchCommit::new();
+            let mut batch = crate::state::ProfileBatchCommit::new();
             batch.sync_admin(revoked_admin);
             batch.commit(&state, &mut s, Some(password)).unwrap();
 
@@ -2288,9 +2280,9 @@ mod tests {
 
         {
             let mut s = state.service.lock().unwrap();
-            crate::state::save_encrypted_bytes(
-                &mut s,
-                CONTACTS_DATA_NAME,
+            s.save_blob(
+                crate::state::StorageTier::Sealed,
+                crate::state::STORE_ADDRESS_BOOK.key,
                 b"{corrupt-contacts",
                 Some(password),
             )
@@ -2302,14 +2294,20 @@ mod tests {
             .await
             .expect_err("Corrupt address book must abort probe_contact_syncs_impl with Err");
         assert!(
-            err.message.contains("Failed to parse") && err.message.contains(CONTACTS_DATA_NAME),
+            err.message.contains("Failed to parse")
+                && err.message.contains(crate::state::STORE_ADDRESS_BOOK.key),
             "unexpected error: {}",
             err.message
         );
 
         let stored_raw = {
             let mut s = state.service.lock().unwrap();
-            crate::state::load_encrypted_bytes_opt(&mut s, CONTACTS_DATA_NAME, Some(password))
+            crate::state::load_blob_opt(
+                &mut s,
+                crate::state::StorageTier::Sealed,
+                crate::state::STORE_ADDRESS_BOOK.key,
+                Some(password),
+            )
                 .unwrap()
                 .unwrap()
         };
@@ -2622,7 +2620,7 @@ mod tests {
         let now = sync_client::current_unix_timestamp();
         {
             let mut s = bob_state.service.lock().unwrap();
-            let mut batch = crate::state::EncryptedBatchCommit::new();
+            let mut batch = crate::state::ProfileBatchCommit::new();
             batch.sync_admin(revoked_admin);
             batch.commit(&bob_state, &mut s, Some(password)).unwrap();
 

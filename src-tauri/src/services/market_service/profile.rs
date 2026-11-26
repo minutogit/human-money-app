@@ -275,7 +275,7 @@ pub fn save_my_market_profile_impl(
         .update_public_profile_with_companions(
             core_profile,
             vec![(
-                crate::state::MARKET_OWN_PROFILE_KEY.to_string(),
+                crate::state::STORE_OWN_MARKET_PROFILE.key.to_string(),
                 stored_bytes,
             )],
             password.as_deref(),

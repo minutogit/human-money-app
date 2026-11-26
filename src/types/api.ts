@@ -203,6 +203,14 @@ export interface ReachPresetDto {
     mediaAutoLoadMaxHops: number;
 }
 
+export interface StorageUsageDto {
+    sealedBytes: number;
+    sealedFileCount: number;
+    deviceStateBytes: number;
+    cacheBytes: number;
+    cacheFileCount: number;
+}
+
 export type AutoBackupStatus =
     | 'ok'
     | 'pending'

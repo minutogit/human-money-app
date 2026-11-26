@@ -3,6 +3,7 @@ mod contacts_repo;
 mod profile_cache;
 mod session_auth;
 mod storage;
+mod store_registry;
 #[cfg(test)]
 mod tests;
 mod wot_repo;
@@ -24,20 +25,18 @@ pub(crate) use contacts_repo::{
     apply_contact_sync_health_batch, apply_contact_update_from_card, find_card_in_store,
     find_contact_in_book, format_public_profile_name, lookup_contact_name, resolve_display_name,
 };
-pub(crate) use profile_cache::{active_own_sync_descriptor, EncryptedBatchCommit};
+pub(crate) use profile_cache::{active_own_sync_descriptor, ProfileBatchCommit};
 pub use session_auth::{PendingProfileLock, ProfileSessionLock, RequiredAccess};
 pub(crate) use storage::{apply_app_notices_update, merge_btree_map_3way, merge_sync_state_3way};
 pub use storage::{
-    cached_media_storage_key, get_outgoing_bundle_bytes, load_encrypted_bytes_opt,
-    load_encrypted_json_opt, load_encrypted_json_or_default, load_known_head_receipts_for_anchor,
-    load_local_sidecar_bytes_opt, load_local_sidecar_json_opt, load_local_sidecar_json_or_default,
-    load_outgoing_bundles, own_media_storage_key, prepare_outgoing_history_and_bundle_companions,
-    prepare_receive_history_companion, record_known_head_receipts, save_encrypted_bytes,
-    save_encrypted_json, save_local_sidecar_bytes, save_local_sidecar_json, BackupMirrorState,
-    CompanionBlobBatch, KnownLockHeadsState, OutboxMessageClass, OutgoingCompanionBatch,
-    PostOutboxEntry, StoredBackupSyncState, StoredPendingTolerancePayment, StoredPostState,
+    get_outgoing_bundle_bytes, load_known_head_receipts_for_anchor, load_outgoing_bundles,
+    prepare_outgoing_history_and_bundle_companions, prepare_receive_history_companion,
+    record_known_head_receipts, BackupMirrorState, CompanionBlobBatch, KnownLockHeadsState,
+    OutboxMessageClass, OutgoingCompanionBatch, PostOutboxEntry, StoredBackupSyncState,
+    StoredPendingTolerancePayment, StoredPostPollCache, StoredPostState,
     StoredPrecommitL2Evidence, StoredSyncAdmin, StoredSyncState,
 };
+pub use store_registry::*;
 pub use wot_repo::{canonicalize_did, DidWotSigner};
 
 #[cfg(test)]
@@ -47,21 +46,7 @@ pub(in crate::state) fn app_state_err(message: String) -> AppFacadeError {
     AppFacadeError::App(human_money_core::error::AppError::StateConflict { message })
 }
 
-pub const TRANSACTION_HISTORY_KEY: &str = "transaction_history";
-pub const OUTGOING_BUNDLES_KEY: &str = "outgoing_bundles";
-pub const CONTACTS_DATA_NAME: &str = "address_book";
-pub const WOT_DATA_NAME: &str = "wot_register";
-pub const MARKET_CARD_STORE_KEY: &str = "market_card_store";
-pub const MARKET_OWN_PROFILE_KEY: &str = "market_own_profile";
-pub const MARKET_SYNC_ADMIN_KEY: &str = "market_sync_admin";
-pub const MARKET_SYNC_KEY: &str = "market_sync_state";
-pub const BACKUP_SYNC_STATE_KEY: &str = "backup_sync_state";
-pub const KNOWN_LOCK_HEADS_KEY: &str = "known_lock_heads";
-pub const MARKET_POST_STATE_KEY: &str = "market_post_state";
-pub const APP_NOTICES_KEY: &str = "app_notices";
 pub const MAX_APP_NOTICES: usize = 50;
-pub const RECOVERY_OWNER_STATE_KEY: &str = "recovery_owner_state";
-pub const RECOVERY_GUARDIAN_VAULT_KEY: &str = "recovery_guardian_vault";
 pub const BUNDLE_RETENTION_DAYS: i64 = 90;
 pub const ONE_SHOT_PIN_GRANT_PREFIX: &str = "hmc_grant_";
 

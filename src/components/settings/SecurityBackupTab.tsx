@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { AppConfigDto, PrivacyDefault, SecurityPolicyPatch } from '../../types';
 import { BackupSettingsCard } from './BackupSettingsCard';
+import { StorageCacheCard } from './StorageCacheCard';
 import { QuickPinCard } from './QuickPinCard';
 import { IdentityRecoveryCard } from './IdentityRecoveryCard';
 import { DangerZoneCard } from './DangerZoneCard';
@@ -40,6 +41,11 @@ export const SecurityBackupTab: React.FC<SecurityBackupTabProps> = ({
                     config={config}
                     onConfigUpdated={onConfigUpdated}
                 />
+            </div>
+
+            {/* Storage & Encrypted Cache */}
+            <div id="settings-storage-section">
+                <StorageCacheCard />
             </div>
 
             {/* Quick PIN Authentication */}

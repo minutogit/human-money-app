@@ -18,16 +18,20 @@ use crate::models::{
 };
 use crate::services::common::are_dids_equal;
 use crate::settings::{SecurityPolicy, UiPreferences};
-use crate::state::{AppState, StoredPostState, MARKET_CARD_STORE_KEY};
+use crate::state::{
+    load_store_opt, load_store_or_default, AppState, StoredPostState, STORE_MARKET_CARDS,
+    STORE_POST_STATE,
+};
 use crate::sync_client;
 
 use super::handlers::{
     dispatch_post_payload, PostDispatchOutcome, PostDispatchStats, PostEnvelopeContext,
 };
 use super::{
-    clamp_post_ts, load_post_state_read_only_for_session, merge_and_save_post_state,
-    push_pruned_outbox_tag16, resolve_counterparty_info_for_session, save_post_state_with_service,
-    scoped_processed_msg_key, CounterpartyInfoResolver,
+    clamp_post_ts, load_post_poll_cache_with_service, load_post_state_read_only_for_session,
+    merge_and_save_post_poll_cache, merge_and_save_post_state, push_pruned_outbox_tag16,
+    resolve_counterparty_info_for_session, save_post_state_with_service, scoped_processed_msg_key,
+    CounterpartyInfoResolver,
 };
 use crate::services::post_service::outbox::flush_post_slots_impl;
 use crate::services::sync_endpoints::{
@@ -48,12 +52,8 @@ pub fn mark_inquiry_read_impl(
     let (mut service, resolved_pw) = state
         .authorize_and_lock_secret(crate::state::RequiredAccess::DailyPay, password.as_deref())?;
     let pw = resolved_pw.as_deref().map(String::as_str);
-    let mut post_state: StoredPostState = crate::state::load_encrypted_json_or_default(
-        &mut service,
-        crate::state::MARKET_POST_STATE_KEY,
-        pw,
-    )
-    .map_err(FrontendError::from)?;
+    let mut post_state: StoredPostState =
+        load_store_or_default(&mut service, STORE_POST_STATE, pw).map_err(FrontendError::from)?;
     let mut changed = false;
     for inq in &mut post_state.inquiries {
         if inq.inquiry_id == inquiry_id && inq.unread {
@@ -281,12 +281,8 @@ pub fn dismiss_pending_post_item_impl(
     let (mut service, resolved_pw) = state
         .authorize_and_lock_secret(crate::state::RequiredAccess::DailyPay, password.as_deref())?;
     let pw = resolved_pw.as_deref().map(String::as_str);
-    let mut post_state: StoredPostState = crate::state::load_encrypted_json_or_default(
-        &mut service,
-        crate::state::MARKET_POST_STATE_KEY,
-        pw,
-    )
-    .map_err(FrontendError::from)?;
+    let mut post_state: StoredPostState =
+        load_store_or_default(&mut service, STORE_POST_STATE, pw).map_err(FrontendError::from)?;
     match item_kind.as_str() {
         "sign_request" => {
             post_state.pending_sign_requests.retain(|r| r.msg_id != id);
@@ -591,11 +587,7 @@ fn collect_candidate_slot_sources(
             let has_inquiry_listing =
                 has_active_inquiry_listing(state, service, now_secs, password);
             if ui_prefs.post_accept_from_contacts || has_inquiry_listing {
-                match crate::state::load_encrypted_json_opt::<humoco_market::CardStore>(
-                    service,
-                    MARKET_CARD_STORE_KEY,
-                    password,
-                ) {
+                match load_store_opt(service, STORE_MARKET_CARDS, password) {
                     Ok(Some(store)) => {
                         for sc in store.cards.values() {
                             if !((ui_prefs.post_accept_from_contacts && sc.hops <= 2)
@@ -698,11 +690,7 @@ fn collect_authorized_post_senders(
             let has_inquiry_listing =
                 has_active_inquiry_listing(state, service, now_secs, password);
 
-            match crate::state::load_encrypted_json_opt::<humoco_market::CardStore>(
-                service,
-                MARKET_CARD_STORE_KEY,
-                password,
-            ) {
+            match load_store_opt(service, STORE_MARKET_CARDS, password) {
                 Ok(Some(cs)) => {
                     for sc in cs.cards.values() {
                         if let Ok(vk) = get_pubkey_from_user_id(&sc.card.payload.did) {
@@ -1226,11 +1214,12 @@ pub async fn sync_post_channels_with_options_impl(
 
     let _post_guard = state.post_op_lock.lock().await;
     let client = sync_client::create_sync_http_client();
-    let (signing_ctx, mut post_state) = state.with_session_required(
+    let (signing_ctx, mut post_state, mut poll_cache) = state.with_session_required(
         &session,
         "Active wallet session changed while preparing post sync",
         |service| {
             let ps = crate::services::post_service::load_post_state_with_service(service, pw)?;
+            let pc = load_post_poll_cache_with_service(service, pw)?;
             let my_identity = service
                 .with_wallet_and_identity(|_w, id| id.clone())
                 .map_err(FrontendError::from)?;
@@ -1258,10 +1247,12 @@ pub async fn sync_post_channels_with_options_impl(
                     own_reply_syncs,
                 },
                 ps,
+                pc,
             ))
         },
     )?;
     let mut baseline_post_state = post_state.clone();
+    let baseline_poll_cache = poll_cache.clone();
     let now_secs = sync_client::current_unix_timestamp();
 
     let mut stats = PostDispatchStats::default();
@@ -1283,7 +1274,7 @@ pub async fn sync_post_channels_with_options_impl(
     }
 
     let skip_poll_cooldown = respect_cooldown
-        && post_state
+        && poll_cache
             .last_poll_at
             .is_some_and(|last| now_secs.saturating_sub(last) < POST_POLL_COOLDOWN_SECS);
 
@@ -1319,7 +1310,7 @@ pub async fn sync_post_channels_with_options_impl(
             &inquiry_only_senders,
         );
         let use_conditional_cache =
-            post_state.last_senders_fingerprint.as_deref() == Some(senders_fp.as_str());
+            poll_cache.last_senders_fingerprint.as_deref() == Some(senders_fp.as_str());
 
         // 4. Download slots (no mutex held across `.await`)
         let PostSlotDownloadOutcome {
@@ -1339,9 +1330,9 @@ pub async fn sync_post_channels_with_options_impl(
             direct_slot_fetches,
             candidate_read_urls,
             use_conditional_cache,
-            &post_state.read_index_etags,
-            &post_state.read_index_last_modified,
-            &post_state.read_slot_etags,
+            &poll_cache.read_index_etags,
+            &poll_cache.read_index_last_modified,
+            &poll_cache.read_slot_etags,
         )
         .await;
         if !state.is_generation_current(session.generation) {
@@ -1667,14 +1658,14 @@ pub async fn sync_post_channels_with_options_impl(
                 continue;
             }
             if let Some(et) = etag_opt {
-                post_state.read_index_etags.insert(norm_read.clone(), et);
+                poll_cache.read_index_etags.insert(norm_read.clone(), et);
             } else {
-                post_state.read_index_etags.remove(&norm_read);
+                poll_cache.read_index_etags.remove(&norm_read);
             }
             if let Some(lm) = lm_opt {
-                post_state.read_index_last_modified.insert(norm_read, lm);
+                poll_cache.read_index_last_modified.insert(norm_read, lm);
             } else {
-                post_state.read_index_last_modified.remove(&norm_read);
+                poll_cache.read_index_last_modified.remove(&norm_read);
             }
         }
         for (slot_key, (source_tag, etag_opt)) in candidate_slot_etags {
@@ -1682,9 +1673,9 @@ pub async fn sync_post_channels_with_options_impl(
                 continue;
             }
             if let Some(et) = etag_opt {
-                post_state.read_slot_etags.insert(slot_key, et);
+                poll_cache.read_slot_etags.insert(slot_key, et);
             } else {
-                post_state.read_slot_etags.remove(&slot_key);
+                poll_cache.read_slot_etags.remove(&slot_key);
             }
         }
         for (norm_read, seen_keys) in seen_index_slot_keys_by_read {
@@ -1692,25 +1683,30 @@ pub async fn sync_post_channels_with_options_impl(
                 continue;
             }
             let key_prefix = format!("index|{}|", norm_read);
-            post_state
+            poll_cache
                 .read_slot_etags
                 .retain(|k, _| !k.starts_with(&key_prefix) || seen_keys.contains(k));
         }
         if !had_any_incomplete_poll && !any_retry_later {
-            post_state.last_senders_fingerprint = Some(senders_fp);
-            post_state.last_poll_at = Some(now_secs);
+            poll_cache.last_senders_fingerprint = Some(senders_fp);
+            poll_cache.last_poll_at = Some(now_secs);
         }
 
         (polled_syncs, download_retry_after)
     };
 
-    // 6. Merge any concurrent local writes before flushing, then flush and persist atomically.
+    // 6. Merge any concurrent local writes before flushing, only touching Sealed storage on real changes.
     if !state.is_generation_current(session.generation) {
         return Ok(FrontendPostSyncResult::default());
     }
     super::prune_expired_processed_msg_ids(&mut post_state.processed_msg_ids, now_secs);
-    merge_and_save_post_state(state, &session, &baseline_post_state, &mut post_state, pw)?;
-    baseline_post_state = post_state.clone();
+    if post_state != baseline_post_state {
+        merge_and_save_post_state(state, &session, &baseline_post_state, &mut post_state, pw)?;
+        baseline_post_state = post_state.clone();
+    }
+    if poll_cache != baseline_poll_cache {
+        merge_and_save_post_poll_cache(state, &session, &baseline_poll_cache, &mut poll_cache, pw)?;
+    }
 
     let flush_outcome =
         flush_post_slots_impl(state, &session, &mut post_state, None, &[], pw).await;
@@ -1724,7 +1720,9 @@ pub async fn sync_post_channels_with_options_impl(
     if !state.is_generation_current(session.generation) {
         return Ok(FrontendPostSyncResult::default());
     }
-    merge_and_save_post_state(state, &session, &baseline_post_state, &mut post_state, pw)?;
+    if post_state != baseline_post_state {
+        merge_and_save_post_state(state, &session, &baseline_post_state, &mut post_state, pw)?;
+    }
 
     if polled_syncs > 0 || uploaded_to > 0 {
         let post_notices = build_post_notices(&stats, now_secs);

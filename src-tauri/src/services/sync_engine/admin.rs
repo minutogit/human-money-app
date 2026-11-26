@@ -18,7 +18,8 @@ use crate::services::market_service::{
 use crate::session::{AuthorizedSession, SessionToken};
 use crate::settings::SecurityPolicy;
 use crate::state::{
-    canonicalize_did, AppState, EncryptedBatchCommit, StoredSyncAdmin, MARKET_SYNC_ADMIN_KEY,
+    canonicalize_did, load_store_opt, save_store, AppState, ProfileBatchCommit, StoredSyncAdmin,
+    STORE_SYNC_ADMIN,
 };
 use crate::sync_client::{self, SyncServerAdminStatus};
 
@@ -58,13 +59,9 @@ pub(crate) fn load_stored_sync_admin_opt(
     service: &mut AppService,
     password: Option<&str>,
 ) -> Result<Option<StoredSyncAdmin>, FrontendError> {
-    crate::state::load_encrypted_json_opt::<Option<StoredSyncAdmin>>(
-        service,
-        MARKET_SYNC_ADMIN_KEY,
-        password,
-    )
-    .map(Option::flatten)
-    .map_err(FrontendError::from)
+    load_store_opt(service, STORE_SYNC_ADMIN, password)
+        .map(Option::flatten)
+        .map_err(FrontendError::from)
 }
 
 fn load_admin_with_signing_key(
@@ -97,7 +94,7 @@ fn save_stored_sync_admin(
     admin: &StoredSyncAdmin,
     password: Option<&str>,
 ) -> Result<(), FrontendError> {
-    crate::state::save_encrypted_json(service, MARKET_SYNC_ADMIN_KEY, admin, password)
+    save_store(service, STORE_SYNC_ADMIN, &Some(admin.clone()), password)
         .map_err(FrontendError::from)?;
     state.write_cache_slot_for_service(
         service,
@@ -861,7 +858,7 @@ pub async fn finalize_sync_setup_impl(
                 }
             }
 
-            let mut batch = EncryptedBatchCommit::new();
+            let mut batch = ProfileBatchCommit::new();
             batch.sync_admin(fresh_admin.clone());
             if policy_changed {
                 batch.security_policy(policy);
@@ -869,15 +866,12 @@ pub async fn finalize_sync_setup_impl(
             if let Some(prof) = updated_profile {
                 batch.own_market_profile(prof);
             }
+            if let Some(lc) = updated_lifecycle {
+                batch.internal_lifecycle(lc);
+            }
             batch
                 .commit(state, service, pw)
                 .map_err(FrontendError::from)?;
-
-            if let Some(lc) = updated_lifecycle {
-                state
-                    .save_internal_lifecycle(service, lc, pw)
-                    .map_err(FrontendError::from)?;
-            }
 
             let (stats, _) =
                 compute_admin_sync_members_with_stats(state, service, &fresh_admin, "card", pw)?;
@@ -1194,7 +1188,7 @@ pub fn delete_sync_admin_impl(
         None => (None, None),
     };
 
-    let mut batch = EncryptedBatchCommit::new();
+    let mut batch = ProfileBatchCommit::new();
     batch.clear_sync_admin();
     if let Some(pol) = next_policy_opt {
         batch.security_policy(pol);
@@ -1331,7 +1325,7 @@ pub async fn revoke_own_sync_server_impl(
                     pw,
                 )?;
 
-                let mut batch = EncryptedBatchCommit::new();
+                let mut batch = ProfileBatchCommit::new();
                 batch.sync_admin(fresh_admin);
                 if let Some((pol, prof_opt)) = policy_update {
                     batch.security_policy(pol);

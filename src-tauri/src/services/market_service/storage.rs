@@ -1,6 +1,9 @@
 use super::card_signing::*;
 use crate::models::{FrontendError, FrontendSyncDescriptor, StoredOwnMarketProfile};
-use crate::state::{AppState, MARKET_OWN_PROFILE_KEY};
+use crate::state::{
+    load_blob_opt, load_store_or_default, save_store, AppState, StorageTier,
+    STORE_OWN_MARKET_PROFILE,
+};
 use human_money_core::app_service::AppService;
 
 pub(crate) fn load_drops_from_settings(
@@ -42,11 +45,7 @@ pub(crate) fn load_own_market_profile_state(
     service: &mut AppService,
     password: Option<&str>,
 ) -> Result<StoredOwnMarketProfile, FrontendError> {
-    match crate::state::load_encrypted_json_or_default::<StoredOwnMarketProfile>(
-        service,
-        MARKET_OWN_PROFILE_KEY,
-        password,
-    ) {
+    match load_store_or_default(service, STORE_OWN_MARKET_PROFILE, password) {
         Ok(stored) => {
             state.set_cached_own_market_profile_for_service(service, Some(stored.clone()));
             Ok(stored)
@@ -78,12 +77,7 @@ pub(super) fn load_own_market_profile_for_write(
     service: &mut AppService,
     password: Option<&str>,
 ) -> Result<StoredOwnMarketProfile, FrontendError> {
-    crate::state::load_encrypted_json_or_default::<StoredOwnMarketProfile>(
-        service,
-        MARKET_OWN_PROFILE_KEY,
-        password,
-    )
-    .map_err(FrontendError::from)
+    load_store_or_default(service, STORE_OWN_MARKET_PROFILE, password).map_err(FrontendError::from)
 }
 
 pub(super) fn save_own_market_profile_state(
@@ -92,29 +86,9 @@ pub(super) fn save_own_market_profile_state(
     stored: &StoredOwnMarketProfile,
     password: Option<&str>,
 ) -> Result<(), FrontendError> {
-    crate::state::save_encrypted_json(service, MARKET_OWN_PROFILE_KEY, stored, password)
-        .map_err(FrontendError::from)?;
+    save_store(service, STORE_OWN_MARKET_PROFILE, stored, password).map_err(FrontendError::from)?;
     state.set_cached_own_market_profile_for_service(service, Some(stored.clone()));
     Ok(())
-}
-
-pub(super) fn cleanup_unused_own_media(
-    service: &mut AppService,
-    ads: &[crate::models::StoredOwnAd],
-    old_token: &str,
-    password: Option<&str>,
-) {
-    let is_used = ads
-        .iter()
-        .any(|a| a.ad.image_token.as_deref() == Some(old_token));
-    if !is_used {
-        let _ = crate::state::save_encrypted_bytes(
-            service,
-            &crate::state::own_media_storage_key(old_token),
-            &[],
-            password,
-        );
-    }
 }
 
 pub(super) fn encode_media_data_uri(media_bytes: &[u8]) -> String {
@@ -124,18 +98,14 @@ pub(super) fn encode_media_data_uri(media_bytes: &[u8]) -> String {
     format!("{}{}", prefix, STANDARD.encode(media_bytes))
 }
 
-pub(super) fn try_load_cached_media_bytes(
+pub(super) fn try_load_media_bytes(
     service: &mut AppService,
+    tier: StorageTier,
     storage_key: &str,
-    is_local_sidecar: bool,
     password: Option<&str>,
 ) -> Result<Option<Vec<u8>>, FrontendError> {
-    let media_bytes_opt = if is_local_sidecar {
-        crate::state::load_local_sidecar_bytes_opt(service, storage_key, password)
-    } else {
-        crate::state::load_encrypted_bytes_opt(service, storage_key, password)
-    }
-    .map_err(FrontendError::from)?;
+    let media_bytes_opt =
+        load_blob_opt(service, tier, storage_key, password).map_err(FrontendError::from)?;
     let Some(media_bytes) = media_bytes_opt else {
         return Ok(None);
     };

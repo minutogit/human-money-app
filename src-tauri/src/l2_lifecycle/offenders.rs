@@ -18,13 +18,9 @@ pub fn load_server_offender_list(
     service: &mut human_money_core::app_service::AppService,
     password: Option<&str>,
 ) -> Result<ServerOffenderList, FrontendError> {
-    crate::state::load_encrypted_json_opt::<ServerOffenderList>(
-        service,
-        SERVER_OFFENDER_LIST_KEY,
-        password,
-    )
-    .map(|opt| opt.unwrap_or_else(ServerOffenderList::new))
-    .map_err(FrontendError::from)
+    crate::state::load_store_opt(service, crate::state::STORE_SERVER_OFFENDERS, password)
+        .map(|opt| opt.unwrap_or_else(ServerOffenderList::new))
+        .map_err(FrontendError::from)
 }
 
 pub fn save_server_offender_list(
@@ -32,7 +28,7 @@ pub fn save_server_offender_list(
     list: &ServerOffenderList,
     password: Option<&str>,
 ) -> Result<(), FrontendError> {
-    crate::state::save_encrypted_json(service, SERVER_OFFENDER_LIST_KEY, list, password)
+    crate::state::save_store(service, crate::state::STORE_SERVER_OFFENDERS, list, password)
         .map_err(FrontendError::from)
 }
 
@@ -174,7 +170,7 @@ pub fn load_key_successor_attestations(
     service: &mut human_money_core::app_service::AppService,
     password: Option<&str>,
 ) -> Result<Vec<KeySuccessorAttestation>, FrontendError> {
-    crate::state::load_encrypted_json_or_default(service, KEY_SUCCESSOR_STORE_KEY, password)
+    crate::state::load_store_or_default(service, crate::state::STORE_KEY_SUCCESSORS, password)
         .map_err(FrontendError::from)
 }
 
@@ -183,8 +179,14 @@ pub fn save_key_successor_attestations(
     list: &[KeySuccessorAttestation],
     password: Option<&str>,
 ) -> Result<(), FrontendError> {
-    crate::state::save_encrypted_json(service, KEY_SUCCESSOR_STORE_KEY, &list, password)
-        .map_err(FrontendError::from)
+    let owned: Vec<KeySuccessorAttestation> = list.to_vec();
+    crate::state::save_store(
+        service,
+        crate::state::STORE_KEY_SUCCESSORS,
+        &owned,
+        password,
+    )
+    .map_err(FrontendError::from)
 }
 
 pub fn resolve_current_did(

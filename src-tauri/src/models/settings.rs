@@ -39,3 +39,25 @@ pub struct FrontendLockProtectionOverviewDto {
     pub expected_threshold: u8,
     pub expected_source: String, // "live" | "cached" | "none"
 }
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FrontendStorageUsageDto {
+    pub sealed_bytes: u64,
+    pub sealed_file_count: usize,
+    pub device_state_bytes: u64,
+    pub cache_bytes: u64,
+    pub cache_file_count: usize,
+}
+
+impl From<human_money_core::StorageUsageSummary> for FrontendStorageUsageDto {
+    fn from(s: human_money_core::StorageUsageSummary) -> Self {
+        Self {
+            sealed_bytes: s.sealed_bytes,
+            sealed_file_count: s.sealed_file_count,
+            device_state_bytes: s.device_state_bytes,
+            cache_bytes: s.cache_bytes,
+            cache_file_count: s.cache_file_count,
+        }
+    }
+}

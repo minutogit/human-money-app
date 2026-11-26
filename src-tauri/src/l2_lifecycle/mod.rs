@@ -32,9 +32,6 @@ pub use offenders::{
 };
 pub(crate) use rotation_runner::maybe_run_background_lifecycle_tick;
 
-pub const SERVER_OFFENDER_LIST_KEY: &str = "l2_server_offenders";
-pub const KEY_SUCCESSOR_STORE_KEY: &str = "wot_key_successors";
-pub const L2_LIFECYCLE_STATE_KEY: &str = "l2_lifecycle_state";
 pub const HEALTH_CHECK_INTERVAL_SECS: u64 = 6 * 3600;
 pub const UNHEALTHY_HYSTERESIS_SECS: u64 = 5 * 86_400;
 
@@ -66,7 +63,6 @@ pub enum StoredRotationPhase {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoredAnchorHealth {
     pub anchor_id: String,
-    pub last_checked_secs: u64,
     pub unhealthy_since_by_lock_pub: BTreeMap<String, u64>,
     pub revoked_lock_pubs: BTreeSet<String>,
     pub active_rotation: Option<StoredRotationPhase>,
@@ -78,7 +74,6 @@ impl StoredAnchorHealth {
     fn new(anchor_id: String) -> Self {
         Self {
             anchor_id,
-            last_checked_secs: 0,
             unhealthy_since_by_lock_pub: BTreeMap::new(),
             revoked_lock_pubs: BTreeSet::new(),
             active_rotation: None,
@@ -90,7 +85,6 @@ impl StoredAnchorHealth {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoredL2LifecycleState {
-    pub last_tick_secs: u64,
     pub anchors: BTreeMap<String, StoredAnchorHealth>,
     pub guarantor_roles: BTreeMap<String, StoredGuarantorRole>,
     pub auto_vetoes_sent: u64,
@@ -151,7 +145,7 @@ pub fn load_lifecycle_state(
     service: &mut human_money_core::app_service::AppService,
     password: Option<&str>,
 ) -> Result<StoredL2LifecycleState, FrontendError> {
-    crate::state::load_encrypted_json_or_default(service, L2_LIFECYCLE_STATE_KEY, password)
+    crate::state::load_store_or_default(service, crate::state::STORE_L2_LIFECYCLE, password)
         .map_err(FrontendError::from)
 }
 
@@ -160,6 +154,6 @@ pub fn save_lifecycle_state(
     lc_state: &StoredL2LifecycleState,
     password: Option<&str>,
 ) -> Result<(), FrontendError> {
-    crate::state::save_encrypted_json(service, L2_LIFECYCLE_STATE_KEY, lc_state, password)
+    crate::state::save_store(service, crate::state::STORE_L2_LIFECYCLE, lc_state, password)
         .map_err(FrontendError::from)
 }

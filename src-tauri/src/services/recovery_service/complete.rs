@@ -649,38 +649,18 @@ async fn create_seed_only_recovered_profile(
                 crate::state::PendingProfileLock::None
             };
 
-            crate::state::save_encrypted_json(
-                &mut service,
-                crate::settings::UI_PREFERENCES_KEY,
-                &crate::settings::UiPreferences::default(),
-                Some(&new_password),
-            )
-            .map_err(FrontendError::from)?;
-            crate::state::save_encrypted_json(
-                &mut service,
-                crate::settings::SECURITY_POLICY_KEY,
-                &crate::settings::SecurityPolicy::default(),
-                Some(&new_password),
-            )
-            .map_err(FrontendError::from)?;
-            crate::state::save_local_sidecar_json(
-                &mut service,
-                crate::settings::INTERNAL_LIFECYCLE_STATE_KEY,
-                &crate::settings::InternalLifecycleState::default(),
-                Some(&new_password),
-            )
-            .map_err(FrontendError::from)?;
-
-            let initial_state = RecoveryOwnerState {
-                rotation_epoch,
-                ..Default::default()
-            };
-            save_recovery_owner_state_with_cache(
-                state,
-                &mut service,
-                &initial_state,
-                Some(&new_password),
-            )?;
+            let mut init_batch = crate::state::ProfileBatchCommit::new();
+            init_batch
+                .ui_preferences(crate::settings::UiPreferences::default())
+                .security_policy(crate::settings::SecurityPolicy::default())
+                .internal_lifecycle(crate::settings::InternalLifecycleState::default())
+                .recovery_owner(RecoveryOwnerState {
+                    rotation_epoch,
+                    ..Default::default()
+                });
+            init_batch
+                .commit(state, &mut service, Some(&new_password))
+                .map_err(FrontendError::from)?;
 
             if !folder.is_empty() {
                 let _ = record_profile_metadata_in_dir(

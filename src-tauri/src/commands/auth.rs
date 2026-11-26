@@ -4,11 +4,11 @@ use crate::services::fs_helpers::{
     load_profile_metadata, load_profile_metadata_map_from_dir, record_profile_metadata,
     resolve_or_create_local_instance_id,
 };
-use crate::settings::{
-    InternalLifecycleState, SecurityPolicy, UiPreferences, INTERNAL_LIFECYCLE_STATE_KEY,
-    SECURITY_POLICY_KEY, UI_PREFERENCES_KEY,
+use crate::settings::{InternalLifecycleState, SecurityPolicy, UiPreferences};
+use crate::state::{
+    save_store, PendingProfileLock, RequiredAccess, STORE_INTERNAL_LIFECYCLE,
+    STORE_SECURITY_POLICY, STORE_UI_PREFERENCES,
 };
-use crate::state::{PendingProfileLock, RequiredAccess};
 use crate::AppState;
 use chrono::{DateTime, Utc};
 use log::{error, info};
@@ -142,9 +142,9 @@ pub async fn create_profile(
                         }
 
                         // 1. Initialize and save split default configuration stores for the new profile
-                        crate::state::save_encrypted_json(
+                        save_store(
                             &mut service,
-                            UI_PREFERENCES_KEY,
+                            STORE_UI_PREFERENCES,
                             &UiPreferences::default(),
                             Some(&password),
                         )
@@ -154,9 +154,9 @@ pub async fn create_profile(
                                 e
                             ))
                         })?;
-                        crate::state::save_encrypted_json(
+                        save_store(
                             &mut service,
-                            SECURITY_POLICY_KEY,
+                            STORE_SECURITY_POLICY,
                             &SecurityPolicy::default(),
                             Some(&password),
                         )
@@ -166,9 +166,9 @@ pub async fn create_profile(
                                 e
                             ))
                         })?;
-                        crate::state::save_local_sidecar_json(
+                        save_store(
                             &mut service,
-                            INTERNAL_LIFECYCLE_STATE_KEY,
+                            STORE_INTERNAL_LIFECYCLE,
                             &InternalLifecycleState::default(),
                             Some(&password),
                         )
@@ -1944,8 +1944,9 @@ mod tests {
             crate::test_support::ALICE_PHRASE,
             pw,
         );
-        svc.save_encrypted_data(
-            crate::settings::SECURITY_POLICY_KEY,
+        svc.save_blob(
+            crate::state::StorageTier::Sealed,
+            crate::state::STORE_SECURITY_POLICY.key,
             b"{corrupt-json",
             Some(pw),
         )

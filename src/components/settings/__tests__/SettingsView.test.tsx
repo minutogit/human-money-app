@@ -80,6 +80,14 @@ vi.mock('../../../services/settingsService', () => ({
     prewarmL2Checkout: vi.fn().mockResolvedValue(undefined),
     getReachPreset: vi.fn().mockResolvedValue('medium'),
     applyReachPreset: vi.fn().mockResolvedValue({}),
+    getStorageUsageSummary: vi.fn().mockResolvedValue({
+      sealedBytes: 2048,
+      sealedFileCount: 10,
+      deviceStateBytes: 512,
+      cacheBytes: 4096,
+      cacheFileCount: 3,
+    }),
+    clearLocalCache: vi.fn().mockResolvedValue(3),
   },
 }));
 
@@ -143,6 +151,7 @@ vi.mock('../../../context/SessionContext', () => ({
     protectAction: mockProtectAction,
     lockSession: mockLockSession,
     refreshSessionStatus: mockRefreshSessionStatus,
+    accessMode: 'full',
     profileName: 'Alice',
     notifyLogout: vi.fn(),
     clearLocks: vi.fn(),
@@ -151,6 +160,7 @@ vi.mock('../../../context/SessionContext', () => ({
     protectAction: mockProtectAction,
     lockSession: mockLockSession,
     refreshSessionStatus: mockRefreshSessionStatus,
+    accessMode: 'full',
     profileName: 'Alice',
     notifyLogout: vi.fn(),
     clearLocks: vi.fn(),

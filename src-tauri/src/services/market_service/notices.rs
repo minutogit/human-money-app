@@ -1,5 +1,5 @@
 use crate::models::{FrontendError, StoredAppNotices};
-use crate::state::AppState;
+use crate::state::{load_store_or_default, AppState, STORE_APP_NOTICES};
 
 pub fn get_app_notices_impl(
     password: Option<String>,
@@ -18,12 +18,8 @@ pub fn mark_app_notices_read_impl(
     let (mut service, resolved_pw) = state
         .authorize_and_lock_secret(crate::state::RequiredAccess::DailyPay, password.as_deref())?;
     let pw = resolved_pw.as_deref().map(String::as_str);
-    let mut store: StoredAppNotices = crate::state::load_encrypted_json_or_default(
-        &mut service,
-        crate::state::APP_NOTICES_KEY,
-        pw,
-    )
-    .map_err(FrontendError::from)?;
+    let mut store =
+        load_store_or_default(&mut service, STORE_APP_NOTICES, pw).map_err(FrontendError::from)?;
     let mut changed = false;
     for notice in &mut store.notices {
         let matches = notice_id
@@ -48,12 +44,8 @@ pub fn clear_app_notices_impl(
     let (mut service, resolved_pw) = state
         .authorize_and_lock_secret(crate::state::RequiredAccess::DailyPay, password.as_deref())?;
     let pw = resolved_pw.as_deref().map(String::as_str);
-    let mut store: StoredAppNotices = crate::state::load_encrypted_json_or_default(
-        &mut service,
-        crate::state::APP_NOTICES_KEY,
-        pw,
-    )
-    .map_err(FrontendError::from)?;
+    let mut store =
+        load_store_or_default(&mut service, STORE_APP_NOTICES, pw).map_err(FrontendError::from)?;
     if !store.notices.is_empty() {
         store.notices.clear();
         state.save_app_notices(&mut service, &store, pw)?;

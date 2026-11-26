@@ -12,7 +12,7 @@ use crate::services::common::{
     normalize_sync_url, resolve_server_locator, upsert_verified_lock_probe,
 };
 use crate::settings::{is_lock_admin_trusted, SecurityPolicy};
-use crate::state::{AppState, CONTACTS_DATA_NAME, MARKET_CARD_STORE_KEY};
+use crate::state::{load_store_opt, load_store_or_default, AppState, STORE_ADDRESS_BOOK, STORE_MARKET_CARDS};
 use crate::sync_client::{self, FrontendLockServerProbeResult, SyncRevocationNotice};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -196,8 +196,6 @@ pub(crate) fn apply_health_observations_and_collect_demotions(
     revoked_now: &HashSet<String>,
     now_secs: u64,
 ) -> HashSet<LockPubKey> {
-    health.last_checked_secs = now_secs;
-
     // Clear servers that came back healthy
     health
         .unhealthy_since_by_lock_pub
@@ -353,19 +351,13 @@ pub async fn discover_anchor_manifest(
             let local_manifest = local_manifest.filter(|m| m.verify_anchor_id(anchor_id).is_ok());
             let local_rev = local_manifest.as_ref().map(|m| m.revision).unwrap_or(0);
 
-            let card_store: CardStore = crate::state::load_encrypted_json_or_default(
-                service,
-                MARKET_CARD_STORE_KEY,
-                password,
-            )
-            .map_err(FrontendError::from)?;
+            let card_store: CardStore = load_store_or_default(service, STORE_MARKET_CARDS, password)
+                .map_err(FrontendError::from)?;
             let address_book_opt: Option<FrontendAddressBook> =
                 match state.read_cache_slot_for_service(service, |c| &c.contacts) {
                     Some(cached) => Some(cached),
-                    None => {
-                        crate::state::load_encrypted_json_opt(service, CONTACTS_DATA_NAME, password)
-                            .map_err(FrontendError::from)?
-                    }
+                    None => load_store_opt(service, STORE_ADDRESS_BOOK, password)
+                        .map_err(FrontendError::from)?,
                 };
 
             let resolved_creator = match creator_did {

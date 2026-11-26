@@ -626,6 +626,8 @@ pub fn run() {
             patch_security_policy,
             get_reach_preset,
             apply_reach_preset,
+            get_storage_usage_summary,
+            clear_local_cache,
             log_to_backend,
             // Multi-signature commands
             create_signing_request_bundle,

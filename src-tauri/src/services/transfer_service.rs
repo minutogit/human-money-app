@@ -91,10 +91,10 @@ pub async fn create_transfer_bundle_impl(
                         if now_secs < card.payload.valid_until {
                             {
                                 let peer_pk_bytes = recipient_pk_bytes;
-                                let store_res = crate::state::load_encrypted_json_or_default::<
-                                    humoco_market::CardStore,
-                                >(
-                                    service, crate::state::MARKET_CARD_STORE_KEY, pw
+                                let store_res = crate::state::load_store_or_default(
+                                    service,
+                                    crate::state::STORE_MARKET_CARDS,
+                                    pw,
                                 );
                                 match store_res {
                                     Ok(store) => {
@@ -1034,7 +1034,7 @@ pub fn prepare_transfer_plan_impl(
 mod offline_and_degraded_transfer_tests {
     use super::*;
     use crate::services::fs_helpers::TempDirGuard;
-    use crate::settings::{InternalLifecycleState, UiPreferences, UI_PREFERENCES_KEY};
+    use crate::settings::{InternalLifecycleState, UiPreferences};
     use crate::test_support::{
         create_test_state, setup_test_app, temp_test_dir, ALICE_PHRASE, BOB_PHRASE,
     };
@@ -1831,9 +1831,9 @@ mod offline_and_degraded_transfer_tests {
 
         {
             let mut s = alice_state.service.lock().unwrap();
-            crate::state::save_encrypted_bytes(
-                &mut s,
-                crate::state::MARKET_CARD_STORE_KEY,
+            s.save_blob(
+                crate::state::StorageTier::Cache,
+                crate::state::STORE_MARKET_CARDS.key,
                 b"{corrupt-card-store",
                 Some(password),
             )
@@ -1860,9 +1860,10 @@ mod offline_and_degraded_transfer_tests {
 
         let raw_card_store = {
             let mut s = alice_state.service.lock().unwrap();
-            crate::state::load_encrypted_bytes_opt(
+            crate::state::load_blob_opt(
                 &mut s,
-                crate::state::MARKET_CARD_STORE_KEY,
+                crate::state::StorageTier::Cache,
+                crate::state::STORE_MARKET_CARDS.key,
                 Some(password),
             )
             .unwrap()
@@ -1872,9 +1873,9 @@ mod offline_and_degraded_transfer_tests {
 
         {
             let mut s = alice_state.service.lock().unwrap();
-            crate::state::save_encrypted_bytes(
-                &mut s,
-                UI_PREFERENCES_KEY,
+            s.save_blob(
+                crate::state::StorageTier::Sealed,
+                crate::state::STORE_UI_PREFERENCES.key,
                 b"{corrupt-settings",
                 Some(password),
             )
@@ -1903,16 +1904,21 @@ mod offline_and_degraded_transfer_tests {
         .expect_err("Corrupt settings must abort transfer");
         assert!(
             settings_err.message.contains("Failed to parse")
-                && settings_err.message.contains(UI_PREFERENCES_KEY),
+                && settings_err.message.contains(crate::state::STORE_UI_PREFERENCES.key),
             "unexpected corrupt settings error: {:?}",
             settings_err
         );
 
         let raw_settings = {
             let mut s = alice_state.service.lock().unwrap();
-            crate::state::load_encrypted_bytes_opt(&mut s, UI_PREFERENCES_KEY, Some(password))
-                .unwrap()
-                .unwrap()
+            crate::state::load_blob_opt(
+                &mut s,
+                crate::state::StorageTier::Sealed,
+                crate::state::STORE_UI_PREFERENCES.key,
+                Some(password),
+            )
+            .unwrap()
+            .unwrap()
         };
         assert_eq!(raw_settings, b"{corrupt-settings");
     }

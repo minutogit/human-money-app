@@ -94,12 +94,8 @@ fn is_known_contact_for_register(
     canonical_target: Option<&str>,
 ) -> bool {
     let book_opt = state.cache_contacts().or_else(|| {
-        crate::state::load_encrypted_json_or_default::<crate::models::FrontendAddressBook>(
-            service,
-            crate::state::CONTACTS_DATA_NAME,
-            password,
-        )
-        .ok()
+        crate::state::load_store_or_default(service, crate::state::STORE_ADDRESS_BOOK, password)
+            .ok()
     });
     book_opt
         .as_ref()

@@ -999,9 +999,9 @@ fn test_encrypted_json_helpers_reject_corrupt_and_locked_state() {
     let mut service = state.lock_service().unwrap();
 
     // Missing keys cleanly return defaults or initialize defaults
-    let book: crate::models::FrontendAddressBook = super::load_encrypted_json_or_default(
+    let book: crate::models::FrontendAddressBook = super::load_store_or_default(
         &mut service,
-        super::CONTACTS_DATA_NAME,
+        super::STORE_ADDRESS_BOOK,
         Some(password),
     )
     .unwrap();
@@ -1034,19 +1034,25 @@ fn test_encrypted_json_helpers_reject_corrupt_and_locked_state() {
 
     // Corrupt JSON on disk MUST return AppFacadeError::Json (never silent default)
     for key in [
-        crate::settings::UI_PREFERENCES_KEY,
-        crate::settings::SECURITY_POLICY_KEY,
-        super::CONTACTS_DATA_NAME,
-        super::WOT_DATA_NAME,
-        super::TRANSACTION_HISTORY_KEY,
+        super::STORE_UI_PREFERENCES.key,
+        super::STORE_SECURITY_POLICY.key,
+        super::STORE_ADDRESS_BOOK.key,
+        super::STORE_WOT_REGISTER.key,
+        super::STORE_TRANSACTION_HISTORY.key,
     ] {
         service
-            .save_encrypted_data(key, b"{corrupt-json", Some(password))
+            .save_blob(
+                super::StorageTier::Sealed,
+                key,
+                b"{corrupt-json",
+                Some(password),
+            )
             .unwrap();
     }
     service
-        .save_local_sidecar_data(
-            crate::settings::INTERNAL_LIFECYCLE_STATE_KEY,
+        .save_blob(
+            super::StorageTier::DeviceState,
+            super::STORE_INTERNAL_LIFECYCLE.key,
             b"{corrupt-json",
             Some(password),
         )
@@ -1336,9 +1342,9 @@ fn setup_bob_sibling_prefixes_fixture(label: &str, password: &str) -> BobSibling
             &|_| false,
         );
     }
-    super::save_encrypted_json(
+    super::save_store(
         &mut service,
-        super::MARKET_CARD_STORE_KEY,
+        super::STORE_MARKET_CARDS,
         &card_store,
         Some(password),
     )
@@ -1438,9 +1444,9 @@ fn test_external_sibling_prefixes_keep_separate_syncs_and_mirror_trust() {
             Some(password),
         )
         .unwrap();
-    let disk_book: crate::models::FrontendAddressBook = super::load_encrypted_json_or_default(
+    let disk_book: crate::models::FrontendAddressBook = super::load_store_or_default(
         &mut service,
-        super::CONTACTS_DATA_NAME,
+        super::STORE_ADDRESS_BOOK,
         Some(password),
     )
     .unwrap();
@@ -1494,9 +1500,9 @@ fn test_external_sibling_prefixes_delete_preserves_then_prunes_root_trust_and_ca
         .get_or_load_wot_register(&mut service, Some(password))
         .unwrap();
     assert_eq!(reg_mid.own_contacts.get(&fx.bob_can).map(|e| e.level), Some(3));
-    let store_mid: humoco_market::CardStore = super::load_encrypted_json_or_default(
+    let store_mid: humoco_market::CardStore = super::load_store_or_default(
         &mut service,
-        super::MARKET_CARD_STORE_KEY,
+        super::STORE_MARKET_CARDS,
         Some(password),
     )
     .unwrap();
@@ -1510,9 +1516,9 @@ fn test_external_sibling_prefixes_delete_preserves_then_prunes_root_trust_and_ca
         .get_or_load_wot_register(&mut service, Some(password))
         .unwrap();
     assert!(!reg_end.own_contacts.contains_key(&fx.bob_can));
-    let store_end: humoco_market::CardStore = super::load_encrypted_json_or_default(
+    let store_end: humoco_market::CardStore = super::load_store_or_default(
         &mut service,
-        super::MARKET_CARD_STORE_KEY,
+        super::STORE_MARKET_CARDS,
         Some(password),
     )
     .unwrap();
@@ -1572,20 +1578,29 @@ fn test_known_lock_heads_sidecar_persists_without_advancing_seal_nonce() {
     assert_eq!(loaded.get(&lock_pub), Some(&receipt));
 
     assert!(service
-        .load_local_sidecar_data(super::KNOWN_LOCK_HEADS_KEY, Some(password))
+        .load_blob(
+            super::StorageTier::DeviceState,
+            super::STORE_KNOWN_LOCK_HEADS.key,
+            Some(password),
+        )
         .is_ok());
     let main_err = service
-        .load_encrypted_data(super::KNOWN_LOCK_HEADS_KEY, Some(password))
+        .load_blob(
+            super::StorageTier::Sealed,
+            super::STORE_KNOWN_LOCK_HEADS.key,
+            Some(password),
+        )
         .unwrap_err();
     assert!(matches!(
         main_err,
         super::AppFacadeError::Storage(human_money_core::StorageError::NotFound)
     ));
 
-    // Corrupt JSON inside the sidecar must fail closed rather than silently returning empty map.
+    // Corrupt JSON inside DeviceState must fail closed rather than silently returning empty map.
     service
-        .save_local_sidecar_data(
-            super::KNOWN_LOCK_HEADS_KEY,
+        .save_blob(
+            super::StorageTier::DeviceState,
+            super::STORE_KNOWN_LOCK_HEADS.key,
             b"{corrupt-sidecar",
             Some(password),
         )
@@ -1781,7 +1796,7 @@ fn h1_save_contact_preserve_manual_card_keeps_card_on_trust_reset() {
             .unwrap();
 
         let store: CardStore =
-            super::load_encrypted_json_opt(&mut s, super::MARKET_CARD_STORE_KEY, Some(pw))
+            super::load_store_opt(&mut s, super::STORE_MARKET_CARDS, Some(pw))
                 .unwrap()
                 .unwrap();
         let can_alice = super::canonicalize_did(&alice_did).unwrap();
@@ -1893,7 +1908,7 @@ fn s03_truncate_did_handles_multibyte_utf8_and_known_heads_enforce_bucket_bindin
         ),
         wrong_receipt,
     );
-    super::save_local_sidecar_json(&mut service, super::KNOWN_LOCK_HEADS_KEY, &tampered_heads, Some(pw))
+    super::save_store(&mut service, super::STORE_KNOWN_LOCK_HEADS, &tampered_heads, Some(pw))
         .unwrap();
     let load_err =
         super::load_known_head_receipts_for_anchor(&mut service, &anchor_a, Some(pw)).unwrap_err();
@@ -1912,15 +1927,11 @@ fn s03_piggybacked_contact_card_clamps_direct_sender_hops_to_one() {
 
     let bob_card = {
         let mut bs = bob_state.service.lock().unwrap();
-        super::load_encrypted_json_opt::<crate::models::StoredOwnMarketProfile>(
-            &mut bs,
-            super::MARKET_OWN_PROFILE_KEY,
-            Some(pw),
-        )
-        .unwrap()
-        .unwrap()
-        .last_card
-        .unwrap()
+        super::load_store_opt(&mut bs, super::STORE_OWN_MARKET_PROFILE, Some(pw))
+            .unwrap()
+            .unwrap()
+            .last_card
+            .unwrap()
     };
     let bob_wire =
         humoco_market::render_wire(&bob_card, 2, humoco_market::WireFilter::Full).unwrap();
@@ -1937,10 +1948,9 @@ fn s03_piggybacked_contact_card_clamps_direct_sender_hops_to_one() {
         Some(&bob_did),
         Some(pw),
     );
-    let card_store: humoco_market::CardStore =
-        super::load_encrypted_json_opt(&mut service, super::MARKET_CARD_STORE_KEY, Some(pw))
-            .unwrap()
-            .unwrap();
+    let card_store = super::load_store_opt(&mut service, super::STORE_MARKET_CARDS, Some(pw))
+        .unwrap()
+        .unwrap();
     assert_eq!(card_store.cards.get(&bob_did).map(|c| c.hops), Some(1));
 }
 
@@ -1969,9 +1979,9 @@ fn s03_delete_contact_is_atomic_on_corrupt_wot_and_bumps_own_card_version() {
     state.save_contact(&mut service, bob_contact, Some(pw)).unwrap();
 
     let valid_wot = state.load_wot_register(&mut service, Some(pw)).unwrap();
-    let card_v_before = super::load_encrypted_json_opt::<crate::models::StoredOwnMarketProfile>(
+    let card_v_before = super::load_store_opt(
         &mut service,
-        super::MARKET_OWN_PROFILE_KEY,
+        super::STORE_OWN_MARKET_PROFILE,
         Some(pw),
     )
     .unwrap()
@@ -1982,7 +1992,12 @@ fn s03_delete_contact_is_atomic_on_corrupt_wot_and_bumps_own_card_version() {
     .v;
 
     service
-        .save_encrypted_data(super::WOT_DATA_NAME, b"{corrupt-wot-json", Some(pw))
+        .save_blob(
+            super::StorageTier::Sealed,
+            super::STORE_WOT_REGISTER.key,
+            b"{corrupt-wot-json",
+            Some(pw),
+        )
         .unwrap();
     state.write_cache_slot_for_service(&service, |c| &mut c.wot, None);
 
@@ -1998,9 +2013,9 @@ fn s03_delete_contact_is_atomic_on_corrupt_wot_and_bumps_own_card_version() {
     state.delete_contact(&mut service, &bob_did, Some(pw)).unwrap();
     assert!(!state.load_contacts(&mut service, Some(pw)).unwrap().iter().any(|c| c.did == bob_did));
 
-    let card_v_after = super::load_encrypted_json_opt::<crate::models::StoredOwnMarketProfile>(
+    let card_v_after = super::load_store_opt(
         &mut service,
-        super::MARKET_OWN_PROFILE_KEY,
+        super::STORE_OWN_MARKET_PROFILE,
         Some(pw),
     )
     .unwrap()
@@ -2187,7 +2202,7 @@ fn seed_initial_batch_commit(
             syncs: vec![],
         },
     );
-    let mut init_batch = super::EncryptedBatchCommit::new();
+    let mut init_batch = super::ProfileBatchCommit::new();
     init_batch
         .security_policy(crate::settings::SecurityPolicy {
             session_timeout_seconds: 300,
@@ -2243,7 +2258,7 @@ fn s09_encrypted_batch_commit_atomicity_and_rollback() {
 
     // Attempt a batch commit that fails in save_encrypted_batch (wrong password):
     // RAM caches and disk must remain completely unchanged.
-    let mut failing_batch = super::EncryptedBatchCommit::new();
+    let mut failing_batch = super::ProfileBatchCommit::new();
     failing_batch
         .security_policy(crate::settings::SecurityPolicy {
             session_timeout_seconds: 999,
@@ -2286,7 +2301,7 @@ fn s09_encrypted_batch_commit_atomicity_and_rollback() {
         .is_some_and(|ab| ab.contacts.contains_key("did:key:zInitial")));
 
     // Successful clear_sync_admin updates own_sync_descriptor to Some(None) atomically.
-    let mut clear_batch = super::EncryptedBatchCommit::new();
+    let mut clear_batch = super::ProfileBatchCommit::new();
     clear_batch.clear_sync_admin();
     clear_batch.commit(&state, &mut svc, Some(pw)).unwrap();
     assert_eq!(
@@ -2618,7 +2633,7 @@ fn test_s03_s07_1_revoked_own_sync_excluded_from_descriptor_and_backup_targets()
             })
             .unwrap();
 
-        let mut init_batch = super::EncryptedBatchCommit::new();
+        let mut init_batch = super::ProfileBatchCommit::new();
         init_batch.sync_admin(active_admin.clone());
         init_batch.commit(&state, &mut s, Some(pw)).unwrap();
 
@@ -2653,7 +2668,7 @@ fn test_s03_s07_1_revoked_own_sync_excluded_from_descriptor_and_backup_targets()
     });
     {
         let mut s = state.lock_service().unwrap();
-        let mut rev_batch = super::EncryptedBatchCommit::new();
+        let mut rev_batch = super::ProfileBatchCommit::new();
         rev_batch.sync_admin(revoked_admin);
         rev_batch.commit(&state, &mut s, Some(pw)).unwrap();
 
@@ -3017,4 +3032,181 @@ fn wave5_revocation_replacement_appends_to_third_sync_slot() {
     let bob_after_rev = rev_book.contacts.values().next().unwrap();
     assert_eq!(bob_after_rev.syncs.len(), 3);
     assert_eq!(bob_after_rev.syncs[2].write_url, "https://s3-rep.example.org/sync.php");
+}
+
+#[test]
+fn profile_batch_commit_invalidates_uncommitted_cache_ram_on_cache_tier_failure() {
+    let dir_guard =
+        crate::services::fs_helpers::TempDirGuard(crate::test_support::temp_test_dir(
+            "batch_commit_partial_ram_invalidate",
+        ));
+    let pw = "TestPassword123!";
+    let svc = crate::test_support::setup_test_app(
+        &dir_guard.0.join("wallet"),
+        "Alice",
+        crate::test_support::ALICE_PHRASE,
+        pw,
+    );
+    let folder = svc.list_profiles().unwrap()[0].folder_name.clone();
+    let state = crate::test_support::create_test_state(svc);
+
+    let mut s = state.lock_service().unwrap();
+    state
+        .save_ui_preferences(&mut s, crate::settings::UiPreferences::default(), Some(pw))
+        .unwrap();
+    state
+        .save_internal_lifecycle(
+            &mut s,
+            crate::settings::InternalLifecycleState {
+                l2_last_tick_secs: 111,
+                ..Default::default()
+            },
+            Some(pw),
+        )
+        .unwrap();
+    state
+        .save_card_store(&mut s, &humoco_market::CardStore::default(), Some(pw))
+        .unwrap();
+    state
+        .save_sync_state(&mut s, &super::StoredSyncState::default(), Some(pw))
+        .unwrap();
+    state
+        .save_post_poll_cache(&mut s, &super::StoredPostPollCache::default(), Some(pw))
+        .unwrap();
+    state
+        .save_app_notices(&mut s, &crate::models::StoredAppNotices::default(), Some(pw))
+        .unwrap();
+
+    // Replace cache/ dir with a regular file so StorageTier::Cache fails closed after Sealed & DeviceState succeed
+    let cache_path = dir_guard.0.join("wallet").join(&folder).join("cache");
+    std::fs::remove_dir_all(&cache_path).unwrap();
+    std::fs::write(&cache_path, b"blocking-file").unwrap();
+
+    let mut batch = super::ProfileBatchCommit::new();
+    let mut new_ui = crate::settings::UiPreferences::default();
+    new_ui.ui_mode = "expert".to_string();
+    batch.ui_preferences(new_ui);
+    batch.internal_lifecycle(crate::settings::InternalLifecycleState {
+        l2_last_tick_secs: 222,
+        ..Default::default()
+    });
+    batch.card_store(humoco_market::CardStore::default());
+    batch.sync_state(super::StoredSyncState {
+        last_poll_at: Some(999),
+        ..Default::default()
+    });
+    batch.post_poll_cache(super::StoredPostPollCache {
+        last_senders_fingerprint: Some("fp-uncommitted".into()),
+        ..Default::default()
+    });
+    batch.app_notices(crate::models::StoredAppNotices::default());
+
+    let err = batch.commit(&state, &mut s, Some(pw)).unwrap_err();
+    assert!(matches!(
+        err,
+        human_money_core::app_service::AppFacadeError::Storage(
+            human_money_core::StorageError::IntegrityViolation(_)
+        )
+    ));
+
+    assert_eq!(
+        state
+            .read_cache_slot_for_service(&s, |c| &c.ui_preferences)
+            .as_ref()
+            .map(|u| u.ui_mode.as_str()),
+        Some("expert"),
+        "Committed Sealed tier must update RAM"
+    );
+    assert_eq!(
+        state
+            .read_cache_slot_for_service(&s, |c| &c.internal_lifecycle)
+            .as_ref()
+            .map(|l| l.l2_last_tick_secs),
+        Some(222),
+        "Committed DeviceState tier must update RAM"
+    );
+    assert!(
+        state.read_cache_slot_for_service(&s, |c| &c.card_store).is_none(),
+        "Failed Cache tier must invalidate card_store RAM"
+    );
+    assert!(
+        state.read_cache_slot_for_service(&s, |c| &c.sync_state).is_none(),
+        "Failed Cache tier must invalidate sync_state RAM"
+    );
+    assert!(
+        state.read_cache_slot_for_service(&s, |c| &c.post_poll_cache).is_none(),
+        "Failed Cache tier must invalidate post_poll_cache RAM"
+    );
+    assert!(
+        state.read_cache_slot_for_service(&s, |c| &c.app_notices).is_none(),
+        "Failed Cache tier must invalidate app_notices RAM"
+    );
+
+    std::fs::remove_file(&cache_path).unwrap();
+    assert_eq!(
+        super::load_store_or_default(&mut s, super::STORE_UI_PREFERENCES, Some(pw))
+            .unwrap()
+            .ui_mode,
+        "expert"
+    );
+    assert_eq!(
+        super::load_store_or_default(&mut s, super::STORE_INTERNAL_LIFECYCLE, Some(pw))
+            .unwrap()
+            .l2_last_tick_secs,
+        222
+    );
+}
+
+#[test]
+fn cache_and_device_state_writes_keep_wallet_seal_and_differential_backup_quiescent() {
+    use human_money_core::models::backup::BackupProtection;
+
+    let dir_guard =
+        crate::services::fs_helpers::TempDirGuard(crate::test_support::temp_test_dir(
+            "seal_and_backup_quiescence",
+        ));
+    let pw = "TestPassword123!";
+    let svc = crate::test_support::setup_test_app(
+        &dir_guard.0.join("wallet"),
+        "Alice",
+        crate::test_support::ALICE_PHRASE,
+        pw,
+    );
+    let state = crate::test_support::create_test_state(svc);
+
+    let mut s = state.lock_service().unwrap();
+    let baseline = s
+        .create_differential_backup(None, BackupProtection::MnemonicOnly, Some(pw))
+        .unwrap();
+    let nonce_before = s.get_current_seal().unwrap().unwrap().payload.tx_nonce;
+
+    let mut batch = super::ProfileBatchCommit::new();
+    batch
+        .card_store(humoco_market::CardStore::default())
+        .post_poll_cache(super::StoredPostPollCache {
+            last_senders_fingerprint: Some("fp-cache".into()),
+            ..Default::default()
+        })
+        .app_notices(crate::models::StoredAppNotices::default())
+        .internal_lifecycle(crate::settings::InternalLifecycleState {
+            l2_last_tick_secs: 1_750_000_000,
+            ..Default::default()
+        });
+    batch.commit(&state, &mut s, Some(pw)).unwrap();
+
+    let nonce_after = s.get_current_seal().unwrap().unwrap().payload.tx_nonce;
+    assert_eq!(
+        nonce_after, nonce_before,
+        "Cache and DeviceState commits must never advance WalletSeal.tx_nonce"
+    );
+
+    let diff = s
+        .create_differential_backup(
+            Some(&baseline.encrypted_manifest_bytes),
+            BackupProtection::MnemonicOnly,
+            Some(pw),
+        )
+        .unwrap();
+    assert!(diff.put_blobs.is_empty());
+    assert!(diff.delete_blobs.is_empty());
 }

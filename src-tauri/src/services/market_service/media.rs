@@ -36,7 +36,7 @@ pub async fn get_ad_image_impl(
             return Ok(None);
         }
         let own_key = crate::state::own_media_storage_key(&image_token);
-        try_load_cached_media_bytes(service, &own_key, false, pw)
+        try_load_media_bytes(service, crate::state::StorageTier::Sealed, &own_key, pw)
             .map(|opt| opt.map(|bytes| encode_media_data_uri(&bytes)))
     })?;
     if let Some(Some(uri)) = own_hit {
@@ -51,7 +51,9 @@ pub async fn get_ad_image_impl(
         let can_decrypt_storage = service.is_session_active() || pw.is_some();
         if can_decrypt_storage {
             let cache_key = crate::state::cached_media_storage_key(&blob_id);
-            if let Some(bytes) = try_load_cached_media_bytes(service, &cache_key, true, pw)? {
+            if let Some(bytes) =
+                try_load_media_bytes(service, crate::state::StorageTier::Cache, &cache_key, pw)?
+            {
                 if humoco_market::compute_image_token(&canonical_owner, &bytes)
                     .ok()
                     .as_deref()
@@ -136,8 +138,9 @@ pub async fn get_ad_image_impl(
                     let session_valid = state
                         .with_session(&session, |service| {
                             if service.is_session_active() || pw.is_some() {
-                                let _ = crate::state::save_local_sidecar_bytes(
+                                let _ = crate::state::save_blob_bytes(
                                     service,
+                                    crate::state::StorageTier::Cache,
                                     &cache_key,
                                     &media_bytes,
                                     pw,
@@ -166,4 +169,101 @@ pub async fn get_ad_image_impl(
     }
 
     Ok(None)
+}
+
+pub(crate) const MEDIA_CACHE_SOFT_CAP_BYTES: u64 = 256 * 1024 * 1024;
+pub(crate) const MEDIA_CACHE_TARGET_BYTES: u64 = 205 * 1024 * 1024;
+pub(crate) const MEDIA_ORPHAN_GRACE_SECS: u64 = 3_600;
+
+/// Prunes unreferenced and over-budget (`> 256 MiB -> <= 205 MiB`) marketplace media blobs
+/// from `StorageTier::Cache`. Quietly skips when `AccessMode::DailyPay` is not satisfied.
+pub(crate) fn prune_media_cache(
+    service: &mut human_money_core::app_service::AppService,
+    card_store: &humoco_market::CardStore,
+    now_secs: u64,
+    password: Option<&str>,
+) -> Result<usize, FrontendError> {
+    prune_media_cache_with_limits(
+        service,
+        card_store,
+        now_secs,
+        MEDIA_CACHE_SOFT_CAP_BYTES,
+        MEDIA_CACHE_TARGET_BYTES,
+        MEDIA_ORPHAN_GRACE_SECS,
+        password,
+    )
+}
+
+/// Configurable-limit implementation of [`prune_media_cache`].
+pub(crate) fn prune_media_cache_with_limits(
+    service: &mut human_money_core::app_service::AppService,
+    card_store: &humoco_market::CardStore,
+    now_secs: u64,
+    soft_cap_bytes: u64,
+    target_bytes: u64,
+    orphan_grace_secs: u64,
+    password: Option<&str>,
+) -> Result<usize, FrontendError> {
+    if service
+        .require_access_mode(human_money_core::AccessMode::DailyPay, password)
+        .is_err()
+    {
+        return Ok(0);
+    }
+
+    let mut referenced_keys = std::collections::HashSet::new();
+    for sc in card_store.cards.values() {
+        for ad in humoco_market::active_ads(&sc.card, 0) {
+            if let Some(ref token) = ad.image_token {
+                if let Ok(blob_id) = humoco_market::derive_media_blob_id(token) {
+                    referenced_keys.insert(crate::state::cached_media_storage_key(&blob_id));
+                }
+            }
+        }
+    }
+
+    let cache_entries = service
+        .list_blobs(crate::state::StorageTier::Cache)
+        .map_err(FrontendError::from)?;
+    let mut to_delete: Vec<String> = Vec::new();
+    let mut retained = Vec::new();
+    let mut remaining_bytes: u64 = 0;
+
+    for entry in cache_entries {
+        if !entry.name.starts_with(crate::state::MEDIA_CACHE_PREFIX) {
+            continue;
+        }
+        let is_orphan = !referenced_keys.contains(&entry.name)
+            && now_secs.saturating_sub(entry.modified_at_secs) >= orphan_grace_secs;
+        if is_orphan {
+            to_delete.push(entry.name);
+        } else {
+            remaining_bytes = remaining_bytes.saturating_add(entry.size_bytes);
+            retained.push(entry);
+        }
+    }
+
+    if remaining_bytes > soft_cap_bytes {
+        retained.sort_by(|a, b| {
+            a.modified_at_secs
+                .cmp(&b.modified_at_secs)
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        for entry in retained {
+            if remaining_bytes <= target_bytes {
+                break;
+            }
+            remaining_bytes = remaining_bytes.saturating_sub(entry.size_bytes);
+            to_delete.push(entry.name);
+        }
+    }
+
+    if to_delete.is_empty() {
+        return Ok(0);
+    }
+    let delete_refs: Vec<&str> = to_delete.iter().map(String::as_str).collect();
+    service
+        .delete_blobs(crate::state::StorageTier::Cache, &delete_refs, password)
+        .map_err(FrontendError::from)?;
+    Ok(to_delete.len())
 }

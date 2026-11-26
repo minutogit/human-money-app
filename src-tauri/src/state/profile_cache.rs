@@ -1,17 +1,20 @@
 // src-tauri/src/state/profile_cache.rs
 use super::contacts_repo::enrich_contact_with_wot;
+use super::store_registry::{
+    serialize_store, StorageTier, StoreSpec, OWN_MEDIA_PREFIX, STORE_ADDRESS_BOOK,
+    STORE_APP_NOTICES, STORE_BACKUP_SYNC_STATE, STORE_GUARDIAN_VAULT, STORE_INTERNAL_LIFECYCLE,
+    STORE_KEY_SUCCESSORS, STORE_KNOWN_LOCK_HEADS, STORE_L2_LIFECYCLE, STORE_MARKET_CARDS,
+    STORE_MARKET_SYNC, STORE_OUTGOING_BUNDLES, STORE_OWN_MARKET_PROFILE, STORE_POST_POLL_CACHE,
+    STORE_POST_STATE, STORE_RECOVERY_OWNER, STORE_SECURITY_POLICY, STORE_SERVER_OFFENDERS,
+    STORE_SYNC_ADMIN, STORE_TRANSACTION_HISTORY, STORE_UI_PREFERENCES, STORE_WOT_REGISTER,
+};
 use super::{
-    app_state_err, AppState, StoredPostState, StoredSyncAdmin, StoredSyncState, APP_NOTICES_KEY,
-    CONTACTS_DATA_NAME, MARKET_CARD_STORE_KEY, MARKET_OWN_PROFILE_KEY, MARKET_POST_STATE_KEY,
-    MARKET_SYNC_ADMIN_KEY, MARKET_SYNC_KEY, OUTGOING_BUNDLES_KEY, RECOVERY_GUARDIAN_VAULT_KEY,
-    RECOVERY_OWNER_STATE_KEY, TRANSACTION_HISTORY_KEY, WOT_DATA_NAME,
+    app_state_err, AppState, KnownLockHeadsState, StoredBackupSyncState, StoredPostPollCache,
+    StoredPostState, StoredSyncAdmin, StoredSyncState,
 };
 use crate::models::{FrontendAddressBook, FrontendContact, TransactionRecord};
 use crate::session::{ActiveProfileCaches, SessionToken};
-use crate::settings::{
-    AppConfigDto, InternalLifecycleState, SecurityPolicy, UiPreferences, SECURITY_POLICY_KEY,
-    UI_PREFERENCES_KEY,
-};
+use crate::settings::{AppConfigDto, InternalLifecycleState, SecurityPolicy, UiPreferences};
 use human_money_core::app_service::{AppFacadeError, AppService};
 
 /// Returns the active own-sync `DropDescriptor` when configured and not revoked.
@@ -23,32 +26,49 @@ pub(crate) fn active_own_sync_descriptor(
         .map(|a| a.descriptor.clone())
 }
 
-/// Typed atomic persistence builder for encrypted profile stores (`generic_<name>.enc`).
+/// Typed tier-aware batch persistence builder replacing `EncryptedBatchCommit`.
 ///
-/// Serializes all staged stores upfront, commits them in a single `AppService::save_encrypted_batch`
-/// transaction, and updates all corresponding [`ActiveProfileCaches`] slots under one mutex
-/// acquisition strictly after disk persistence succeeds.
+/// Groups staged stores (plus own-media writes and deletes) by [`StorageTier`],
+/// serializes all payloads upfront, and commits fail-closed in strict tier order:
+/// 1. `StorageTier::Sealed` (`commit_sealed_changes` — single atomic transaction)
+/// 2. `StorageTier::DeviceState` (`save_blobs`)
+/// 3. `StorageTier::Cache` (`save_blobs`)
+/// 4. [`ActiveProfileCaches`] RAM update
+///
+/// If a later non-`Sealed` tier fails after an earlier tier already committed to disk,
+/// the committed tiers' RAM slots are updated while the failed/skipped tiers' RAM slots
+/// are invalidated (`None`) so subsequent reads stay consistent with disk.
 #[derive(Default)]
-pub(crate) struct EncryptedBatchCommit {
+pub(crate) struct ProfileBatchCommit {
+    // Sealed stores
     pub security_policy: Option<SecurityPolicy>,
     pub ui_preferences: Option<UiPreferences>,
     pub own_market_profile: Option<crate::models::StoredOwnMarketProfile>,
     pub sync_admin: Option<Option<StoredSyncAdmin>>,
     pub wot: Option<humoco_wot::TrustRegister>,
     pub contacts: Option<FrontendAddressBook>,
-    pub card_store: Option<humoco_market::CardStore>,
-    pub sync_state: Option<StoredSyncState>,
     pub post_state: Option<StoredPostState>,
-    pub app_notices: Option<crate::models::StoredAppNotices>,
     pub outgoing_bundles: Option<crate::models::StoredOutgoingBundles>,
     pub history: Option<Vec<TransactionRecord>>,
     pub recovery_owner: Option<crate::models::recovery::RecoveryOwnerState>,
     pub guardian_vault: Option<humoco_market::GuardianVaultStore>,
     pub server_offenders: Option<humoco_wot::ServerOffenderList>,
+    pub l2_lifecycle: Option<crate::l2_lifecycle::StoredL2LifecycleState>,
+    pub key_successors: Option<Vec<humoco_wot::KeySuccessorAttestation>>,
     pub own_media_blobs: Vec<(String, Vec<u8>)>,
+    pub sealed_deletes: Vec<String>,
+    // DeviceState stores
+    pub internal_lifecycle: Option<InternalLifecycleState>,
+    pub backup_sync_state: Option<StoredBackupSyncState>,
+    pub known_lock_heads: Option<KnownLockHeadsState>,
+    // Cache stores
+    pub card_store: Option<humoco_market::CardStore>,
+    pub sync_state: Option<StoredSyncState>,
+    pub post_poll_cache: Option<StoredPostPollCache>,
+    pub app_notices: Option<crate::models::StoredAppNotices>,
 }
 
-impl EncryptedBatchCommit {
+impl ProfileBatchCommit {
     pub fn new() -> Self {
         Self::default()
     }
@@ -60,16 +80,23 @@ impl EncryptedBatchCommit {
             && self.sync_admin.is_none()
             && self.wot.is_none()
             && self.contacts.is_none()
-            && self.card_store.is_none()
-            && self.sync_state.is_none()
             && self.post_state.is_none()
-            && self.app_notices.is_none()
             && self.outgoing_bundles.is_none()
             && self.history.is_none()
             && self.recovery_owner.is_none()
             && self.guardian_vault.is_none()
             && self.server_offenders.is_none()
+            && self.l2_lifecycle.is_none()
+            && self.key_successors.is_none()
             && self.own_media_blobs.is_empty()
+            && self.sealed_deletes.is_empty()
+            && self.internal_lifecycle.is_none()
+            && self.backup_sync_state.is_none()
+            && self.known_lock_heads.is_none()
+            && self.card_store.is_none()
+            && self.sync_state.is_none()
+            && self.post_poll_cache.is_none()
+            && self.app_notices.is_none()
     }
 
     pub fn security_policy(&mut self, value: SecurityPolicy) -> &mut Self {
@@ -125,6 +152,11 @@ impl EncryptedBatchCommit {
         self
     }
 
+    pub fn post_poll_cache(&mut self, value: StoredPostPollCache) -> &mut Self {
+        self.post_poll_cache = Some(value);
+        self
+    }
+
     pub fn app_notices(&mut self, value: crate::models::StoredAppNotices) -> &mut Self {
         self.app_notices = Some(value);
         self
@@ -160,13 +192,47 @@ impl EncryptedBatchCommit {
         self
     }
 
+    #[allow(dead_code)]
+    pub fn l2_lifecycle(&mut self, value: crate::l2_lifecycle::StoredL2LifecycleState) -> &mut Self {
+        self.l2_lifecycle = Some(value);
+        self
+    }
+
+    #[allow(dead_code)]
+    pub fn key_successors(&mut self, value: Vec<humoco_wot::KeySuccessorAttestation>) -> &mut Self {
+        self.key_successors = Some(value);
+        self
+    }
+
+    pub fn internal_lifecycle(&mut self, value: InternalLifecycleState) -> &mut Self {
+        self.internal_lifecycle = Some(value);
+        self
+    }
+
+    #[allow(dead_code)]
+    pub fn backup_sync_state(&mut self, value: StoredBackupSyncState) -> &mut Self {
+        self.backup_sync_state = Some(value);
+        self
+    }
+
+    #[allow(dead_code)]
+    pub fn known_lock_heads(&mut self, value: KnownLockHeadsState) -> &mut Self {
+        self.known_lock_heads = Some(value);
+        self
+    }
+
     pub fn own_media_blob(&mut self, storage_key: String, bytes: Vec<u8>) -> &mut Self {
         self.own_media_blobs.push((storage_key, bytes));
         self
     }
 
+    pub fn delete_sealed_blob(&mut self, storage_key: String) -> &mut Self {
+        self.sealed_deletes.push(storage_key);
+        self
+    }
+
     pub fn commit(
-        self,
+        mut self,
         state: &AppState,
         service: &mut AppService,
         password: Option<&str>,
@@ -177,106 +243,213 @@ impl EncryptedBatchCommit {
             return Ok(());
         }
 
-        fn serialize_slot<T: serde::Serialize>(
-            key: &'static str,
+        fn push_spec<T: serde::Serialize>(
+            spec: StoreSpec<T>,
             value: &T,
-        ) -> Result<(Cow<'static, str>, Vec<u8>), AppFacadeError> {
-            let bytes = serde_json::to_vec(value)
-                .map_err(|e| AppFacadeError::Json(format!("Failed to serialize {}: {}", key, e)))?;
-            Ok((Cow::Borrowed(key), bytes))
+            sealed: &mut Vec<(Cow<'static, str>, Vec<u8>)>,
+            device: &mut Vec<(Cow<'static, str>, Vec<u8>)>,
+            cache: &mut Vec<(Cow<'static, str>, Vec<u8>)>,
+        ) -> Result<(), AppFacadeError> {
+            let entry = (Cow::Borrowed(spec.key), serialize_store(spec, value)?);
+            match spec.tier {
+                StorageTier::Sealed => sealed.push(entry),
+                StorageTier::DeviceState => device.push(entry),
+                StorageTier::Cache => cache.push(entry),
+            }
+            Ok(())
         }
 
-        let mut owned_blobs: Vec<(Cow<'static, str>, Vec<u8>)> =
-            Vec::with_capacity(15 + self.own_media_blobs.len());
+        let mut sealed_writes: Vec<(Cow<'static, str>, Vec<u8>)> =
+            Vec::with_capacity(14 + self.own_media_blobs.len());
+        let mut device_writes: Vec<(Cow<'static, str>, Vec<u8>)> = Vec::with_capacity(3);
+        let mut cache_writes: Vec<(Cow<'static, str>, Vec<u8>)> = Vec::with_capacity(4);
+
         if let Some(ref val) = self.security_policy {
-            owned_blobs.push(serialize_slot(SECURITY_POLICY_KEY, val)?);
+            push_spec(STORE_SECURITY_POLICY, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
         }
         if let Some(ref val) = self.ui_preferences {
-            owned_blobs.push(serialize_slot(UI_PREFERENCES_KEY, val)?);
+            push_spec(STORE_UI_PREFERENCES, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
         }
         if let Some(ref val) = self.own_market_profile {
-            owned_blobs.push(serialize_slot(MARKET_OWN_PROFILE_KEY, val)?);
+            push_spec(STORE_OWN_MARKET_PROFILE, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
         }
         if let Some(ref val) = self.sync_admin {
-            match val {
-                Some(admin) => owned_blobs.push(serialize_slot(MARKET_SYNC_ADMIN_KEY, admin)?),
-                None => owned_blobs.push(serialize_slot(
-                    MARKET_SYNC_ADMIN_KEY,
-                    &Option::<StoredSyncAdmin>::None,
-                )?),
-            }
+            push_spec(STORE_SYNC_ADMIN, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
         }
         if let Some(ref val) = self.wot {
-            owned_blobs.push(serialize_slot(WOT_DATA_NAME, val)?);
+            push_spec(STORE_WOT_REGISTER, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
         }
         if let Some(ref val) = self.contacts {
-            owned_blobs.push(serialize_slot(CONTACTS_DATA_NAME, val)?);
-        }
-        if let Some(ref val) = self.card_store {
-            owned_blobs.push(serialize_slot(MARKET_CARD_STORE_KEY, val)?);
-        }
-        if let Some(ref val) = self.sync_state {
-            owned_blobs.push(serialize_slot(MARKET_SYNC_KEY, val)?);
+            push_spec(STORE_ADDRESS_BOOK, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
         }
         if let Some(ref val) = self.post_state {
-            owned_blobs.push(serialize_slot(MARKET_POST_STATE_KEY, val)?);
-        }
-        if let Some(ref val) = self.app_notices {
-            owned_blobs.push(serialize_slot(APP_NOTICES_KEY, val)?);
+            push_spec(STORE_POST_STATE, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
         }
         if let Some(ref val) = self.outgoing_bundles {
-            owned_blobs.push(serialize_slot(OUTGOING_BUNDLES_KEY, val)?);
+            push_spec(STORE_OUTGOING_BUNDLES, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
         }
         if let Some(ref val) = self.history {
-            owned_blobs.push(serialize_slot(TRANSACTION_HISTORY_KEY, val)?);
+            push_spec(STORE_TRANSACTION_HISTORY, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
         }
         if let Some(ref val) = self.recovery_owner {
-            owned_blobs.push(serialize_slot(RECOVERY_OWNER_STATE_KEY, val)?);
+            push_spec(STORE_RECOVERY_OWNER, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
         }
         if let Some(ref val) = self.guardian_vault {
-            owned_blobs.push(serialize_slot(RECOVERY_GUARDIAN_VAULT_KEY, val)?);
+            push_spec(STORE_GUARDIAN_VAULT, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
         }
         if let Some(ref val) = self.server_offenders {
-            owned_blobs.push(serialize_slot(
-                crate::l2_lifecycle::SERVER_OFFENDER_LIST_KEY,
-                val,
-            )?);
+            push_spec(STORE_SERVER_OFFENDERS, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
         }
-        for (key, bytes) in self.own_media_blobs {
+        if let Some(ref val) = self.l2_lifecycle {
+            push_spec(STORE_L2_LIFECYCLE, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+        }
+        if let Some(ref val) = self.key_successors {
+            push_spec(STORE_KEY_SUCCESSORS, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+        }
+        for (key, bytes) in std::mem::take(&mut self.own_media_blobs) {
             debug_assert!(
-                key.starts_with("market_own_media_"),
-                "own_media_blobs must only carry market_own_media_* keys"
+                key.starts_with(OWN_MEDIA_PREFIX),
+                "own_media_blobs must only carry {OWN_MEDIA_PREFIX}* keys"
             );
-            owned_blobs.push((Cow::Owned(key), bytes));
+            sealed_writes.push((Cow::Owned(key), bytes));
         }
 
-        let batch_refs: Vec<(&str, &[u8])> = owned_blobs
-            .iter()
-            .map(|(k, v)| (k.as_ref(), v.as_slice()))
-            .collect();
-        if let Err(err) = service.save_encrypted_batch(&batch_refs, password) {
-            state.sync_if_core_locked(service);
-            return Err(err);
+        if let Some(ref val) = self.internal_lifecycle {
+            push_spec(STORE_INTERNAL_LIFECYCLE, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+        }
+        if let Some(ref val) = self.backup_sync_state {
+            push_spec(STORE_BACKUP_SYNC_STATE, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+        }
+        if let Some(ref val) = self.known_lock_heads {
+            push_spec(STORE_KNOWN_LOCK_HEADS, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+        }
+
+        if let Some(ref val) = self.card_store {
+            push_spec(STORE_MARKET_CARDS, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+        }
+        if let Some(ref val) = self.sync_state {
+            push_spec(STORE_MARKET_SYNC, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+        }
+        if let Some(ref val) = self.post_poll_cache {
+            push_spec(STORE_POST_POLL_CACHE, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+        }
+        if let Some(ref val) = self.app_notices {
+            push_spec(STORE_APP_NOTICES, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+        }
+
+        let mut sealed_committed = false;
+        let mut device_committed = false;
+
+        if !sealed_writes.is_empty() || !self.sealed_deletes.is_empty() {
+            let write_refs: Vec<(&str, &[u8])> = sealed_writes
+                .iter()
+                .map(|(k, v)| (k.as_ref(), v.as_slice()))
+                .collect();
+            let delete_refs: Vec<&str> = self.sealed_deletes.iter().map(String::as_str).collect();
+            if let Err(err) = service.commit_sealed_changes(&write_refs, &delete_refs, password) {
+                state.sync_if_core_locked(service);
+                return Err(err);
+            }
+            sealed_committed = true;
+        }
+
+        if !device_writes.is_empty() {
+            let device_refs: Vec<(&str, &[u8])> = device_writes
+                .iter()
+                .map(|(k, v)| (k.as_ref(), v.as_slice()))
+                .collect();
+            if let Err(err) = service.save_blobs(StorageTier::DeviceState, &device_refs, password) {
+                state.sync_if_core_locked(service);
+                if sealed_committed {
+                    let invalidate_internal = self.internal_lifecycle.is_some();
+                    let invalidate_card = self.card_store.is_some();
+                    let invalidate_sync = self.sync_state.is_some();
+                    let invalidate_poll = self.post_poll_cache.is_some();
+                    let invalidate_notices = self.app_notices.is_some();
+                    self.apply_sealed_ram(state, service);
+                    state.write_caches_for_service(service, |caches| {
+                        if invalidate_internal {
+                            caches.internal_lifecycle = None;
+                        }
+                        if invalidate_card {
+                            caches.card_store = None;
+                        }
+                        if invalidate_sync {
+                            caches.sync_state = None;
+                        }
+                        if invalidate_poll {
+                            caches.post_poll_cache = None;
+                        }
+                        if invalidate_notices {
+                            caches.app_notices = None;
+                        }
+                    });
+                }
+                return Err(err);
+            }
+            device_committed = true;
+        }
+
+        if !cache_writes.is_empty() {
+            let cache_refs: Vec<(&str, &[u8])> = cache_writes
+                .iter()
+                .map(|(k, v)| (k.as_ref(), v.as_slice()))
+                .collect();
+            if let Err(err) = service.save_blobs(StorageTier::Cache, &cache_refs, password) {
+                state.sync_if_core_locked(service);
+                if sealed_committed || device_committed {
+                    let invalidate_card = self.card_store.is_some();
+                    let invalidate_sync = self.sync_state.is_some();
+                    let invalidate_poll = self.post_poll_cache.is_some();
+                    let invalidate_notices = self.app_notices.is_some();
+                    let internal_lifecycle = if device_committed {
+                        self.internal_lifecycle.clone()
+                    } else {
+                        None
+                    };
+                    if sealed_committed {
+                        self.apply_sealed_ram(state, service);
+                    }
+                    state.write_caches_for_service(service, |caches| {
+                        if let Some(val) = internal_lifecycle {
+                            caches.internal_lifecycle = Some(val);
+                        }
+                        if invalidate_card {
+                            caches.card_store = None;
+                        }
+                        if invalidate_sync {
+                            caches.sync_state = None;
+                        }
+                        if invalidate_poll {
+                            caches.post_poll_cache = None;
+                        }
+                        if invalidate_notices {
+                            caches.app_notices = None;
+                        }
+                    });
+                }
+                return Err(err);
+            }
         }
 
         state.write_caches_for_service(service, |caches| {
-            if let Some(val) = self.security_policy {
-                caches.security_policy = Some(val);
-            }
-            if let Some(val) = self.ui_preferences {
-                caches.ui_preferences = Some(val);
-            }
-            if let Some(val) = self.own_market_profile {
-                caches.own_market_profile = Some(val);
-            }
-            if let Some(val) = self.sync_admin {
-                caches.own_sync_descriptor = Some(active_own_sync_descriptor(val.as_ref()));
-            }
-            if let Some(val) = self.wot {
-                caches.wot = Some(val);
-            }
-            if let Some(val) = self.contacts {
-                caches.contacts = Some(val);
+            apply_sealed_fields(
+                caches,
+                self.security_policy,
+                self.ui_preferences,
+                self.own_market_profile,
+                self.sync_admin,
+                self.wot,
+                self.contacts,
+                self.post_state,
+                self.outgoing_bundles,
+                self.history,
+                self.recovery_owner,
+                self.guardian_vault,
+                self.server_offenders,
+            );
+            if let Some(val) = self.internal_lifecycle {
+                caches.internal_lifecycle = Some(val);
             }
             if let Some(val) = self.card_store {
                 caches.card_store = Some(val);
@@ -284,29 +457,88 @@ impl EncryptedBatchCommit {
             if let Some(val) = self.sync_state {
                 caches.sync_state = Some(val);
             }
-            if let Some(val) = self.post_state {
-                caches.post_state = Some(val);
+            if let Some(val) = self.post_poll_cache {
+                caches.post_poll_cache = Some(val);
             }
             if let Some(val) = self.app_notices {
                 caches.app_notices = Some(val);
             }
-            if let Some(val) = self.outgoing_bundles {
-                caches.outgoing_bundles = Some(val);
-            }
-            if let Some(val) = self.history {
-                caches.history = Some(val);
-            }
-            if let Some(val) = self.recovery_owner {
-                caches.recovery_owner = Some(Some(val));
-            }
-            if let Some(val) = self.guardian_vault {
-                caches.guardian_vault = Some(val);
-            }
-            if let Some(val) = self.server_offenders {
-                caches.server_offenders = Some(val);
-            }
         });
         Ok(())
+    }
+
+    fn apply_sealed_ram(self, state: &AppState, service: &AppService) {
+        state.write_caches_for_service(service, |caches| {
+            apply_sealed_fields(
+                caches,
+                self.security_policy,
+                self.ui_preferences,
+                self.own_market_profile,
+                self.sync_admin,
+                self.wot,
+                self.contacts,
+                self.post_state,
+                self.outgoing_bundles,
+                self.history,
+                self.recovery_owner,
+                self.guardian_vault,
+                self.server_offenders,
+            );
+        });
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_sealed_fields(
+    caches: &mut ActiveProfileCaches,
+    security_policy: Option<SecurityPolicy>,
+    ui_preferences: Option<UiPreferences>,
+    own_market_profile: Option<crate::models::StoredOwnMarketProfile>,
+    sync_admin: Option<Option<StoredSyncAdmin>>,
+    wot: Option<humoco_wot::TrustRegister>,
+    contacts: Option<FrontendAddressBook>,
+    post_state: Option<StoredPostState>,
+    outgoing_bundles: Option<crate::models::StoredOutgoingBundles>,
+    history: Option<Vec<TransactionRecord>>,
+    recovery_owner: Option<crate::models::recovery::RecoveryOwnerState>,
+    guardian_vault: Option<humoco_market::GuardianVaultStore>,
+    server_offenders: Option<humoco_wot::ServerOffenderList>,
+) {
+    if let Some(val) = security_policy {
+        caches.security_policy = Some(val);
+    }
+    if let Some(val) = ui_preferences {
+        caches.ui_preferences = Some(val);
+    }
+    if let Some(val) = own_market_profile {
+        caches.own_market_profile = Some(val);
+    }
+    if let Some(val) = sync_admin {
+        caches.own_sync_descriptor = Some(active_own_sync_descriptor(val.as_ref()));
+    }
+    if let Some(val) = wot {
+        caches.wot = Some(val);
+    }
+    if let Some(val) = contacts {
+        caches.contacts = Some(val);
+    }
+    if let Some(val) = post_state {
+        caches.post_state = Some(val);
+    }
+    if let Some(val) = outgoing_bundles {
+        caches.outgoing_bundles = Some(val);
+    }
+    if let Some(val) = history {
+        caches.history = Some(val);
+    }
+    if let Some(val) = recovery_owner {
+        caches.recovery_owner = Some(Some(val));
+    }
+    if let Some(val) = guardian_vault {
+        caches.guardian_vault = Some(val);
+    }
+    if let Some(val) = server_offenders {
+        caches.server_offenders = Some(val);
     }
 }
 

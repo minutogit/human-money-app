@@ -310,9 +310,15 @@ async fn drive_proposed_rotation_phase(
                                 Ok(&RotationStepOutcome::Completed {
                                     new_revision: new_rev,
                                 }),
-                                now_secs,
                             );
-                            save_lifecycle_state(service, &lc, password)
+                            save_lifecycle_state(service, &lc, password)?;
+                            state
+                                .mutate_internal_lifecycle(service, password, |ilc| {
+                                    ilc.l2_anchor_last_checked_secs
+                                        .insert(anchor_hex.to_string(), now_secs);
+                                })
+                                .map_err(FrontendError::from)
+                                .map(|_| ())
                         },
                     )?;
                     return Ok(ProposedStepResult::EarlyOutcome(
@@ -548,9 +554,15 @@ async fn drive_imported_rotation_phase(
                 Ok(&RotationStepOutcome::Completed {
                     new_revision: new_rev,
                 }),
-                now_secs,
             );
-            save_lifecycle_state(service, &lc, password)
+            save_lifecycle_state(service, &lc, password)?;
+            state
+                .mutate_internal_lifecycle(service, password, |ilc| {
+                    ilc.l2_anchor_last_checked_secs
+                        .insert(anchor_hex.to_string(), now_secs);
+                })
+                .map_err(FrontendError::from)
+                .map(|_| ())
         },
     )?;
 
@@ -709,12 +721,23 @@ async fn initiate_rotation_proposal(
                         .entry(anchor_hex.to_string())
                         .or_insert_with(|| StoredAnchorHealth::new(anchor_hex.to_string()));
                     match &step_result {
-                        Ok(outcome) => apply_rotation_step_outcome(health, Ok(outcome), now_secs),
+                        Ok(outcome) => {
+                            apply_rotation_step_outcome(health, Ok(outcome));
+                        }
                         Err(err) => {
-                            apply_rotation_step_outcome(health, Err(err.message.as_str()), now_secs)
+                            apply_rotation_step_outcome(health, Err(err.message.as_str()));
                         }
                     }
-                    save_lifecycle_state(service, &lc, password)
+                    save_lifecycle_state(service, &lc, password)?;
+                    if step_result.is_ok() {
+                        state
+                            .mutate_internal_lifecycle(service, password, |ilc| {
+                                ilc.l2_anchor_last_checked_secs
+                                    .insert(anchor_hex.to_string(), now_secs);
+                            })
+                            .map_err(FrontendError::from)?;
+                    }
+                    Ok(())
                 },
             )?;
         }
@@ -754,11 +777,20 @@ fn collect_lifecycle_tick_anchors(
         session,
         "Wallet session changed during L2 lifecycle tick",
         |service| {
-            let mut lc = load_lifecycle_state(service, password)?;
-            if !force && now_secs.saturating_sub(lc.last_tick_secs) < HEALTH_CHECK_INTERVAL_SECS {
+            let mut internal_lc = state
+                .get_or_load_internal_lifecycle(service, password)
+                .map_err(FrontendError::from)?;
+            if !force
+                && now_secs.saturating_sub(internal_lc.l2_last_tick_secs)
+                    < HEALTH_CHECK_INTERVAL_SECS
+            {
                 return Ok(TickCollectOutcome::Early);
             }
-            lc.last_tick_secs = now_secs;
+            internal_lc.l2_last_tick_secs = now_secs;
+            state
+                .save_internal_lifecycle(service, internal_lc, password)
+                .map_err(FrontendError::from)?;
+            let lc = load_lifecycle_state(service, password)?;
             let anchors: Vec<(String, AnchorManifest, Option<StoredGuarantorRole>, bool)> = service
                 .with_wallet(|w| {
                     w.profile
@@ -772,7 +804,6 @@ fn collect_lifecycle_tick_anchors(
                         .collect()
                 })
                 .map_err(FrontendError::from)?;
-            save_lifecycle_state(service, &lc, password)?;
             let offenders = state.get_or_load_server_offender_list(service, password)?;
             let known_sources = crate::services::l2_anchor_service::collect_known_sync_sources(
                 state,
@@ -851,13 +882,22 @@ async fn resume_anchor_active_rotation(
                 .or_insert_with(|| StoredAnchorHealth::new(anchor_hex.to_string()));
             match &step_result {
                 Ok(outcome) => {
-                    apply_rotation_step_outcome(entry, Ok(outcome), env.now_secs);
+                    apply_rotation_step_outcome(entry, Ok(outcome));
                 }
                 Err(err) => {
-                    apply_rotation_step_outcome(entry, Err(err.message.as_str()), env.now_secs);
+                    apply_rotation_step_outcome(entry, Err(err.message.as_str()));
                 }
             }
-            save_lifecycle_state(service, &lc, env.password)
+            save_lifecycle_state(service, &lc, env.password)?;
+            if step_result.is_ok() {
+                env.state
+                    .mutate_internal_lifecycle(service, env.password, |ilc| {
+                        ilc.l2_anchor_last_checked_secs
+                            .insert(anchor_hex.to_string(), env.now_secs);
+                    })
+                    .map_err(FrontendError::from)?;
+            }
+            Ok(())
         },
     )
 }
@@ -1204,23 +1244,39 @@ pub(crate) async fn run_lifecycle_tick_core(
         )
         .await;
 
-        // Update hysteresis state and collect servers triggering rotation
+        // Update hysteresis state and collect servers triggering rotation.
+        // Record `l2_anchor_last_checked_secs` in DeviceState; write `STORE_L2_LIFECYCLE` (`Sealed`)
+        // only when durable L2 lifecycle fields actually changed (`lc != lc_before`).
         let failed_lock_pubs: HashSet<LockPubKey> = state.with_session_required(
             session,
             "Wallet session changed after probing anchor servers",
             |service| {
+                state
+                    .mutate_internal_lifecycle(service, password, |ilc| {
+                        ilc.l2_anchor_last_checked_secs
+                            .insert(anchor_hex.clone(), now_secs);
+                    })
+                    .map_err(FrontendError::from)?;
                 let mut lc = load_lifecycle_state(service, password)?;
-                let health = lc
+                let lc_before = lc.clone();
+                let had_entry = lc.anchors.contains_key(anchor_hex);
+                let mut candidate = lc
                     .anchors
-                    .entry(anchor_hex.clone())
-                    .or_insert_with(|| StoredAnchorHealth::new(anchor_hex.clone()));
+                    .get(anchor_hex)
+                    .cloned()
+                    .unwrap_or_else(|| StoredAnchorHealth::new(anchor_hex.clone()));
                 let failed = apply_health_observations_and_collect_demotions(
-                    health,
+                    &mut candidate,
                     &probe_report.unhealthy_now,
                     &probe_report.revoked_now,
                     now_secs,
                 );
-                save_lifecycle_state(service, &lc, password)?;
+                if had_entry || candidate != StoredAnchorHealth::new(anchor_hex.clone()) {
+                    lc.anchors.insert(anchor_hex.clone(), candidate);
+                }
+                if lc != lc_before {
+                    save_lifecycle_state(service, &lc, password)?;
+                }
                 Ok(failed)
             },
         )?;
@@ -1294,6 +1350,9 @@ pub(crate) fn build_status_dto(
     password: Option<&str>,
 ) -> Result<FrontendL2LifecycleStatusDto, FrontendError> {
     let offenders = state.get_or_load_server_offender_list(service, password)?;
+    let internal_lc = state
+        .get_or_load_internal_lifecycle(service, password)
+        .map_err(FrontendError::from)?;
     let anchors: Vec<FrontendAnchorLifecycleDto> = service
         .with_wallet(|w| {
             w.profile
@@ -1324,7 +1383,11 @@ pub(crate) fn build_status_dto(
                             .unwrap_or_default(),
                         active_rotation_phase: phase_label,
                         effective_at_secs: eff,
-                        last_checked_secs: health.map(|h| h.last_checked_secs).unwrap_or(0),
+                        last_checked_secs: internal_lc
+                            .l2_anchor_last_checked_secs
+                            .get(aid)
+                            .copied()
+                            .unwrap_or(0),
                         last_error: health.and_then(|h| h.last_error.clone()),
                     }
                 })
@@ -1333,7 +1396,7 @@ pub(crate) fn build_status_dto(
         .map_err(FrontendError::from)?;
 
     Ok(FrontendL2LifecycleStatusDto {
-        last_tick_secs: lc.last_tick_secs,
+        last_tick_secs: internal_lc.l2_last_tick_secs,
         tracked_anchors_count: anchors.len(),
         guarantor_roles_count: lc.guarantor_roles.len(),
         server_offenders_count: offenders.records.len(),
@@ -1359,18 +1422,18 @@ pub(crate) async fn maybe_run_background_lifecycle_tick(state: &AppState) {
         let Ok(session) = state.session_token_for_service(&service) else {
             return;
         };
-        let lc = match load_lifecycle_state(&mut service, None) {
+        let internal_lc = match state.get_or_load_internal_lifecycle(&mut service, None) {
             Ok(lc) => lc,
             Err(e) => {
                 log::debug!(
-                    "Background L2 lifecycle tick skipped (lifecycle state load error): {}",
-                    e.message
+                    "Background L2 lifecycle tick skipped (internal lifecycle load error): {}",
+                    e
                 );
                 return;
             }
         };
         let now_secs = sync_client::current_unix_timestamp();
-        if now_secs.saturating_sub(lc.last_tick_secs) < HEALTH_CHECK_INTERVAL_SECS {
+        if now_secs.saturating_sub(internal_lc.l2_last_tick_secs) < HEALTH_CHECK_INTERVAL_SECS {
             return;
         }
         session

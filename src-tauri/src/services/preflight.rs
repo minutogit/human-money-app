@@ -816,8 +816,9 @@ mod tests {
         let intent = service.pending_l2_send_intent(&local_id).unwrap();
 
         service
-            .save_local_sidecar_data(
-                crate::state::KNOWN_LOCK_HEADS_KEY,
+            .save_blob(
+                crate::state::StorageTier::DeviceState,
+                crate::state::STORE_KNOWN_LOCK_HEADS.key,
                 b"{corrupt-lock-heads",
                 Some(pw),
             )
@@ -841,7 +842,7 @@ mod tests {
         server_task.abort();
         assert!(
             err.message.contains("Failed to parse")
-                && err.message.contains(crate::state::KNOWN_LOCK_HEADS_KEY),
+                && err.message.contains(crate::state::STORE_KNOWN_LOCK_HEADS.key),
             "unexpected corrupt known_heads error: {:?}",
             err
         );

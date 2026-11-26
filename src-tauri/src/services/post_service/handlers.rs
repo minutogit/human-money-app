@@ -279,12 +279,12 @@ pub(crate) fn commit_post_transaction_bundle(
                 human_money_core::Error::Storage(human_money_core::StorageError::InvalidFormat(
                     format!(
                         "Failed to serialize {}: {}",
-                        crate::state::MARKET_POST_STATE_KEY,
+                        crate::state::STORE_POST_STATE.key,
                         e
                     ),
                 ))
             })?;
-            blobs.push((crate::state::MARKET_POST_STATE_KEY.to_string(), post_bytes));
+            blobs.push((crate::state::STORE_POST_STATE.key.to_string(), post_bytes));
             *next_history_cell.borrow_mut() = Some(next_hist);
             *committed_post_cell.borrow_mut() = Some(next_post);
             Ok(blobs)
@@ -635,14 +635,14 @@ fn handle_detached_signature(
                     human_money_core::Error::Storage(human_money_core::StorageError::InvalidFormat(
                         format!(
                             "Failed to serialize {}: {}",
-                            crate::state::MARKET_POST_STATE_KEY,
+                            crate::state::STORE_POST_STATE.key,
                             e
                         ),
                     ))
                 })?;
                 *committed_post_cell.borrow_mut() = Some(next_ps);
                 Ok(vec![(
-                    crate::state::MARKET_POST_STATE_KEY.to_string(),
+                    crate::state::STORE_POST_STATE.key.to_string(),
                     bytes,
                 )])
             },
@@ -1729,7 +1729,7 @@ fn handle_guardian_revoke(
 mod tests {
     use super::*;
     use crate::services::fs_helpers::TempDirGuard;
-    use crate::state::RECOVERY_GUARDIAN_VAULT_KEY;
+    use crate::state::{load_blob_opt, save_blob_bytes, save_store, StorageTier, STORE_GUARDIAN_VAULT, STORE_POST_STATE};
     use crate::test_support::{create_test_state, setup_test_app, temp_test_dir, ALICE_PHRASE};
 
     #[tokio::test]
@@ -1743,9 +1743,10 @@ mod tests {
         let (session, my_identity, sender_did) = {
             let mut s = state.service.lock().unwrap();
             let session = state.session_token_for_service(&s).unwrap();
-            crate::state::save_encrypted_bytes(
+            save_blob_bytes(
                 &mut s,
-                RECOVERY_GUARDIAN_VAULT_KEY,
+                StorageTier::Sealed,
+                STORE_GUARDIAN_VAULT.key,
                 b"{corrupt-vault",
                 Some(password),
             )
@@ -1808,9 +1809,10 @@ mod tests {
 
         let stored_raw = {
             let mut s = state.service.lock().unwrap();
-            crate::state::load_encrypted_bytes_opt(
+            load_blob_opt(
                 &mut s,
-                RECOVERY_GUARDIAN_VAULT_KEY,
+                StorageTier::Sealed,
+                STORE_GUARDIAN_VAULT.key,
                 Some(password),
             )
             .unwrap()
@@ -1891,13 +1893,7 @@ mod tests {
             });
         {
             let mut s = state.service.lock().unwrap();
-            crate::state::save_encrypted_json(
-                &mut s,
-                crate::state::MARKET_POST_STATE_KEY,
-                &post_state,
-                Some(password),
-            )
-            .unwrap();
+            save_store(&mut s, STORE_POST_STATE, &post_state, Some(password)).unwrap();
         }
 
         let summary = super::super::inbox_poller::get_post_inbox_summary_impl(

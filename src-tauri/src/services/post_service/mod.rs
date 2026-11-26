@@ -13,8 +13,9 @@ use crate::services::sync_endpoints::{is_endpoint_revoked, sanitize_untrusted_sy
 use crate::session::SessionToken;
 use crate::settings::SecurityPolicy;
 use crate::state::{
-    merge_btree_map_3way, AppState, PostOutboxEntry, StoredPostState, MARKET_CARD_STORE_KEY,
-    MARKET_POST_STATE_KEY,
+    load_store_opt, load_store_or_default, merge_btree_map_3way, save_store, AppState,
+    PostOutboxEntry, StoredPostPollCache, StoredPostState, STORE_MARKET_CARDS,
+    STORE_POST_POLL_CACHE, STORE_POST_STATE,
 };
 
 mod handlers;
@@ -109,8 +110,7 @@ pub(crate) fn load_post_state_with_service(
     service: &mut human_money_core::app_service::AppService,
     password: Option<&str>,
 ) -> Result<StoredPostState, FrontendError> {
-    crate::state::load_encrypted_json_or_default(service, MARKET_POST_STATE_KEY, password)
-        .map_err(FrontendError::from)
+    load_store_or_default(service, STORE_POST_STATE, password).map_err(FrontendError::from)
 }
 
 /// Persists `StoredPostState` and synchronizes the active profile cache.
@@ -120,10 +120,93 @@ pub(crate) fn save_post_state_with_service(
     post_state: &StoredPostState,
     password: Option<&str>,
 ) -> Result<(), FrontendError> {
-    crate::state::save_encrypted_json(service, MARKET_POST_STATE_KEY, post_state, password)
-        .map_err(FrontendError::from)?;
+    save_store(service, STORE_POST_STATE, post_state, password).map_err(FrontendError::from)?;
     state.write_cache_slot_for_service(service, |c| &mut c.post_state, Some(post_state.clone()));
     Ok(())
+}
+
+/// Loads `StoredPostPollCache` (`StorageTier::Cache`), falling back to default on `StorageError::NotFound`.
+pub(crate) fn load_post_poll_cache_with_service(
+    service: &mut human_money_core::app_service::AppService,
+    password: Option<&str>,
+) -> Result<StoredPostPollCache, FrontendError> {
+    load_store_or_default(service, STORE_POST_POLL_CACHE, password).map_err(FrontendError::from)
+}
+
+/// Persists `StoredPostPollCache` (`StorageTier::Cache`) and synchronizes the active profile cache.
+pub(crate) fn save_post_poll_cache_with_service(
+    state: &AppState,
+    service: &mut human_money_core::app_service::AppService,
+    poll_cache: &StoredPostPollCache,
+    password: Option<&str>,
+) -> Result<(), FrontendError> {
+    save_store(service, STORE_POST_POLL_CACHE, poll_cache, password)
+        .map_err(FrontendError::from)?;
+    state.write_cache_slot_for_service(
+        service,
+        |c| &mut c.post_poll_cache,
+        Some(poll_cache.clone()),
+    );
+    Ok(())
+}
+
+/// 3-way merges `StoredPostPollCache` relative to `baseline` into `working`.
+pub(crate) fn merge_post_poll_cache_3way(
+    baseline: &StoredPostPollCache,
+    working: &mut StoredPostPollCache,
+    latest: &StoredPostPollCache,
+) {
+    if latest == baseline {
+        return;
+    }
+    merge_btree_map_3way(
+        &baseline.slot_etags_by_write_url,
+        &mut working.slot_etags_by_write_url,
+        &latest.slot_etags_by_write_url,
+    );
+    merge_btree_map_3way(
+        &baseline.read_index_etags,
+        &mut working.read_index_etags,
+        &latest.read_index_etags,
+    );
+    merge_btree_map_3way(
+        &baseline.read_index_last_modified,
+        &mut working.read_index_last_modified,
+        &latest.read_index_last_modified,
+    );
+    merge_btree_map_3way(
+        &baseline.read_slot_etags,
+        &mut working.read_slot_etags,
+        &latest.read_slot_etags,
+    );
+    if working.last_senders_fingerprint == baseline.last_senders_fingerprint
+        && latest.last_senders_fingerprint != baseline.last_senders_fingerprint
+    {
+        working.last_senders_fingerprint = latest.last_senders_fingerprint.clone();
+    }
+    working.last_poll_at = match (working.last_poll_at, latest.last_poll_at) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (a, b) => a.or(b),
+    };
+}
+
+/// Atomically merges `StoredPostPollCache` (`StorageTier::Cache`) relative to `baseline` and persists it.
+pub(crate) fn merge_and_save_post_poll_cache(
+    state: &AppState,
+    session: &SessionToken,
+    baseline: &StoredPostPollCache,
+    working: &mut StoredPostPollCache,
+    password: Option<&str>,
+) -> Result<(), FrontendError> {
+    state.with_session_required(
+        session,
+        "Active wallet session changed before post poll cache could be saved",
+        |service| {
+            let latest = load_post_poll_cache_with_service(service, password)?;
+            merge_post_poll_cache_3way(baseline, working, &latest);
+            save_post_poll_cache_with_service(state, service, working, password)
+        },
+    )
 }
 
 /// Reads `StoredPostState` for read-only views (using the session cache when `session_timeout_seconds == 0`).
@@ -305,8 +388,7 @@ pub(crate) fn merge_post_state_with_service(
     password: Option<&str>,
 ) -> Result<(), FrontendError> {
     let latest: StoredPostState =
-        crate::state::load_encrypted_json_or_default(service, MARKET_POST_STATE_KEY, password)
-            .map_err(FrontendError::from)?;
+        load_store_or_default(service, STORE_POST_STATE, password).map_err(FrontendError::from)?;
 
     if &latest != baseline {
         merge_vec_by_id(
@@ -315,35 +397,6 @@ pub(crate) fn merge_post_state_with_service(
             &latest.outbox_entries,
             |e| e.tag16_hex.clone(),
         );
-        merge_btree_map_3way(
-            &baseline.slot_etags_by_write_url,
-            &mut working.slot_etags_by_write_url,
-            &latest.slot_etags_by_write_url,
-        );
-        merge_btree_map_3way(
-            &baseline.read_index_etags,
-            &mut working.read_index_etags,
-            &latest.read_index_etags,
-        );
-        merge_btree_map_3way(
-            &baseline.read_index_last_modified,
-            &mut working.read_index_last_modified,
-            &latest.read_index_last_modified,
-        );
-        merge_btree_map_3way(
-            &baseline.read_slot_etags,
-            &mut working.read_slot_etags,
-            &latest.read_slot_etags,
-        );
-        if working.last_senders_fingerprint == baseline.last_senders_fingerprint
-            && latest.last_senders_fingerprint != baseline.last_senders_fingerprint
-        {
-            working.last_senders_fingerprint = latest.last_senders_fingerprint.clone();
-        }
-        working.last_poll_at = match (working.last_poll_at, latest.last_poll_at) {
-            (Some(a), Some(b)) => Some(a.max(b)),
-            (a, b) => a.or(b),
-        };
         let now_secs = chrono::Utc::now().timestamp().max(0) as u64;
         prune_expired_processed_msg_ids(&mut working.processed_msg_ids, now_secs);
         merge_btree_map_3way(
@@ -616,11 +669,7 @@ impl CounterpartyInfoResolver {
                 };
 
                 let card_store = if can_decrypt_disk {
-                    match crate::state::load_encrypted_json_opt::<humoco_market::CardStore>(
-                        service,
-                        MARKET_CARD_STORE_KEY,
-                        password,
-                    ) {
+                    match load_store_opt(service, STORE_MARKET_CARDS, password) {
                         Ok(opt) => opt,
                         Err(e) => {
                             warn!(
@@ -729,11 +778,7 @@ pub(crate) fn resolve_counterparty_info_with_service(
     }
 
     if !is_contact || name.is_none() || picture_url.is_none() {
-        match crate::state::load_encrypted_json_opt::<humoco_market::CardStore>(
-            service,
-            MARKET_CARD_STORE_KEY,
-            password,
-        ) {
+        match load_store_opt(service, STORE_MARKET_CARDS, password) {
             Ok(Some(card_store)) => {
                 if let Some(stored) = find_card_in_store(&card_store, trimmed) {
                     let card_prof = humoco_market::extract_public_profile(&stored.card);
@@ -807,11 +852,7 @@ pub(crate) fn lookup_counterparty_syncs(
                 }
             }
             if result.is_empty() {
-                match crate::state::load_encrypted_json_opt::<humoco_market::CardStore>(
-                    service,
-                    MARKET_CARD_STORE_KEY,
-                    password,
-                ) {
+                match load_store_opt(service, STORE_MARKET_CARDS, password) {
                     Ok(Some(card_store)) => {
                         if let Some(stored) = find_card_in_store(&card_store, did) {
                             result.extend(sanitize_untrusted_sync_descriptors(

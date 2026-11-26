@@ -603,13 +603,12 @@ fn load_preflight_backup_context(
                 Some(s) => (s.payload.epoch, s.payload.tx_nonce),
                 None => (0, 0),
             };
-            let mut stored_state: crate::state::StoredBackupSyncState =
-                crate::state::load_local_sidecar_json_or_default(
-                    service,
-                    crate::state::BACKUP_SYNC_STATE_KEY,
-                    pw,
-                )
-                .map_err(FrontendError::from)?;
+            let mut stored_state = crate::state::load_store_or_default(
+                service,
+                crate::state::STORE_BACKUP_SYNC_STATE,
+                pw,
+            )
+            .map_err(FrontendError::from)?;
             // Normalize mirror keys consistently to canonical normalized write_url.
             let mut normalized_mirrors = std::collections::BTreeMap::new();
             for (raw_url, mirror) in std::mem::take(&mut stored_state.mirrors_by_write_url) {
@@ -1250,9 +1249,9 @@ fn commit_post_upload_backup_state(
             session,
             "Active wallet session changed before backup sync state could be saved",
             |service| {
-                crate::state::save_local_sidecar_json(
+                crate::state::save_store(
                     service,
-                    crate::state::BACKUP_SYNC_STATE_KEY,
+                    crate::state::STORE_BACKUP_SYNC_STATE,
                     backup_sync_state,
                     pw,
                 )

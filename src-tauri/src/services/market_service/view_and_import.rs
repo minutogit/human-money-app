@@ -5,7 +5,9 @@ use crate::models::{
     FrontendMarketPerson, FrontendMarketSnapshot, FrontendResolvedCardRecipient, FrontendTrustTier,
     StoredOwnMarketProfile,
 };
-use crate::state::{AppState, CONTACTS_DATA_NAME, MARKET_CARD_STORE_KEY};
+use crate::state::{
+    load_store_or_default, AppState, ProfileBatchCommit, STORE_ADDRESS_BOOK, STORE_MARKET_CARDS,
+};
 use human_money_core::app_service::AppService;
 
 fn auto_renew_own_card_if_needed(
@@ -67,12 +69,7 @@ fn load_address_book_for_market(
 ) -> Result<crate::models::FrontendAddressBook, FrontendError> {
     match state.cache_contacts() {
         Some(ab) => Ok(ab),
-        None => crate::state::load_encrypted_json_or_default::<crate::models::FrontendAddressBook>(
-            service,
-            CONTACTS_DATA_NAME,
-            pw,
-        )
-        .map_err(FrontendError::from),
+        None => load_store_or_default(service, STORE_ADDRESS_BOOK, pw).map_err(FrontendError::from),
     }
 }
 
@@ -382,9 +379,8 @@ pub fn export_forward_card_impl(
         .authorize_and_lock_secret(crate::state::RequiredAccess::Unlocked, password.as_deref())?;
     let pw = resolved_pw.as_deref().map(String::as_str);
 
-    let store: humoco_market::CardStore =
-        crate::state::load_encrypted_json_or_default(&mut service, MARKET_CARD_STORE_KEY, pw)
-            .map_err(FrontendError::from)?;
+    let store =
+        load_store_or_default(&mut service, STORE_MARKET_CARDS, pw).map_err(FrontendError::from)?;
 
     let validated_did = human_money_core::ValidatedUserId::parse(&did)
         .map_err(|e| FrontendError::from(format!("Invalid DID: {}", e)))?;
@@ -552,9 +548,8 @@ pub fn import_contact_card_impl(
     let max_stored_cards = ui_prefs.max_stored_cards.clamp(100, 10_000);
     let now = chrono::Utc::now().timestamp().max(0) as u64;
 
-    let mut store: humoco_market::CardStore =
-        crate::state::load_encrypted_json_or_default(&mut service, MARKET_CARD_STORE_KEY, pw)
-            .map_err(FrontendError::from)?;
+    let mut store =
+        load_store_or_default(&mut service, STORE_MARKET_CARDS, pw).map_err(FrontendError::from)?;
 
     let outcome = service
         .with_wallet(|wallet| {
@@ -595,13 +590,9 @@ pub fn import_contact_card_impl(
                     imported_profile = Some(card_profile.clone().into());
                     imported_syncs = card_syncs.clone();
 
-                    let mut address_book: crate::models::FrontendAddressBook =
-                        crate::state::load_encrypted_json_or_default(
-                            &mut service,
-                            CONTACTS_DATA_NAME,
-                            pw,
-                        )
-                        .map_err(FrontendError::from)?;
+                    let mut address_book =
+                        load_store_or_default(&mut service, STORE_ADDRESS_BOOK, pw)
+                            .map_err(FrontendError::from)?;
 
                     if crate::state::apply_contact_update_from_card(
                         &mut address_book,
@@ -614,7 +605,7 @@ pub fn import_contact_card_impl(
                 }
             }
 
-            let mut batch = crate::state::EncryptedBatchCommit::new();
+            let mut batch = ProfileBatchCommit::new();
             batch.card_store(store);
             if let Some(ab) = updated_address_book {
                 batch.contacts(ab);

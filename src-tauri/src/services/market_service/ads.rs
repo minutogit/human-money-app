@@ -364,18 +364,24 @@ pub fn upsert_ad_impl(
         }
     }
 
-    let mut batch = crate::state::EncryptedBatchCommit::new();
+    let mut batch = crate::state::ProfileBatchCommit::new();
     if let Some((media_key, media_bytes)) = pending_media_blob {
         batch.own_media_blob(media_key, media_bytes);
+    }
+    if let Some(ref old_t) = old_token_to_clean {
+        let is_used = stored
+            .ads
+            .iter()
+            .any(|a| a.ad.image_token.as_deref() == Some(old_t.as_str()));
+        if !is_used {
+            batch.delete_sealed_blob(crate::state::own_media_storage_key(old_t));
+        }
     }
     batch.own_market_profile(stored.clone());
     batch
         .commit(state, &mut service, pw)
         .map_err(FrontendError::from)?;
 
-    if let Some(ref old_t) = old_token_to_clean {
-        cleanup_unused_own_media(&mut service, &stored.ads, old_t, pw);
-    }
     super::profile::wake_market_and_backup(state, was_card_published && needs_card_rebuild);
 
     build_my_market_profile_dto(&service, stored, now)
@@ -582,11 +588,20 @@ pub fn delete_ad_impl(
         }
     }
 
-    save_own_market_profile_state(state, &mut service, &stored, pw)?;
-
+    let mut batch = crate::state::ProfileBatchCommit::new();
+    batch.own_market_profile(stored.clone());
     if let Some(ref old_t) = old_token_opt {
-        cleanup_unused_own_media(&mut service, &stored.ads, old_t, pw);
+        let is_used = stored
+            .ads
+            .iter()
+            .any(|a| a.ad.image_token.as_deref() == Some(old_t.as_str()));
+        if !is_used {
+            batch.delete_sealed_blob(crate::state::own_media_storage_key(old_t));
+        }
     }
+    batch
+        .commit(state, &mut service, pw)
+        .map_err(FrontendError::from)?;
     super::profile::wake_market_and_backup(state, was_card_published && was_published_active);
 
     build_my_market_profile_dto(&service, stored, now)

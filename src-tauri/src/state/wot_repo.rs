@@ -1,5 +1,5 @@
 // src-tauri/src/state/wot_repo.rs
-use super::{app_state_err, load_encrypted_json_opt, save_encrypted_json, AppState, WOT_DATA_NAME};
+use super::{app_state_err, load_store_opt, save_store, AppState, STORE_WOT_REGISTER};
 use chrono::Utc;
 use human_money_core::app_service::{AppFacadeError, AppService};
 use log::info;
@@ -83,11 +83,7 @@ impl AppState {
         let own_can_did = canonicalize_did(&own_user_id).map_err(|e| {
             AppFacadeError::ValidationFailed(format!("Invalid own wallet DID: {}", e))
         })?;
-        let mut reg = match load_encrypted_json_opt::<humoco_wot::TrustRegister>(
-            service,
-            WOT_DATA_NAME,
-            password,
-        )? {
+        let mut reg = match load_store_opt(service, STORE_WOT_REGISTER, password)? {
             Some(loaded) => loaded,
             None => {
                 info!("No WoT register found, creating new one");
@@ -129,7 +125,7 @@ impl AppState {
         reg: &humoco_wot::TrustRegister,
         password: Option<&str>,
     ) -> Result<(), AppFacadeError> {
-        save_encrypted_json(service, WOT_DATA_NAME, reg, password)
+        save_store(service, STORE_WOT_REGISTER, reg, password)
             .map_err(|e| app_state_err(format!("Failed to save TrustRegister: {}", e)))?;
         self.write_cache_slot_for_service(service, |c| &mut c.wot, Some(reg.clone()));
         Ok(())

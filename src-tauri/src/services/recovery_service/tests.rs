@@ -1315,9 +1315,9 @@ async fn s07_f5_setup_rejects_self_guardian_and_same_root_subaccount_duplicates(
         let ab = crate::models::FrontendAddressBook {
             contacts: contacts_map,
         };
-        crate::state::save_encrypted_json(
+        crate::state::save_store(
             &mut s,
-            crate::state::CONTACTS_DATA_NAME,
+            crate::state::STORE_ADDRESS_BOOK,
             &ab,
             Some(pass),
         )

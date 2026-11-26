@@ -9,7 +9,7 @@ use crate::models::{
 use crate::services::common::{normalize_sync_url, DropChannelSigner, SyncIdentityContext};
 use crate::session::SessionToken;
 use crate::settings::{SecurityPolicy, UiPreferences, SYNC_WOT_MAX_BYTES};
-use crate::state::{canonicalize_did, AppState, StoredSyncState, CONTACTS_DATA_NAME};
+use crate::state::{canonicalize_did, load_store_or_default, AppState, StoredSyncState, STORE_ADDRESS_BOOK};
 use crate::sync_client::{self, PutSlotOutcome};
 
 use super::channel_reader::{
@@ -78,7 +78,7 @@ fn load_wot_upload_context(
                     .map_err(FrontendError::from)?,
             );
             let address_book: FrontendAddressBook =
-                crate::state::load_encrypted_json_or_default(service, CONTACTS_DATA_NAME, password)
+                load_store_or_default(service, STORE_ADDRESS_BOOK, password)
                     .map_err(FrontendError::from)?;
 
             let zero_book_dids: Vec<String> = address_book

@@ -7,6 +7,7 @@ import {
     ReachPresetId,
     SecurityPolicy,
     SecurityPolicyPatch,
+    StorageUsageDto,
     UiPreferences,
     UiPreferencesPatch,
     VoucherL2StatusDto,
@@ -39,6 +40,16 @@ export const settingsService = {
 
     applyReachPreset: async (preset: ReachPresetId, password?: string): Promise<ReachPresetDto> => {
         return await invoke<ReachPresetDto>("apply_reach_preset", { preset, password });
+    },
+
+    getStorageUsageSummary: async (): Promise<StorageUsageDto> => {
+        return await invoke<StorageUsageDto>("get_storage_usage_summary");
+    },
+
+    clearLocalCache: async (password?: string | null): Promise<number> => {
+        return await invoke<number>("clear_local_cache", {
+            password: password ?? null,
+        });
     },
 
     getLatestLogs: async (): Promise<string> => {

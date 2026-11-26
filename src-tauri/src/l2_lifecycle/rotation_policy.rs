@@ -879,16 +879,13 @@ pub(crate) fn evaluate_imported_commit_transition(
 pub(crate) fn apply_rotation_step_outcome(
     health: &mut StoredAnchorHealth,
     outcome: Result<&RotationStepOutcome, &str>,
-    now_secs: u64,
 ) {
     match outcome {
         Ok(RotationStepOutcome::InProgress(next_phase)) => {
-            health.last_checked_secs = now_secs;
             health.active_rotation = Some((**next_phase).clone());
             health.last_error = None;
         }
         Ok(RotationStepOutcome::Completed { new_revision }) => {
-            health.last_checked_secs = now_secs;
             health.active_rotation = None;
             health.last_error = None;
             health.unhealthy_since_by_lock_pub.clear();
@@ -896,7 +893,6 @@ pub(crate) fn apply_rotation_step_outcome(
             health.last_rotated_rev = health.last_rotated_rev.max(*new_revision);
         }
         Ok(RotationStepOutcome::Aborted { reason }) => {
-            health.last_checked_secs = now_secs;
             health.active_rotation = None;
             health.last_error = Some(reason.clone());
         }

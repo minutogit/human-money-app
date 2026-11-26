@@ -1,7 +1,7 @@
 use log::info;
 
 use crate::{
-    models::{FrontendError, ReachPresetDto},
+    models::{FrontendError, FrontendStorageUsageDto, ReachPresetDto},
     services::market_service::{get_own_card_max_hops_inner, prepare_own_card_max_hops_for_write},
     settings::{
         AppConfigDto, SecurityPolicy, SecurityPolicyPatch, UiPreferences, UiPreferencesPatch,
@@ -115,7 +115,7 @@ pub fn apply_reach_preset_impl(
         pw,
     )?;
 
-    let mut batch = crate::state::EncryptedBatchCommit::new();
+    let mut batch = crate::state::ProfileBatchCommit::new();
     batch
         .wot(reg.clone())
         .own_market_profile(stored)
@@ -246,14 +246,57 @@ pub fn set_conflict_local_override_impl(
         .map_err(FrontendError::from)
 }
 
+pub fn get_storage_usage_summary_impl(
+    state: &AppState,
+) -> Result<FrontendStorageUsageDto, FrontendError> {
+    let service = state.authorize_and_lock(RequiredAccess::Unlocked, None)?;
+    let summary = service
+        .get_storage_usage_summary()
+        .map_err(FrontendError::from)?;
+    Ok(summary.into())
+}
+
+pub async fn clear_local_cache_impl(
+    password: Option<String>,
+    state: &AppState,
+) -> Result<usize, FrontendError> {
+    let auth = state.authorize_session(RequiredAccess::DailyPay, password.as_deref())?;
+    let pw = auth.pw();
+
+    // Acquire locks strictly in documented order: post_op_lock -> market_op_lock -> service -> profile_caches.
+    let _post_guard = state.post_op_lock.lock().await;
+    let _market_guard = state.market_op_lock.lock().await;
+
+    let deleted = state.with_session_required(
+        &auth.token,
+        "Active profile session changed before cache clear",
+        |service| {
+            let removed = service.clear_cache(pw).map_err(FrontendError::from)?;
+            state.write_caches_for_service(service, |caches| {
+                caches.card_store = None;
+                caches.sync_state = None;
+                caches.post_poll_cache = None;
+                caches.app_notices = None;
+                caches.media_negative_cache.clear();
+            });
+            Ok(removed)
+        },
+    )?;
+
+    state.wake_sync_coordinator(crate::state::SyncWakeRequest {
+        market: true,
+        post: true,
+        ..Default::default()
+    });
+
+    Ok(deleted)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::services::fs_helpers::TempDirGuard;
-    use crate::settings::{
-        InternalLifecycleState, INTERNAL_LIFECYCLE_STATE_KEY, SECURITY_POLICY_KEY,
-        UI_PREFERENCES_KEY,
-    };
+    use crate::settings::InternalLifecycleState;
 
     fn setup_dailypay_pin_fixture(tag: &str) -> (TempDirGuard, AppState, String) {
         let dir_guard = TempDirGuard(crate::test_support::temp_test_dir(tag));
@@ -314,23 +357,23 @@ mod tests {
         .unwrap();
         {
             let mut svc = state.service.lock().unwrap();
-            crate::state::save_encrypted_json(
+            crate::state::save_store(
                 &mut svc,
-                UI_PREFERENCES_KEY,
+                crate::state::STORE_UI_PREFERENCES,
                 &ui_base,
                 Some(master_pw),
             )
             .unwrap();
-            crate::state::save_encrypted_json(
+            crate::state::save_store(
                 &mut svc,
-                SECURITY_POLICY_KEY,
+                crate::state::STORE_SECURITY_POLICY,
                 &sec_base,
                 Some(master_pw),
             )
             .unwrap();
-            crate::state::save_local_sidecar_json(
+            crate::state::save_store(
                 &mut svc,
-                INTERNAL_LIFECYCLE_STATE_KEY,
+                crate::state::STORE_INTERNAL_LIFECYCLE,
                 &lc_base,
                 Some(master_pw),
             )
@@ -626,7 +669,7 @@ mod tests {
                 .unwrap();
             prof.published = false;
             let v = prof.last_card.as_ref().unwrap().payload.v;
-            let mut batch = crate::state::EncryptedBatchCommit::new();
+            let mut batch = crate::state::ProfileBatchCommit::new();
             batch.own_market_profile(prof);
             batch.commit(&state, &mut svc, Some(&pw)).unwrap();
             v
@@ -918,5 +961,193 @@ mod tests {
             !state.service.lock().unwrap().is_session_active(),
             "Shortening timeout without password must lock session immediately"
         );
+    }
+
+    fn seed_three_tier_cache_fixture(
+        tag: &str,
+    ) -> (
+        TempDirGuard,
+        std::sync::Arc<AppState>,
+        String,
+        FrontendStorageUsageDto,
+    ) {
+        use crate::state::{
+            save_blob_bytes, save_store, StorageTier, StoredPostPollCache, StoredSyncState,
+            STORE_APP_NOTICES, STORE_INTERNAL_LIFECYCLE, STORE_MARKET_CARDS, STORE_MARKET_SYNC,
+            STORE_POST_POLL_CACHE,
+        };
+
+        let dir_guard = TempDirGuard(crate::test_support::temp_test_dir(tag));
+        let dir = &dir_guard.0;
+        let pw = "MasterPass-CacheClear-2026!";
+
+        let svc = crate::test_support::setup_test_app(
+            &dir.join("wallet"),
+            "Cache Tester",
+            crate::test_support::ALICE_PHRASE,
+            pw,
+        );
+        let state = std::sync::Arc::new(AppState::new(svc));
+
+        {
+            let mut s = state.service.lock().unwrap();
+            save_blob_bytes(
+                &mut s,
+                StorageTier::Sealed,
+                "own_media_tok_keep",
+                b"sealed-media",
+                Some(pw),
+            )
+            .unwrap();
+            save_store(
+                &mut s,
+                STORE_INTERNAL_LIFECYCLE,
+                &InternalLifecycleState {
+                    pending_restore_l2_reconciliation: true,
+                    l2_last_tick_secs: 1_700_000_123,
+                    ..Default::default()
+                },
+                Some(pw),
+            )
+            .unwrap();
+            save_store(
+                &mut s,
+                STORE_MARKET_CARDS,
+                &humoco_market::CardStore::default(),
+                Some(pw),
+            )
+            .unwrap();
+            save_store(
+                &mut s,
+                STORE_MARKET_SYNC,
+                &StoredSyncState::default(),
+                Some(pw),
+            )
+            .unwrap();
+            save_store(
+                &mut s,
+                STORE_POST_POLL_CACHE,
+                &StoredPostPollCache {
+                    last_senders_fingerprint: Some("fp-clear-me".into()),
+                    ..Default::default()
+                },
+                Some(pw),
+            )
+            .unwrap();
+            save_store(
+                &mut s,
+                STORE_APP_NOTICES,
+                &crate::models::StoredAppNotices::default(),
+                Some(pw),
+            )
+            .unwrap();
+            save_blob_bytes(
+                &mut s,
+                StorageTier::Cache,
+                "media_blob_clear_me",
+                b"cached-media-bytes",
+                Some(pw),
+            )
+            .unwrap();
+            state.write_caches_for_service(&s, |c| {
+                c.card_store = Some(humoco_market::CardStore::default());
+                c.sync_state = Some(StoredSyncState::default());
+                c.post_poll_cache = Some(StoredPostPollCache::default());
+                c.app_notices = Some(crate::models::StoredAppNotices::default());
+                c.media_negative_cache
+                    .insert(("blob".into(), "https://sync.example/d".into()), 9_999_999_999);
+            });
+            s.lock_session();
+        }
+
+        let summary = get_storage_usage_summary_impl(&state).unwrap();
+        (dir_guard, state, pw.to_string(), summary)
+    }
+
+    #[tokio::test]
+    async fn clear_local_cache_enforces_dailypay_gate_and_preserves_sealed_and_device_state() {
+        use crate::state::{
+            load_blob_opt, load_store_opt, StorageTier, STORE_INTERNAL_LIFECYCLE,
+            STORE_POST_POLL_CACHE,
+        };
+
+        let (_dir_guard, state, pw, before) =
+            seed_three_tier_cache_fixture("clear_local_cache_tier_isolation");
+        assert!(before.sealed_bytes > 0);
+        assert!(before.device_state_bytes > 0);
+        assert!(before.cache_bytes > 0);
+        assert_eq!(before.cache_file_count, 5);
+
+        // Inactive session without password must fail closed without touching Cache blobs
+        let gate_err = clear_local_cache_impl(None, &state).await.unwrap_err();
+        assert_eq!(gate_err.code, "error.auth.sessionNotActive");
+        assert_eq!(get_storage_usage_summary_impl(&state).unwrap().cache_file_count, 5);
+
+        reset_wake(&state);
+        assert_eq!(clear_local_cache_impl(Some(pw.clone()), &state).await.unwrap(), 5);
+
+        let after = get_storage_usage_summary_impl(&state).unwrap();
+        assert_eq!(after.cache_bytes, 0);
+        assert_eq!(after.cache_file_count, 0);
+        assert_eq!(after.sealed_bytes, before.sealed_bytes);
+        assert_eq!(after.device_state_bytes, before.device_state_bytes);
+
+        let mut s = state.service.lock().unwrap();
+        assert_eq!(
+            load_blob_opt(&mut s, StorageTier::Sealed, "own_media_tok_keep", Some(&pw)).unwrap(),
+            Some(b"sealed-media".to_vec())
+        );
+        let lc_after = load_store_opt(&mut s, STORE_INTERNAL_LIFECYCLE, Some(&pw))
+            .unwrap()
+            .expect("DeviceState must survive clear_local_cache");
+        assert!(lc_after.pending_restore_l2_reconciliation);
+        assert_eq!(lc_after.l2_last_tick_secs, 1_700_000_123);
+        assert_eq!(
+            load_store_opt(&mut s, STORE_POST_POLL_CACHE, Some(&pw)).unwrap(),
+            None
+        );
+        assert!(state
+            .read_cache_slot_for_service(&s, |c| &c.card_store)
+            .is_none());
+        assert!(state
+            .read_cache_slot_for_service(&s, |c| &c.sync_state)
+            .is_none());
+        assert!(state
+            .read_cache_slot_for_service(&s, |c| &c.post_poll_cache)
+            .is_none());
+        assert!(state
+            .read_cache_slot_for_service(&s, |c| &c.app_notices)
+            .is_none());
+        assert!(state
+            .profile_caches
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .media_negative_cache
+            .is_empty());
+
+        let wake = state.sync_control_snapshot().pending_wake;
+        assert!(wake.market);
+        assert!(wake.post);
+    }
+
+    #[tokio::test]
+    async fn clear_local_cache_serializes_behind_post_op_lock() {
+        let (_dir_guard, state, pw, _before) =
+            seed_three_tier_cache_fixture("clear_local_cache_lock_order");
+        let post_guard = state.post_op_lock.lock().await;
+        let state_bg = std::sync::Arc::clone(&state);
+        let mut handle =
+            tokio::spawn(async move { clear_local_cache_impl(Some(pw), &state_bg).await });
+        for _ in 0..3 {
+            tokio::task::yield_now().await;
+        }
+        assert!(
+            !handle.is_finished(),
+            "clear_local_cache_impl must wait for post_op_lock before deleting cache blobs"
+        );
+        drop(post_guard);
+        assert_eq!((&mut handle).await.unwrap().unwrap(), 5);
     }
 }

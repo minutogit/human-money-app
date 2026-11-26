@@ -40,6 +40,7 @@ struct FlushContext {
     recipient_write_urls: std::collections::HashSet<String>,
     recipient_dids_by_write_url:
         std::collections::HashMap<String, std::collections::HashSet<String>>,
+    slot_etags_by_write_url: std::collections::BTreeMap<String, String>,
     value_outflow_blocked: bool,
     blocked_offender_dids: std::collections::HashSet<String>,
     now_secs: u64,
@@ -360,9 +361,9 @@ fn collect_flush_context(
                         note_descriptor_health(d);
                     }
                 }
-                let card_store = crate::state::load_encrypted_json_opt::<humoco_market::CardStore>(
+                let card_store = crate::state::load_store_opt(
                     service,
-                    crate::state::MARKET_CARD_STORE_KEY,
+                    crate::state::STORE_MARKET_CARDS,
                     password,
                 )
                 .map_err(|e| {
@@ -371,6 +372,7 @@ fn collect_flush_context(
                         e
                     ))
                 })?;
+                let poll_cache = super::load_post_poll_cache_with_service(service, password)?;
 
                 for rcpt in &queued_recipients {
                     let mut found_exact = false;
@@ -572,6 +574,7 @@ fn collect_flush_context(
                     own_write_urls,
                     recipient_write_urls,
                     recipient_dids_by_write_url,
+                    slot_etags_by_write_url: poll_cache.slot_etags_by_write_url,
                     value_outflow_blocked,
                     blocked_offender_dids,
                     now_secs: sync_client::current_unix_timestamp(),
@@ -894,6 +897,7 @@ async fn flush_post_slots_with_scope(
     let mut recipient_uploaded_counts_by_tag = std::collections::HashMap::new();
     let mut all_deferred_tags = std::collections::HashSet::new();
     let mut reported_oversize_tags = std::collections::HashSet::new();
+    let mut updated_slot_etags: Vec<(String, String, String)> = Vec::new();
 
     let tag_to_recipient: std::collections::HashMap<[u8; 16], &str> = post_state
         .outbox_entries
@@ -932,10 +936,10 @@ async fn flush_post_slots_with_scope(
                 }
             }
         }
-        let if_match = post_state
+        let if_match = flush_ctx
             .slot_etags_by_write_url
             .get(&norm_url)
-            .or_else(|| post_state.slot_etags_by_write_url.get(&sync_desc.write_url))
+            .or_else(|| flush_ctx.slot_etags_by_write_url.get(&sync_desc.write_url))
             .cloned();
         let remove_tags = collect_remove_tags_for_flush(post_state, &flush_ctx);
         let target_entries = select_prioritized_entries_for_target(
@@ -1037,10 +1041,13 @@ async fn flush_post_slots_with_scope(
                 }
                 health_updates.push((sync_desc.write_url.clone(), true));
                 if let Some(et) = etag {
-                    post_state
+                    flush_ctx
                         .slot_etags_by_write_url
                         .remove(&sync_desc.write_url);
-                    post_state.slot_etags_by_write_url.insert(norm_url, et);
+                    flush_ctx
+                        .slot_etags_by_write_url
+                        .insert(norm_url.clone(), et.clone());
+                    updated_slot_etags.push((sync_desc.write_url.clone(), norm_url, et));
                 }
             }
             Err(err) => {
@@ -1078,6 +1085,20 @@ async fn flush_post_slots_with_scope(
                 flush_ctx.now_secs,
                 password,
             );
+            Ok(())
+        });
+    }
+
+    if !updated_slot_etags.is_empty() {
+        let _ = state.with_session(session, |service| {
+            let mut poll_cache = super::load_post_poll_cache_with_service(service, password)?;
+            for (raw_url, norm_url, et) in &updated_slot_etags {
+                poll_cache.slot_etags_by_write_url.remove(raw_url);
+                poll_cache
+                    .slot_etags_by_write_url
+                    .insert(norm_url.clone(), et.clone());
+            }
+            super::save_post_poll_cache_with_service(state, service, &poll_cache, password)?;
             Ok(())
         });
     }
@@ -1925,9 +1946,7 @@ pub async fn send_market_inquiry_via_post_impl(
         FlushTargetScope::OwnExcludingRecipient,
     )
     .await;
-    if post_state.slot_etags_by_write_url != own_baseline.slot_etags_by_write_url
-        || post_state.outbox_rotation_tick != own_baseline.outbox_rotation_tick
-    {
+    if post_state.outbox_rotation_tick != own_baseline.outbox_rotation_tick {
         let _ = merge_and_save_post_state(state, &session, &own_baseline, &mut post_state, pw);
     }
 
@@ -2149,9 +2168,7 @@ pub async fn send_market_inquiry_message_via_post_impl(
         FlushTargetScope::OwnExcludingRecipient,
     )
     .await;
-    if post_state.slot_etags_by_write_url != own_baseline.slot_etags_by_write_url
-        || post_state.outbox_rotation_tick != own_baseline.outbox_rotation_tick
-    {
+    if post_state.outbox_rotation_tick != own_baseline.outbox_rotation_tick {
         let _ = merge_and_save_post_state(state, &session, &own_baseline, &mut post_state, pw);
     }
 

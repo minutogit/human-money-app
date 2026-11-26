@@ -809,10 +809,14 @@ async fn test_multi_device_if_match_412_merge() {
         .insert(slot_key, "\"etag_device_2\"".to_string());
 
     let mut post_state = load_post_state(&alice_state, Some(password)).unwrap();
-    post_state
-        .slot_etags_by_write_url
-        .insert(server_a_url, "\"etag_stale\"".to_string());
-    save_post_state(&alice_state, &post_state, Some(password)).unwrap();
+    {
+        let mut s = alice_state.service.lock().unwrap();
+        let mut poll = super::load_post_poll_cache_with_service(&mut s, Some(password)).unwrap();
+        poll.slot_etags_by_write_url
+            .insert(server_a_url, "\"etag_stale\"".to_string());
+        super::save_post_poll_cache_with_service(&alice_state, &mut s, &poll, Some(password))
+            .unwrap();
+    }
 
     let session = alice_state.begin_session_op().unwrap();
     let outcome = flush_post_slots_impl(
@@ -2348,10 +2352,15 @@ async fn k5_flush_post_slots_412_removes_pruned_outbox_tags_with_fresh_etag() {
         .insert(slot_key.clone(), "\"etag-remote-2\"".to_string());
 
     let mut ps = load_post_state(&alice_state, Some(pw)).unwrap();
-    ps.slot_etags_by_write_url
-        .insert(server_url, "\"etag-stale-1\"".to_string());
     ps.pruned_outbox_tag16s.insert(hex::encode(pruned_tag));
     save_post_state(&alice_state, &ps, Some(pw)).unwrap();
+    {
+        let mut s = alice_state.service.lock().unwrap();
+        let mut poll = super::load_post_poll_cache_with_service(&mut s, Some(pw)).unwrap();
+        poll.slot_etags_by_write_url
+            .insert(server_url, "\"etag-stale-1\"".to_string());
+        super::save_post_poll_cache_with_service(&alice_state, &mut s, &poll, Some(pw)).unwrap();
+    }
 
     let session = alice_state.begin_session_op().unwrap();
     let outcome = flush_post_slots_impl(&alice_state, &session, &mut ps, None, &[], Some(pw)).await;
@@ -3663,9 +3672,12 @@ async fn wave2_post_inbox_etag_non_commit_on_slot_error_and_304_invalidation_on_
         .await
         .unwrap();
     assert!(!res1.errors.is_empty());
-    let ps1 = super::load_post_state(&bob_state, Some(password)).unwrap();
-    assert!(!ps1.read_index_etags.contains_key(&norm_read));
-    assert_eq!(ps1.last_senders_fingerprint, None);
+    let pc1 = {
+        let mut s = bob_state.service.lock().unwrap();
+        super::load_post_poll_cache_with_service(&mut s, Some(password)).unwrap()
+    };
+    assert!(!pc1.read_index_etags.contains_key(&norm_read));
+    assert_eq!(pc1.last_senders_fingerprint, None);
 
     srv.fail_slot_get.store(false, Ordering::SeqCst);
     let res2 = sync_post_channels_impl(None, None, None, Some(password.to_string()), &bob_state)
@@ -3673,9 +3685,12 @@ async fn wave2_post_inbox_etag_non_commit_on_slot_error_and_304_invalidation_on_
         .unwrap();
     assert!(res2.errors.is_empty(), "errors: {:?}", res2.errors);
     assert_eq!(res2.new_wot_handshakes, 0);
-    let ps2 = super::load_post_state(&bob_state, Some(password)).unwrap();
-    assert_eq!(ps2.read_index_etags.get(&norm_read).map(String::as_str), Some("idx-v1"));
-    assert_eq!(ps2.last_senders_fingerprint.as_ref().map(String::len), Some(64));
+    let pc2 = {
+        let mut s = bob_state.service.lock().unwrap();
+        super::load_post_poll_cache_with_service(&mut s, Some(password)).unwrap()
+    };
+    assert_eq!(pc2.read_index_etags.get(&norm_read).map(String::as_str), Some("idx-v1"));
+    assert_eq!(pc2.last_senders_fingerprint.as_ref().map(String::len), Some(64));
 
     let slots_before = srv.slot_get_count.load(Ordering::SeqCst);
     let res304 = sync_post_channels_impl(None, None, None, Some(password.to_string()), &bob_state)
@@ -4472,11 +4487,11 @@ async fn wave5_inbox_entry_etag_skip_fallback_orphan_prune_and_disabled_skip() {
         bob_state.mutate_security_policy(&mut s, Some(password), |p| {
             p.disabled_sync_urls.insert(disabled_write);
         }).unwrap();
-        let mut ps = super::load_post_state_with_service(&mut s, Some(password)).unwrap();
+        let mut pc = super::load_post_poll_cache_with_service(&mut s, Some(password)).unwrap();
         let norm_read = format!("{}/d", srv.base_url);
-        ps.read_slot_etags.insert(format!("index|{}||stale_orphan", norm_read), "old".to_string());
-        ps.read_slot_etags.insert(format!("direct|{}||keep_direct", norm_read), "dir-1".to_string());
-        super::save_post_state_with_service(&bob_state, &mut s, &ps, Some(password)).unwrap();
+        pc.read_slot_etags.insert(format!("index|{}||stale_orphan", norm_read), "old".to_string());
+        pc.read_slot_etags.insert(format!("direct|{}||keep_direct", norm_read), "dir-1".to_string());
+        super::save_post_poll_cache_with_service(&bob_state, &mut s, &pc, Some(password)).unwrap();
     }
 
     let r1 = super::sync_post_channels_with_options_impl(None, Some(true), None, false, Some(password.to_string()), &bob_state).await.unwrap();
@@ -4485,16 +4500,19 @@ async fn wave5_inbox_entry_etag_skip_fallback_orphan_prune_and_disabled_skip() {
     assert_eq!(srv.slot_get_count.load(Ordering::SeqCst), 1);
     assert_eq!(disabled_srv.index_req_count.load(Ordering::SeqCst), 0);
 
-    let ps1 = super::load_post_state(&bob_state, Some(password)).unwrap();
+    let pc1 = {
+        let mut s = bob_state.service.lock().unwrap();
+        super::load_post_poll_cache_with_service(&mut s, Some(password)).unwrap()
+    };
     let norm_read = format!("{}/d", srv.base_url);
     assert_eq!(
-        ps1.read_slot_etags
+        pc1.read_slot_etags
             .get(&format!("index|{}||{}", norm_read, slot_id))
             .map(String::as_str),
         Some("slot-entry-1")
     );
-    assert!(!ps1.read_slot_etags.contains_key(&format!("index|{}||stale_orphan", norm_read)));
-    assert_eq!(ps1.read_slot_etags.get(&format!("direct|{}||keep_direct", norm_read)).map(String::as_str), Some("dir-1"));
+    assert!(!pc1.read_slot_etags.contains_key(&format!("index|{}||stale_orphan", norm_read)));
+    assert_eq!(pc1.read_slot_etags.get(&format!("direct|{}||keep_direct", norm_read)).map(String::as_str), Some("dir-1"));
 
     // Poll 2: index ETag changes (new content elsewhere), but post entry.etag stays identical -> 0 slot GETs!
     *srv.index_etag.lock().unwrap() = "idx-2".to_string();
@@ -4546,9 +4564,12 @@ async fn wave5_inbox_retry_later_does_not_commit_index_or_slot_etags() {
 
     let r1 = super::sync_post_channels_with_options_impl(None, Some(true), None, false, Some(password.to_string()), &bob_state).await.unwrap();
     assert_eq!(r1.new_wot_handshakes, 0);
-    let ps_after = super::load_post_state(&bob_state, Some(password)).unwrap();
+    let pc_after = {
+        let mut s = bob_state.service.lock().unwrap();
+        super::load_post_poll_cache_with_service(&mut s, Some(password)).unwrap()
+    };
     let norm_read = format!("{}/d", srv.base_url);
-    assert!(!ps_after.read_index_etags.contains_key(&norm_read), "RetryLater must not commit index ETag");
-    assert!(!ps_after.read_slot_etags.contains_key(&format!("index|{}||{}", norm_read, slot_id)), "RetryLater must not commit slot ETag");
-    assert!(ps_after.last_senders_fingerprint.is_none());
+    assert!(!pc_after.read_index_etags.contains_key(&norm_read), "RetryLater must not commit index ETag");
+    assert!(!pc_after.read_slot_etags.contains_key(&format!("index|{}||{}", norm_read, slot_id)), "RetryLater must not commit slot ETag");
+    assert!(pc_after.last_senders_fingerprint.is_none());
 }

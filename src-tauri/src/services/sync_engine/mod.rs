@@ -29,7 +29,8 @@ use crate::models::{
 use crate::services::common::{normalize_sync_url, SyncIdentityContext};
 use crate::settings::SYNC_MARKET_POLL_COOLDOWN_SECS;
 use crate::state::{
-    sync_endpoint_key, AppState, StoredSyncState, MARKET_CARD_STORE_KEY, MARKET_SYNC_KEY,
+    load_store_or_default, sync_endpoint_key, AppState, ProfileBatchCommit, STORE_ADDRESS_BOOK,
+    STORE_APP_NOTICES, STORE_MARKET_CARDS, STORE_MARKET_SYNC,
 };
 use crate::sync_client;
 
@@ -137,9 +138,8 @@ pub async fn sync_market_channels_with_options(
         let id_ctx = SyncIdentityContext::from_service(service, pw)?;
         let own_sync_fe =
             crate::services::common::load_active_own_sync_descriptor(state, service, pw);
-        let sync_state: StoredSyncState =
-            crate::state::load_encrypted_json_or_default(service, MARKET_SYNC_KEY, pw)
-                .map_err(FrontendError::from)?;
+        let sync_state =
+            load_store_or_default(service, STORE_MARKET_SYNC, pw).map_err(FrontendError::from)?;
         Ok((id_ctx, own_sync_fe, sync_state))
     })?
     else {
@@ -276,9 +276,8 @@ pub async fn sync_market_channels_with_options(
     //    If the session was logged out / switched / re-logged in, discard everything cleanly.
     let max_stored_cards = ui_prefs.max_stored_cards.clamp(100, 10_000);
     let committed = state.with_session(session, |service| {
-        let latest_sync_state: StoredSyncState =
-            crate::state::load_encrypted_json_or_default(service, MARKET_SYNC_KEY, pw)
-                .map_err(FrontendError::from)?;
+        let latest_sync_state =
+            load_store_or_default(service, STORE_MARKET_SYNC, pw).map_err(FrontendError::from)?;
         crate::state::merge_sync_state_3way(
             &baseline_sync_state,
             &mut sync_state,
@@ -295,20 +294,14 @@ pub async fn sync_market_channels_with_options(
 
         let need_address_book = !decoded_card_bundles.is_empty() || !sync_health_updates.is_empty();
         if need_address_book {
-            let ab: crate::models::FrontendAddressBook =
-                crate::state::load_encrypted_json_or_default(
-                    service,
-                    crate::state::CONTACTS_DATA_NAME,
-                    pw,
-                )
+            let ab = load_store_or_default(service, STORE_ADDRESS_BOOK, pw)
                 .map_err(FrontendError::from)?;
             next_address_book = Some(ab);
         }
 
         if !decoded_card_bundles.is_empty() || !pruned_sent_log_pks.is_empty() {
-            let mut fresh_store: humoco_market::CardStore =
-                crate::state::load_encrypted_json_or_default(service, MARKET_CARD_STORE_KEY, pw)
-                    .map_err(FrontendError::from)?;
+            let mut fresh_store = load_store_or_default(service, STORE_MARKET_CARDS, pw)
+                .map_err(FrontendError::from)?;
             let mut store_dirty = false;
             if !decoded_card_bundles.is_empty() {
                 let ab_ref = next_address_book
@@ -404,13 +397,8 @@ pub async fn sync_market_channels_with_options(
         }
 
         if polled_syncs > 0 || uploaded_to > 0 {
-            let mut notices_store: crate::models::StoredAppNotices =
-                crate::state::load_encrypted_json_or_default(
-                    service,
-                    crate::state::APP_NOTICES_KEY,
-                    pw,
-                )
-                .map_err(FrontendError::from)?;
+            let mut notices_store =
+                load_store_or_default(service, STORE_APP_NOTICES, pw).map_err(FrontendError::from)?;
             let mut market_notices = Vec::new();
             if imported_cards > 0 || new_ads > 0 {
                 market_notices.push(FrontendAppNotice {
@@ -439,7 +427,8 @@ pub async fn sync_market_channels_with_options(
             next_notices_store = Some(notices_store);
         }
 
-        let mut batch = crate::state::EncryptedBatchCommit::new();
+        let card_store_for_prune = next_card_store.clone();
+        let mut batch = ProfileBatchCommit::new();
         if let Some(store) = next_card_store {
             batch.card_store(store);
         }
@@ -463,6 +452,11 @@ pub async fn sync_market_channels_with_options(
         batch
             .commit(state, service, pw)
             .map_err(FrontendError::from)?;
+        if let Some(ref store) = card_store_for_prune {
+            let _ = crate::services::market_service::prune_media_cache(
+                service, store, now_secs, pw,
+            );
+        }
         Ok(())
     })?;
 
@@ -662,7 +656,7 @@ pub(crate) mod tests {
         get_market_view_impl, save_my_market_profile_impl, set_card_published_impl, upsert_ad_impl,
     };
     use crate::services::settings_service::apply_reach_preset_impl;
-    use crate::state::{canonicalize_did, MARKET_CARD_STORE_KEY};
+    use crate::state::{canonicalize_did, StoredSyncState};
     use crate::test_support::*;
 
     struct TempDirGuard(std::path::PathBuf);
@@ -778,7 +772,11 @@ pub(crate) mod tests {
 
     fn load_card_store(state: &AppState, password: &str) -> humoco_market::CardStore {
         let mut s = state.service.lock().unwrap();
-        crate::state::load_encrypted_json_or_default(&mut s, MARKET_CARD_STORE_KEY, Some(password))
+        crate::state::load_store_or_default(
+            &mut s,
+            crate::state::STORE_MARKET_CARDS,
+            Some(password),
+        )
             .unwrap()
     }
 
@@ -1227,16 +1225,16 @@ pub(crate) mod tests {
                 .save_contact(&mut s, charlie_contact, Some(password))
                 .unwrap();
             let mut ab: crate::models::FrontendAddressBook =
-                crate::state::load_encrypted_json_or_default(
+                crate::state::load_store_or_default(
                     &mut s,
-                    crate::state::CONTACTS_DATA_NAME,
+                    crate::state::STORE_ADDRESS_BOOK,
                     Some(password),
                 )
                 .unwrap();
             let ep = &mut ab.contacts.get_mut(&charlie_did).unwrap().syncs[0];
             ep.write_url = "http://10.255.255.1/sync.php".to_string();
             ep.read_url = "http://10.255.255.1/d-test".to_string();
-            let mut batch = crate::state::EncryptedBatchCommit::new();
+            let mut batch = crate::state::ProfileBatchCommit::new();
             batch.contacts(ab);
             batch.commit(&bob_state, &mut s, Some(password)).unwrap();
         }
@@ -1250,9 +1248,9 @@ pub(crate) mod tests {
 
         let ab: crate::models::FrontendAddressBook = {
             let mut s = bob_state.service.lock().unwrap();
-            crate::state::load_encrypted_json_or_default(
+            crate::state::load_store_or_default(
                 &mut s,
-                crate::state::CONTACTS_DATA_NAME,
+                crate::state::STORE_ADDRESS_BOOK,
                 Some(password),
             )
             .unwrap()
@@ -1852,7 +1850,12 @@ pub(crate) mod tests {
                 let env = build_signed_test_card_envelope(seed, now_secs, valid_until, 5, 1);
                 humoco_market::accept_envelope(&mut store, &env, now_secs, 2000, None, &|_| false);
             }
-            s.save_encrypted_data(MARKET_CARD_STORE_KEY, &serde_json::to_vec(&store).unwrap(), Some(password))
+            s.save_blob(
+                crate::state::StorageTier::Cache,
+                crate::state::STORE_MARKET_CARDS.key,
+                &serde_json::to_vec(&store).unwrap(),
+                Some(password),
+            )
                 .unwrap();
         }
 
@@ -1874,7 +1877,12 @@ pub(crate) mod tests {
             let mut store = load_card_store(&bob_state, password);
             humoco_market::accept_envelope(&mut store, &updated_env, updated_v, 2000, None, &|_| false);
             let mut s = bob_state.service.lock().unwrap();
-            s.save_encrypted_data(MARKET_CARD_STORE_KEY, &serde_json::to_vec(&store).unwrap(), Some(password))
+            s.save_blob(
+                crate::state::StorageTier::Cache,
+                crate::state::STORE_MARKET_CARDS.key,
+                &serde_json::to_vec(&store).unwrap(),
+                Some(password),
+            )
                 .unwrap();
         }
 
@@ -2013,7 +2021,12 @@ pub(crate) mod tests {
                 &|_| false,
             );
             let bytes = serde_json::to_vec(&store).unwrap();
-            s.save_encrypted_data(MARKET_CARD_STORE_KEY, &bytes, Some(password))
+            s.save_blob(
+                crate::state::StorageTier::Cache,
+                crate::state::STORE_MARKET_CARDS.key,
+                &bytes,
+                Some(password),
+            )
                 .unwrap();
         }
         sync_channel_members_impl(Some(password), &alice_state)
@@ -2050,7 +2063,11 @@ pub(crate) mod tests {
         {
             let mut s = bob_state.service.lock().unwrap();
             let raw = s
-                .load_encrypted_data(MARKET_CARD_STORE_KEY, Some(password))
+                .load_blob(
+                    crate::state::StorageTier::Cache,
+                    crate::state::STORE_MARKET_CARDS.key,
+                    Some(password),
+                )
                 .unwrap();
             let bob_store: humoco_market::CardStore = serde_json::from_slice(&raw).unwrap();
             let imported = bob_store
@@ -2770,7 +2787,13 @@ pub(crate) mod tests {
                 &|_| false,
             );
             assert!(matches!(out, humoco_market::AcceptOutcome::Accepted { .. }));
-            crate::state::save_encrypted_json(&mut s, MARKET_CARD_STORE_KEY, &bob_store, Some(password)).unwrap();
+            crate::state::save_store(
+                &mut s,
+                crate::state::STORE_MARKET_CARDS,
+                &bob_store,
+                Some(password),
+            )
+            .unwrap();
         }
         save_contact_for(&state, password, make_contact(r1_did.clone(), "BobOnly", 2, vec![]));
         crate::commands::auth::logout_impl(&state);
@@ -2805,7 +2828,7 @@ pub(crate) mod tests {
         assert!(!bob_store.cards.contains_key(&carol_did));
         let mut s = state.service.lock().unwrap();
         let bob_sync: StoredSyncState =
-            crate::state::load_encrypted_json_or_default(&mut s, MARKET_SYNC_KEY, Some(password)).unwrap();
+            crate::state::load_store_or_default(&mut s, crate::state::STORE_MARKET_SYNC, Some(password)).unwrap();
         assert_eq!(bob_sync.last_poll_at, None);
         assert!(state.load_contacts(&mut s, Some(password)).unwrap().iter().any(|c| c.did == r1_did));
     }
@@ -2853,7 +2876,7 @@ pub(crate) mod tests {
         assert!(!store.cards.contains_key(&carol_did));
         let mut s = state.service.lock().unwrap();
         let sync_st: StoredSyncState =
-            crate::state::load_encrypted_json_or_default(&mut s, MARKET_SYNC_KEY, Some(password)).unwrap();
+            crate::state::load_store_or_default(&mut s, crate::state::STORE_MARKET_SYNC, Some(password)).unwrap();
         assert_eq!(sync_st.last_poll_at, None);
     }
 
@@ -2915,7 +2938,12 @@ pub(crate) mod tests {
                 &|_| false,
             );
             assert!(matches!(out, humoco_market::AcceptOutcome::Accepted { .. }));
-            crate::state::save_encrypted_json(&mut s, MARKET_CARD_STORE_KEY, &initial_store, Some(password))
+            crate::state::save_store(
+                &mut s,
+                crate::state::STORE_MARKET_CARDS,
+                &initial_store,
+                Some(password),
+            )
                 .unwrap();
             s.with_wallet_and_identity(|_, id| id.public_key).unwrap()
         };
@@ -3280,6 +3308,8 @@ pub(crate) mod tests {
                     conflict_role: ConflictRole::default(),
                 },
             );
+            s.set_conflict_local_override("proof-s09-offender", false, None, Some(pw))
+                .unwrap();
 
             alice_state
                 .mutate_security_policy(&mut s, Some(pw), |p| {
@@ -3508,7 +3538,7 @@ pub(crate) mod tests {
             .unwrap();
         admin_rec.descriptor.write_url = "https://own.example/sync.php".to_string();
         admin_rec.descriptor.read_url = "https://own.example/d-own".to_string();
-        let mut batch = crate::state::EncryptedBatchCommit::new();
+        let mut batch = crate::state::ProfileBatchCommit::new();
         batch.sync_admin(admin_rec);
         batch.sync_state(StoredSyncState {
             last_upload_at: Some(1_700_000_100),
@@ -3583,9 +3613,9 @@ pub(crate) mod tests {
                 Some(pw),
             )
             .unwrap();
-        let mut ab: crate::models::FrontendAddressBook = crate::state::load_encrypted_json_or_default(
+        let mut ab: crate::models::FrontendAddressBook = crate::state::load_store_or_default(
             &mut s,
-            crate::state::CONTACTS_DATA_NAME,
+            crate::state::STORE_ADDRESS_BOOK,
             Some(pw),
         )
         .unwrap();
@@ -3595,7 +3625,7 @@ pub(crate) mod tests {
             .unwrap()
             .syncs
             .push(empty_pending);
-        let mut ab_batch = crate::state::EncryptedBatchCommit::new();
+        let mut ab_batch = crate::state::ProfileBatchCommit::new();
         ab_batch.contacts(ab);
         ab_batch.commit(state, &mut s, Some(pw)).unwrap();
     }
@@ -3900,7 +3930,7 @@ pub(crate) mod tests {
             assert!(matches!(outcome, humoco_market::AcceptOutcome::Accepted { .. }));
         }
         let mut s = alice_state.service.lock().unwrap();
-        crate::state::save_encrypted_json(&mut s, MARKET_CARD_STORE_KEY, &store, Some(password))
+        crate::state::save_store(&mut s, crate::state::STORE_MARKET_CARDS, &store, Some(password))
             .unwrap();
     }
 
@@ -3959,7 +3989,7 @@ pub(crate) mod tests {
         assert!(sync_market_ok(&alice_state, false, password).await.uploaded_to >= 1);
         let ss1: StoredSyncState = {
             let mut s = alice_state.service.lock().unwrap();
-            crate::state::load_encrypted_json_or_default(&mut s, MARKET_SYNC_KEY, Some(password)).unwrap()
+            crate::state::load_store_or_default(&mut s, crate::state::STORE_MARKET_SYNC, Some(password)).unwrap()
         };
         assert!(ss1.card_shared_readers_until.contains_key(&bob_pk_hex));
         assert!(!ss1.card_shared_readers_until.contains_key(&eve_pk_hex));
@@ -3983,7 +4013,7 @@ pub(crate) mod tests {
         assert!(sync_market_ok(&alice_state, false, password).await.uploaded_to >= 1);
         let ss2: StoredSyncState = {
             let mut s = alice_state.service.lock().unwrap();
-            crate::state::load_encrypted_json_or_default(&mut s, MARKET_SYNC_KEY, Some(password)).unwrap()
+            crate::state::load_store_or_default(&mut s, crate::state::STORE_MARKET_SYNC, Some(password)).unwrap()
         };
         assert_eq!(
             ss2.card_delta_active_by_write_url.get(&write_key).copied(),
@@ -4000,7 +4030,7 @@ pub(crate) mod tests {
         let now_after = sync_client::current_unix_timestamp();
         let ss3: StoredSyncState = {
             let mut s = alice_state.service.lock().unwrap();
-            crate::state::load_encrypted_json_or_default(&mut s, MARKET_SYNC_KEY, Some(password)).unwrap()
+            crate::state::load_store_or_default(&mut s, crate::state::STORE_MARKET_SYNC, Some(password)).unwrap()
         };
         let bob_evict_until = ss3
             .card_shared_readers_until
@@ -4131,10 +4161,10 @@ pub(crate) mod tests {
 
         {
             let mut s = alice_state.service.lock().unwrap();
-            crate::state::save_encrypted_json(
+            crate::state::save_store(
                 &mut s,
-                crate::state::MARKET_SYNC_ADMIN_KEY,
-                &crate::state::StoredSyncAdmin {
+                crate::state::STORE_SYNC_ADMIN,
+                &Some(crate::state::StoredSyncAdmin {
                     descriptor: own_desc.clone().into(),
                     sync_index: 0,
                     data_dir: "own_sync".to_string(),
@@ -4145,7 +4175,7 @@ pub(crate) mod tests {
                     allow: vec![],
                     last_members_hash: std::collections::BTreeMap::new(),
                     revocation: None,
-                },
+                }),
                 Some(password),
             )
             .unwrap();
@@ -4303,7 +4333,7 @@ pub(crate) mod tests {
         assert!(!server.slots.lock().unwrap().is_empty());
         let ss1: StoredSyncState = {
             let mut s = alice_state.service.lock().unwrap();
-            crate::state::load_encrypted_json_or_default(&mut s, MARKET_SYNC_KEY, Some(password)).unwrap()
+            crate::state::load_store_or_default(&mut s, crate::state::STORE_MARKET_SYNC, Some(password)).unwrap()
         };
         assert!(
             ss1.card_shared_readers_until.contains_key(&bob_pk_hex),

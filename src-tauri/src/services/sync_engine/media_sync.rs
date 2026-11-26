@@ -5,7 +5,7 @@ use human_money_core::app_service::AppService;
 use crate::models::StoredOwnMarketProfile;
 use crate::services::common::{normalize_sync_url, DropChannelSigner, SyncIdentityContext};
 use crate::session::SessionToken;
-use crate::state::{own_media_storage_key, AppState, StoredSyncState};
+use crate::state::{load_blob_opt, own_media_storage_key, AppState, StorageTier, StoredSyncState};
 use crate::sync_client::{self, PutSlotOutcome};
 
 /// Encrypts active published ad media attachments into sealed blobs keyed by `blob_id`.
@@ -33,7 +33,7 @@ pub(crate) fn seal_active_ad_media_blobs(
         };
         let storage_key = own_media_storage_key(token);
         if let Some(webp_bytes) =
-            crate::state::load_encrypted_bytes_opt(service, &storage_key, password)
+            load_blob_opt(service, StorageTier::Sealed, &storage_key, password)
                 .map_err(crate::models::FrontendError::from)?
         {
             if let Ok((tok, blob_id, ciphertext)) =

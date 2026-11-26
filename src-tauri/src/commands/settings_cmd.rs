@@ -1,8 +1,9 @@
 use crate::{
-    models::{FrontendError, ReachPresetDto},
+    models::{FrontendError, FrontendStorageUsageDto, ReachPresetDto},
     services::settings_service::{
-        apply_reach_preset_impl, get_app_config_impl, get_reach_preset_impl,
-        patch_security_policy_impl, patch_ui_preferences_impl, set_conflict_local_override_impl,
+        apply_reach_preset_impl, clear_local_cache_impl, get_app_config_impl,
+        get_reach_preset_impl, get_storage_usage_summary_impl, patch_security_policy_impl,
+        patch_ui_preferences_impl, set_conflict_local_override_impl,
     },
     settings::{
         AppConfigDto, SecurityPolicy, SecurityPolicyPatch, UiPreferences, UiPreferencesPatch,
@@ -59,4 +60,19 @@ pub fn set_conflict_local_override(
     state: tauri::State<AppState>,
 ) -> Result<(), FrontendError> {
     set_conflict_local_override_impl(proof_id, value, note, password, &state)
+}
+
+#[tauri::command]
+pub fn get_storage_usage_summary(
+    state: tauri::State<AppState>,
+) -> Result<FrontendStorageUsageDto, FrontendError> {
+    get_storage_usage_summary_impl(&state)
+}
+
+#[tauri::command]
+pub async fn clear_local_cache(
+    password: Option<String>,
+    state: tauri::State<'_, AppState>,
+) -> Result<usize, FrontendError> {
+    clear_local_cache_impl(password, &state).await
 }

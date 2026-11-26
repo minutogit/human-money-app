@@ -72,6 +72,7 @@ pub struct ActiveProfileCaches {
     pub server_offenders: Option<humoco_wot::ServerOffenderList>,
     pub own_sync_descriptor: Option<Option<humoco_market::DropDescriptor>>,
     pub post_state: Option<crate::state::StoredPostState>,
+    pub post_poll_cache: Option<crate::state::StoredPostPollCache>,
     pub card_store: Option<humoco_market::CardStore>,
     pub sync_state: Option<crate::state::StoredSyncState>,
     /// Keyed by `(blob_id, normalized_read_url)` storing unix expiration timestamp (`expires_at_secs`).

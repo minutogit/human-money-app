@@ -8,9 +8,8 @@ use super::view_and_import::*;
 use crate::models::{
     CardFieldVisibility, FieldAudience, FrontendAdInput, FrontendError,
     FrontendSaveMyMarketProfileRequest, FrontendSyncDescriptor, FrontendUserProfile,
-    StoredOwnMarketProfile,
 };
-use crate::state::{AppState, MARKET_CARD_STORE_KEY, MARKET_OWN_PROFILE_KEY};
+use crate::state::AppState;
 use ed25519_dalek::SigningKey;
 use human_money_core::app_service::AppService;
 use std::path::{Path, PathBuf};
@@ -719,9 +718,9 @@ async fn test_visibility_rules_and_sd_card_disclosures() {
 
     let mut stored = {
         let mut s = alice_state.service.lock().unwrap();
-        crate::state::load_encrypted_json_opt::<StoredOwnMarketProfile>(
+        crate::state::load_store_opt(
             &mut s,
-            MARKET_OWN_PROFILE_KEY,
+            crate::state::STORE_OWN_MARKET_PROFILE,
             Some(password),
         )
         .unwrap()
@@ -1673,13 +1672,19 @@ fn h3_h4_negative_cache_clears_on_logout_and_foreign_media_skips_wallet_seal() {
     state.clear_all_caches();
     assert!(state.profile_caches.lock().unwrap().is_none());
 
-    // H4: Caching foreign ad media in .local_* sidecar MUST NOT advance WalletSeal
+    // H4: Caching foreign ad media in StorageTier::Cache MUST NOT advance WalletSeal
     let seal_before = state.service.lock().unwrap().get_current_seal().unwrap();
     let cache_key = crate::state::cached_media_storage_key(&blob_id);
     {
         let mut s = state.service.lock().unwrap();
-        crate::state::save_local_sidecar_bytes(&mut s, &cache_key, b"webp-payload", Some(pw))
-            .unwrap();
+        crate::state::save_blob_bytes(
+            &mut s,
+            crate::state::StorageTier::Cache,
+            &cache_key,
+            b"webp-payload",
+            Some(pw),
+        )
+        .unwrap();
     }
     let seal_after = state.service.lock().unwrap().get_current_seal().unwrap();
     assert_eq!(seal_before, seal_after);
@@ -1875,13 +1880,9 @@ fn h10_import_contact_card_updates_contacts_atomically_and_rolls_back_cache_on_w
             "H10: Contacts cache must NOT reflect unpersisted card update after batch failure"
         );
         assert!(
-            crate::state::load_encrypted_json_opt::<humoco_market::CardStore>(
-                &mut s,
-                crate::state::MARKET_CARD_STORE_KEY,
-                Some(pw),
-            )
-            .unwrap()
-            .is_none(),
+            crate::state::load_store_opt(&mut s, crate::state::STORE_MARKET_CARDS, Some(pw))
+                .unwrap()
+                .is_none(),
             "H10: CardStore must roll back when batch commit fails"
         );
     }
@@ -1898,9 +1899,9 @@ fn h10_import_contact_card_updates_contacts_atomically_and_rolls_back_cache_on_w
                 .as_deref(),
             Some("Alice Updated")
         );
-        let persisted = crate::state::load_encrypted_json_opt::<humoco_market::CardStore>(
+        let persisted = crate::state::load_store_opt(
             &mut s,
-            crate::state::MARKET_CARD_STORE_KEY,
+            crate::state::STORE_MARKET_CARDS,
             Some(pw),
         )
         .unwrap()
@@ -1978,7 +1979,8 @@ fn test_f2_f3_strict_card_envelope_and_no_subaccount_sibling_fallback() {
     );
     {
         let mut s = state.lock_service().unwrap();
-        crate::state::save_encrypted_json(&mut s, MARKET_CARD_STORE_KEY, &store, Some(pw)).unwrap();
+        crate::state::save_store(&mut s, crate::state::STORE_MARKET_CARDS, &store, Some(pw))
+            .unwrap();
     }
     assert!(export_forward_card_impl(sib_a, Some(pw.into()), &state).is_ok());
     assert_frontend_err_msg(
@@ -2399,10 +2401,11 @@ fn seed_s11_f5_wallet(name: &str, pw: &str, cashier_pin: &str) -> SeededS11F5Env
                 received_at: 100,
             },
         );
-        crate::state::save_encrypted_json(&mut s, MARKET_CARD_STORE_KEY, &card_store, Some(pw))
+        crate::state::save_store(&mut s, crate::state::STORE_MARKET_CARDS, &card_store, Some(pw))
             .unwrap();
-        crate::state::save_local_sidecar_bytes(
+        crate::state::save_blob_bytes(
             &mut s,
+            crate::state::StorageTier::Cache,
             &crate::state::cached_media_storage_key(&bob_blob_id),
             &valid_webp,
             Some(pw),
@@ -2451,8 +2454,9 @@ fn s11_f5_receive_only_cannot_auto_renew_own_card_or_persist_pruned_store() {
         1,
         "ReceiveOnly must NOT auto-renew/re-sign own card"
     );
-    let disk_store: humoco_market::CardStore =
-        crate::state::load_encrypted_json_or_default(&mut s, MARKET_CARD_STORE_KEY, None).unwrap();
+    let disk_store =
+        crate::state::load_store_or_default(&mut s, crate::state::STORE_MARKET_CARDS, None)
+            .unwrap();
     assert_eq!(
         disk_store.cards.len(),
         1,
@@ -3270,4 +3274,272 @@ async fn wave5_upsert_ad_last_item_auto_unpublishes_cleanly() {
     assert!(tomb.disclosures.is_empty());
     assert_eq!(tomb.payload.ad_count, 0);
     assert!(alice_state.take_sync_coordinator_snapshot().1.market);
+}
+
+struct MediaCachePruneFixture {
+    dir: TempDirGuard,
+    folder: String,
+    state: crate::state::AppState,
+    store: humoco_market::CardStore,
+    ref_keys: Vec<String>,
+    orphan_old_key: String,
+    orphan_young_key: String,
+    single_blob_bytes: u64,
+    t0: u64,
+    pw: &'static str,
+}
+
+fn seed_media_cache_fixture(tag: &str) -> MediaCachePruneFixture {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let dir = temp_test_dir(tag);
+    let pw = "TestPassword123!";
+    let alice_svc = setup_test_app(dir.path(), "Alice", ALICE_PHRASE, pw);
+    let folder = alice_svc.list_profiles().unwrap()[0].folder_name.clone();
+    let state = create_test_state(alice_svc);
+
+    let owner_sk = SigningKey::from_bytes(&[71u8; 32]);
+    let owner_did =
+        human_money_core::crypto::create_user_id(&owner_sk.verifying_key(), None).unwrap();
+
+    let mut active_ads = Vec::new();
+    let mut ref_keys = Vec::new();
+    for (idx, w) in [(0u8, 64u16), (1u8, 80u16), (2u8, 96u16)] {
+        let bytes = make_test_vp8_webp(w, 64);
+        let token = humoco_market::compute_image_token(&owner_did, &bytes).unwrap();
+        let blob_id = humoco_market::derive_media_blob_id(&token).unwrap();
+        ref_keys.push(crate::state::cached_media_storage_key(&blob_id));
+        active_ads.push(humoco_market::Ad {
+            id: format!("{:016x}", idx + 1),
+            kind: humoco_market::AdKind::Offer,
+            title: format!("Item {idx}"),
+            text: None,
+            pricing: None,
+            published_at: 1_700_000_000,
+            renewed_at: None,
+            expires_at: 1_705_000_000,
+            allow_inquiries: true,
+            is_remote: false,
+            image_token: Some(token),
+            event_at: None,
+            event_all_day: false,
+        });
+    }
+
+    let items: Vec<(humoco_market::CardItem, u8)> = active_ads
+        .into_iter()
+        .map(|ad| (humoco_market::CardItem::Ad(ad), 1u8))
+        .collect();
+    let owner_card = humoco_market::sign_sd_card(
+        humoco_market::CardPayloadInput {
+            did: owner_did.clone(),
+            v: 1,
+            valid_until: 1_790_000_000,
+            max_hops: 2,
+            ad_count: 3,
+            allow_inquiries: true,
+            drops: vec![],
+        },
+        items,
+        &owner_sk,
+    )
+    .unwrap();
+    let mut store = humoco_market::CardStore::default();
+    store.cards.insert(
+        owner_did,
+        humoco_market::StoredCard {
+            card: owner_card,
+            card_wire: String::new(),
+            hops: 1,
+            received_at: 1_700_000_000,
+        },
+    );
+
+    let t0: u64 = 1_750_000_000;
+    let orphan_old_key = crate::state::cached_media_storage_key("orphan_old");
+    let orphan_young_key = crate::state::cached_media_storage_key("orphan_young");
+
+    let single_blob_bytes = {
+        let mut s = state.service.lock().unwrap();
+        let fixed_payload = vec![0xABu8; 64];
+        for k in ref_keys
+            .iter()
+            .chain([&orphan_old_key, &orphan_young_key])
+        {
+            crate::state::save_blob_bytes(
+                &mut s,
+                crate::state::StorageTier::Cache,
+                k,
+                &fixed_payload,
+                Some(pw),
+            )
+            .unwrap();
+        }
+        let cache_dir = dir.path().join(&folder).join("cache");
+        for (key, ts) in [
+            (&ref_keys[0], t0 - 300),
+            (&ref_keys[1], t0 - 200),
+            (&ref_keys[2], t0 - 100),
+            (&orphan_old_key, t0 - 100),
+            (&orphan_young_key, t0 - 99),
+        ] {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(cache_dir.join(format!("{key}.enc")))
+                .unwrap()
+                .set_modified(UNIX_EPOCH + Duration::from_secs(ts))
+                .unwrap();
+        }
+        s.list_blobs(crate::state::StorageTier::Cache)
+            .unwrap()
+            .into_iter()
+            .find(|e| e.name == orphan_old_key)
+            .unwrap()
+            .size_bytes
+    };
+
+    MediaCachePruneFixture {
+        dir,
+        folder,
+        state,
+        store,
+        ref_keys,
+        orphan_old_key,
+        orphan_young_key,
+        single_blob_bytes,
+        t0,
+        pw,
+    }
+}
+
+#[test]
+fn prune_media_cache_skips_quietly_without_dailypay() {
+    let f = seed_media_cache_fixture("prune_media_dailypay_gate");
+    let mut s = f.state.service.lock().unwrap();
+    s.lock_session();
+    let pruned = prune_media_cache_with_limits(
+        &mut s,
+        &f.store,
+        f.t0,
+        f.single_blob_bytes * 2,
+        f.single_blob_bytes,
+        100,
+        None,
+    )
+    .unwrap();
+    assert_eq!(pruned, 0);
+    assert_eq!(s.list_blobs(crate::state::StorageTier::Cache).unwrap().len(), 5);
+}
+
+#[test]
+fn prune_media_cache_enforces_exact_orphan_grace_boundary() {
+    let f = seed_media_cache_fixture("prune_media_orphan_grace");
+    let mut s = f.state.service.lock().unwrap();
+    let cap = f.single_blob_bytes * 10;
+    let removed =
+        prune_media_cache_with_limits(&mut s, &f.store, f.t0, cap, cap, 100, Some(f.pw)).unwrap();
+    assert_eq!(removed, 1);
+    assert!(matches!(
+        s.load_blob(crate::state::StorageTier::Cache, &f.orphan_old_key, Some(f.pw)),
+        Err(human_money_core::app_service::AppFacadeError::Storage(
+            human_money_core::StorageError::NotFound
+        ))
+    ));
+    assert!(s
+        .load_blob(crate::state::StorageTier::Cache, &f.orphan_young_key, Some(f.pw))
+        .is_ok());
+    assert!(s
+        .load_blob(crate::state::StorageTier::Cache, &f.ref_keys[0], Some(f.pw))
+        .is_ok());
+}
+
+#[test]
+fn prune_media_cache_evicts_oldest_entries_down_to_target_cap() {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let f = seed_media_cache_fixture("prune_media_lru_cap");
+    let cache_dir = f.dir.path().join(&f.folder).join("cache");
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(cache_dir.join(format!("{}.enc", f.orphan_young_key)))
+        .unwrap()
+        .set_modified(UNIX_EPOCH + Duration::from_secs(f.t0 - 50))
+        .unwrap();
+
+    let mut s = f.state.service.lock().unwrap();
+    let cap_two = f.single_blob_bytes * 2 + 1;
+    let removed = prune_media_cache_with_limits(
+        &mut s,
+        &f.store,
+        f.t0,
+        cap_two,
+        cap_two,
+        100,
+        Some(f.pw),
+    )
+    .unwrap();
+    // orphan_old pruned by grace (1) + oldest active blobs ref[0] & ref[1] evicted by LRU cap (2)
+    assert_eq!(removed, 3);
+    for gone in [&f.orphan_old_key, &f.ref_keys[0], &f.ref_keys[1]] {
+        assert!(matches!(
+            s.load_blob(crate::state::StorageTier::Cache, gone, Some(f.pw)),
+            Err(human_money_core::app_service::AppFacadeError::Storage(
+                human_money_core::StorageError::NotFound
+            ))
+        ));
+    }
+    assert!(s
+        .load_blob(crate::state::StorageTier::Cache, &f.ref_keys[2], Some(f.pw))
+        .is_ok());
+    assert!(s
+        .load_blob(crate::state::StorageTier::Cache, &f.orphan_young_key, Some(f.pw))
+        .is_ok());
+}
+
+#[test]
+fn own_media_blob_is_deleted_on_last_reference_and_kept_while_shared() {
+    use base64::engine::general_purpose::STANDARD;
+    use base64::Engine;
+
+    let dir = temp_test_dir("own_media_real_delete");
+    let pw = "TestPassword123!";
+    let alice_svc = setup_test_app(dir.path(), "Alice", ALICE_PHRASE, pw);
+    let state = create_test_state(alice_svc);
+    let data_uri = format!(
+        "data:image/webp;base64,{}",
+        STANDARD.encode(make_test_vp8_webp(64, 64))
+    );
+
+    let mut ad1 = offer_ad_input("Ad 1", 30, Some(false));
+    ad1.image_webp_data_uri = Some(Some(data_uri.clone()));
+    let mut ad2 = offer_ad_input("Ad 2", 30, Some(false));
+    ad2.image_webp_data_uri = Some(Some(data_uri));
+
+    let p1 = upsert_ad_impl(ad1, Some(pw.to_string()), &state).unwrap();
+    let p2 = upsert_ad_impl(ad2, Some(pw.to_string()), &state).unwrap();
+    let id1 = p2.ads[0].id.clone();
+    let id2 = p2.ads[1].id.clone();
+    let token = p1.ads[0].image_token.clone().expect("token must exist");
+    let own_key = crate::state::own_media_storage_key(&token);
+
+    // Deleting Ad 1 keeps Sealed own_media blob because Ad 2 still references the token
+    delete_ad_impl(id1, Some(pw.to_string()), &state).unwrap();
+    {
+        let mut s = state.service.lock().unwrap();
+        assert!(s
+            .load_blob(crate::state::StorageTier::Sealed, &own_key, Some(pw))
+            .is_ok());
+    }
+
+    // Deleting Ad 2 physically removes own_media blob (NotFound, not empty Vec placeholder)
+    delete_ad_impl(id2, Some(pw.to_string()), &state).unwrap();
+    {
+        let mut s = state.service.lock().unwrap();
+        assert!(matches!(
+            s.load_blob(crate::state::StorageTier::Sealed, &own_key, Some(pw)),
+            Err(human_money_core::app_service::AppFacadeError::Storage(
+                human_money_core::StorageError::NotFound
+            ))
+        ));
+    }
 }

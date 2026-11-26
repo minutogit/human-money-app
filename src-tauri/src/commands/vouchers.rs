@@ -2478,8 +2478,9 @@ mod tests {
         {
             let mut s = guar_state.service.lock().unwrap();
             s.unlock_session(pw, 600).unwrap();
-            s.save_encrypted_data(
-                crate::l2_lifecycle::SERVER_OFFENDER_LIST_KEY,
+            s.save_blob(
+                crate::state::StorageTier::Sealed,
+                crate::state::STORE_SERVER_OFFENDERS.key,
                 b"{corrupt-offenders",
                 Some(pw),
             )

@@ -825,7 +825,7 @@ async fn test_sync_backup_small_vs_large_base_and_delta_restore() {
 
     {
         let mut s = h.state.service.lock().unwrap();
-        s.save_encrypted_data("small_key", b"small-v2", Some(password))
+        s.save_blob(crate::state::StorageTier::Sealed, "small_key", b"small-v2", Some(password))
             .unwrap();
     }
     let res2 = super::sync_backup_with_standards_impl(
@@ -846,7 +846,7 @@ async fn test_sync_backup_small_vs_large_base_and_delta_restore() {
     OsRng.fill_bytes(&mut big_random);
     {
         let mut s = h.state.service.lock().unwrap();
-        s.save_encrypted_data("big_blob", &big_random, Some(password))
+        s.save_blob(crate::state::StorageTier::Sealed, "big_blob", &big_random, Some(password))
             .unwrap();
     }
     let res3 = super::sync_backup_with_standards_impl(
@@ -865,7 +865,7 @@ async fn test_sync_backup_small_vs_large_base_and_delta_restore() {
     // 3. Small mutation after large Base -> uploads Delta slot & restores full merged state
     {
         let mut s = h.state.service.lock().unwrap();
-        s.save_encrypted_data("small_after_base", b"delta-payload", Some(password))
+        s.save_blob(crate::state::StorageTier::Sealed, "small_after_base", b"delta-payload", Some(password))
             .unwrap();
     }
     let res4 = super::sync_backup_with_standards_impl(
@@ -921,13 +921,13 @@ async fn test_sync_backup_small_vs_large_base_and_delta_restore() {
         .unwrap();
     assert_eq!(
         verify_service
-            .load_encrypted_data("big_blob", Some(password))
+            .load_blob(crate::state::StorageTier::Sealed, "big_blob", Some(password))
             .unwrap(),
         big_random
     );
     assert_eq!(
         verify_service
-            .load_encrypted_data("small_after_base", Some(password))
+            .load_blob(crate::state::StorageTier::Sealed, "small_after_base", Some(password))
             .unwrap(),
         b"delta-payload"
     );
@@ -944,7 +944,7 @@ async fn test_sync_backup_remote_base_wipe_heals_and_cleans_orphaned_delta() {
     OsRng.fill_bytes(&mut big_random);
     {
         let mut s = h.state.service.lock().unwrap();
-        s.save_encrypted_data("big_blob", &big_random, Some(password))
+        s.save_blob(crate::state::StorageTier::Sealed, "big_blob", &big_random, Some(password))
             .unwrap();
     }
     let res_base = super::sync_backup_with_standards_impl(
@@ -959,7 +959,7 @@ async fn test_sync_backup_remote_base_wipe_heals_and_cleans_orphaned_delta() {
 
     {
         let mut s = h.state.service.lock().unwrap();
-        s.save_encrypted_data("small_after_base", b"delta-payload", Some(password))
+        s.save_blob(crate::state::StorageTier::Sealed, "small_after_base", b"delta-payload", Some(password))
             .unwrap();
     }
     super::sync_backup_with_standards_impl(
@@ -1097,7 +1097,7 @@ async fn test_acknowledge_seal_sync_marks_wallet_synced() {
     {
         let mut s = state.service.lock().unwrap();
         s.unlock_session(password, 3600).unwrap();
-        s.save_encrypted_data("seal_sync_check", b"initial-data", Some(password))
+        s.save_blob(crate::state::StorageTier::Sealed, "seal_sync_check", b"initial-data", Some(password))
             .unwrap();
         assert_eq!(s.get_seal_sync_status().unwrap(), SyncStatus::PendingUpload);
     }
@@ -1160,9 +1160,9 @@ async fn setup_advanced_mirror_with_v1_clone(name: &str, password: &str) -> Clon
 
     {
         let mut s = state_a.service.lock().unwrap();
-        s.save_encrypted_data("tx_step_1", b"state-a-2", Some(password))
+        s.save_blob(crate::state::StorageTier::Sealed, "tx_step_1", b"state-a-2", Some(password))
             .unwrap();
-        s.save_encrypted_data("tx_step_2", b"state-a-3", Some(password))
+        s.save_blob(crate::state::StorageTier::Sealed, "tx_step_2", b"state-a-3", Some(password))
             .unwrap();
     }
     let res_a2 = super::sync_backup_with_standards_impl(
@@ -1213,9 +1213,9 @@ async fn test_sync_backup_stale_clone_aborts_upload_and_blocks_spend() {
             .unwrap();
         lc.backup_dirty = true;
         let mut s = state_b_stale.service.lock().unwrap();
-        crate::state::save_local_sidecar_json(
+        crate::state::save_store(
             &mut s,
-            crate::settings::INTERNAL_LIFECYCLE_STATE_KEY,
+            crate::state::STORE_INTERNAL_LIFECYCLE,
             &lc,
             Some(password),
         )
@@ -1311,7 +1311,7 @@ async fn test_sync_backup_divergent_fork_aborts_upload_and_locks_seal() {
         )
         .unwrap();
     service_b_fork
-        .save_encrypted_data("tx_fork_b", b"state-b-fork", Some(password))
+        .save_blob(crate::state::StorageTier::Sealed, "tx_fork_b", b"state-b-fork", Some(password))
         .unwrap();
     let state_b_fork = create_test_state(service_b_fork);
 
@@ -1372,7 +1372,7 @@ async fn test_sync_backup_detects_server_rollback_with_signed_ack_and_heals() {
     // 2. Advance to v2 and sync -> server issues verified SlotAckReceipt
     {
         let mut s = state.service.lock().unwrap();
-        s.save_encrypted_data("rollback_step_2", b"v2-data", Some(password))
+        s.save_blob(crate::state::StorageTier::Sealed, "rollback_step_2", b"v2-data", Some(password))
             .unwrap();
     }
     let res2 = super::sync_backup_with_standards_impl(
@@ -1392,7 +1392,7 @@ async fn test_sync_backup_detects_server_rollback_with_signed_ack_and_heals() {
     *server.etags.lock().unwrap() = v1_etags;
     {
         let mut s = state.service.lock().unwrap();
-        s.save_encrypted_data("rollback_step_3", b"v3-data", Some(password))
+        s.save_blob(crate::state::StorageTier::Sealed, "rollback_step_3", b"v3-data", Some(password))
             .unwrap();
     }
 
@@ -1445,7 +1445,7 @@ async fn test_sync_backup_wipe_alert_respects_server_ttl() {
     server.etags.lock().unwrap().clear();
     {
         let mut s = state.service.lock().unwrap();
-        s.save_encrypted_data("wipe_within_ttl", b"step-2", Some(password))
+        s.save_blob(crate::state::StorageTier::Sealed, "wipe_within_ttl", b"step-2", Some(password))
             .unwrap();
     }
     let res2 = super::sync_backup_with_standards_impl(
@@ -1472,9 +1472,9 @@ async fn test_sync_backup_wipe_alert_respects_server_ttl() {
         lc.wallet_sync_alert = None;
         let now_secs = chrono::Utc::now().timestamp().max(0) as u64;
         let mut s = state.service.lock().unwrap();
-        crate::state::save_local_sidecar_json(
+        crate::state::save_store(
             &mut s,
-            crate::settings::INTERNAL_LIFECYCLE_STATE_KEY,
+            crate::state::STORE_INTERNAL_LIFECYCLE,
             &lc,
             Some(password),
         )
@@ -1482,18 +1482,18 @@ async fn test_sync_backup_wipe_alert_respects_server_ttl() {
         state.set_cached_internal_lifecycle(Some(lc));
 
         let mut bkp_state: crate::state::StoredBackupSyncState =
-            crate::state::load_local_sidecar_json_or_default(
+            crate::state::load_store_or_default(
                 &mut s,
-                crate::state::BACKUP_SYNC_STATE_KEY,
+                crate::state::STORE_BACKUP_SYNC_STATE,
                 Some(password),
             )
             .unwrap();
         for mirror in bkp_state.mirrors_by_write_url.values_mut() {
             mirror.base_uploaded_at = now_secs.saturating_sub(10 * 86_400);
         }
-        crate::state::save_local_sidecar_json(
+        crate::state::save_store(
             &mut s,
-            crate::state::BACKUP_SYNC_STATE_KEY,
+            crate::state::STORE_BACKUP_SYNC_STATE,
             &bkp_state,
             Some(password),
         )
@@ -1504,7 +1504,7 @@ async fn test_sync_backup_wipe_alert_respects_server_ttl() {
     server.etags.lock().unwrap().clear();
     {
         let mut s = state.service.lock().unwrap();
-        s.save_encrypted_data("wipe_past_ttl", b"step-3", Some(password))
+        s.save_blob(crate::state::StorageTier::Sealed, "wipe_past_ttl", b"step-3", Some(password))
             .unwrap();
     }
     let res3 = super::sync_backup_with_standards_impl(
@@ -2292,9 +2292,9 @@ async fn s07_f10_f17_uncached_ack_rejected_no_tofu_and_timeout_zero_backup_statu
 
     let stored_sync_state: crate::state::StoredBackupSyncState = {
         let mut s = state.service.lock().unwrap();
-        crate::state::load_local_sidecar_json_or_default(
+        crate::state::load_store_or_default(
             &mut s,
-            crate::state::BACKUP_SYNC_STATE_KEY,
+            crate::state::STORE_BACKUP_SYNC_STATE,
             Some(password),
         )
         .unwrap()
@@ -2336,10 +2336,10 @@ async fn s07_f10_f17_uncached_ack_rejected_no_tofu_and_timeout_zero_backup_statu
             last_members_hash: Default::default(),
             revocation: None,
         };
-        crate::state::save_encrypted_json(
+        crate::state::save_store(
             &mut s,
-            crate::state::MARKET_SYNC_ADMIN_KEY,
-            &own_admin,
+            crate::state::STORE_SYNC_ADMIN,
+            &Some(own_admin),
             Some(password),
         )
         .unwrap();
@@ -2573,7 +2573,7 @@ async fn setup_3way_backup_harness(
 
         let mut big_random = vec![0u8; 150 * 1024];
         OsRng.fill_bytes(&mut big_random);
-        s.save_encrypted_data("large_wallet_data", &big_random, Some(password))
+        s.save_blob(crate::state::StorageTier::Sealed, "large_wallet_data", &big_random, Some(password))
             .unwrap();
     }
 
@@ -2609,7 +2609,7 @@ async fn wave2_backup_3way_base_convergence_prevents_delta_ping_pong() {
     m3.etags.lock().unwrap().clear();
     {
         let mut s = state.service.lock().unwrap();
-        s.save_encrypted_data("after_wipe_delta", b"step-2", Some(password))
+        s.save_blob(crate::state::StorageTier::Sealed, "after_wipe_delta", b"step-2", Some(password))
             .unwrap();
     }
     let r2 = super::sync_backup_with_standards_impl(
@@ -2624,9 +2624,9 @@ async fn wave2_backup_3way_base_convergence_prevents_delta_ping_pong() {
 
     {
         let mut s = state.service.lock().unwrap();
-        let st = crate::state::load_local_sidecar_json_or_default::<crate::state::StoredBackupSyncState>(
+        let st = crate::state::load_store_or_default(
             &mut s,
-            crate::state::BACKUP_SYNC_STATE_KEY,
+            crate::state::STORE_BACKUP_SYNC_STATE,
             Some(password),
         )
         .unwrap();
@@ -2643,7 +2643,7 @@ async fn wave2_backup_3way_base_convergence_prevents_delta_ping_pong() {
     // Round 3 uses compact Delta cleanly without Base ping-pong
     {
         let mut s = state.service.lock().unwrap();
-        s.save_encrypted_data("delta_after_converge", b"step-3", Some(password))
+        s.save_blob(crate::state::StorageTier::Sealed, "delta_after_converge", b"step-3", Some(password))
             .unwrap();
     }
     let r3 = super::sync_backup_with_standards_impl(
@@ -2681,7 +2681,7 @@ async fn wave2_backup_mirror3_head_error_keeps_backup_dirty() {
         .expect("m3 shutdown send must succeed");
     {
         let mut s = state.service.lock().unwrap();
-        s.save_encrypted_data("mirror3_down_mut", b"step-4", Some(password))
+        s.save_blob(crate::state::StorageTier::Sealed, "mirror3_down_mut", b"step-4", Some(password))
             .unwrap();
         let mut lc = state.get_or_load_internal_lifecycle(&mut s, Some(password)).unwrap();
         lc.backup_dirty = true;
@@ -2762,15 +2762,21 @@ async fn wave5_backup_caps_authorized_mirrors_at_top3_with_fallthrough() {
     m1.members.lock().unwrap().clear();
     {
         let mut s = state.service.lock().unwrap();
-        let mut bstate: crate::state::StoredBackupSyncState = crate::state::load_encrypted_json_or_default(
+        let mut bstate = crate::state::load_store_or_default(
             &mut s,
-            crate::state::BACKUP_SYNC_STATE_KEY,
+            crate::state::STORE_BACKUP_SYNC_STATE,
             Some(password),
         )
         .unwrap();
         bstate.base_manifest_sha256 = None;
         bstate.mirrors_by_write_url.clear();
-        crate::state::save_encrypted_json(&mut s, crate::state::BACKUP_SYNC_STATE_KEY, &bstate, Some(password)).unwrap();
+        crate::state::save_store(
+            &mut s,
+            crate::state::STORE_BACKUP_SYNC_STATE,
+            &bstate,
+            Some(password),
+        )
+        .unwrap();
     }
     let res2 = super::sync_backup_with_standards_impl(
         Some(password.to_string()),

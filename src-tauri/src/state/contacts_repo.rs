@@ -1,8 +1,7 @@
 // src-tauri/src/state/contacts_repo.rs
 use super::{
-    app_state_err, canonicalize_did, load_encrypted_json_opt, load_encrypted_json_or_default,
-    save_encrypted_json, AppState, EncryptedBatchCommit, StoredSyncAdmin, CONTACTS_DATA_NAME,
-    MARKET_SYNC_ADMIN_KEY,
+    app_state_err, canonicalize_did, load_store_opt, load_store_or_default, save_store, AppState,
+    ProfileBatchCommit, StoredSyncAdmin, STORE_ADDRESS_BOOK, STORE_SYNC_ADMIN,
 };
 use crate::models::{FrontendAddressBook, FrontendContact, SyncRevocationFields};
 use crate::services::sync_endpoints::{
@@ -24,7 +23,7 @@ impl AppState {
     ) -> Result<Vec<FrontendContact>, AppFacadeError> {
         info!("Fetching all contacts from address book from disk...");
         let address_book: FrontendAddressBook =
-            load_encrypted_json_or_default(service, CONTACTS_DATA_NAME, password).map_err(|e| {
+            load_store_or_default(service, STORE_ADDRESS_BOOK, password).map_err(|e| {
                 error!("Failed to load address book: {:?}", e);
                 e
             })?;
@@ -79,7 +78,7 @@ impl AppState {
         before_commit: impl FnOnce(
             &mut AppService,
             &mut Option<humoco_wot::TrustRegister>,
-            &mut EncryptedBatchCommit,
+            &mut ProfileBatchCommit,
         ) -> Result<(), AppFacadeError>,
     ) -> Result<(), AppFacadeError> {
         let validated_did = human_money_core::ValidatedUserId::parse(&contact.did)
@@ -88,7 +87,7 @@ impl AppState {
         validate_contact_sync_descriptors(&contact.syncs)
             .map_err(|e| AppFacadeError::ValidationFailed(e.message))?;
         let mut address_book: FrontendAddressBook =
-            load_encrypted_json_or_default(service, CONTACTS_DATA_NAME, password)?;
+            load_store_or_default(service, STORE_ADDRESS_BOOK, password)?;
 
         let can_did = canonicalize_did(&contact.did)
             .map_err(|e| AppFacadeError::ValidationFailed(format!("Invalid contact DID: {}", e)))?;
@@ -316,7 +315,7 @@ impl AppState {
             }
         }
 
-        let mut batch = EncryptedBatchCommit::new();
+        let mut batch = ProfileBatchCommit::new();
         before_commit(service, &mut updated_wot_reg, &mut batch)?;
         if let Some(ref mut reg) = updated_wot_reg {
             if reg.own_list_dirty || contact.trust_level.is_some() {
@@ -382,7 +381,7 @@ impl AppState {
     ) -> Result<(), AppFacadeError> {
         let did = did.trim();
         let mut address_book: FrontendAddressBook =
-            load_encrypted_json_or_default(service, CONTACTS_DATA_NAME, password)?;
+            load_store_or_default(service, STORE_ADDRESS_BOOK, password)?;
 
         let can_target = canonicalize_did(did).ok();
         let own_can_did = service
@@ -446,7 +445,7 @@ impl AppState {
         }
 
         if changed {
-            save_encrypted_json(service, CONTACTS_DATA_NAME, &address_book, password)
+            save_store(service, STORE_ADDRESS_BOOK, &address_book, password)
                 .map_err(|e| app_state_err(format!("Failed to save address book: {}", e)))?;
 
             self.set_cached_contacts_for_service(service, Some(address_book.clone()));
@@ -599,7 +598,7 @@ impl AppState {
         }
 
         let mut address_book: FrontendAddressBook =
-            load_encrypted_json_or_default(service, CONTACTS_DATA_NAME, password)
+            load_store_or_default(service, STORE_ADDRESS_BOOK, password)
                 .map_err(crate::models::FrontendError::from)?;
 
         if apply_contact_update_from_card(
@@ -608,7 +607,7 @@ impl AppState {
             &sanitized_syncs,
             card_profile,
         ) {
-            save_encrypted_json(service, CONTACTS_DATA_NAME, &address_book, password)
+            save_store(service, STORE_ADDRESS_BOOK, &address_book, password)
                 .map_err(crate::models::FrontendError::from)?;
             self.set_cached_contacts_for_service(service, Some(address_book));
             return Ok(true);
@@ -628,7 +627,7 @@ impl AppState {
         }
 
         let mut address_book: FrontendAddressBook =
-            match load_encrypted_json_or_default(service, CONTACTS_DATA_NAME, password) {
+            match load_store_or_default(service, STORE_ADDRESS_BOOK, password) {
                 Ok(ab) => ab,
                 Err(e) => {
                     log::warn!(
@@ -658,7 +657,7 @@ impl AppState {
         );
 
         if updated {
-            let _ = save_encrypted_json(service, CONTACTS_DATA_NAME, &address_book, password);
+            let _ = save_store(service, STORE_ADDRESS_BOOK, &address_book, password);
             self.set_cached_contacts_for_service(service, Some(address_book));
         }
 
@@ -688,21 +687,18 @@ impl AppState {
             return;
         }
 
-        let admin_opt: Option<StoredSyncAdmin> = match load_encrypted_json_opt::<
-            Option<StoredSyncAdmin>,
-        >(
-            service, MARKET_SYNC_ADMIN_KEY, password
-        ) {
-            Ok(opt) => opt.flatten(),
-            Err(e) => {
-                log::warn!(
-                    "Failed to load {} during prune_orphaned_market_selected_syncs: {}",
-                    MARKET_SYNC_ADMIN_KEY,
-                    e
-                );
-                return;
-            }
-        };
+        let admin_opt: Option<StoredSyncAdmin> =
+            match load_store_opt(service, STORE_SYNC_ADMIN, password) {
+                Ok(opt) => opt.flatten(),
+                Err(e) => {
+                    log::warn!(
+                        "Failed to load {} during prune_orphaned_market_selected_syncs: {}",
+                        STORE_SYNC_ADMIN.key,
+                        e
+                    );
+                    return;
+                }
+            };
 
         let initial_count = policy.market_selected_syncs.len();
         policy.market_selected_syncs.retain(|sel| {

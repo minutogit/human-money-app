@@ -2,10 +2,6 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub const UI_PREFERENCES_KEY: &str = "ui_preferences";
-pub const SECURITY_POLICY_KEY: &str = "security_policy";
-pub const INTERNAL_LIFECYCLE_STATE_KEY: &str = "internal_lifecycle_state";
-
 pub const MAX_POLLED_SYNCS: usize = 10;
 pub const SYNC_HEARTBEAT_SECS: u64 = 7 * 86_400;
 pub const SYNC_BASE_MAX_AGE_SECS: u64 = 7 * 86_400;
@@ -225,6 +221,10 @@ pub struct InternalLifecycleState {
     pub last_sync_backup_at: Option<String>,
     #[serde(default)]
     pub l2_probe_cache: BTreeMap<String, crate::sync_client::FrontendLockServerProbeResult>,
+    #[serde(default)]
+    pub l2_last_tick_secs: u64,
+    #[serde(default)]
+    pub l2_anchor_last_checked_secs: BTreeMap<String, u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wallet_sync_alert: Option<WalletSyncAlert>,
 }
@@ -647,6 +647,8 @@ mod tests {
             last_backup_at: Some("2026-11-25T09:00:00Z".to_string()),
             last_sync_backup_at: Some("2026-11-25T09:30:00Z".to_string()),
             l2_probe_cache: BTreeMap::new(),
+            l2_last_tick_secs: 0,
+            l2_anchor_last_checked_secs: BTreeMap::new(),
             wallet_sync_alert: Some(alert.clone()),
         };
         let dto = FrontendLifecycleStateDto::from(lifecycle);

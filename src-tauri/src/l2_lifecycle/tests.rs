@@ -7,7 +7,7 @@ use crate::services::common::{
     max_pow_base_bits_for_servers, resolve_server_locator, upsert_verified_lock_probe,
 };
 use crate::settings::{InternalLifecycleState, SecurityPolicy};
-use crate::state::{AppState, MARKET_CARD_STORE_KEY};
+use crate::state::{load_blob_opt, save_blob_bytes, AppState, StorageTier, STORE_L2_LIFECYCLE, STORE_MARKET_CARDS, STORE_SERVER_OFFENDERS};
 use crate::sync_client::{self, FrontendLockServerProbeResult, SyncRevocationNotice};
 use ed25519_dalek::{Signer, SigningKey};
 use human_money_core::{
@@ -594,8 +594,14 @@ fn test_server_offender_list_blocks_equivocating_lock_key() {
     let loaded = load_server_offender_list(&mut svc, Some(pw)).unwrap();
     assert!(loaded.is_lock_pub_revoked(&bad_pub));
 
-    svc.save_encrypted_data(SERVER_OFFENDER_LIST_KEY, b"{corrupt-offenders", Some(pw))
-        .unwrap();
+    save_blob_bytes(
+        &mut svc,
+        StorageTier::Sealed,
+        STORE_SERVER_OFFENDERS.key,
+        b"{corrupt-offenders",
+        Some(pw),
+    )
+    .unwrap();
     let load_err = load_server_offender_list(&mut svc, Some(pw)).unwrap_err();
     assert!(
         load_err.message.contains("Failed to parse l2_server_offenders"),
@@ -609,13 +615,20 @@ fn test_server_offender_list_blocks_equivocating_lock_key() {
         rec_err
     );
     assert_eq!(
-        svc.load_encrypted_data(SERVER_OFFENDER_LIST_KEY, Some(pw))
+        load_blob_opt(&mut svc, StorageTier::Sealed, STORE_SERVER_OFFENDERS.key, Some(pw))
+            .unwrap()
             .unwrap(),
         b"{corrupt-offenders"
     );
 
-    svc.save_encrypted_data(L2_LIFECYCLE_STATE_KEY, b"{corrupt-lifecycle", Some(pw))
-        .unwrap();
+    save_blob_bytes(
+        &mut svc,
+        StorageTier::Sealed,
+        STORE_L2_LIFECYCLE.key,
+        b"{corrupt-lifecycle",
+        Some(pw),
+    )
+    .unwrap();
     let lc_err = load_lifecycle_state(&mut svc, Some(pw)).unwrap_err();
     assert!(
         lc_err.message.contains("Failed to parse l2_lifecycle_state"),
@@ -701,12 +714,7 @@ async fn test_discovery_cascade_resolves_successor_chain_and_card_store() {
         None,
         &|_| false,
     );
-    svc.save_encrypted_data(
-        MARKET_CARD_STORE_KEY,
-        &serde_json::to_vec(&store).unwrap(),
-        Some(pw),
-    )
-    .unwrap();
+    crate::state::save_store(&mut svc, STORE_MARKET_CARDS, &store, Some(pw)).unwrap();
 
     let state = AppState::new(svc);
     let session = state.begin_session_op().unwrap();
@@ -1846,7 +1854,6 @@ fn test_apply_rotation_step_outcome_state_transitions() {
     apply_rotation_step_outcome(
         &mut health,
         Ok(&RotationStepOutcome::InProgress(Box::new(imported_phase))),
-        now0 + 10,
     );
     assert!(matches!(
         health.active_rotation,
@@ -1854,7 +1861,7 @@ fn test_apply_rotation_step_outcome_state_transitions() {
     ));
     assert_eq!(health.last_rotated_rev, 1);
 
-    apply_rotation_step_outcome(&mut health, Err("temporary timeout"), now0 + 20);
+    apply_rotation_step_outcome(&mut health, Err("temporary timeout"));
     assert_eq!(health.last_error.as_deref(), Some("temporary timeout"));
     assert!(matches!(
         health.active_rotation,
@@ -1866,7 +1873,6 @@ fn test_apply_rotation_step_outcome_state_transitions() {
         Ok(&RotationStepOutcome::Aborted {
             reason: "Rotation proposal was vetoed or cleared on committee".into(),
         }),
-        now0 + 25,
     );
     assert!(health.active_rotation.is_none());
     assert_eq!(
@@ -1880,7 +1886,6 @@ fn test_apply_rotation_step_outcome_state_transitions() {
     apply_rotation_step_outcome(
         &mut health,
         Ok(&RotationStepOutcome::Completed { new_revision: 2 }),
-        now0 + 30,
     );
     assert!(health.active_rotation.is_none());
     assert!(health.last_error.is_none());
@@ -3101,7 +3106,10 @@ async fn test_s05_f7_cashier_receive_only_blocked_from_background_tick() {
     maybe_run_background_lifecycle_tick(&state).await;
     let last_tick = {
         let mut s = state.service.lock().unwrap();
-        load_lifecycle_state(&mut s, None).unwrap().last_tick_secs
+        state
+            .get_or_load_internal_lifecycle(&mut s, None)
+            .unwrap()
+            .l2_last_tick_secs
     };
     assert_eq!(
         last_tick, 0,

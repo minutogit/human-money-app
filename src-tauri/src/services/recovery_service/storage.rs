@@ -19,8 +19,8 @@ use crate::services::{
     },
 };
 use crate::state::{
-    AppState, PostOutboxEntry, StoredPostState, RECOVERY_GUARDIAN_VAULT_KEY,
-    RECOVERY_OWNER_STATE_KEY,
+    load_store_opt, load_store_or_default, save_store, AppState, PostOutboxEntry,
+    ProfileBatchCommit, StoredPostState, STORE_GUARDIAN_VAULT, STORE_RECOVERY_OWNER,
 };
 
 // ============================================================================
@@ -31,8 +31,7 @@ pub fn load_recovery_owner_state(
     service: &mut AppService,
     password: Option<&str>,
 ) -> Result<Option<RecoveryOwnerState>, FrontendError> {
-    crate::state::load_encrypted_json_opt(service, RECOVERY_OWNER_STATE_KEY, password)
-        .map_err(FrontendError::from)
+    load_store_opt(service, STORE_RECOVERY_OWNER, password).map_err(FrontendError::from)
 }
 
 pub fn save_recovery_owner_state(
@@ -40,16 +39,14 @@ pub fn save_recovery_owner_state(
     owner_state: &RecoveryOwnerState,
     password: Option<&str>,
 ) -> Result<(), FrontendError> {
-    crate::state::save_encrypted_json(service, RECOVERY_OWNER_STATE_KEY, owner_state, password)
-        .map_err(FrontendError::from)
+    save_store(service, STORE_RECOVERY_OWNER, owner_state, password).map_err(FrontendError::from)
 }
 
 pub fn load_guardian_vault(
     service: &mut AppService,
     password: Option<&str>,
 ) -> Result<GuardianVaultStore, FrontendError> {
-    crate::state::load_encrypted_json_or_default(service, RECOVERY_GUARDIAN_VAULT_KEY, password)
-        .map_err(FrontendError::from)
+    load_store_or_default(service, STORE_GUARDIAN_VAULT, password).map_err(FrontendError::from)
 }
 
 pub fn save_guardian_vault(
@@ -57,8 +54,7 @@ pub fn save_guardian_vault(
     vault: &GuardianVaultStore,
     password: Option<&str>,
 ) -> Result<(), FrontendError> {
-    crate::state::save_encrypted_json(service, RECOVERY_GUARDIAN_VAULT_KEY, vault, password)
-        .map_err(FrontendError::from)
+    save_store(service, STORE_GUARDIAN_VAULT, vault, password).map_err(FrontendError::from)
 }
 
 pub(crate) fn load_recovery_owner_state_with_cache(
@@ -146,7 +142,7 @@ pub(super) fn save_post_and_recovery_owner_atomic(
 ) -> Result<(), FrontendError> {
     state.with_session_required(session, conflict_context, |service| {
         merge_post_state_with_service(service, baseline_post, working_post, password)?;
-        let mut batch = crate::state::EncryptedBatchCommit::new();
+        let mut batch = ProfileBatchCommit::new();
         batch
             .post_state(working_post.clone())
             .recovery_owner(owner_state.clone());
