@@ -16,6 +16,7 @@ import type { VoucherStatus } from '../../types';
 import { useNavigation } from '../../context/NavigationContext';
 import { getMissingProfileHint } from '../../utils/signatureHints';
 import { findContactByDid, isExactSameUserId, isSameRootIdentity } from '../../utils/userIdHelper';
+import { resolveStandardLocale } from '../../utils/standardI18n';
 import { Card } from '../ui/Card';
 import { TrustBadge } from '../ui/TrustBadge';
 import { HelpIcon } from '../ui/HelpIcon';
@@ -87,13 +88,9 @@ export function VoucherDetailsView() {
         state.parsedStandards[targetUuid] ||
         Object.values(state.parsedStandards).find((s) => s.immutable.identity.uuid === targetUuid);
 
-    const currentLang = state.i18n.language ? state.i18n.language.split('-')[0] : 'de';
-    const descs = matchedStandard?.mutable?.i18n?.descriptions || {};
-    const standardDescription =
-        descs[currentLang] || descs['de'] || descs['en'] || Object.values(descs)[0] || '';
-    const footnotes = matchedStandard?.mutable?.i18n?.footnotes || {};
-    const standardFootnote =
-        footnotes[currentLang] || footnotes['de'] || footnotes['en'] || Object.values(footnotes)[0] || '';
+    const localizedStandard = resolveStandardLocale(matchedStandard, state.i18n.language);
+    const standardDescription = localizedStandard?.description || '';
+    const standardFootnote = localizedStandard?.footnote || '';
     const allowPartialTransfers = matchedStandard?.immutable?.features?.allowPartialTransfers ?? false;
 
     const signatureHint =

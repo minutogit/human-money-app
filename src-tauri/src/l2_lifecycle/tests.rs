@@ -7,7 +7,10 @@ use crate::services::common::{
     max_pow_base_bits_for_servers, resolve_server_locator, upsert_verified_lock_probe,
 };
 use crate::settings::{InternalLifecycleState, SecurityPolicy};
-use crate::state::{load_blob_opt, save_blob_bytes, AppState, StorageTier, STORE_L2_LIFECYCLE, STORE_MARKET_CARDS, STORE_SERVER_OFFENDERS};
+use crate::state::{
+    load_blob_opt, save_blob_bytes, AppState, StorageTier, STORE_L2_LIFECYCLE, STORE_MARKET_CARDS,
+    STORE_SERVER_OFFENDERS,
+};
 use crate::sync_client::{self, FrontendLockServerProbeResult, SyncRevocationNotice};
 use ed25519_dalek::{Signer, SigningKey};
 use human_money_core::{
@@ -61,10 +64,7 @@ impl Drop for TempDirGuard {
     }
 }
 
-async fn stop_and_join_mocks(
-    stop: Arc<AtomicBool>,
-    handles: Vec<tokio::task::JoinHandle<()>>,
-) {
+async fn stop_and_join_mocks(stop: Arc<AtomicBool>, handles: Vec<tokio::task::JoinHandle<()>>) {
     stop.store(true, Ordering::Relaxed);
     for handle in handles {
         handle.await.unwrap();
@@ -293,16 +293,9 @@ fn spawn_committee_mock_server(
                     from_rev: 1,
                     retain_until_quarter: retain_q,
                     write_seq: 0,
-                    bucket_head: humoco_proto::crypto::compute_bucket_init_head(
-                        &bucket, retain_q,
-                    ),
-                    state_hash: humoco_proto::compute_freeze_state_hash(
-                        &anchor_id,
-                        1,
-                        &[],
-                        &[],
-                    )
-                    .unwrap(),
+                    bucket_head: humoco_proto::crypto::compute_bucket_init_head(&bucket, retain_q),
+                    state_hash: humoco_proto::compute_freeze_state_hash(&anchor_id, 1, &[], &[])
+                        .unwrap(),
                     permanent: true,
                     proposal_hash: ph,
                     frozen_at: effective_ts.saturating_sub(100),
@@ -414,9 +407,8 @@ fn spawn_committee_mock_server(
                 if req.get("action").and_then(|v| v.as_str()) == Some("sign_commit") {
                     let prop: MigrationProposal =
                         serde_json::from_value(req["proposal"].clone()).unwrap();
-                    let ish =
-                        decode_hex_fixed::<32>(req["imported_state_hash"].as_str().unwrap())
-                            .unwrap();
+                    let ish = decode_hex_fixed::<32>(req["imported_state_hash"].as_str().unwrap())
+                        .unwrap();
                     let cs = make_signed_commit_sigs(
                         anchor_id,
                         prop.core_digest().unwrap(),
@@ -604,20 +596,30 @@ fn test_server_offender_list_blocks_equivocating_lock_key() {
     .unwrap();
     let load_err = load_server_offender_list(&mut svc, Some(pw)).unwrap_err();
     assert!(
-        load_err.message.contains("Failed to parse l2_server_offenders"),
+        load_err
+            .message
+            .contains("Failed to parse l2_server_offenders"),
         "expected offender parse error, got: {:?}",
         load_err
     );
-    let rec_err = record_equivocation_proof(&mut svc, None, &eq, 1_760_000_000, Some(pw)).unwrap_err();
+    let rec_err =
+        record_equivocation_proof(&mut svc, None, &eq, 1_760_000_000, Some(pw)).unwrap_err();
     assert!(
-        rec_err.message.contains("Failed to parse l2_server_offenders"),
+        rec_err
+            .message
+            .contains("Failed to parse l2_server_offenders"),
         "expected offender parse error on record, got: {:?}",
         rec_err
     );
     assert_eq!(
-        load_blob_opt(&mut svc, StorageTier::Sealed, STORE_SERVER_OFFENDERS.key, Some(pw))
-            .unwrap()
-            .unwrap(),
+        load_blob_opt(
+            &mut svc,
+            StorageTier::Sealed,
+            STORE_SERVER_OFFENDERS.key,
+            Some(pw)
+        )
+        .unwrap()
+        .unwrap(),
         b"{corrupt-offenders"
     );
 
@@ -631,7 +633,9 @@ fn test_server_offender_list_blocks_equivocating_lock_key() {
     .unwrap();
     let lc_err = load_lifecycle_state(&mut svc, Some(pw)).unwrap_err();
     assert!(
-        lc_err.message.contains("Failed to parse l2_lifecycle_state"),
+        lc_err
+            .message
+            .contains("Failed to parse l2_lifecycle_state"),
         "expected lifecycle parse error, got: {:?}",
         lc_err
     );
@@ -655,7 +659,11 @@ async fn test_discovery_cascade_resolves_successor_chain_and_card_store() {
         &s2_sk,
         "http://127.0.0.1:9",
         "http://127.0.0.1:9",
-        Some(make_server_entry(&s3_sk, "http://127.0.0.1:9", NominatedBy::Creator)),
+        Some(make_server_entry(
+            &s3_sk,
+            "http://127.0.0.1:9",
+            NominatedBy::Creator,
+        )),
         creator_mig_sk.verifying_key().to_bytes(),
         vec![SigningKey::from_bytes(&[15u8; 32])
             .verifying_key()
@@ -778,7 +786,11 @@ async fn test_hysteresis_5d_vs_immediate_revocation_and_guarantor_auto_veto() {
     let l3 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let p3 = l3.local_addr().unwrap().port();
 
-    let s3_entry = make_server_entry(&s3_sk, &format!("http://127.0.0.1:{p3}"), NominatedBy::Creator);
+    let s3_entry = make_server_entry(
+        &s3_sk,
+        &format!("http://127.0.0.1:{p3}"),
+        NominatedBy::Creator,
+    );
     let manifest = make_test_manifest(
         &s1_sk,
         &s2_sk,
@@ -925,8 +937,11 @@ async fn test_guarantor_auto_veto_and_5d_hysteresis_timing() {
         proposer_sig: None,
         guarantor_cosigs: vec![],
     };
-    bad_proposal.proposer_sig =
-        Some(creator_mig_sk.sign(&bad_proposal.core_digest().unwrap()).to_bytes());
+    bad_proposal.proposer_sig = Some(
+        creator_mig_sk
+            .sign(&bad_proposal.core_digest().unwrap())
+            .to_bytes(),
+    );
 
     svc.update_l2_anchor_manifest(manifest, Some(pw)).unwrap();
     let mut lc = load_lifecycle_state(&mut svc, Some(pw)).unwrap();
@@ -1014,8 +1029,16 @@ async fn test_5day_unhealthy_hysteresis_boundary_blocks_day4_rotates_day5() {
         revision: 1,
         threshold: 2,
         servers: vec![
-            make_server_entry(&s1_sk, &format!("http://127.0.0.1:{dead_p}"), NominatedBy::Creator),
-            make_server_entry(&s2_sk, &format!("http://127.0.0.1:{p2}"), NominatedBy::Creator),
+            make_server_entry(
+                &s1_sk,
+                &format!("http://127.0.0.1:{dead_p}"),
+                NominatedBy::Creator,
+            ),
+            make_server_entry(
+                &s2_sk,
+                &format!("http://127.0.0.1:{p2}"),
+                NominatedBy::Creator,
+            ),
             make_server_entry(
                 &s3_sk,
                 &format!("http://127.0.0.1:{p3}"),
@@ -1097,9 +1120,10 @@ async fn test_5day_unhealthy_hysteresis_boundary_blocks_day4_rotates_day5() {
     .unwrap();
     assert!(d4.anchors[0].active_rotation_phase.is_none());
 
-    let d5 = run_lifecycle_tick_with_now(&state, &session, &client, t0 + 5 * 86_400, true, Some(pw))
-        .await
-        .unwrap();
+    let d5 =
+        run_lifecycle_tick_with_now(&state, &session, &client, t0 + 5 * 86_400, true, Some(pw))
+            .await
+            .unwrap();
     assert_eq!(
         d5.anchors[0].active_rotation_phase.as_deref(),
         Some("proposed")
@@ -2163,10 +2187,26 @@ async fn test_auto_growth_n1_to_n3_and_stops_at_n3() {
 
     let retain_q = encode_quarter(2035, 4).unwrap();
     let now0 = 1_760_000_100u64;
-    let s1 = make_server_entry(&s1_sk, &format!("http://127.0.0.1:{p1}"), NominatedBy::Creator);
-    let s2 = make_server_entry(&s2_sk, &format!("http://127.0.0.1:{p2}"), NominatedBy::Creator);
-    let s3 = make_server_entry(&s3_sk, &format!("http://127.0.0.1:{p3}"), NominatedBy::Creator);
-    let s4 = make_server_entry(&s4_sk, &format!("http://127.0.0.1:{p4}"), NominatedBy::Creator);
+    let s1 = make_server_entry(
+        &s1_sk,
+        &format!("http://127.0.0.1:{p1}"),
+        NominatedBy::Creator,
+    );
+    let s2 = make_server_entry(
+        &s2_sk,
+        &format!("http://127.0.0.1:{p2}"),
+        NominatedBy::Creator,
+    );
+    let s3 = make_server_entry(
+        &s3_sk,
+        &format!("http://127.0.0.1:{p3}"),
+        NominatedBy::Creator,
+    );
+    let s4 = make_server_entry(
+        &s4_sk,
+        &format!("http://127.0.0.1:{p4}"),
+        NominatedBy::Creator,
+    );
 
     let manifest = AnchorManifest {
         revision: 1,
@@ -2183,30 +2223,53 @@ async fn test_auto_growth_n1_to_n3_and_stops_at_n3() {
     };
     let anchor_id = manifest.rev1_anchor_id().unwrap();
     let tickets = make_genesis_tickets(anchor_id, retain_q, now0, &[&s1_sk]);
-    svc.register_l2_anchor_template_with_nonce(
-        manifest,
-        tickets,
-        Some(&anchor_nonce),
-        Some(pw),
-    )
-    .unwrap();
+    svc.register_l2_anchor_template_with_nonce(manifest, tickets, Some(&anchor_nonce), Some(pw))
+        .unwrap();
 
     let stop = Arc::new(AtomicBool::new(false));
     let h1 = spawn_committee_mock_server(
-        l1, anchor_id, retain_q, s1_sk.clone(), Arc::new(AtomicBool::new(false)),
-        Arc::new(Mutex::new(None)), now0, false, Arc::clone(&stop),
+        l1,
+        anchor_id,
+        retain_q,
+        s1_sk.clone(),
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(Mutex::new(None)),
+        now0,
+        false,
+        Arc::clone(&stop),
     );
     let h2 = spawn_committee_mock_server(
-        l2, anchor_id, retain_q, s2_sk.clone(), Arc::new(AtomicBool::new(false)),
-        Arc::new(Mutex::new(None)), now0, false, Arc::clone(&stop),
+        l2,
+        anchor_id,
+        retain_q,
+        s2_sk.clone(),
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(Mutex::new(None)),
+        now0,
+        false,
+        Arc::clone(&stop),
     );
     let h3 = spawn_committee_mock_server(
-        l3, anchor_id, retain_q, s3_sk.clone(), Arc::new(AtomicBool::new(false)),
-        Arc::new(Mutex::new(None)), now0, false, Arc::clone(&stop),
+        l3,
+        anchor_id,
+        retain_q,
+        s3_sk.clone(),
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(Mutex::new(None)),
+        now0,
+        false,
+        Arc::clone(&stop),
     );
     let h4 = spawn_committee_mock_server(
-        l4, anchor_id, retain_q, s4_sk.clone(), Arc::new(AtomicBool::new(false)),
-        Arc::new(Mutex::new(None)), now0, false, Arc::clone(&stop),
+        l4,
+        anchor_id,
+        retain_q,
+        s4_sk.clone(),
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(Mutex::new(None)),
+        now0,
+        false,
+        Arc::clone(&stop),
     );
 
     let state = AppState::new(svc);
@@ -2214,9 +2277,12 @@ async fn test_auto_growth_n1_to_n3_and_stops_at_n3() {
         let mut s = state.lock_service().unwrap();
         state
             .mutate_security_policy(&mut s, Some(pw), |pol| {
-                pol.public_syncs.push(make_public_sync_entry(&s1_sk, &s1.write_url, &s1.read_url));
-                pol.public_syncs.push(make_public_sync_entry(&s2_sk, &s2.write_url, &s2.read_url));
-                pol.public_syncs.push(make_public_sync_entry(&s3_sk, &s3.write_url, &s3.read_url));
+                pol.public_syncs
+                    .push(make_public_sync_entry(&s1_sk, &s1.write_url, &s1.read_url));
+                pol.public_syncs
+                    .push(make_public_sync_entry(&s2_sk, &s2.write_url, &s2.read_url));
+                pol.public_syncs
+                    .push(make_public_sync_entry(&s3_sk, &s3.write_url, &s3.read_url));
             })
             .unwrap();
         let unk_sk = SigningKey::from_bytes(&[99u8; 32]);
@@ -2225,8 +2291,12 @@ async fn test_auto_growth_n1_to_n3_and_stops_at_n3() {
             make_signed_probe_result(&s2_sk, &s2_sk, &s2.write_url, &s2.read_url, now0, retain_q),
             make_signed_probe_result(&s3_sk, &s3_sk, &s3.write_url, &s3.read_url, now0, retain_q),
             make_signed_probe_result(
-                &unk_sk, &unk_sk, "http://127.0.0.1:49999/sync.php",
-                "http://127.0.0.1:49999/d", now0, retain_q,
+                &unk_sk,
+                &unk_sk,
+                "http://127.0.0.1:49999/sync.php",
+                "http://127.0.0.1:49999/d",
+                now0,
+                retain_q,
             ),
         ];
         state
@@ -2263,16 +2333,24 @@ async fn test_auto_growth_n1_to_n3_and_stops_at_n3() {
                     .push(make_public_sync_entry(&s4_sk, &s4.write_url, &s4.read_url));
             })
             .unwrap();
-        let p4 = make_signed_probe_result(&s4_sk, &s4_sk, &s4.write_url, &s4.read_url, now0 + 10, retain_q);
+        let p4 = make_signed_probe_result(
+            &s4_sk,
+            &s4_sk,
+            &s4.write_url,
+            &s4.read_url,
+            now0 + 10,
+            retain_q,
+        );
         state
             .mutate_internal_lifecycle(&mut s, Some(pw), |lc| {
                 upsert_verified_lock_probe(&mut lc.l2_probe_cache, p4);
             })
             .unwrap();
     }
-    let status2 = run_lifecycle_tick_with_now(&state, &session, &client, now0 + 100, true, Some(pw))
-        .await
-        .unwrap();
+    let status2 =
+        run_lifecycle_tick_with_now(&state, &session, &client, now0 + 100, true, Some(pw))
+            .await
+            .unwrap();
     assert_eq!(status2.anchors[0].revision, 2);
     assert!(status2.anchors[0].active_rotation_phase.is_none());
 
@@ -2296,10 +2374,20 @@ fn test_h7_delta_probe_merge_preserves_concurrent_cache_entries() {
     let s2_lock = SigningKey::from_bytes(&[34u8; 32]);
 
     let p1 = make_signed_probe_result(
-        &s1_admin, &s1_lock, "https://s1.example/sync.php", "https://s1.example/d", 100, 8159,
+        &s1_admin,
+        &s1_lock,
+        "https://s1.example/sync.php",
+        "https://s1.example/d",
+        100,
+        8159,
     );
     let p2 = make_signed_probe_result(
-        &s2_admin, &s2_lock, "https://s2.example/sync.php", "https://s2.example/d", 200, 8159,
+        &s2_admin,
+        &s2_lock,
+        "https://s2.example/sync.php",
+        "https://s2.example/d",
+        200,
+        8159,
     );
     let p2_key = p2.lock_pub.clone();
 
@@ -2373,22 +2461,49 @@ fn test_s05_f1_rotation_rejects_unverified_snapshot_and_bad_commit_sig() {
     .unwrap();
     let prop_hash = prop.core_digest().unwrap();
 
-    let exp1 = make_freeze_export(anchor_id, &s1_sk, manifest.retain_until_quarter, prop_hash, now0);
-    let exp2 = make_freeze_export(anchor_id, &s2_sk, manifest.retain_until_quarter, prop_hash, now0);
+    let exp1 = make_freeze_export(
+        anchor_id,
+        &s1_sk,
+        manifest.retain_until_quarter,
+        prop_hash,
+        now0,
+    );
+    let exp2 = make_freeze_export(
+        anchor_id,
+        &s2_sk,
+        manifest.retain_until_quarter,
+        prop_hash,
+        now0,
+    );
     let exp_non_member = make_freeze_export(
-        anchor_id, &non_member_sk, manifest.retain_until_quarter, prop_hash, now0,
+        anchor_id,
+        &non_member_sk,
+        manifest.retain_until_quarter,
+        prop_hash,
+        now0,
     );
 
     let d_non_member = evaluate_proposed_phase_transition(
-        anchor_id, &manifest, prop.clone(), now0, vec![exp1.clone(), exp_non_member], &[], 0, now0,
+        anchor_id,
+        &manifest,
+        prop.clone(),
+        now0,
+        vec![exp1.clone(), exp_non_member],
+        &[],
+        0,
+        now0,
     )
     .expect("non-member snapshot must be ignored and yield AwaitSnapshots");
-    assert!(matches!(d_non_member, ProposedPhaseDecision::AwaitSnapshots(_)));
+    assert!(matches!(
+        d_non_member,
+        ProposedPhaseDecision::AwaitSnapshots(_)
+    ));
 
     let mut exp1_tampered = exp1.clone();
     exp1_tampered.entries.push("deadbeef".to_string());
     let ProposedPhaseDecision::ReadyToImport {
-        expected_state_hash, ..
+        expected_state_hash,
+        ..
     } = evaluate_proposed_phase_transition(
         anchor_id,
         &manifest,
@@ -2405,14 +2520,31 @@ fn test_s05_f1_rotation_rejects_unverified_snapshot_and_bad_commit_sig() {
     };
 
     let ack_s3 = make_signed_import_ack(
-        anchor_id, prop_hash, 2, expected_state_hash, manifest.retain_until_quarter, now0 + 1, &s3_sk,
+        anchor_id,
+        prop_hash,
+        2,
+        expected_state_hash,
+        manifest.retain_until_quarter,
+        now0 + 1,
+        &s3_sk,
     );
     let ack_s2 = make_signed_import_ack(
-        anchor_id, prop_hash, 2, expected_state_hash, manifest.retain_until_quarter, now0 + 1, &s2_sk,
+        anchor_id,
+        prop_hash,
+        2,
+        expected_state_hash,
+        manifest.retain_until_quarter,
+        now0 + 1,
+        &s2_sk,
     );
 
     let mut sigs_good = make_signed_commit_sigs(
-        anchor_id, prop_hash, 2, expected_state_hash, now0 + 2, &[&s1_sk, &s2_sk],
+        anchor_id,
+        prop_hash,
+        2,
+        expected_state_hash,
+        now0 + 2,
+        &[&s1_sk, &s2_sk],
     );
     let cs2_good = sigs_good.pop().unwrap();
     let cs1_good = sigs_good.pop().unwrap();
@@ -2851,13 +2983,31 @@ fn test_s05_f1_import_ack_verification_rejects_forgeries_and_duplicates() {
     let expected_state_hash = [0x42u8; 32];
 
     let a1 = make_signed_import_ack(
-        anchor_id, prop_hash, prop.to_rev, expected_state_hash, manifest.retain_until_quarter, now0 + 1, &s1_sk,
+        anchor_id,
+        prop_hash,
+        prop.to_rev,
+        expected_state_hash,
+        manifest.retain_until_quarter,
+        now0 + 1,
+        &s1_sk,
     );
     let a2 = make_signed_import_ack(
-        anchor_id, prop_hash, prop.to_rev, expected_state_hash, manifest.retain_until_quarter, now0 + 1, &s2_sk,
+        anchor_id,
+        prop_hash,
+        prop.to_rev,
+        expected_state_hash,
+        manifest.retain_until_quarter,
+        now0 + 1,
+        &s2_sk,
     );
     let a4 = make_signed_import_ack(
-        anchor_id, prop_hash, prop.to_rev, expected_state_hash, manifest.retain_until_quarter, now0 + 1, &s4_sk,
+        anchor_id,
+        prop_hash,
+        prop.to_rev,
+        expected_state_hash,
+        manifest.retain_until_quarter,
+        now0 + 1,
+        &s4_sk,
     );
     verify_collected_import_acks(
         &[a1.clone(), a2.clone(), a4.clone()],
@@ -2993,8 +3143,12 @@ async fn test_s05_f3_vetoed_committee_aborts_preserving_health_and_active_manife
     let (anchor_id, prop, rev2_manifest) =
         build_migrated_rev2_manifest(&manifest, &s1_sk, &s2_sk, &s3_sk, now0);
     let anchor_hex = hex::encode(anchor_id);
-    let tickets =
-        make_genesis_tickets(anchor_id, manifest.retain_until_quarter, now0, &[&s1_sk, &s2_sk]);
+    let tickets = make_genesis_tickets(
+        anchor_id,
+        manifest.retain_until_quarter,
+        now0,
+        &[&s1_sk, &s2_sk],
+    );
     svc.register_l2_anchor_template(manifest, tickets, Some(pw))
         .unwrap();
 
@@ -3015,7 +3169,9 @@ async fn test_s05_f3_vetoed_committee_aborts_preserving_health_and_active_manife
         let mut lc = StoredL2LifecycleState::default();
         let mut health = StoredAnchorHealth::new(anchor_hex.clone());
         let s1_hex = hex::encode(s1_sk.verifying_key().as_bytes());
-        health.unhealthy_since_by_lock_pub.insert(s1_hex.clone(), now0 - 10);
+        health
+            .unhealthy_since_by_lock_pub
+            .insert(s1_hex.clone(), now0 - 10);
         health.revoked_lock_pubs.insert(s1_hex);
         health.active_rotation = Some(StoredRotationPhase::Proposed {
             proposal: prop.clone(),

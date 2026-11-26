@@ -152,18 +152,18 @@ uuid = "minuto-uuid-123"`,
             identity: {
               uuid: 'minuto-uuid-123',
               name: 'Minuto Standard',
-              abbreviation: 'MIN',
               issuerId: '0:is@did:key:z6MkexampleIssuerDidKeyForTest1234567890',
             },
-            blueprint: { unit: 'Minutos', primaryRedemptionType: 'goodsOrServices', collateralType: 'personalGuarantee' },
-            features: { allowPartialTransfers: true, balancesAreSummable: true, amountDecimalPlaces: 0, privacyMode: 'flexible', allowedTTypes: ['init', 'transfer', 'split'] },
+            blueprint: { unit: 'Minutos', abbreviation: 'MIN', collateralType: 'personal_guarantee' },
+            features: { allowPartialTransfers: true, balancesAreSummable: true, testOnly: false, amountDecimalPlaces: 0, privacyMode: 'flexible', allowedTTypes: ['init', 'transfer', 'split'] },
             issuance: { validityDurationRange: ['P1Y', 'P10Y'], issuanceMinimumValidityDuration: 'P3Y', additionalSignaturesRange: [2, 2], allowedSignatureRoles: ['guarantor'], roundUpValidityTo: 'P1Y' },
             customRules: {},
           },
           mutable: {
+            revision: 1,
             metadata: { issuerName: 'Human Money Project', keywords: [] },
-            appConfig: { defaultValidityDuration: 'P5Y', serverHistoryRetention: 'P3M' },
-            i18n: { descriptions: {}, footnotes: {}, collateralDescriptions: {} },
+            appConfig: { defaultValidityDuration: 'P5Y' },
+            i18n: { en: { description: 'Minuto standard', ruleMessages: {} } },
           }
         });
       }

@@ -154,6 +154,11 @@ pub fn save_lifecycle_state(
     lc_state: &StoredL2LifecycleState,
     password: Option<&str>,
 ) -> Result<(), FrontendError> {
-    crate::state::save_store(service, crate::state::STORE_L2_LIFECYCLE, lc_state, password)
-        .map_err(FrontendError::from)
+    crate::state::save_store(
+        service,
+        crate::state::STORE_L2_LIFECYCLE,
+        lc_state,
+        password,
+    )
+    .map_err(FrontendError::from)
 }

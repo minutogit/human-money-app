@@ -83,16 +83,17 @@ amount_decimal_places = 4`,
         // Return a mocked VoucherStandardDefinition based on the tomlContent
         return Promise.resolve({
           immutable: {
-            identity: { uuid: 'freetaler-uuid', name: 'FreeTaler', abbreviation: 'Taler' },
-            blueprint: { unit: 'Taler', primaryRedemptionType: 'goodsOrServices', collateralType: 'personalGuarantee' },
-            features: { allowPartialTransfers: true, balancesAreSummable: true, amountDecimalPlaces: 4, privacyMode: 'public', allowedTTypes: [] },
+            identity: { uuid: 'freetaler-uuid', name: 'FreeTaler', issuerId: '0:is@did:key:z6Mkexample' },
+            blueprint: { unit: 'Taler', abbreviation: 'Taler', collateralType: 'personal_guarantee' },
+            features: { allowPartialTransfers: true, balancesAreSummable: true, testOnly: false, amountDecimalPlaces: 4, privacyMode: 'public', allowedTTypes: [] },
             issuance: { validityDurationRange: [], issuanceMinimumValidityDuration: 'P1Y', additionalSignaturesRange: [], allowedSignatureRoles: [] },
             customRules: {},
           },
           mutable: {
+            revision: 1,
             metadata: { issuerName: 'Human Money Project', keywords: [] },
             appConfig: { defaultValidityDuration: 'P1Y' },
-            i18n: { descriptions: {}, footnotes: {}, collateralDescriptions: {} },
+            i18n: {},
           }
         });
       }
@@ -268,19 +269,21 @@ amount_decimal_places = 4`,
       if (cmd === 'parse_standard_toml') {
         return Promise.resolve({
           immutable: {
-            identity: { uuid: 'freetaler-uuid', name: 'FreeTaler', abbreviation: 'Taler' },
-            blueprint: { unit: 'Taler', primaryRedemptionType: 'goodsOrServices', collateralType: 'personalGuarantee' },
-            features: { allowPartialTransfers: true, balancesAreSummable: true, amountDecimalPlaces: 4, privacyMode: 'public', allowedTTypes: [] },
+            identity: { uuid: 'freetaler-uuid', name: 'FreeTaler', issuerId: '0:is@did:key:z6Mkexample' },
+            blueprint: { unit: 'Taler', abbreviation: 'Taler', collateralType: 'personal_guarantee' },
+            features: { allowPartialTransfers: true, balancesAreSummable: true, testOnly: false, amountDecimalPlaces: 4, privacyMode: 'public', allowedTTypes: [] },
             issuance: { validityDurationRange: [], issuanceMinimumValidityDuration: 'P1Y', additionalSignaturesRange: [], allowedSignatureRoles: [] },
             customRules: {},
           },
           mutable: {
+            revision: 1,
             metadata: { issuerName: 'Human Money Project', keywords: [] },
             appConfig: { defaultValidityDuration: 'P1Y' },
             i18n: {
-              descriptions: { en: 'Represents {{amount}} units of regional value.' },
-              footnotes: {},
-              collateralDescriptions: {},
+              en: {
+                description: 'Represents {{amount}} units of regional value.',
+                ruleMessages: {},
+              },
             },
           },
         });
@@ -312,9 +315,9 @@ amount_decimal_places = 4`,
       if (cmd === 'parse_standard_toml') {
         return Promise.resolve({
           immutable: {
-            identity: { uuid: 'minuto-uuid', name: 'Minuto', abbreviation: 'MIN' },
-            blueprint: { unit: 'Minuto', primaryRedemptionType: 'goodsOrServices', collateralType: 'personalGuarantee' },
-            features: { allowPartialTransfers: true, balancesAreSummable: true, amountDecimalPlaces: 0, privacyMode: 'public', allowedTTypes: [] },
+            identity: { uuid: 'minuto-uuid', name: 'Minuto', issuerId: '0:is@did:key:z6Mkexample' },
+            blueprint: { unit: 'Minuto', abbreviation: 'MIN', collateralType: 'personal_guarantee' },
+            features: { allowPartialTransfers: true, balancesAreSummable: true, testOnly: false, amountDecimalPlaces: 0, privacyMode: 'public', allowedTTypes: [] },
             issuance: { validityDurationRange: [], issuanceMinimumValidityDuration: 'P3Y', additionalSignaturesRange: [2, 5], allowedSignatureRoles: ['guarantor'] },
             customRules: {
               guarantor_gender_male: {
@@ -323,9 +326,10 @@ amount_decimal_places = 4`,
             },
           },
           mutable: {
+            revision: 1,
             metadata: { issuerName: 'Human Money Project', keywords: [] },
             appConfig: { defaultValidityDuration: 'P3Y' },
-            i18n: { descriptions: {}, footnotes: {}, collateralDescriptions: {} },
+            i18n: { en: { description: 'Minuto standard', ruleMessages: {} } },
           },
         });
       }
@@ -380,9 +384,9 @@ amount_decimal_places = 4`,
       if (cmd === 'parse_standard_toml') {
         return Promise.resolve({
           immutable: {
-            identity: { uuid: 'strict-uuid', name: 'Strict', abbreviation: 'STR' },
-            blueprint: { unit: 'Strict', primaryRedemptionType: 'goodsOrServices', collateralType: 'personalGuarantee' },
-            features: { allowPartialTransfers: true, balancesAreSummable: true, amountDecimalPlaces: 2, privacyMode: 'public', allowedTTypes: [] },
+            identity: { uuid: 'strict-uuid', name: 'Strict', issuerId: '0:is@did:key:z6Mkexample' },
+            blueprint: { unit: 'Strict', abbreviation: 'STR', collateralType: 'personal_guarantee' },
+            features: { allowPartialTransfers: true, balancesAreSummable: true, testOnly: false, amountDecimalPlaces: 2, privacyMode: 'public', allowedTTypes: [] },
             issuance: { validityDurationRange: [], issuanceMinimumValidityDuration: 'P1Y', additionalSignaturesRange: [], allowedSignatureRoles: [] },
             customRules: {
               creator_gender: {
@@ -391,9 +395,10 @@ amount_decimal_places = 4`,
             },
           },
           mutable: {
+            revision: 1,
             metadata: { issuerName: 'Human Money Project', keywords: [] },
             appConfig: { defaultValidityDuration: 'P1Y' },
-            i18n: { descriptions: {}, footnotes: {}, collateralDescriptions: {} },
+            i18n: { en: { description: 'Strict standard', ruleMessages: {} } },
           },
         });
       }
@@ -452,16 +457,17 @@ amount_decimal_places = 4`,
       if (cmd === 'parse_standard_toml') {
         return Promise.resolve({
           immutable: {
-            identity: { uuid: 'freetaler-uuid', name: 'FreeTaler', abbreviation: 'Taler' },
-            blueprint: { unit: 'Taler', primaryRedemptionType: 'goodsOrServices', collateralType: 'personalGuarantee' },
-            features: { allowPartialTransfers: true, balancesAreSummable: true, amountDecimalPlaces: 4, privacyMode: 'public', allowedTTypes: [] },
+            identity: { uuid: 'freetaler-uuid', name: 'FreeTaler', issuerId: '0:is@did:key:z6Mkexample' },
+            blueprint: { unit: 'Taler', abbreviation: 'Taler', collateralType: 'personal_guarantee' },
+            features: { allowPartialTransfers: true, balancesAreSummable: true, testOnly: false, amountDecimalPlaces: 4, privacyMode: 'public', allowedTTypes: [] },
             issuance: { validityDurationRange: [], issuanceMinimumValidityDuration: 'P1Y', additionalSignaturesRange: [], allowedSignatureRoles: [] },
             customRules: {},
           },
           mutable: {
+            revision: 1,
             metadata: { issuerName: 'Human Money Project', keywords: [] },
             appConfig: { defaultValidityDuration: 'P1Y' },
-            i18n: { descriptions: {}, footnotes: {}, collateralDescriptions: {} },
+            i18n: {},
           },
         });
       }
@@ -538,16 +544,17 @@ amount_decimal_places = 4`,
       if (cmd === 'parse_standard_toml') {
         return Promise.resolve({
           immutable: {
-            identity: { uuid: 'freetaler-uuid', name: 'FreeTaler', abbreviation: 'Taler' },
-            blueprint: { unit: 'Taler', primaryRedemptionType: 'goodsOrServices', collateralType: 'personalGuarantee' },
-            features: { allowPartialTransfers: true, balancesAreSummable: true, amountDecimalPlaces: 4, privacyMode: 'public', allowedTTypes: [] },
+            identity: { uuid: 'freetaler-uuid', name: 'FreeTaler', issuerId: '0:is@did:key:z6Mkexample' },
+            blueprint: { unit: 'Taler', abbreviation: 'Taler', collateralType: 'personal_guarantee' },
+            features: { allowPartialTransfers: true, balancesAreSummable: true, testOnly: false, amountDecimalPlaces: 4, privacyMode: 'public', allowedTTypes: [] },
             issuance: { validityDurationRange: [], issuanceMinimumValidityDuration: 'P1Y', additionalSignaturesRange: [], allowedSignatureRoles: [] },
             customRules: {},
           },
           mutable: {
+            revision: 1,
             metadata: { issuerName: 'Human Money Project', keywords: [] },
             appConfig: { defaultValidityDuration: 'P1Y' },
-            i18n: { descriptions: {}, footnotes: {}, collateralDescriptions: {} },
+            i18n: {},
           },
         });
       }
@@ -631,16 +638,17 @@ amount_decimal_places = 4`,
       if (cmd === 'parse_standard_toml') {
         return Promise.resolve({
           immutable: {
-            identity: { uuid: 'freetaler-uuid', name: 'FreeTaler', abbreviation: 'Taler' },
-            blueprint: { unit: 'Taler', primaryRedemptionType: 'goodsOrServices', collateralType: 'personalGuarantee' },
-            features: { allowPartialTransfers: true, balancesAreSummable: true, amountDecimalPlaces: 4, privacyMode: 'public', allowedTTypes: [] },
+            identity: { uuid: 'freetaler-uuid', name: 'FreeTaler', issuerId: '0:is@did:key:z6Mkexample' },
+            blueprint: { unit: 'Taler', abbreviation: 'Taler', collateralType: 'personal_guarantee' },
+            features: { allowPartialTransfers: true, balancesAreSummable: true, testOnly: false, amountDecimalPlaces: 4, privacyMode: 'public', allowedTTypes: [] },
             issuance: { validityDurationRange: [], issuanceMinimumValidityDuration: 'P1Y', additionalSignaturesRange: [], allowedSignatureRoles: [] },
             customRules: {},
           },
           mutable: {
+            revision: 1,
             metadata: { issuerName: 'Human Money Project', keywords: [] },
             appConfig: { defaultValidityDuration: 'P1Y' },
-            i18n: { descriptions: {}, footnotes: {}, collateralDescriptions: {} },
+            i18n: {},
           },
         });
       }
@@ -729,16 +737,17 @@ amount_decimal_places = 4`,
       if (cmd === 'parse_standard_toml') {
         return Promise.resolve({
           immutable: {
-            identity: { uuid: 'freetaler-uuid', name: 'FreeTaler', abbreviation: 'Taler' },
-            blueprint: { unit: 'Taler', primaryRedemptionType: 'goodsOrServices', collateralType: 'personalGuarantee' },
-            features: { allowPartialTransfers: true, balancesAreSummable: true, amountDecimalPlaces: 4, privacyMode: 'public', allowedTTypes: [] },
+            identity: { uuid: 'freetaler-uuid', name: 'FreeTaler', issuerId: '0:is@did:key:z6Mkexample' },
+            blueprint: { unit: 'Taler', abbreviation: 'Taler', collateralType: 'personal_guarantee' },
+            features: { allowPartialTransfers: true, balancesAreSummable: true, testOnly: false, amountDecimalPlaces: 4, privacyMode: 'public', allowedTTypes: [] },
             issuance: { validityDurationRange: [], issuanceMinimumValidityDuration: 'P1Y', additionalSignaturesRange: [], allowedSignatureRoles: [] },
             customRules: {},
           },
           mutable: {
+            revision: 1,
             metadata: { issuerName: 'Human Money Project', keywords: [] },
             appConfig: { defaultValidityDuration: 'P1Y' },
-            i18n: { descriptions: {}, footnotes: {}, collateralDescriptions: {} },
+            i18n: {},
           },
         });
       }
@@ -802,16 +811,17 @@ amount_decimal_places = 4`,
       if (cmd === 'parse_standard_toml') {
         return Promise.resolve({
           immutable: {
-            identity: { uuid: 'freetaler-uuid', name: 'FreeTaler', abbreviation: 'Taler' },
-            blueprint: { unit: 'Taler', primaryRedemptionType: 'goodsOrServices', collateralType: 'personalGuarantee' },
-            features: { allowPartialTransfers: true, balancesAreSummable: true, amountDecimalPlaces: 4, privacyMode: 'public', allowedTTypes: [] },
+            identity: { uuid: 'freetaler-uuid', name: 'FreeTaler', issuerId: '0:is@did:key:z6Mkexample' },
+            blueprint: { unit: 'Taler', abbreviation: 'Taler', collateralType: 'personal_guarantee' },
+            features: { allowPartialTransfers: true, balancesAreSummable: true, testOnly: false, amountDecimalPlaces: 4, privacyMode: 'public', allowedTTypes: [] },
             issuance: { validityDurationRange: [], issuanceMinimumValidityDuration: 'P1Y', additionalSignaturesRange: [], allowedSignatureRoles: [] },
             customRules: {},
           },
           mutable: {
+            revision: 1,
             metadata: { issuerName: 'Human Money Project', keywords: [] },
             appConfig: { defaultValidityDuration: 'P1Y' },
-            i18n: { descriptions: {}, footnotes: {}, collateralDescriptions: {} },
+            i18n: {},
           },
         });
       }

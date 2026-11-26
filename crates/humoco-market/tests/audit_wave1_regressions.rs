@@ -21,10 +21,7 @@ fn make_key(seed: u8) -> SigningKey {
     SigningKey::from_bytes(&[seed; 32])
 }
 
-fn assert_validation_err<T: std::fmt::Debug>(
-    res: Result<T, MarketError>,
-    expected_substr: &str,
-) {
+fn assert_validation_err<T: std::fmt::Debug>(res: Result<T, MarketError>, expected_substr: &str) {
     let err = res.expect_err("expected MarketError::Validation");
     assert!(
         matches!(&err, MarketError::Validation(msg) if msg.contains(expected_substr)),

@@ -14,9 +14,9 @@ use crate::services::common::{
 use crate::services::market_service::sync_own_card_drops_on_settings_change;
 use crate::services::recovery_service::enqueue_guardian_locator_updates_if_configured;
 use crate::services::sync_endpoints::{
-    descriptors_compatible_for_policy, is_endpoint_revoked, resolve_active_prioritized_sync_descriptors,
-    resolve_all_sync_candidates, sanitize_untrusted_sync_descriptors, sync_endpoint_key,
-    validate_upload_sync_descriptor,
+    descriptors_compatible_for_policy, is_endpoint_revoked,
+    resolve_active_prioritized_sync_descriptors, resolve_all_sync_candidates,
+    sanitize_untrusted_sync_descriptors, sync_endpoint_key, validate_upload_sync_descriptor,
 };
 use crate::session::SessionToken;
 use crate::settings::{
@@ -76,10 +76,22 @@ fn contact_display_label(c: &crate::models::FrontendContact) -> String {
     if !full.is_empty() {
         return full;
     }
-    if let Some(org) = c.profile.organization.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(org) = c
+        .profile
+        .organization
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         return org.to_string();
     }
-    if let Some(com) = c.profile.community.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(com) = c
+        .profile
+        .community
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         return com.to_string();
     }
     "Unbenannter Kontakt".to_string()
@@ -109,7 +121,8 @@ fn collect_contact_sync_entries_from_service(
         }
     }
 
-    let store = load_store_or_default(service, STORE_MARKET_CARDS, pw).map_err(FrontendError::from)?;
+    let store =
+        load_store_or_default(service, STORE_MARKET_CARDS, pw).map_err(FrontendError::from)?;
     for sc in store.cards.values() {
         if is_known_offender(service, &sc.card.payload.did) {
             continue;
@@ -630,9 +643,8 @@ pub(crate) async fn probe_contact_syncs_with_session(
             let s = state
                 .get_or_load_security_policy(service, password)
                 .map_err(FrontendError::from)?;
-            let own_sync_fe = crate::services::common::load_active_own_sync_descriptor(
-                state, service, password,
-            );
+            let own_sync_fe =
+                crate::services::common::load_active_own_sync_descriptor(state, service, password);
             let ab = load_store_or_default(service, STORE_ADDRESS_BOOK, password)
                 .map_err(FrontendError::from)?;
             let targets: Vec<(String, String, FrontendSyncDescriptor)> = ab
@@ -819,7 +831,10 @@ pub(crate) async fn probe_contact_syncs_with_session(
                     }
                     if own_write_norm.as_deref() == Some(norm_ep.as_str())
                         || public_norm_urls.contains(&norm_ep)
-                        || crate::services::sync_endpoints::is_url_in_disabled_set(&disabled_set, ep)
+                        || crate::services::sync_endpoints::is_url_in_disabled_set(
+                            &disabled_set,
+                            ep,
+                        )
                     {
                         continue;
                     }
@@ -856,21 +871,23 @@ pub(crate) async fn probe_contact_syncs_with_session(
                         modified = true;
                     } else if policy.sync_priority_urls.is_empty() {
                         let new_trust = trust_by_norm_write.get(&norm_ep).copied().unwrap_or(0);
-                        let worst = policy
-                            .market_selected_syncs
-                            .iter()
-                            .enumerate()
-                            .min_by_key(|(_, s)| {
-                                let t = trust_by_norm_write
-                                    .get(&normalize_sync_url(&s.write_url))
-                                    .copied()
-                                    .unwrap_or(0);
-                                let paused = crate::services::sync_endpoints::is_url_in_disabled_set(
-                                    &disabled_set,
-                                    s,
-                                );
-                                (!paused, t, s.last_seen_at.unwrap_or(0))
-                            });
+                        let worst =
+                            policy
+                                .market_selected_syncs
+                                .iter()
+                                .enumerate()
+                                .min_by_key(|(_, s)| {
+                                    let t = trust_by_norm_write
+                                        .get(&normalize_sync_url(&s.write_url))
+                                        .copied()
+                                        .unwrap_or(0);
+                                    let paused =
+                                        crate::services::sync_endpoints::is_url_in_disabled_set(
+                                            &disabled_set,
+                                            s,
+                                        );
+                                    (!paused, t, s.last_seen_at.unwrap_or(0))
+                                });
                         if let Some((worst_idx, worst_ep)) = worst {
                             let worst_trust = trust_by_norm_write
                                 .get(&normalize_sync_url(&worst_ep.write_url))
@@ -895,8 +912,12 @@ pub(crate) async fn probe_contact_syncs_with_session(
                     policy.market_selected_syncs.sort_by(|a, b| {
                         let na = normalize_sync_url(&a.write_url);
                         let nb = normalize_sync_url(&b.write_url);
-                        let ca = priority_urls.iter().position(|u| normalize_sync_url(u) == na);
-                        let cb = priority_urls.iter().position(|u| normalize_sync_url(u) == nb);
+                        let ca = priority_urls
+                            .iter()
+                            .position(|u| normalize_sync_url(u) == na);
+                        let cb = priority_urls
+                            .iter()
+                            .position(|u| normalize_sync_url(u) == nb);
                         match (ca, cb) {
                             (Some(pa), Some(pb)) => return pa.cmp(&pb),
                             (Some(_), None) => return std::cmp::Ordering::Less,
@@ -912,7 +933,11 @@ pub(crate) async fn probe_contact_syncs_with_session(
                                 let tb = trust_by_norm_write.get(&nb).copied().unwrap_or(0);
                                 tb.cmp(&ta)
                             })
-                            .then_with(|| b.last_seen_at.unwrap_or(0).cmp(&a.last_seen_at.unwrap_or(0)))
+                            .then_with(|| {
+                                b.last_seen_at
+                                    .unwrap_or(0)
+                                    .cmp(&a.last_seen_at.unwrap_or(0))
+                            })
                     });
                 }
 
@@ -940,8 +965,8 @@ pub(crate) async fn probe_contact_syncs_with_session(
                     );
                     Ok(())
                 });
-                let _ = enqueue_guardian_locator_updates_if_configured(state, session, password)
-                    .await;
+                let _ =
+                    enqueue_guardian_locator_updates_if_configured(state, session, password).await;
                 state.wake_sync_coordinator(crate::state::SyncWakeRequest {
                     sync_backup: true,
                     ..Default::default()
@@ -1082,7 +1107,8 @@ pub async fn set_selected_upload_syncs_with_options_impl(
                                 break;
                             }
                             if !picked_indices.contains(&idx)
-                                && c.kind == crate::services::sync_endpoints::SyncEndpointKind::Contact
+                                && c.kind
+                                    == crate::services::sync_endpoints::SyncEndpointKind::Contact
                                 && !c.is_paused
                                 && !is_endpoint_revoked(&c.status)
                                 && c.is_selected
@@ -1618,13 +1644,7 @@ pub(crate) async fn sync_card_upload_channel(
         return None;
     }
     let ctx = match load_card_upload_context(
-        state,
-        session,
-        ui_prefs,
-        id_ctx,
-        sync_state,
-        now_secs,
-        password,
+        state, session, ui_prefs, id_ctx, sync_state, now_secs, password,
     ) {
         Ok(c) => c,
         Err(e) => {
@@ -2308,8 +2328,8 @@ mod tests {
                 crate::state::STORE_ADDRESS_BOOK.key,
                 Some(password),
             )
-                .unwrap()
-                .unwrap()
+            .unwrap()
+            .unwrap()
         };
         assert_eq!(stored_raw, b"{corrupt-contacts");
     }
@@ -2691,8 +2711,8 @@ mod tests {
     fn test_contact_display_label_skip_probe_and_apply_fields_invariants() {
         use crate::models::{FrontendContact, FrontendUserProfile};
 
-        let mk_contact = |first: Option<&str>, last: Option<&str>, org: Option<&str>| {
-            FrontendContact {
+        let mk_contact =
+            |first: Option<&str>, last: Option<&str>, org: Option<&str>| FrontendContact {
                 did: "did:key:z6MkFallbackDid".to_string(),
                 profile: FrontendUserProfile {
                     first_name: first.map(str::to_string),
@@ -2708,13 +2728,27 @@ mod tests {
                 has_peer_list: false,
                 peer_list_updated_at: None,
                 syncs: vec![],
-            }
-        };
-        assert_eq!(contact_display_label(&mk_contact(Some(" Alice "), Some(" Doe "), Some("Org"))), "Alice Doe");
-        assert_eq!(contact_display_label(&mk_contact(Some(" Alice "), None, Some("Org"))), "Alice");
-        assert_eq!(contact_display_label(&mk_contact(Some("  "), Some(" Doe "), Some("Org"))), "Doe");
-        assert_eq!(contact_display_label(&mk_contact(None, None, Some("Bakery"))), "Bakery");
-        assert_eq!(contact_display_label(&mk_contact(None, None, None)), "Unbenannter Kontakt");
+            };
+        assert_eq!(
+            contact_display_label(&mk_contact(Some(" Alice "), Some(" Doe "), Some("Org"))),
+            "Alice Doe"
+        );
+        assert_eq!(
+            contact_display_label(&mk_contact(Some(" Alice "), None, Some("Org"))),
+            "Alice"
+        );
+        assert_eq!(
+            contact_display_label(&mk_contact(Some("  "), Some(" Doe "), Some("Org"))),
+            "Doe"
+        );
+        assert_eq!(
+            contact_display_label(&mk_contact(None, None, Some("Bakery"))),
+            "Bakery"
+        );
+        assert_eq!(
+            contact_display_label(&mk_contact(None, None, None)),
+            "Unbenannter Kontakt"
+        );
 
         let now = 10_000u64;
         let base_ep = FrontendSyncDescriptor {
@@ -2726,29 +2760,249 @@ mod tests {
             last_probed_at: Some(now - 59),
             ..Default::default()
         };
-        type SkipCase<'a> = (&'a str, bool, bool, &'a str, u32, Option<u64>, bool, &'a str, &'a str);
+        type SkipCase<'a> = (
+            &'a str,
+            bool,
+            bool,
+            &'a str,
+            u32,
+            Option<u64>,
+            bool,
+            &'a str,
+            &'a str,
+        );
         let skip_cases: &[SkipCase<'_>] = &[
-            ("healthy_active", true, false, "active", 0, Some(now - 59), true, "https://r", "aa"),
-            ("healthy_forced", true, true, "active", 0, Some(now - 59), false, "https://r", "aa"),
-            ("healthy_unverified", true, false, "unverified", 0, Some(now - 59), false, "https://r", "aa"),
-            ("healthy_no_read", true, false, "active", 0, Some(now - 59), false, "", "aa"),
-            ("healthy_no_pub", true, false, "active", 0, Some(now - 59), false, "https://r", ""),
-            ("no_ts", false, false, "active", 0, None, false, "https://r", "aa"),
-            ("future_ts", false, false, "active", 0, Some(now + 1), false, "https://r", "aa"),
-            ("exact_now", false, false, "active", 0, Some(now), true, "https://r", "aa"),
-            ("unverified_recent", false, false, "unverified", 0, Some(now), false, "https://r", "aa"),
-            ("pending_f3_59", false, false, "pending_auth", 3, Some(now - 59), true, "https://r", "aa"),
-            ("pending_f3_60", false, false, "pending_auth", 3, Some(now - 60), false, "https://r", "aa"),
-            ("pending_f4_299", false, false, "pending_auth", 4, Some(now - 299), true, "https://r", "aa"),
-            ("pending_f4_300", false, false, "pending_auth", 4, Some(now - 300), false, "https://r", "aa"),
-            ("unreach_f1_119", false, false, "unreachable", 1, Some(now - 119), true, "https://r", "aa"),
-            ("unreach_f1_120", false, false, "unreachable", 1, Some(now - 120), false, "https://r", "aa"),
-            ("unreach_f4_899", false, false, "unreachable", 4, Some(now - 899), true, "https://r", "aa"),
-            ("unreach_f4_900", false, false, "unreachable", 4, Some(now - 900), false, "https://r", "aa"),
-            ("revoked_3599", false, false, "revoked", 0, Some(now - 3599), true, "https://r", "aa"),
-            ("revoked_3600", false, false, "revoked", 0, Some(now - 3600), false, "https://r", "aa"),
-            ("active_59", false, false, "active", 0, Some(now - 59), true, "https://r", "aa"),
-            ("active_60", false, false, "active", 0, Some(now - 60), false, "https://r", "aa"),
+            (
+                "healthy_active",
+                true,
+                false,
+                "active",
+                0,
+                Some(now - 59),
+                true,
+                "https://r",
+                "aa",
+            ),
+            (
+                "healthy_forced",
+                true,
+                true,
+                "active",
+                0,
+                Some(now - 59),
+                false,
+                "https://r",
+                "aa",
+            ),
+            (
+                "healthy_unverified",
+                true,
+                false,
+                "unverified",
+                0,
+                Some(now - 59),
+                false,
+                "https://r",
+                "aa",
+            ),
+            (
+                "healthy_no_read",
+                true,
+                false,
+                "active",
+                0,
+                Some(now - 59),
+                false,
+                "",
+                "aa",
+            ),
+            (
+                "healthy_no_pub",
+                true,
+                false,
+                "active",
+                0,
+                Some(now - 59),
+                false,
+                "https://r",
+                "",
+            ),
+            (
+                "no_ts",
+                false,
+                false,
+                "active",
+                0,
+                None,
+                false,
+                "https://r",
+                "aa",
+            ),
+            (
+                "future_ts",
+                false,
+                false,
+                "active",
+                0,
+                Some(now + 1),
+                false,
+                "https://r",
+                "aa",
+            ),
+            (
+                "exact_now",
+                false,
+                false,
+                "active",
+                0,
+                Some(now),
+                true,
+                "https://r",
+                "aa",
+            ),
+            (
+                "unverified_recent",
+                false,
+                false,
+                "unverified",
+                0,
+                Some(now),
+                false,
+                "https://r",
+                "aa",
+            ),
+            (
+                "pending_f3_59",
+                false,
+                false,
+                "pending_auth",
+                3,
+                Some(now - 59),
+                true,
+                "https://r",
+                "aa",
+            ),
+            (
+                "pending_f3_60",
+                false,
+                false,
+                "pending_auth",
+                3,
+                Some(now - 60),
+                false,
+                "https://r",
+                "aa",
+            ),
+            (
+                "pending_f4_299",
+                false,
+                false,
+                "pending_auth",
+                4,
+                Some(now - 299),
+                true,
+                "https://r",
+                "aa",
+            ),
+            (
+                "pending_f4_300",
+                false,
+                false,
+                "pending_auth",
+                4,
+                Some(now - 300),
+                false,
+                "https://r",
+                "aa",
+            ),
+            (
+                "unreach_f1_119",
+                false,
+                false,
+                "unreachable",
+                1,
+                Some(now - 119),
+                true,
+                "https://r",
+                "aa",
+            ),
+            (
+                "unreach_f1_120",
+                false,
+                false,
+                "unreachable",
+                1,
+                Some(now - 120),
+                false,
+                "https://r",
+                "aa",
+            ),
+            (
+                "unreach_f4_899",
+                false,
+                false,
+                "unreachable",
+                4,
+                Some(now - 899),
+                true,
+                "https://r",
+                "aa",
+            ),
+            (
+                "unreach_f4_900",
+                false,
+                false,
+                "unreachable",
+                4,
+                Some(now - 900),
+                false,
+                "https://r",
+                "aa",
+            ),
+            (
+                "revoked_3599",
+                false,
+                false,
+                "revoked",
+                0,
+                Some(now - 3599),
+                true,
+                "https://r",
+                "aa",
+            ),
+            (
+                "revoked_3600",
+                false,
+                false,
+                "revoked",
+                0,
+                Some(now - 3600),
+                false,
+                "https://r",
+                "aa",
+            ),
+            (
+                "active_59",
+                false,
+                false,
+                "active",
+                0,
+                Some(now - 59),
+                true,
+                "https://r",
+                "aa",
+            ),
+            (
+                "active_60",
+                false,
+                false,
+                "active",
+                0,
+                Some(now - 60),
+                false,
+                "https://r",
+                "aa",
+            ),
         ];
         for (name, has_healthy, force, status, fails, last_ts, expected, read, pubk) in skip_cases {
             let mut ep = base_ep.clone();
@@ -2757,7 +3011,11 @@ mod tests {
             ep.last_probed_at = *last_ts;
             ep.read_url = (*read).to_string();
             ep.drop_pub = (*pubk).to_string();
-            assert_eq!(should_skip_endpoint_probe(&ep, *has_healthy, *force, now), *expected, "case {name}");
+            assert_eq!(
+                should_skip_endpoint_probe(&ep, *has_healthy, *force, now),
+                *expected,
+                "case {name}"
+            );
         }
 
         let probed = FrontendSyncDescriptor {
@@ -2792,9 +3050,15 @@ mod tests {
         assert_eq!(target_empty_pub.status, "deprecating");
         assert_eq!(target_empty_pub.last_probed_at, Some(201));
         assert_eq!(target_empty_pub.sunset_at, Some(999));
-        assert_eq!(target_empty_pub.revocation_reason.as_deref(), Some("Moving"));
         assert_eq!(
-            target_empty_pub.replacement.as_ref().map(|r| r.write_url.as_str()),
+            target_empty_pub.revocation_reason.as_deref(),
+            Some("Moving")
+        );
+        assert_eq!(
+            target_empty_pub
+                .replacement
+                .as_ref()
+                .map(|r| r.write_url.as_str()),
             Some("https://next.example/sync.php")
         );
 

@@ -39,6 +39,7 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
         selectedStandardId,
         parsedStandard,
         isParsingStandard,
+        isTestOnlyLocked,
         amount,
         validityValue,
         validityUnit,
@@ -241,7 +242,9 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
                         validityUnit={validityUnit}
                         onValidityUnitChange={setValidityUnit}
                         nonRedeemable={nonRedeemable}
+                        isTestOnlyLocked={isTestOnlyLocked}
                         onNonRedeemableChange={(val) => {
+                            if (isTestOnlyLocked) return;
                             if (val) setNonRedeemable(true);
                             else setShowTestVoucherWarning(true);
                         }}
@@ -306,10 +309,10 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
                             <p className="text-3xl font-black text-theme-primary tracking-tighter">
                                 {(() => {
                                     if (!parsedStandard) return amount;
-                                    const abbreviation = parsedStandard.immutable.identity.abbreviation;
+                                    const abbreviation = parsedStandard.immutable.blueprint.abbreviation;
                                     const unit = parsedStandard.immutable.blueprint.unit;
                                     let displayUnit = abbreviation || unit || t('voucher.create.units');
-                                    if (nonRedeemable && !displayUnit.startsWith("TEST-")) displayUnit = `TEST-${displayUnit}`;
+                                    if (nonRedeemable && !displayUnit.trimStart().toUpperCase().startsWith("TEST")) displayUnit = `TEST-${displayUnit}`;
                                     return `${amount} ${displayUnit}`;
                                 })()}
                             </p>

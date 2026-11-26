@@ -170,6 +170,30 @@ impl From<human_money_core::app_service::AppFacadeError> for FrontendError {
                 details.insert("current".to_string(), current.clone());
                 "error.auth.insufficientAccessMode".to_string()
             }
+            human_money_core::app_service::AppFacadeError::App(
+                human_money_core::error::AppError::StandardRevisionDowngrade {
+                    uuid,
+                    installed_revision,
+                    incoming_revision,
+                },
+            ) => {
+                details.insert("uuid".to_string(), uuid.clone());
+                details.insert(
+                    "installedRevision".to_string(),
+                    installed_revision.to_string(),
+                );
+                details.insert(
+                    "incomingRevision".to_string(),
+                    incoming_revision.to_string(),
+                );
+                "error.standards.revisionDowngrade".to_string()
+            }
+            human_money_core::app_service::AppFacadeError::App(
+                human_money_core::error::AppError::StandardImmutableConflict { uuid },
+            ) => {
+                details.insert("uuid".to_string(), uuid.clone());
+                "error.standards.immutableConflict".to_string()
+            }
             human_money_core::app_service::AppFacadeError::VoucherNotActive(status) => {
                 if matches!(
                     status,
@@ -232,6 +256,12 @@ fn classify_validation_message(msg: &str) -> Option<(String, HashMap<String, Str
     }
     if msg.contains("Output has an unresolved durable L2 send intent") {
         return Some(("error.validation.intentPendingL2".into(), details));
+    }
+    if msg.contains("is restricted to test vouchers only") {
+        return Some((
+            "error.validation.testVoucherRequiredForStandard".into(),
+            details,
+        ));
     }
     if msg.contains("bundle missing AnchorManifest sidecar") {
         return Some(("error.validation.anchorManifestMissing".into(), details));
@@ -460,15 +490,24 @@ mod tests {
     fn test_from_market_error_maps_all_variants() {
         use humoco_market::MarketError;
         let cases = [
-            (MarketError::Validation("bad".into()), "error.market.validation"),
+            (
+                MarketError::Validation("bad".into()),
+                "error.market.validation",
+            ),
             (MarketError::Identity("id".into()), "error.market.identity"),
             (
                 MarketError::Serialization("json".into()),
                 "error.market.serialization",
             ),
-            (MarketError::ParseDate("date".into()), "error.market.parseDate"),
+            (
+                MarketError::ParseDate("date".into()),
+                "error.market.parseDate",
+            ),
             (MarketError::Crypto("enc".into()), "error.market.crypto"),
-            (MarketError::InvalidJws("jws".into()), "error.market.invalidCard"),
+            (
+                MarketError::InvalidJws("jws".into()),
+                "error.market.invalidCard",
+            ),
             (MarketError::Slot("slot".into()), "error.market.slot"),
             (
                 MarketError::PayloadTooLarge("big".into()),
@@ -507,10 +546,7 @@ mod tests {
                 "error.wot.invalidTrustLevel",
             ),
             (WotError::InvalidHopLimit(0), "error.wot.invalidHopLimit"),
-            (
-                WotError::SelfTrustForbidden,
-                "error.wot.selfTrustForbidden",
-            ),
+            (WotError::SelfTrustForbidden, "error.wot.selfTrustForbidden"),
             (
                 WotError::FutureTimestamp {
                     claim_secs: 20,
@@ -703,7 +739,10 @@ mod tests {
         assert_eq!(generic_val.code, "error.validation.generic");
 
         let fallback_quarantine = FrontendError::from(AppFacadeError::VoucherInQuarantine);
-        assert_eq!(fallback_quarantine.code, "error.conflict.voucherQuarantined");
+        assert_eq!(
+            fallback_quarantine.code,
+            "error.conflict.voucherQuarantined"
+        );
 
         let insufficient_facade = FrontendError::from(AppFacadeError::InsufficientFunds {
             available: "20".parse().unwrap(),
@@ -714,7 +753,10 @@ mod tests {
             "error.validation.insufficientFunds"
         );
         assert_eq!(
-            insufficient_facade.details.get("needed").map(String::as_str),
+            insufficient_facade
+                .details
+                .get("needed")
+                .map(String::as_str),
             Some("50")
         );
         assert_eq!(
@@ -796,7 +838,10 @@ mod tests {
     #[test]
     fn test_classify_error_all_string_branches_and_from_string() {
         let cases = [
-            ("Security Alert: missing seal", "error.security.sealRecoveryRequired"),
+            (
+                "Security Alert: missing seal",
+                "error.security.sealRecoveryRequired",
+            ),
             (
                 "Critical Error: Wallet state manipulation detected",
                 "error.security.rollbackDetected",
@@ -806,7 +851,10 @@ mod tests {
             ("Session timed out after idle", "error.auth.sessionTimeout"),
             ("Password required to unlock", "error.auth.passwordRequired"),
             ("Seal device mismatch occurred", "error.auth.deviceMismatch"),
-            ("Wallet belongs to a different device", "error.auth.deviceMismatch"),
+            (
+                "Wallet belongs to a different device",
+                "error.auth.deviceMismatch",
+            ),
             ("Device Mismatch: wrong host", "error.auth.deviceMismatch"),
             (
                 "Action aborted: quarantined due to a detected double-spend",
@@ -820,7 +868,10 @@ mod tests {
                 "Initial transaction amount must match nominal value. Expected: 10, Found: 5.",
                 "error.validation.initAmountMismatch",
             ),
-            ("Transaction Rejected: too old", "error.transfer.bundleTooOld"),
+            (
+                "Transaction Rejected: too old",
+                "error.transfer.bundleTooOld",
+            ),
             (
                 "CRITICAL WARNING: recovery zone",
                 "error.transfer.bundleRecoveryZone",
@@ -860,10 +911,60 @@ mod tests {
         assert_eq!(from_str.code, "error.wallet.locked");
         assert_eq!(from_str.message, "Wallet is locked.");
 
-        let pubkey_err = FrontendError::from(
-            human_money_core::crypto::GetPubkeyError::InvalidPrefix,
-        );
+        let pubkey_err =
+            FrontendError::from(human_money_core::crypto::GetPubkeyError::InvalidPrefix);
         assert_eq!(pubkey_err.code, "error.internal.unknown");
         assert!(pubkey_err.message.contains("Invalid prefix"));
+    }
+
+    #[test]
+    fn test_error_mapping_standard_v1_variants() {
+        let test_only_err = AppFacadeError::Validation(
+            human_money_core::error::ValidationError::TestVoucherRequiredForStandard {
+                standard_name: "FreeTaler".into(),
+                uuid: "b8f3c6a2-4d91-4f7a-9b2e-1c5d8a3f6e90".into(),
+            },
+        );
+        let mapped_test_only = FrontendError::from(test_only_err);
+        assert_eq!(
+            mapped_test_only.code,
+            "error.validation.testVoucherRequiredForStandard"
+        );
+
+        let downgrade_err = AppFacadeError::App(
+            human_money_core::error::AppError::StandardRevisionDowngrade {
+                uuid: "MINUTO-V1-2025-09".into(),
+                installed_revision: 3,
+                incoming_revision: 2,
+            },
+        );
+        let mapped_downgrade = FrontendError::from(downgrade_err);
+        assert_eq!(mapped_downgrade.code, "error.standards.revisionDowngrade");
+        assert_eq!(
+            mapped_downgrade
+                .details
+                .get("installedRevision")
+                .map(String::as_str),
+            Some("3")
+        );
+        assert_eq!(
+            mapped_downgrade
+                .details
+                .get("incomingRevision")
+                .map(String::as_str),
+            Some("2")
+        );
+
+        let conflict_err = AppFacadeError::App(
+            human_money_core::error::AppError::StandardImmutableConflict {
+                uuid: "MINUTO-V1-2025-09".into(),
+            },
+        );
+        let mapped_conflict = FrontendError::from(conflict_err);
+        assert_eq!(mapped_conflict.code, "error.standards.immutableConflict");
+        assert_eq!(
+            mapped_conflict.details.get("uuid").map(String::as_str),
+            Some("MINUTO-V1-2025-09")
+        );
     }
 }

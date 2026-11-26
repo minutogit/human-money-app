@@ -373,7 +373,9 @@ mod tests {
             create_and_store_pepper(&dir.0, dev, folder, pin, SecondaryScope::DailyPay).unwrap();
         assert_eq!(secret.len(), 64);
 
-        let entry = get_entry(&dir.0, folder).unwrap().expect("entry must exist");
+        let entry = get_entry(&dir.0, folder)
+            .unwrap()
+            .expect("entry must exist");
         assert_eq!(entry.failed_attempts, 0);
         assert_eq!(entry.scope, SecondaryScope::DailyPay);
 
@@ -432,14 +434,9 @@ mod tests {
         let dev = "dev-binding-xyz";
         let folder = "profile_variants";
 
-        let blank_dev_err = create_and_store_pepper(
-            &dir.0,
-            "   ",
-            folder,
-            "123456",
-            SecondaryScope::DailyPay,
-        )
-        .unwrap_err();
+        let blank_dev_err =
+            create_and_store_pepper(&dir.0, "   ", folder, "123456", SecondaryScope::DailyPay)
+                .unwrap_err();
         assert_eq!(
             blank_dev_err,
             "Missing device binding identifier for PIN keystore."
@@ -448,10 +445,22 @@ mod tests {
         let p1 = [0x11u8; 32];
         let p2 = [0x22u8; 32];
         let s1 = derive_pin_secret(&p1, "prof_a", "123456");
-        assert_eq!(s1.as_str(), derive_pin_secret(&p1, "prof_a", "123456").as_str());
-        assert_ne!(s1.as_str(), derive_pin_secret(&p2, "prof_a", "123456").as_str());
-        assert_ne!(s1.as_str(), derive_pin_secret(&p1, "prof_b", "123456").as_str());
-        assert_ne!(s1.as_str(), derive_pin_secret(&p1, "prof_a", "654321").as_str());
+        assert_eq!(
+            s1.as_str(),
+            derive_pin_secret(&p1, "prof_a", "123456").as_str()
+        );
+        assert_ne!(
+            s1.as_str(),
+            derive_pin_secret(&p2, "prof_a", "123456").as_str()
+        );
+        assert_ne!(
+            s1.as_str(),
+            derive_pin_secret(&p1, "prof_b", "123456").as_str()
+        );
+        assert_ne!(
+            s1.as_str(),
+            derive_pin_secret(&p1, "prof_a", "654321").as_str()
+        );
 
         assert_eq!(
             begin_pin_attempt(&dir.0, dev, folder, "12345").unwrap_err(),

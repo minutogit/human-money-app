@@ -67,7 +67,10 @@ fn assert_crypto_err<T: std::fmt::Debug>(res: Result<T, MarketError>, expected_s
     });
 }
 
-fn assert_serialization_err<T: std::fmt::Debug>(res: Result<T, MarketError>, expected_substr: &str) {
+fn assert_serialization_err<T: std::fmt::Debug>(
+    res: Result<T, MarketError>,
+    expected_substr: &str,
+) {
     assert_err_variant(res, "Serialization", expected_substr, |e| match e {
         MarketError::Serialization(msg) => Some(msg.as_str()),
         _ => None,
@@ -719,7 +722,10 @@ fn test_backup_slot_padding_rejections_and_limits() {
 
     // Positive baseline: valid padding roundtrips cleanly
     let valid_padded = pad_backup_slot_bytes(&[0x77u8; 100], DROP_BACKUP_MAX_BYTES).unwrap();
-    assert_eq!(unpad_backup_slot_bytes(&valid_padded).unwrap(), vec![0x77u8; 100]);
+    assert_eq!(
+        unpad_backup_slot_bytes(&valid_padded).unwrap(),
+        vec![0x77u8; 100]
+    );
 
     // Rejection: size too short (< 65536)
     assert_slot_err(

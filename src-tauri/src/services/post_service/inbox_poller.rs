@@ -520,7 +520,13 @@ fn collect_candidate_slot_sources(
                 if fe.status.trim().is_empty() || fe.status.eq_ignore_ascii_case("unverified") {
                     fe.status = "active".to_string();
                 }
-                push_sync_slot_targets(&mut direct, &mut index_urls, &[fe], my_prefix, &disabled_set);
+                push_sync_slot_targets(
+                    &mut direct,
+                    &mut index_urls,
+                    &[fe],
+                    my_prefix,
+                    &disabled_set,
+                );
             }
 
             push_sync_slot_targets(
@@ -790,7 +796,13 @@ fn build_post_slot_cache_key(
     prefix: Option<&str>,
     slot_id: &str,
 ) -> String {
-    format!("{}|{}|{}|{}", kind, norm_read, prefix.unwrap_or(""), slot_id)
+    format!(
+        "{}|{}|{}|{}",
+        kind,
+        norm_read,
+        prefix.unwrap_or(""),
+        slot_id
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -908,7 +920,9 @@ async fn download_post_slots(
             None
         };
         let cached_lm = if use_conditional_cache {
-            cached_index_last_modified.get(&norm_read).map(String::as_str)
+            cached_index_last_modified
+                .get(&norm_read)
+                .map(String::as_str)
         } else {
             None
         };
@@ -949,7 +963,8 @@ async fn download_post_slots(
                         .etag
                         .as_deref()
                         .and_then(sync_client::normalize_etag_token);
-                    let cached_etag_norm = cached_slot_etag.and_then(sync_client::normalize_etag_token);
+                    let cached_etag_norm =
+                        cached_slot_etag.and_then(sync_client::normalize_etag_token);
                     if let (Some(e_et), Some(c_et)) = (&entry_etag_norm, &cached_etag_norm) {
                         if e_et == c_et {
                             continue;
@@ -965,7 +980,10 @@ async fn download_post_slots(
                     )
                     .await
                     {
-                        Ok(sync_client::SlotFetchResult::Modified { bytes, etag: slot_etag }) => {
+                        Ok(sync_client::SlotFetchResult::Modified {
+                            bytes,
+                            etag: slot_etag,
+                        }) => {
                             let effective_etag = slot_etag.or(entry_etag_norm);
                             candidate_slot_etags
                                 .insert(slot_key, (norm_read.clone(), effective_etag));
@@ -1295,9 +1313,8 @@ pub async fn sync_post_channels_with_options_impl(
             collect_candidate_slot_sources(state, &session, &poll_params)?;
 
         // 3. Build authorized_senders, card_signers, and inquiry_only_senders
-        let authorized_groups = collect_authorized_post_senders(
-            state, &session, &ui_prefs, &post_state, now_secs, pw,
-        )?;
+        let authorized_groups =
+            collect_authorized_post_senders(state, &session, &ui_prefs, &post_state, now_secs, pw)?;
         let authorized_senders = authorized_groups.full;
         let card_signer_senders = authorized_groups.card_signers;
         let inquiry_only_senders = authorized_groups.inquiry;

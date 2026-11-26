@@ -28,8 +28,13 @@ pub fn save_server_offender_list(
     list: &ServerOffenderList,
     password: Option<&str>,
 ) -> Result<(), FrontendError> {
-    crate::state::save_store(service, crate::state::STORE_SERVER_OFFENDERS, list, password)
-        .map_err(FrontendError::from)
+    crate::state::save_store(
+        service,
+        crate::state::STORE_SERVER_OFFENDERS,
+        list,
+        password,
+    )
+    .map_err(FrontendError::from)
 }
 
 fn to_wot_receipt(r: &human_money_core::humoco_proto::types::LockReceipt) -> WotLockReceipt {

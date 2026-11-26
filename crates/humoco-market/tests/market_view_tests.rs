@@ -461,7 +461,10 @@ fn test_word_boundary_truncation_rules() {
         &|_| TrustTier::Trusted,
         1700000000,
     );
-    assert_eq!(p_160[0].skills[0].text.as_deref(), Some(text_160_exact.as_str()));
+    assert_eq!(
+        p_160[0].skills[0].text.as_deref(),
+        Some(text_160_exact.as_str())
+    );
 
     let v_over_161 = make_test_voucher(
         &did,

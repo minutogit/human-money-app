@@ -134,7 +134,11 @@ impl CoordinatorSchedule {
         self.lock_refresh_done = false;
     }
 
-    pub fn compute_post_base_interval(&self, is_visible: bool, has_pending_outbox: bool) -> Duration {
+    pub fn compute_post_base_interval(
+        &self,
+        is_visible: bool,
+        has_pending_outbox: bool,
+    ) -> Duration {
         if !is_visible {
             if has_pending_outbox {
                 POST_PERIODIC_INTERVAL
@@ -986,15 +990,9 @@ mod tests {
         );
         assert!(sched.next_market_force_upload);
         assert_eq!(sched.next_market_at, Some(t1 + MARKET_UPLOAD_DEBOUNCE));
-        assert_eq!(
-            sched.next_local_backup_at,
-            Some(t1 + LOCAL_BACKUP_DEBOUNCE)
-        );
+        assert_eq!(sched.next_local_backup_at, Some(t1 + LOCAL_BACKUP_DEBOUNCE));
         assert!(sched.next_sync_backup_forced);
-        assert_eq!(
-            sched.next_sync_backup_at,
-            Some(t1 + SYNC_BACKUP_DEBOUNCE)
-        );
+        assert_eq!(sched.next_sync_backup_at, Some(t1 + SYNC_BACKUP_DEBOUNCE));
 
         // Existing earlier deadline is preserved on forced/debounced wakes.
         let earlier = t1 + Duration::from_millis(500);
@@ -1018,7 +1016,10 @@ mod tests {
         sched.clear();
         sched.next_seal_at = Some(t1 + Duration::from_secs(40));
         sched.next_sync_backup_at = Some(t1 + Duration::from_secs(3));
-        assert_eq!(sched.earliest_due(false), Some(t1 + Duration::from_secs(40)));
+        assert_eq!(
+            sched.earliest_due(false),
+            Some(t1 + Duration::from_secs(40))
+        );
         assert_eq!(sched.earliest_due(true), Some(t1 + Duration::from_secs(3)));
         sched.next_market_at = Some(t1 + Duration::from_secs(2));
         assert_eq!(sched.earliest_due(true), Some(t1 + Duration::from_secs(2)));
@@ -1050,16 +1051,31 @@ mod tests {
         assert_eq!(d_active, POST_PERIODIC_INTERVAL);
 
         // Pending outbox also keeps fast 90s even in background
-        assert_eq!(sched.compute_post_base_interval(false, false), POST_BACKGROUND_INTERVAL);
-        assert_eq!(sched.compute_post_base_interval(false, true), POST_PERIODIC_INTERVAL);
-        assert_eq!(sched.compute_market_base_interval(true), MARKET_PERIODIC_INTERVAL);
-        assert_eq!(sched.compute_market_base_interval(false), MARKET_BACKGROUND_INTERVAL);
+        assert_eq!(
+            sched.compute_post_base_interval(false, false),
+            POST_BACKGROUND_INTERVAL
+        );
+        assert_eq!(
+            sched.compute_post_base_interval(false, true),
+            POST_PERIODIC_INTERVAL
+        );
+        assert_eq!(
+            sched.compute_market_base_interval(true),
+            MARKET_PERIODIC_INTERVAL
+        );
+        assert_eq!(
+            sched.compute_market_base_interval(false),
+            MARKET_BACKGROUND_INTERVAL
+        );
 
         // 2. Becoming visible from background triggers immediate PoST wake with cooldown respect
         let t_bg = t0 + Duration::from_secs(10);
         assert!(!sched.update_visibility(false, false, false, t_bg));
         assert_eq!(sched.next_post_at, Some(t_bg + POST_BACKGROUND_INTERVAL));
-        assert_eq!(sched.next_market_at, Some(t_bg + MARKET_BACKGROUND_INTERVAL));
+        assert_eq!(
+            sched.next_market_at,
+            Some(t_bg + MARKET_BACKGROUND_INTERVAL)
+        );
         let t_fg = t0 + Duration::from_secs(20);
         assert!(sched.update_visibility(true, false, false, t_fg));
         assert!(sched.post_respect_cooldown);
@@ -1089,7 +1105,10 @@ mod tests {
         assert!(!m_sched.update_visibility(false, false, false, t_late + Duration::from_secs(60)));
         let t_short = t_late + Duration::from_secs(5 * 60);
         assert!(m_sched.update_visibility(true, false, false, t_short));
-        assert_eq!(m_sched.next_market_at, Some(t_late + MARKET_PERIODIC_INTERVAL));
+        assert_eq!(
+            m_sched.next_market_at,
+            Some(t_late + MARKET_PERIODIC_INTERVAL)
+        );
     }
 
     #[test]

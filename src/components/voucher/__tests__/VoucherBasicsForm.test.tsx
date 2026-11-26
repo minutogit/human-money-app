@@ -12,11 +12,12 @@ const mockStandardsWithNames = [
 
 const mockParsedStandard: VoucherStandardDefinition = {
     immutable: {
-        identity: { uuid: 'freetaler-uuid', name: 'FreeTaler', abbreviation: 'Taler', issuerId: '0:is@did:key:z6Mkexample' },
-        blueprint: { unit: 'Taler', primaryRedemptionType: 'goodsOrServices', collateralType: 'personalGuarantee' },
+        identity: { uuid: 'freetaler-uuid', name: 'FreeTaler', issuerId: '0:is@did:key:z6Mkexample' },
+        blueprint: { unit: 'Taler', abbreviation: 'Taler', collateralType: 'personal_guarantee' },
         features: {
             allowPartialTransfers: true,
             balancesAreSummable: true,
+            testOnly: false,
             amountDecimalPlaces: 4,
             privacyMode: 'public',
             allowedTTypes: [],
@@ -30,9 +31,10 @@ const mockParsedStandard: VoucherStandardDefinition = {
         customRules: {},
     },
     mutable: {
+        revision: 1,
         metadata: { issuerName: 'Human Money Project', keywords: [] },
         appConfig: { defaultValidityDuration: 'P1Y' },
-        i18n: { descriptions: {}, footnotes: {}, collateralDescriptions: {} },
+        i18n: {},
     },
 };
 
@@ -158,5 +160,21 @@ describe('VoucherBasicsForm', () => {
         const unitSelect = content.querySelector('select') as HTMLSelectElement;
         fireEvent.change(unitSelect, { target: { value: 'M' } });
         expect(onValidityUnitChange).toHaveBeenCalledWith('M');
+    });
+
+    it('locks real voucher mode and shows explanatory hint when isTestOnlyLocked is true', () => {
+        const onNonRedeemableChange = vi.fn();
+        renderForm({
+            nonRedeemable: true,
+            isTestOnlyLocked: true,
+            onNonRedeemableChange,
+        });
+
+        const realBtn = screen.getByTestId('voucher-mode-real') as HTMLButtonElement;
+        expect(realBtn).toBeDisabled();
+        expect(screen.getByTestId('voucher-test-only-lock-hint')).toBeInTheDocument();
+
+        fireEvent.click(realBtn);
+        expect(onNonRedeemableChange).not.toHaveBeenCalled();
     });
 });

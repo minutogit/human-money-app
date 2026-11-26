@@ -284,7 +284,10 @@ pub fn save_my_market_profile_impl(
             FrontendError::from(format!("Failed to update Core & market profile: {}", e))
         })?;
     state.set_cached_own_market_profile_for_service(&service, Some(stored.clone()));
-    wake_market_and_backup(state, stored.published || (was_published && unpublished_transition));
+    wake_market_and_backup(
+        state,
+        stored.published || (was_published && unpublished_transition),
+    );
 
     build_my_market_profile_dto(&service, stored, now)
 }

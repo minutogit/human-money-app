@@ -960,7 +960,8 @@ pub(crate) fn handle_post_receipt(
         if matches_sender && matches_msg {
             matched_indices.push(idx);
             if let Some(ref bid) = entry.bundle_id {
-                if !bid.trim().is_empty() && !acked_bundle_ids.iter().any(|existing| existing == bid)
+                if !bid.trim().is_empty()
+                    && !acked_bundle_ids.iter().any(|existing| existing == bid)
                 {
                     acked_bundle_ids.push(bid.clone());
                 }
@@ -1729,7 +1730,10 @@ fn handle_guardian_revoke(
 mod tests {
     use super::*;
     use crate::services::fs_helpers::TempDirGuard;
-    use crate::state::{load_blob_opt, save_blob_bytes, save_store, StorageTier, STORE_GUARDIAN_VAULT, STORE_POST_STATE};
+    use crate::state::{
+        load_blob_opt, save_blob_bytes, save_store, StorageTier, STORE_GUARDIAN_VAULT,
+        STORE_POST_STATE,
+    };
     use crate::test_support::{create_test_state, setup_test_app, temp_test_dir, ALICE_PHRASE};
 
     #[tokio::test]
@@ -1945,10 +1949,7 @@ mod tests {
             None
         );
         assert_eq!(extract_payment_uri_recipient("humoco://pay?to=%20"), None);
-        assert_eq!(
-            extract_payment_uri_recipient("humoco://pay?amount=5"),
-            None
-        );
+        assert_eq!(extract_payment_uri_recipient("humoco://pay?amount=5"), None);
         assert_eq!(extract_payment_uri_recipient("not-a-uri"), None);
     }
 
@@ -2083,7 +2084,12 @@ mod tests {
         )
         .await;
         assert_eq!(valid_outcome, PostDispatchOutcome::Handled);
-        assert_eq!(stats.errors.len(), errors_before, "unexpected errors: {:?}", stats.errors);
+        assert_eq!(
+            stats.errors.len(),
+            errors_before,
+            "unexpected errors: {:?}",
+            stats.errors
+        );
         assert_eq!(post_state.outbox_entries.len(), 1);
         assert_eq!(post_state.outbox_entries[0].msg_id, "ack-msg-revoke-valid");
         let vault_after = {

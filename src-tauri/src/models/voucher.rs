@@ -643,8 +643,8 @@ mod tests {
             transactions: vec![],
             signatures: vec![],
         };
-        let err = human_money_core::models::voucher::Voucher::try_from(bad_voucher.clone())
-            .unwrap_err();
+        let err =
+            human_money_core::models::voucher::Voucher::try_from(bad_voucher.clone()).unwrap_err();
         assert!(
             err.message.starts_with("Invalid layer2_anchor hex:"),
             "S06-F3: unexpected malformed anchor error: {}",
@@ -669,7 +669,10 @@ mod tests {
             human_money_core::models::voucher::Voucher::try_from(valid_anchor).unwrap();
         assert_eq!(core_with_anchor.layer2_anchor, Some([0xab; 32]));
         let back_to_fe = FrontendVoucher::from(core_with_anchor);
-        assert_eq!(back_to_fe.layer2_anchor.as_deref(), Some(valid_hex.as_str()));
+        assert_eq!(
+            back_to_fe.layer2_anchor.as_deref(),
+            Some(valid_hex.as_str())
+        );
     }
 
     #[test]
@@ -683,10 +686,7 @@ mod tests {
         use human_money_core::wallet::types::{AssetClassSummary, VoucherDetails, VoucherSummary};
 
         let status_cases = [
-            (
-                VoucherStatus::Incomplete { reasons: vec![] },
-                "incomplete",
-            ),
+            (VoucherStatus::Incomplete { reasons: vec![] }, "incomplete"),
             (VoucherStatus::Active, "active"),
             (VoucherStatus::Archived, "archived"),
             (

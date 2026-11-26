@@ -78,13 +78,26 @@ pub struct PurchaseCompletion {
 }
 
 fn format_bff_name(raw_name: &str, is_test: bool) -> String {
-    if is_test {
-        if raw_name.starts_with("TEST-") {
-            raw_name.to_string()
-        } else {
-            format!("TEST-{}", raw_name)
-        }
+    let already_test_prefixed = raw_name
+        .trim_start()
+        .to_ascii_uppercase()
+        .starts_with("TEST");
+    if is_test && !already_test_prefixed {
+        format!("TEST-{}", raw_name)
     } else {
         raw_name.to_string()
+    }
+}
+
+#[cfg(test)]
+mod format_tests {
+    use super::format_bff_name;
+
+    #[test]
+    fn test_format_bff_name_no_double_test_prefix() {
+        assert_eq!(format_bff_name("FreeTaler", true), "TEST-FreeTaler");
+        assert_eq!(format_bff_name("TEST-FreeTaler", true), "TEST-FreeTaler");
+        assert_eq!(format_bff_name("  test bar", true), "  test bar");
+        assert_eq!(format_bff_name("Minuto", false), "Minuto");
     }
 }

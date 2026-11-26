@@ -40,33 +40,34 @@ vi.mock('../../services/settingsService', () => ({
     },
 }));
 
-function makeDefinition(uuid: string, name: string, duration: string): VoucherStandardDefinition {
+function makeDefinition(uuid: string, name: string, duration: string, testOnly = false): VoucherStandardDefinition {
     return {
         immutable: {
-            identity: { uuid, name, abbreviation: name.slice(0, 3).toUpperCase() },
-            blueprint: { unit: name, primaryRedemptionType: 'goods' },
+            identity: { uuid, name, issuerId: '0:is@did:key:z6Mkexample' },
+            blueprint: { unit: name, abbreviation: name.slice(0, 3).toUpperCase() },
             features: {
                 allowPartialTransfers: true,
                 balancesAreSummable: true,
+                testOnly,
                 amountDecimalPlaces: 2,
                 privacyMode: 'flexible',
                 allowedTTypes: ['init', 'transfer'],
-                defaultValidityDuration: duration,
             },
             issuance: {
-                minInitialAmount: '1',
-                maxInitialAmount: '1000',
+                validityDurationRange: ['P1Y', 'P5Y'],
                 issuanceMinimumValidityDuration: 'P1Y',
-                additionalSignaturesRequired: 0,
+                additionalSignaturesRange: [0, 2],
+                allowedSignatureRoles: ['guarantor'],
             },
             customRules: {},
         },
         mutable: {
-            metadata: { issuerName: 'Test' },
+            revision: 1,
+            metadata: { issuerName: 'Test', keywords: [] },
             appConfig: { defaultValidityDuration: duration },
-            i18n: { descriptions: { en: name } },
+            i18n: { en: { description: name, ruleMessages: {} } },
         },
-    } as unknown as VoucherStandardDefinition;
+    };
 }
 
 describe('useVoucherCreation', () => {
@@ -174,9 +175,9 @@ describe('useVoucherCreation', () => {
         expect(standardRequiresCreatorGender(null)).toBe(false);
 
         const localizedStd = makeDefinition('uuid-loc', 'FreeTaler', 'P1Y');
-        localizedStd.mutable.i18n.descriptions = {
-            de: 'Gutschein über {{amount}} Taler',
-            en: 'Voucher for {{amount}} Taler',
+        localizedStd.mutable.i18n = {
+            de: { description: 'Gutschein über {{amount}} Taler', ruleMessages: {} },
+            en: { description: 'Voucher for {{amount}} Taler', ruleMessages: {} },
         };
         const fallbackSpy = vi.fn((n, u) => `${n}:${u}`);
         expect(getStandardShortSummary(localizedStd, 'de-DE', ' 25 ', fallbackSpy)).toBe(
@@ -187,7 +188,7 @@ describe('useVoucherCreation', () => {
         );
         expect(fallbackSpy).not.toHaveBeenCalled();
 
-        localizedStd.mutable.i18n.descriptions = {};
+        localizedStd.mutable.i18n = {};
         expect(getStandardShortSummary(localizedStd, 'en', '10', fallbackSpy)).toBe(
             'FreeTaler:FreeTaler',
         );
@@ -327,5 +328,48 @@ describe('useVoucherCreation', () => {
         });
         expect(result.current.parsedStandard).toBeNull();
         expect(result.current.isParsingStandard).toBe(false);
+    });
+
+    it('enforces nonRedeemable=true and isTestOnlyLocked when selecting testOnly or TEST-prefixed standard', async () => {
+        const regularDef = makeDefinition('uuid-reg', 'Minuto', 'P1Y', false);
+        const testOnlyDef = makeDefinition('uuid-ft', 'FreeTaler', 'P1Y', true);
+        const testNameDef = makeDefinition('uuid-tn', 'test local', 'P1Y', false);
+
+        vi.mocked(standardsService.parseStandard).mockImplementation(async (content) => {
+            if (content === 'toml-a') return testOnlyDef;
+            return testNameDef;
+        });
+
+        const { result } = renderHook(() => useVoucherCreation());
+        await waitFor(() => expect(result.current.standards).toHaveLength(2));
+
+        // User opts into real voucher first while non-test standard is inactive
+        act(() => {
+            result.current.setNonRedeemable(false);
+        });
+        expect(result.current.nonRedeemable).toBe(false);
+        expect(result.current.isTestOnlyLocked).toBe(false);
+
+        // Selecting a testOnly standard forces test mode & lock
+        await act(async () => {
+            await result.current.handleStandardChange('std-a');
+        });
+        expect(result.current.isTestOnlyLocked).toBe(true);
+        expect(result.current.nonRedeemable).toBe(true);
+        expect(result.current.prepareVoucherData().nonRedeemableTestVoucher).toBe(true);
+
+        // Selecting a "test ..." prefixed standard also keeps test mode locked
+        await act(async () => {
+            await result.current.handleStandardChange('std-b');
+        });
+        expect(result.current.isTestOnlyLocked).toBe(true);
+        expect(result.current.nonRedeemable).toBe(true);
+
+        // Regular standard leaves toggle unlocked
+        vi.mocked(standardsService.parseStandard).mockResolvedValueOnce(regularDef);
+        await act(async () => {
+            await result.current.handleStandardChange('std-a');
+        });
+        expect(result.current.isTestOnlyLocked).toBe(false);
     });
 });

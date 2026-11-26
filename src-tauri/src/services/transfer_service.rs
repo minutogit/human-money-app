@@ -1052,12 +1052,15 @@ mod offline_and_degraded_transfer_tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     fn std_map() -> (HashMap<String, String>, String) {
-        let standard_toml = test_utils::generate_signed_standard_toml(
-            "voucher_standards/freetaler_v1/standard.toml",
-        );
+        let standard_toml = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
         let mut map = HashMap::new();
         map.insert(
-            "a1b2c3d4-e5f6-4789-8012-3456789abcde".to_string(),
+            human_money_core::test_utils::REGULAR_TEST_STANDARD
+                .0
+                .immutable
+                .identity
+                .uuid
+                .clone(),
             standard_toml.clone(),
         );
         (map, standard_toml)
@@ -1509,14 +1512,17 @@ mod offline_and_degraded_transfer_tests {
         let v1_id = issue_100_voucher(&alice_state, &standard_toml, password);
         let bob_did = wallet_did(&bob_state);
 
-        let res1 = send_simple_transfer(&alice_state, &bob_did, &v1_id, "30", &std_map, password).await;
+        let res1 =
+            send_simple_transfer(&alice_state, &bob_did, &v1_id, "30", &std_map, password).await;
         assert!(res1.l2_dispatch.is_empty());
 
         let v2_id = active_voucher_id(&alice_state);
-        let res2 = send_simple_transfer(&alice_state, &bob_did, &v2_id, "25", &std_map, password).await;
+        let res2 =
+            send_simple_transfer(&alice_state, &bob_did, &v2_id, "25", &std_map, password).await;
 
         let v3_id = active_voucher_id(&alice_state);
-        let res3 = send_simple_transfer(&alice_state, &bob_did, &v3_id, "45", &std_map, password).await;
+        let res3 =
+            send_simple_transfer(&alice_state, &bob_did, &v3_id, "45", &std_map, password).await;
 
         {
             let s = alice_state.service.lock().unwrap();
@@ -1582,7 +1588,8 @@ mod offline_and_degraded_transfer_tests {
         let srv = spawn_mock_l2_confirm_server(l1, sk1, retain_q, 3u8);
 
         let v1_id = active_voucher_id(&alice_state);
-        let res1 = send_simple_transfer(&alice_state, &bob_did, &v1_id, "30", &std_map, password).await;
+        let res1 =
+            send_simple_transfer(&alice_state, &bob_did, &v1_id, "30", &std_map, password).await;
 
         assert_eq!(res1.l2_dispatch.len(), 1);
         assert_eq!(res1.l2_dispatch[0].status, "confirmed");
@@ -1634,38 +1641,54 @@ mod offline_and_degraded_transfer_tests {
             ),
         ];
         for (proof_id, conflicting_transactions, fingerprints) in deep_cases {
-            service.get_unlocked_mut_for_test().0.proof_store.proofs.insert(
-                proof_id.to_string(),
-                human_money_core::models::conflict::ProofStoreEntry {
-                    proof: human_money_core::models::conflict::ProofOfDoubleSpend {
-                        proof_id: proof_id.to_string(),
-                        offender_id: did.to_string(),
-                        suspected_identity: None,
-                        fork_point_prev_hash: "ff".repeat(32),
-                        conflicting_transactions,
-                        fingerprints,
-                        victim_witnesses: Vec::new(),
-                        deletable_at: "2099-01-01T00:00:00Z".to_string(),
-                        reporter_id: did.to_string(),
-                        report_timestamp: "2026-01-01T00:00:00Z".to_string(),
-                        reporter_signature: "sig".to_string(),
-                        affected_voucher_name: None,
-                        voucher_standard_uuid: None,
-                        resolutions: None,
-                        non_redeemable_test_voucher: false,
+            service
+                .get_unlocked_mut_for_test()
+                .0
+                .proof_store
+                .proofs
+                .insert(
+                    proof_id.to_string(),
+                    human_money_core::models::conflict::ProofStoreEntry {
+                        proof: human_money_core::models::conflict::ProofOfDoubleSpend {
+                            proof_id: proof_id.to_string(),
+                            offender_id: did.to_string(),
+                            suspected_identity: None,
+                            fork_point_prev_hash: "ff".repeat(32),
+                            conflicting_transactions,
+                            fingerprints,
+                            victim_witnesses: Vec::new(),
+                            deletable_at: "2099-01-01T00:00:00Z".to_string(),
+                            reporter_id: did.to_string(),
+                            report_timestamp: "2026-01-01T00:00:00Z".to_string(),
+                            reporter_signature: "sig".to_string(),
+                            affected_voucher_name: None,
+                            voucher_standard_uuid: None,
+                            resolutions: None,
+                            non_redeemable_test_voucher: false,
+                        },
+                        local_override: false,
+                        local_note: None,
+                        conflict_role: human_money_core::models::conflict::ConflictRole::default(),
                     },
-                    local_override: false,
-                    local_note: None,
-                    conflict_role: human_money_core::models::conflict::ConflictRole::default(),
-                },
+                );
+            let (matched, unrelated) = filter_conflicts_for_received_vouchers(
+                service,
+                std::slice::from_ref(clean_voucher),
+            )
+            .unwrap();
+            assert_eq!(
+                matched.len(),
+                1,
+                "{proof_id} must match via deep inspection"
             );
-            let (matched, unrelated) =
-                filter_conflicts_for_received_vouchers(service, std::slice::from_ref(clean_voucher))
-                    .unwrap();
-            assert_eq!(matched.len(), 1, "{proof_id} must match via deep inspection");
             assert_eq!(matched[0].proof_id, proof_id);
             assert_eq!(unrelated, None);
-            service.get_unlocked_mut_for_test().0.proof_store.proofs.remove(proof_id);
+            service
+                .get_unlocked_mut_for_test()
+                .0
+                .proof_store
+                .proofs
+                .remove(proof_id);
         }
     }
 
@@ -1703,20 +1726,37 @@ mod offline_and_degraded_transfer_tests {
             human_money_core::app_service::AppService::new(&carol_clone_dir).unwrap();
         let clone_folder = clone_svc.list_profiles().unwrap()[0].folder_name.clone();
         clone_svc
-            .login(&clone_folder, password, false, "device-drops-test".to_string())
+            .login(
+                &clone_folder,
+                password,
+                false,
+                "device-drops-test".to_string(),
+            )
             .unwrap();
         clone_svc.unlock_session(password, 300).unwrap();
         let carol_clone_state = create_test_state(clone_svc);
         {
             let mut s = carol_clone_state.service.lock().unwrap();
-            carol_clone_state.load_ui_preferences(&mut s, Some(password)).unwrap();
-            carol_clone_state.load_internal_lifecycle(&mut s, Some(password)).unwrap();
+            carol_clone_state
+                .load_ui_preferences(&mut s, Some(password))
+                .unwrap();
+            carol_clone_state
+                .load_internal_lifecycle(&mut s, Some(password))
+                .unwrap();
         }
 
         let bob_did = wallet_did(&bob_state);
-        let b1_first = send_simple_transfer(&carol_state, &bob_did, &v1_id, "20", &std_map, password).await;
-        let b1_double =
-            send_simple_transfer(&carol_clone_state, &bob_did, &v1_id, "25", &std_map, password).await;
+        let b1_first =
+            send_simple_transfer(&carol_state, &bob_did, &v1_id, "20", &std_map, password).await;
+        let b1_double = send_simple_transfer(
+            &carol_clone_state,
+            &bob_did,
+            &v1_id,
+            "25",
+            &std_map,
+            password,
+        )
+        .await;
 
         receive_bundle_impl(
             None,
@@ -1745,7 +1785,8 @@ mod offline_and_degraded_transfer_tests {
         assert!(!ds_recv.conflict_summaries.is_empty());
         let unrelated_proof_id = ds_recv.conflict_summaries[0].proof_id.clone();
 
-        let b2_clean = send_simple_transfer(&alice_state, &bob_did, &v2_id, "30", &std_map, password).await;
+        let b2_clean =
+            send_simple_transfer(&alice_state, &bob_did, &v2_id, "30", &std_map, password).await;
         let clean_recv = receive_bundle_impl(
             None,
             b2_clean.bundle_data,
@@ -1772,7 +1813,12 @@ mod offline_and_degraded_transfer_tests {
             })
             .unwrap();
         s_bob
-            .set_conflict_local_override(&unrelated_proof_id, true, Some("ignored".into()), Some(password))
+            .set_conflict_local_override(
+                &unrelated_proof_id,
+                true,
+                Some("ignored".into()),
+                Some(password),
+            )
             .unwrap();
         let (matching_after, unrelated_after) =
             filter_conflicts_for_received_vouchers(&s_bob, std::slice::from_ref(&clean_voucher))
@@ -1904,7 +1950,9 @@ mod offline_and_degraded_transfer_tests {
         .expect_err("Corrupt settings must abort transfer");
         assert!(
             settings_err.message.contains("Failed to parse")
-                && settings_err.message.contains(crate::state::STORE_UI_PREFERENCES.key),
+                && settings_err
+                    .message
+                    .contains(crate::state::STORE_UI_PREFERENCES.key),
             "unexpected corrupt settings error: {:?}",
             settings_err
         );
@@ -1966,8 +2014,13 @@ mod offline_and_degraded_transfer_tests {
 
         {
             let mut s = alice_state.service.lock().unwrap();
-            let raw_hist = alice_state.load_history_from_disk(&mut s, Some(password)).unwrap();
-            let rec = raw_hist.iter().find(|r| r.bundle_id == res.bundle_id).expect("TransactionRecord missing");
+            let raw_hist = alice_state
+                .load_history_from_disk(&mut s, Some(password))
+                .unwrap();
+            let rec = raw_hist
+                .iter()
+                .find(|r| r.bundle_id == res.bundle_id)
+                .expect("TransactionRecord missing");
             assert!(rec.bundle_data.is_empty());
             let stored_bytes =
                 crate::state::get_outgoing_bundle_bytes(&mut s, &res.bundle_id, Some(password))
@@ -1977,7 +2030,10 @@ mod offline_and_degraded_transfer_tests {
         }
 
         let hydrated = get_transaction_history_impl(&alice_state).unwrap();
-        let h_rec = hydrated.iter().find(|r| r.bundle_id == res.bundle_id).unwrap();
+        let h_rec = hydrated
+            .iter()
+            .find(|r| r.bundle_id == res.bundle_id)
+            .unwrap();
         assert_eq!(h_rec.bundle_data, res.bundle_data);
 
         let dep = crate::services::post_service::deposit_transfer_to_post_impl(
@@ -2027,8 +2083,15 @@ mod offline_and_degraded_transfer_tests {
         trust_l2_server_on_wallet(&bob_state, p1, &sk1, retain_q, password);
 
         let v_anchored_id = active_voucher_id(&alice_state);
-        let tx_anchored =
-            send_simple_transfer(&alice_state, &bob_did, &v_anchored_id, "20", &std_map, password).await;
+        let tx_anchored = send_simple_transfer(
+            &alice_state,
+            &bob_did,
+            &v_anchored_id,
+            "20",
+            &std_map,
+            password,
+        )
+        .await;
 
         let green = receive_bundle_impl(
             None,
@@ -2044,8 +2107,17 @@ mod offline_and_degraded_transfer_tests {
         .unwrap();
         assert_eq!(green.newly_committed, Some(true));
         assert_eq!(green.is_replay, Some(false));
-        assert_eq!(green.checkout_verdict.as_ref().unwrap().outcome, "Confirmed");
-        assert!(green.checkout_verdict.as_ref().unwrap().is_goods_release_authorized);
+        assert_eq!(
+            green.checkout_verdict.as_ref().unwrap().outcome,
+            "Confirmed"
+        );
+        assert!(
+            green
+                .checkout_verdict
+                .as_ref()
+                .unwrap()
+                .is_goods_release_authorized
+        );
         assert_eq!(green.l2_quorum.as_ref().unwrap().status, "final");
 
         let replay = receive_bundle_impl(
@@ -2106,9 +2178,15 @@ mod offline_and_degraded_transfer_tests {
 
         let (std_map, standard_toml) = std_map();
         let v_unanchored_id = issue_100_voucher(&alice_state, &standard_toml, password);
-        let tx_offline =
-            send_simple_transfer(&alice_state, &bob_did, &v_unanchored_id, "15", &std_map, password)
-                .await;
+        let tx_offline = send_simple_transfer(
+            &alice_state,
+            &bob_did,
+            &v_unanchored_id,
+            "15",
+            &std_map,
+            password,
+        )
+        .await;
 
         let pending = receive_bundle_impl(
             None,
@@ -2142,7 +2220,13 @@ mod offline_and_degraded_transfer_tests {
         .unwrap();
         assert_eq!(committed.newly_committed, Some(true));
         assert_eq!(committed.is_replay, Some(false));
-        assert!(committed.checkout_verdict.as_ref().unwrap().is_goods_release_authorized);
+        assert!(
+            committed
+                .checkout_verdict
+                .as_ref()
+                .unwrap()
+                .is_goods_release_authorized
+        );
     }
 
     #[tokio::test]
@@ -2225,7 +2309,9 @@ mod offline_and_degraded_transfer_tests {
             &alice_state,
         )
         .await
-        .expect("H1: Single-call transfer + PoST outbox deposit must succeed with one-shot PIN grant");
+        .expect(
+            "H1: Single-call transfer + PoST outbox deposit must succeed with one-shot PIN grant",
+        );
 
         let dep = res
             .post_deposit
@@ -2250,8 +2336,12 @@ mod offline_and_degraded_transfer_tests {
     fn s06_f13_receive_payload_fails_closed_on_missing_voucher_and_sets_manifest_meta() {
         let dir_guard = TempDirGuard(temp_test_dir("s06_f13_receive_payload"));
         let pw = "pw-s06-f13";
-        let (mut svc, _) =
-            test_utils::setup_service_with_profile(&dir_guard.0, &test_utils::ACTORS.alice, "Alice", pw);
+        let (mut svc, _) = test_utils::setup_service_with_profile(
+            &dir_guard.0,
+            &test_utils::ACTORS.alice,
+            "Alice",
+            pw,
+        );
         svc.unlock_session(pw, 600).unwrap();
         let state = create_test_state(svc);
 
@@ -2294,9 +2384,13 @@ mod offline_and_degraded_transfer_tests {
         let mig_sk = SigningKey::from_bytes(&[83u8; 32]);
         let (anchor_id, rev2_manifest) =
             build_rev2_two_server_manifest(&sk1, &sk2, &mig_sk, encode_quarter(2035, 4).unwrap());
-        service.update_l2_anchor_manifest(rev2_manifest, Some(pw)).unwrap();
+        service
+            .update_l2_anchor_manifest(rev2_manifest, Some(pw))
+            .unwrap();
 
-        let user_id = service.with_wallet(|w| w.get_user_id().to_string()).unwrap();
+        let user_id = service
+            .with_wallet(|w| w.get_user_id().to_string())
+            .unwrap();
         let (_, ft_toml) = std_map();
         let voucher = service
             .create_new_voucher(
@@ -2317,7 +2411,8 @@ mod offline_and_degraded_transfer_tests {
             )
             .unwrap();
         let local_id =
-            human_money_core::wallet::Wallet::calculate_local_instance_id(&voucher, &user_id).unwrap();
+            human_money_core::wallet::Wallet::calculate_local_instance_id(&voucher, &user_id)
+                .unwrap();
 
         let real_result = human_money_core::wallet::types::ProcessBundleResult {
             involved_vouchers_details: vec![human_money_core::wallet::types::InvolvedVoucherInfo {
@@ -2369,8 +2464,12 @@ mod offline_and_degraded_transfer_tests {
         let anchor_id = [0xD5u8; 32];
         let local_instance_id = {
             let mut s = alice_state.service.lock().unwrap();
-            alice_state.save_ui_preferences(&mut s, UiPreferences::default(), Some(password)).unwrap();
-            alice_state.save_internal_lifecycle(&mut s, InternalLifecycleState::default(), Some(password)).unwrap();
+            alice_state
+                .save_ui_preferences(&mut s, UiPreferences::default(), Some(password))
+                .unwrap();
+            alice_state
+                .save_internal_lifecycle(&mut s, InternalLifecycleState::default(), Some(password))
+                .unwrap();
             let user_id = s.with_wallet(|w| w.get_user_id().to_string()).unwrap();
             s.create_new_voucher(
                 &standard_toml,
@@ -2399,9 +2498,15 @@ mod offline_and_degraded_transfer_tests {
         };
 
         let bob_did = wallet_did(&bob_state);
-        let res =
-            send_simple_transfer(&alice_state, &bob_did, &local_instance_id, "20", &std_map, password)
-                .await;
+        let res = send_simple_transfer(
+            &alice_state,
+            &bob_did,
+            &local_instance_id,
+            "20",
+            &std_map,
+            password,
+        )
+        .await;
         assert!(res.l2_dispatch.is_empty());
 
         let recv = receive_bundle_impl(
@@ -2423,12 +2528,7 @@ mod offline_and_degraded_transfer_tests {
     fn test_build_sent_transaction_record_aggregates_summable_and_countable_items() {
         let dir_guard = TempDirGuard(temp_test_dir("build_sent_record_units"));
         let pw = "pw-sent-record";
-        let state = create_test_state(setup_test_app(
-            &dir_guard.0,
-            "Alice",
-            ALICE_PHRASE,
-            pw,
-        ));
+        let state = create_test_state(setup_test_app(&dir_guard.0, "Alice", ALICE_PHRASE, pw));
         let s = state.lock_service().unwrap();
         let mut summable_by_uuid = HashMap::new();
         let mut summable_by_name = HashMap::new();
@@ -2502,7 +2602,10 @@ mod offline_and_degraded_transfer_tests {
         assert_eq!(record.sender_id, sender_did);
         assert_eq!(record.recipient_id, test_utils::ACTORS.bob.user_id);
         assert_eq!(record.bundle_id, "bundle-rec-1");
-        assert_eq!(record.summable_amounts.get("Taler").map(String::as_str), Some("14.75"));
+        assert_eq!(
+            record.summable_amounts.get("Taler").map(String::as_str),
+            Some("14.75")
+        );
         assert_eq!(record.countable_items.get("ItemUnit").copied(), Some(1));
         assert_eq!(record.involved_vouchers, vec!["loc-1", "loc-2", "loc-3"]);
         assert_eq!(record.notes.as_deref(), Some("Note 1"));

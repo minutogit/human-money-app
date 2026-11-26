@@ -14,6 +14,7 @@ import { FileCode, Download, Trash2, Plus, ShieldCheck, CheckCircle2, Eye } from
 import { logger } from '../../utils/log';
 import { translateError } from '../../utils/errorHelper';
 import { useOptionalSession } from '../../context/SessionContext';
+import { resolveStandardLocale } from '../../utils/standardI18n';
 
 export function StandardsManager() {
     const { t, i18n } = useTranslation();
@@ -194,14 +195,10 @@ export function StandardsManager() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     {standards.map((std) => {
                         const def = definitionsMap[std.id];
-                        const lang = (i18n.language || 'en').slice(0, 2);
-                        const descriptions = def?.mutable?.i18n?.descriptions || {};
-                        const previewDesc =
-                            descriptions[lang] ||
-                            descriptions['de'] ||
-                            descriptions['en'] ||
-                            Object.values(descriptions)[0];
+                        const previewDesc = resolveStandardLocale(def, i18n.language)?.description;
                         const unit = def?.immutable?.blueprint?.unit;
+                        const revision = def?.mutable?.revision;
+                        const isTestOnly = def?.immutable?.features?.testOnly;
 
                         return (
                             <Card key={std.id} className="relative overflow-hidden flex flex-col justify-between p-6">
@@ -227,6 +224,16 @@ export function StandardsManager() {
                                             {unit && (
                                                 <span className="text-[10px] font-black uppercase tracking-wider bg-emerald-500/10 text-emerald-700 px-2.5 py-1 rounded-full border border-emerald-500/20">
                                                     {unit}
+                                                </span>
+                                            )}
+                                            {isTestOnly && (
+                                                <span className="text-[10px] font-black uppercase tracking-wider bg-amber-500/10 text-amber-800 px-2.5 py-1 rounded-full border border-amber-500/20">
+                                                    {t('voucher.mode.test')}
+                                                </span>
+                                            )}
+                                            {revision !== undefined && (
+                                                <span className="text-[10px] font-black uppercase tracking-wider bg-slate-500/10 text-theme-secondary px-2.5 py-1 rounded-full border border-slate-300/60">
+                                                    v{revision}
                                                 </span>
                                             )}
                                             <span className="text-[10px] font-black uppercase tracking-wider bg-theme-primary/10 text-theme-primary px-2.5 py-1 rounded-full border border-theme-primary/20">

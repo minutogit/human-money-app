@@ -559,10 +559,9 @@ mod tests {
             ui_unknown_err.contains("unknown field"),
             "expected deny_unknown_fields error, got: {ui_unknown_err}"
         );
-        let pol_unknown_err =
-            serde_json::from_str::<SecurityPolicyPatch>(r#"{"uiMode":"expert"}"#)
-                .unwrap_err()
-                .to_string();
+        let pol_unknown_err = serde_json::from_str::<SecurityPolicyPatch>(r#"{"uiMode":"expert"}"#)
+            .unwrap_err()
+            .to_string();
         assert!(
             pol_unknown_err.contains("unknown field"),
             "expected deny_unknown_fields error, got: {pol_unknown_err}"

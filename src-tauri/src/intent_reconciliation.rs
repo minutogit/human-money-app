@@ -614,9 +614,7 @@ mod tests {
         let user = service
             .with_wallet(|wallet| wallet.get_user_id().to_string())
             .unwrap();
-        let standard = test_utils::generate_signed_standard_toml(
-            "voucher_standards/freetaler_v1/standard.toml",
-        );
+        let standard = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
         service
             .create_new_voucher(
                 &standard,
@@ -843,10 +841,13 @@ mod tests {
             test_utils::setup_service_with_profile(&dir_bob.0, &ACTORS.bob, "Bob", pw);
         svc_alice.unlock_session(pw, 600).unwrap();
 
-        let alice_id = svc_alice.with_wallet(|w| w.get_user_id().to_string()).unwrap();
-        let bob_id = svc_bob.with_wallet(|w| w.get_user_id().to_string()).unwrap();
-        let std_toml =
-            test_utils::generate_signed_standard_toml("voucher_standards/freetaler_v1/standard.toml");
+        let alice_id = svc_alice
+            .with_wallet(|w| w.get_user_id().to_string())
+            .unwrap();
+        let bob_id = svc_bob
+            .with_wallet(|w| w.get_user_id().to_string())
+            .unwrap();
+        let std_toml = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
         let (std_def, _) = VoucherStandardDefinition::from_toml(&std_toml).unwrap();
         let standards = HashMap::from([(std_def.immutable.identity.uuid, std_toml.clone())]);
 
@@ -904,14 +905,25 @@ mod tests {
             })
             .collect();
         svc_alice
-            .register_l2_anchor_template_with_nonce(manifest, tickets, Some(&anchor_nonce), Some(pw))
+            .register_l2_anchor_template_with_nonce(
+                manifest,
+                tickets,
+                Some(&anchor_nonce),
+                Some(pw),
+            )
             .unwrap();
         svc_alice
             .create_new_voucher(
                 &std_toml,
                 NewVoucherData {
-                    creator_profile: PublicProfile { id: Some(alice_id), ..Default::default() },
-                    nominal_value: ValueDefinition { amount: "50".into(), ..Default::default() },
+                    creator_profile: PublicProfile {
+                        id: Some(alice_id),
+                        ..Default::default()
+                    },
+                    nominal_value: ValueDefinition {
+                        amount: "50".into(),
+                        ..Default::default()
+                    },
                     layer2_anchor: Some(anchor_id),
                     ..Default::default()
                 },
@@ -927,7 +939,9 @@ mod tests {
         copy_recursive(&dir_alice.0, &dir_alice_clone.0);
         let mut svc_clone = AppService::new(&dir_alice_clone.0).unwrap();
         let folder = svc_alice.list_profiles().unwrap()[0].folder_name.clone();
-        svc_clone.login(&folder, pw, false, "test-id".into()).unwrap();
+        svc_clone
+            .login(&folder, pw, false, "test-id".into())
+            .unwrap();
 
         let alt_bundle = svc_clone
             .create_transfer_bundle(
@@ -1072,7 +1086,8 @@ mod tests {
                     }
                     raw_bytes.extend_from_slice(&chunk[..n]);
                 }
-                let body_slice = &raw_bytes[header_end..(header_end + content_len).min(raw_bytes.len())];
+                let body_slice =
+                    &raw_bytes[header_end..(header_end + content_len).min(raw_bytes.len())];
                 let req: SyncLockBatchRequest = serde_json::from_slice(body_slice).unwrap();
                 let entry_bytes = decode_hex_fixed::<LOCK_ENTRY_WIRE_LEN>(&req.entries[0]).unwrap();
                 assert_eq!(entry_bytes.len(), LOCK_ENTRY_WIRE_LEN);

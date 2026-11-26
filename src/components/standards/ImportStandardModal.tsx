@@ -7,6 +7,7 @@ import { ConfirmationModal } from '../ui/ConfirmationModal';
 import { CheckCircle2, Lock, ShieldCheck } from 'lucide-react';
 import { translateError } from '../../utils/errorHelper';
 import { useOptionalSession } from '../../context/SessionContext';
+import { formatStandardAbbreviation, resolveStandardLocale } from '../../utils/standardI18n';
 
 interface ImportStandardModalProps {
     isOpen: boolean;
@@ -23,7 +24,7 @@ export function ImportStandardModal({
     onClose,
     onSuccess
 }: ImportStandardModalProps) {
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
     const session = useOptionalSession();
     const [definition, setDefinition] = useState<VoucherStandardDefinition | null>(initialDefinition || null);
     const [password, setPassword] = useState('');
@@ -134,11 +135,17 @@ export function ImportStandardModal({
                                 </div>
                                 <div className="space-y-1 overflow-hidden">
                                     <h4 className="text-base font-black text-theme-primary tracking-tight">
-                                        {definition.immutable.identity.name} ({definition.immutable.identity.abbreviation})
+                                        {definition.immutable.identity.name} ({formatStandardAbbreviation(definition)})
                                     </h4>
                                     <p className="text-xs text-theme-secondary font-medium">
                                         Unit: <span className="font-bold">{definition.immutable.blueprint.unit}</span>
+                                        {' · '}Revision <span className="font-bold">v{definition.mutable.revision}</span>
                                     </p>
+                                    {resolveStandardLocale(definition, i18n.language)?.description && (
+                                        <p className="text-xs text-theme-light line-clamp-2">
+                                            {resolveStandardLocale(definition, i18n.language)?.description}
+                                        </p>
+                                    )}
                                     <p className="text-[10px] font-mono text-theme-light truncate">
                                         UUID: {definition.immutable.identity.uuid}
                                     </p>

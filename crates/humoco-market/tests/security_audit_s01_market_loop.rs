@@ -604,7 +604,10 @@ fn s01_f5_and_q2_stale_future_links_share_mismatch_and_kit_limits() {
     assert!(future_link.is_stale_48h(1_700_000_000));
 
     let ok_uri = build_recovery_request_uri(&[7u8; 32], 1_700_000_000, Some("Alice"));
-    assert_eq!(parse_recovery_request_uri(&ok_uri).unwrap().ts, 1_700_000_000);
+    assert_eq!(
+        parse_recovery_request_uri(&ok_uri).unwrap().ts,
+        1_700_000_000
+    );
 
     let long_name_uri =
         build_recovery_request_uri(&[7u8; 32], 1_700_000_000, Some(&"A".repeat(129)));

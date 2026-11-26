@@ -95,46 +95,47 @@ describe('StandardsManager & StandardDetailsModal', () => {
 [immutable.identity]
 name = "Minuto Voucher"
 uuid = "minuto-standard-uuid-1234"
-abbreviation = "MIN"
 
 [immutable.blueprint]
 unit = "Minuto"
-primaryRedemptionType = "time"
-collateralType = "personalGuarantee"
+abbreviation = "MIN"
+collateral_type = "personal_guarantee"
 
 [immutable.features]
-allowPartialTransfers = true
-balancesAreSummable = true
-amountDecimalPlaces = 2
-privacyMode = "stealth"
-allowedTTypes = ["transfer", "split"]
+allow_partial_transfers = true
+balances_are_summable = true
+test_only = false
+amount_decimal_places = 2
+privacy_mode = "stealth"
+allowed_t_types = ["transfer", "split"]
 
 [immutable.issuance]
-validityDurationRange = ["1Y", "3Y"]
-issuanceMinimumValidityDuration = "1Y"
-additionalSignaturesRange = [1, 2]
-allowedSignatureRoles = ["Guarantor", "Auditor"]
+validity_duration_range = ["1Y", "3Y"]
+issuance_minimum_validity_duration = "1Y"
+additional_signatures_range = [1, 2]
+allowed_signature_roles = ["Guarantor", "Auditor"]
 
-[immutable.customRules.rule1]
+[immutable.custom_rules.rule1]
 expression = "amount <= 1000"
 message = "Max 1000 per voucher"
 
+[mutable]
+revision = 1
+
 [mutable.metadata]
-issuerName = "Minuto Initiative"
+issuer_name = "Minuto Initiative"
 keywords = ["local", "time-based"]
 
-[mutable.appConfig]
-defaultValidityDuration = "2Y"
+[mutable.app_config]
+default_validity_duration = "2Y"
 
-[mutable.i18n.descriptions]
-en = "A human-backed time currency standard based on 1 minute of work."
-de = "Ein Minuto-Gutschein für eine Minute Arbeit."
+[mutable.i18n.en]
+description = "A human-backed time currency standard based on 1 minute of work."
+footnote = "Redeemable with community members."
+collateral_description = "Backed by personal labor guarantee."
 
-[mutable.i18n.footnotes]
-en = "Redeemable with community members."
-
-[mutable.i18n.collateralDescriptions]
-en = "Backed by personal labor guarantee."
+[mutable.i18n.de]
+description = "Ein Minuto-Gutschein für eine Minute Arbeit."
 `;
 
     const mockParsedDefinition: VoucherStandardDefinition = {
@@ -142,17 +143,17 @@ en = "Backed by personal labor guarantee."
             identity: {
                 name: 'Minuto Voucher',
                 uuid: 'minuto-standard-uuid-1234',
-                abbreviation: 'MIN',
                 issuerId: '0:is@did:key:z6Mkexample',
             },
             blueprint: {
                 unit: 'Minuto',
-                primaryRedemptionType: 'time',
-                collateralType: 'personalGuarantee',
+                abbreviation: 'MIN',
+                collateralType: 'personal_guarantee',
             },
             features: {
                 allowPartialTransfers: true,
                 balancesAreSummable: true,
+                testOnly: false,
                 amountDecimalPlaces: 2,
                 privacyMode: 'stealth',
                 allowedTTypes: ['transfer', 'split'],
@@ -171,6 +172,7 @@ en = "Backed by personal labor guarantee."
             },
         },
         mutable: {
+            revision: 1,
             metadata: {
                 issuerName: 'Minuto Initiative',
                 keywords: ['local', 'time-based'],
@@ -179,15 +181,15 @@ en = "Backed by personal labor guarantee."
                 defaultValidityDuration: '2Y',
             },
             i18n: {
-                descriptions: {
-                    en: 'A human-backed time currency standard based on 1 minute of work.',
-                    de: 'Ein Minuto-Gutschein für eine Minute Arbeit.',
+                en: {
+                    description: 'A human-backed time currency standard based on 1 minute of work.',
+                    footnote: 'Redeemable with community members.',
+                    collateralDescription: 'Backed by personal labor guarantee.',
+                    ruleMessages: {},
                 },
-                footnotes: {
-                    en: 'Redeemable with community members.',
-                },
-                collateralDescriptions: {
-                    en: 'Backed by personal labor guarantee.',
+                de: {
+                    description: 'Ein Minuto-Gutschein für eine Minute Arbeit.',
+                    ruleMessages: {},
                 },
             },
         },
@@ -215,8 +217,9 @@ en = "Backed by personal labor guarantee."
             expect(screen.getByText('Minuto Standard')).toBeInTheDocument();
         });
 
-        // Unit badge and TOML badge
+        // Unit badge, revision badge and TOML badge
         expect(screen.getByText('Minuto')).toBeInTheDocument();
+        expect(screen.getByText('v1')).toBeInTheDocument();
         expect(screen.getByText('TOML')).toBeInTheDocument();
 
         // Localized preview text

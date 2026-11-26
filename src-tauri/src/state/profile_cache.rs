@@ -193,7 +193,10 @@ impl ProfileBatchCommit {
     }
 
     #[allow(dead_code)]
-    pub fn l2_lifecycle(&mut self, value: crate::l2_lifecycle::StoredL2LifecycleState) -> &mut Self {
+    pub fn l2_lifecycle(
+        &mut self,
+        value: crate::l2_lifecycle::StoredL2LifecycleState,
+    ) -> &mut Self {
         self.l2_lifecycle = Some(value);
         self
     }
@@ -265,46 +268,130 @@ impl ProfileBatchCommit {
         let mut cache_writes: Vec<(Cow<'static, str>, Vec<u8>)> = Vec::with_capacity(4);
 
         if let Some(ref val) = self.security_policy {
-            push_spec(STORE_SECURITY_POLICY, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+            push_spec(
+                STORE_SECURITY_POLICY,
+                val,
+                &mut sealed_writes,
+                &mut device_writes,
+                &mut cache_writes,
+            )?;
         }
         if let Some(ref val) = self.ui_preferences {
-            push_spec(STORE_UI_PREFERENCES, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+            push_spec(
+                STORE_UI_PREFERENCES,
+                val,
+                &mut sealed_writes,
+                &mut device_writes,
+                &mut cache_writes,
+            )?;
         }
         if let Some(ref val) = self.own_market_profile {
-            push_spec(STORE_OWN_MARKET_PROFILE, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+            push_spec(
+                STORE_OWN_MARKET_PROFILE,
+                val,
+                &mut sealed_writes,
+                &mut device_writes,
+                &mut cache_writes,
+            )?;
         }
         if let Some(ref val) = self.sync_admin {
-            push_spec(STORE_SYNC_ADMIN, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+            push_spec(
+                STORE_SYNC_ADMIN,
+                val,
+                &mut sealed_writes,
+                &mut device_writes,
+                &mut cache_writes,
+            )?;
         }
         if let Some(ref val) = self.wot {
-            push_spec(STORE_WOT_REGISTER, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+            push_spec(
+                STORE_WOT_REGISTER,
+                val,
+                &mut sealed_writes,
+                &mut device_writes,
+                &mut cache_writes,
+            )?;
         }
         if let Some(ref val) = self.contacts {
-            push_spec(STORE_ADDRESS_BOOK, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+            push_spec(
+                STORE_ADDRESS_BOOK,
+                val,
+                &mut sealed_writes,
+                &mut device_writes,
+                &mut cache_writes,
+            )?;
         }
         if let Some(ref val) = self.post_state {
-            push_spec(STORE_POST_STATE, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+            push_spec(
+                STORE_POST_STATE,
+                val,
+                &mut sealed_writes,
+                &mut device_writes,
+                &mut cache_writes,
+            )?;
         }
         if let Some(ref val) = self.outgoing_bundles {
-            push_spec(STORE_OUTGOING_BUNDLES, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+            push_spec(
+                STORE_OUTGOING_BUNDLES,
+                val,
+                &mut sealed_writes,
+                &mut device_writes,
+                &mut cache_writes,
+            )?;
         }
         if let Some(ref val) = self.history {
-            push_spec(STORE_TRANSACTION_HISTORY, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+            push_spec(
+                STORE_TRANSACTION_HISTORY,
+                val,
+                &mut sealed_writes,
+                &mut device_writes,
+                &mut cache_writes,
+            )?;
         }
         if let Some(ref val) = self.recovery_owner {
-            push_spec(STORE_RECOVERY_OWNER, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+            push_spec(
+                STORE_RECOVERY_OWNER,
+                val,
+                &mut sealed_writes,
+                &mut device_writes,
+                &mut cache_writes,
+            )?;
         }
         if let Some(ref val) = self.guardian_vault {
-            push_spec(STORE_GUARDIAN_VAULT, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+            push_spec(
+                STORE_GUARDIAN_VAULT,
+                val,
+                &mut sealed_writes,
+                &mut device_writes,
+                &mut cache_writes,
+            )?;
         }
         if let Some(ref val) = self.server_offenders {
-            push_spec(STORE_SERVER_OFFENDERS, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+            push_spec(
+                STORE_SERVER_OFFENDERS,
+                val,
+                &mut sealed_writes,
+                &mut device_writes,
+                &mut cache_writes,
+            )?;
         }
         if let Some(ref val) = self.l2_lifecycle {
-            push_spec(STORE_L2_LIFECYCLE, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+            push_spec(
+                STORE_L2_LIFECYCLE,
+                val,
+                &mut sealed_writes,
+                &mut device_writes,
+                &mut cache_writes,
+            )?;
         }
         if let Some(ref val) = self.key_successors {
-            push_spec(STORE_KEY_SUCCESSORS, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+            push_spec(
+                STORE_KEY_SUCCESSORS,
+                val,
+                &mut sealed_writes,
+                &mut device_writes,
+                &mut cache_writes,
+            )?;
         }
         for (key, bytes) in std::mem::take(&mut self.own_media_blobs) {
             debug_assert!(
@@ -315,26 +402,68 @@ impl ProfileBatchCommit {
         }
 
         if let Some(ref val) = self.internal_lifecycle {
-            push_spec(STORE_INTERNAL_LIFECYCLE, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+            push_spec(
+                STORE_INTERNAL_LIFECYCLE,
+                val,
+                &mut sealed_writes,
+                &mut device_writes,
+                &mut cache_writes,
+            )?;
         }
         if let Some(ref val) = self.backup_sync_state {
-            push_spec(STORE_BACKUP_SYNC_STATE, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+            push_spec(
+                STORE_BACKUP_SYNC_STATE,
+                val,
+                &mut sealed_writes,
+                &mut device_writes,
+                &mut cache_writes,
+            )?;
         }
         if let Some(ref val) = self.known_lock_heads {
-            push_spec(STORE_KNOWN_LOCK_HEADS, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+            push_spec(
+                STORE_KNOWN_LOCK_HEADS,
+                val,
+                &mut sealed_writes,
+                &mut device_writes,
+                &mut cache_writes,
+            )?;
         }
 
         if let Some(ref val) = self.card_store {
-            push_spec(STORE_MARKET_CARDS, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+            push_spec(
+                STORE_MARKET_CARDS,
+                val,
+                &mut sealed_writes,
+                &mut device_writes,
+                &mut cache_writes,
+            )?;
         }
         if let Some(ref val) = self.sync_state {
-            push_spec(STORE_MARKET_SYNC, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+            push_spec(
+                STORE_MARKET_SYNC,
+                val,
+                &mut sealed_writes,
+                &mut device_writes,
+                &mut cache_writes,
+            )?;
         }
         if let Some(ref val) = self.post_poll_cache {
-            push_spec(STORE_POST_POLL_CACHE, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+            push_spec(
+                STORE_POST_POLL_CACHE,
+                val,
+                &mut sealed_writes,
+                &mut device_writes,
+                &mut cache_writes,
+            )?;
         }
         if let Some(ref val) = self.app_notices {
-            push_spec(STORE_APP_NOTICES, val, &mut sealed_writes, &mut device_writes, &mut cache_writes)?;
+            push_spec(
+                STORE_APP_NOTICES,
+                val,
+                &mut sealed_writes,
+                &mut device_writes,
+                &mut cache_writes,
+            )?;
         }
 
         let mut sealed_committed = false;

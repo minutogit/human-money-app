@@ -674,15 +674,16 @@ describe('Beginner User Tasks (Integration Flows)', () => {
             if (cmd === 'parse_standard_toml') {
                 return {
                     immutable: {
-                        identity: { uuid: 'freetaler-uuid', name: 'FreeTaler', abbreviation: 'Taler' },
+                        identity: { uuid: 'freetaler-uuid', name: 'FreeTaler', issuerId: '0:is@did:key:z6Mkexample' },
                         blueprint: {
                             unit: 'Taler',
-                            primaryRedemptionType: 'goodsOrServices',
-                            collateralType: 'personalGuarantee',
+                            abbreviation: 'Taler',
+                            collateralType: 'personal_guarantee',
                         },
                         features: {
                             allowPartialTransfers: true,
                             balancesAreSummable: true,
+                            testOnly: false,
                             amountDecimalPlaces: 4,
                             privacyMode: 'public',
                             allowedTTypes: [],
@@ -696,9 +697,10 @@ describe('Beginner User Tasks (Integration Flows)', () => {
                         customRules: {},
                     },
                     mutable: {
+                        revision: 1,
                         metadata: { issuerName: 'Human Money Project', keywords: [] },
                         appConfig: { defaultValidityDuration: 'P1Y' },
-                        i18n: { descriptions: {}, footnotes: {}, collateralDescriptions: {} },
+                        i18n: { en: { description: 'FreeTaler test standard', ruleMessages: {} } },
                     },
                 };
             }

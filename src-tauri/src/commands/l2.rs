@@ -449,9 +449,7 @@ mod tests {
             .with_wallet(|w| w.get_user_id().to_string())
             .unwrap();
 
-        let base_toml = test_utils::generate_signed_standard_toml(
-            "voucher_standards/freetaler_v1/standard.toml",
-        );
+        let base_toml = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
         let (base_def, _) = VoucherStandardDefinition::from_toml(&base_toml).unwrap();
         let std_toml = if summable {
             assert!(base_def.immutable.features.balances_are_summable);
@@ -470,7 +468,10 @@ mod tests {
                 .replace(old_sig, new_sig)
         };
         let (parsed_check, _) = VoucherStandardDefinition::from_toml(&std_toml).unwrap();
-        assert_eq!(parsed_check.immutable.features.balances_are_summable, summable);
+        assert_eq!(
+            parsed_check.immutable.features.balances_are_summable,
+            summable
+        );
 
         let voucher = svc_alice
             .create_new_voucher(
@@ -522,10 +523,10 @@ mod tests {
         let svc_alice = setup_test_app(&dir_guard.path().join("alice"), "Alice", ALICE_PHRASE, pw);
         let alice_state = create_test_state(svc_alice);
         let svc_bob = setup_test_app(&dir_guard.path().join("bob"), "Bob", BOB_PHRASE, pw);
-        let bob_did = svc_bob.with_wallet(|w| w.get_user_id().to_string()).unwrap();
-        let ft_toml = test_utils::generate_signed_standard_toml(
-            "voucher_standards/freetaler_v1/standard.toml",
-        );
+        let bob_did = svc_bob
+            .with_wallet(|w| w.get_user_id().to_string())
+            .unwrap();
+        let ft_toml = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
 
         {
             let mut s = alice_state.service.lock().unwrap();
@@ -815,7 +816,11 @@ mod tests {
         );
         assert_eq!(claim_rec.summable_amounts.len(), 1);
         assert_eq!(
-            claim_rec.summable_amounts.values().map(String::as_str).next(),
+            claim_rec
+                .summable_amounts
+                .values()
+                .map(String::as_str)
+                .next(),
             Some("100"),
             "summable standard claim must record exact claimed sum '100', got: {:?}",
             claim_rec.summable_amounts

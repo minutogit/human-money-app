@@ -351,16 +351,11 @@ pub(super) fn estimate_deletable_ms(
         .unwrap_or("P1Y");
     let valid_until_dt = human_money_core::services::utils::add_iso8601_duration(now_dt, dur_str)
         .unwrap_or_else(|_| now_dt + chrono::Duration::days(365));
-    let deletable_dt = std_def
-        .mutable
-        .app_config
-        .server_history_retention
-        .as_deref()
-        .filter(|s| !s.is_empty())
-        .and_then(|ret| {
-            human_money_core::services::utils::add_iso8601_duration(valid_until_dt, ret).ok()
-        })
-        .unwrap_or(valid_until_dt);
+    let deletable_dt = human_money_core::services::utils::add_iso8601_duration(
+        valid_until_dt,
+        human_money_core::DEFAULT_L2_HISTORY_RETENTION,
+    )
+    .unwrap_or(valid_until_dt);
     u64::try_from(deletable_dt.timestamp_millis().max(0)).unwrap_or(fallback_ms)
 }
 

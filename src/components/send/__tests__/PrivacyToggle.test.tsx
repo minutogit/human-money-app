@@ -48,11 +48,12 @@ const makeVoucher = (id: string, standardUuid: string): VoucherSummary => ({
 
 const makeStandard = (uuid: string, privacyMode: 'stealth' | 'public' | 'flexible'): VoucherStandardDefinition => ({
   immutable: {
-    identity: { uuid, name: 'Std', abbreviation: 'T', issuerId: '0:is@did:key:z6Mkexample' },
-    blueprint: { unit: 'T', primaryRedemptionType: 'goodsOrServices', collateralType: 'personalGuarantee' },
+    identity: { uuid, name: 'Std', issuerId: '0:is@did:key:z6Mkexample' },
+    blueprint: { unit: 'T', abbreviation: 'T', collateralType: 'personal_guarantee' },
     features: {
       allowPartialTransfers: true,
       balancesAreSummable: true,
+      testOnly: false,
       amountDecimalPlaces: 2,
       privacyMode,
       allowedTTypes: ['transfer'],
@@ -66,12 +67,11 @@ const makeStandard = (uuid: string, privacyMode: 'stealth' | 'public' | 'flexibl
     customRules: {},
   },
   mutable: {
+    revision: 1,
     metadata: { issuerName: 'Issuer', keywords: [] },
     appConfig: {},
     i18n: {
-      descriptions: {},
-      footnotes: {},
-      collateralDescriptions: {},
+      en: { description: 'Test standard', ruleMessages: {} },
     },
   },
 });

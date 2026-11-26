@@ -448,7 +448,9 @@ mod tests {
 
     #[test]
     fn f4_corrupt_profile_metadata_fails_closed_without_overwrite() {
-        let dir_guard = TempDirGuard(crate::test_support::temp_test_dir("f4_corrupt_profile_meta"));
+        let dir_guard = TempDirGuard(crate::test_support::temp_test_dir(
+            "f4_corrupt_profile_meta",
+        ));
         let dir = &dir_guard.0;
         let meta_path = dir.join(PROFILE_METADATA_FILE);
         let corrupt = br#"{"broken": "#;
@@ -513,7 +515,9 @@ mod tests {
 
         let display_map = load_profile_metadata_map_from_dir(dir);
         assert_eq!(
-            display_map.get("wallet_1").and_then(|(_, uid)| uid.as_deref()),
+            display_map
+                .get("wallet_1")
+                .and_then(|(_, uid)| uid.as_deref()),
             Some("did:key:zAlice")
         );
 
@@ -544,15 +548,16 @@ mod tests {
         std::fs::create_dir_all(&outside_dir).unwrap();
         symlink(&outside_dir, standards_base.join("sym_std")).unwrap();
 
-        let valid_toml = human_money_core::test_utils::generate_signed_standard_toml(
-            "voucher_standards/freetaler_v1/standard.toml",
-        );
+        let valid_toml = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
 
         let mut bad_map = HashMap::new();
         bad_map.insert("bad:colon".to_string(), valid_toml.clone());
         bad_map.insert("invalid_toml".to_string(), "not = [valid toml".to_string());
         let skipped = restore_custom_standards_to_dir(&standards_base, &bad_map).unwrap();
-        assert_eq!(skipped, 0, "unsafe id and invalid TOML must both be skipped");
+        assert_eq!(
+            skipped, 0,
+            "unsafe id and invalid TOML must both be skipped"
+        );
         assert!(!standards_base.join("invalid_toml").exists());
 
         // Positive baseline: valid standard restores once and never overwrites existing file
@@ -620,7 +625,9 @@ mod tests {
 
     #[test]
     fn test_collect_custom_standards_rejects_symlinks_unsafe_ids_and_oversized_files() {
-        let dir_guard = TempDirGuard(crate::test_support::temp_test_dir("collect_custom_standards_sec"));
+        let dir_guard = TempDirGuard(crate::test_support::temp_test_dir(
+            "collect_custom_standards_sec",
+        ));
         let dir = &dir_guard.0;
         let standards_base = dir.join("standards");
         let outside_dir = dir.join("outside");
@@ -910,7 +917,8 @@ mod tests {
         // 7d + 1s: active_recovery_session.json expires; non-pwreset dir and symlink/outside survive
         cleanup_stale_tmp_restore_files_at(
             &tmp_dir,
-            session_mtime + std::time::Duration::from_secs(ACTIVE_RECOVERY_SESSION_MAX_AGE_SECS + 1),
+            session_mtime
+                + std::time::Duration::from_secs(ACTIVE_RECOVERY_SESSION_MAX_AGE_SECS + 1),
         );
         assert!(!tmp_dir.join("active_recovery_session.json").exists());
         assert!(tmp_dir.join("other_dir").join("keep").exists());

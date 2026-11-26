@@ -583,7 +583,8 @@ mod tests {
     fn test_get_event_history_uses_cache() {
         let dir = TempDirGuard(crate::test_support::temp_test_dir("balance_event_history"));
         let pw = "pw-events";
-        let (mut svc, _) = test_utils::setup_service_with_profile(&dir.0, &ACTORS.alice, "Alice", pw);
+        let (mut svc, _) =
+            test_utils::setup_service_with_profile(&dir.0, &ACTORS.alice, "Alice", pw);
         svc.unlock_session(pw, 600).unwrap();
         let state = AppState::new(svc);
 
@@ -595,7 +596,11 @@ mod tests {
             voucher_id: format!("vid_{id}"),
             bff_data: Default::default(),
         };
-        state.set_cached_events(Some(vec![mk_event("ev-1"), mk_event("ev-2"), mk_event("ev-3")]));
+        state.set_cached_events(Some(vec![
+            mk_event("ev-1"),
+            mk_event("ev-2"),
+            mk_event("ev-3"),
+        ]));
 
         assert!(get_event_history_impl(0, 0, &state).unwrap().is_empty());
 
@@ -644,7 +649,10 @@ mod tests {
         assert_eq!(parse_fixed_point("1.ab"), None);
         assert_eq!(parse_fixed_point("++2.1"), None);
         assert_eq!(parse_fixed_point("1.+2"), None);
-        assert_eq!(parse_fixed_point("9999999999999999999999999999999999"), None);
+        assert_eq!(
+            parse_fixed_point("9999999999999999999999999999999999"),
+            None
+        );
         assert_eq!(format_fixed_point(1), "0.00000001");
         assert_eq!(format_fixed_point(-100_000_000), "-1");
     }
@@ -726,17 +734,24 @@ mod tests {
 
         let dir = TempDirGuard(crate::test_support::temp_test_dir("balance_scenarios"));
         let pw = "pw-scenarios";
-        let (mut svc_alice, _) =
-            test_utils::setup_service_with_profile(&dir.0.join("alice"), &ACTORS.alice, "Alice", pw);
+        let (mut svc_alice, _) = test_utils::setup_service_with_profile(
+            &dir.0.join("alice"),
+            &ACTORS.alice,
+            "Alice",
+            pw,
+        );
         let (mut svc_bob, _) =
             test_utils::setup_service_with_profile(&dir.0.join("bob"), &ACTORS.bob, "Bob", pw);
         svc_alice.unlock_session(pw, 600).unwrap();
         svc_bob.unlock_session(pw, 600).unwrap();
 
-        let alice_id = svc_alice.with_wallet(|w| w.get_user_id().to_string()).unwrap();
-        let bob_id = svc_bob.with_wallet(|w| w.get_user_id().to_string()).unwrap();
-        let ft_toml =
-            test_utils::generate_signed_standard_toml("voucher_standards/freetaler_v1/standard.toml");
+        let alice_id = svc_alice
+            .with_wallet(|w| w.get_user_id().to_string())
+            .unwrap();
+        let bob_id = svc_bob
+            .with_wallet(|w| w.get_user_id().to_string())
+            .unwrap();
+        let ft_toml = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
 
         let (alice_local_id, alice_voucher_id, std_uuid) =
             mint_ft_voucher(&mut svc_alice, &ft_toml, &alice_id, "60", None, pw);
@@ -755,9 +770,25 @@ mod tests {
         assert_eq!(b1[0].net_balance, "0");
 
         // Scenario 2: Alice sends 20 to Bob (40 own remaining), Bob mints & sends 15 to Alice
-        transfer_ft(&mut svc_alice, &mut svc_bob, &bob_id, &alice_local_id, "20", &standards, pw);
+        transfer_ft(
+            &mut svc_alice,
+            &mut svc_bob,
+            &bob_id,
+            &alice_local_id,
+            "20",
+            &standards,
+            pw,
+        );
         let (bob_local_id, _, _) = mint_ft_voucher(&mut svc_bob, &ft_toml, &bob_id, "15", None, pw);
-        transfer_ft(&mut svc_bob, &mut svc_alice, &alice_id, &bob_local_id, "15", &standards, pw);
+        transfer_ft(
+            &mut svc_bob,
+            &mut svc_alice,
+            &alice_id,
+            &bob_local_id,
+            "15",
+            &standards,
+            pw,
+        );
 
         let b2 = svc_alice
             .with_wallet_and_identity(calculate_aggregated_balances)
@@ -852,7 +883,8 @@ mod tests {
 
         let dir = TempDirGuard(crate::test_support::temp_test_dir("s06_f6_balances"));
         let pw = "pw-s06-f6";
-        let (mut svc, _) = test_utils::setup_service_with_profile(&dir.0, &ACTORS.alice, "Alice", pw);
+        let (mut svc, _) =
+            test_utils::setup_service_with_profile(&dir.0, &ACTORS.alice, "Alice", pw);
         svc.unlock_session(pw, 600).unwrap();
 
         let minuto_toml =
@@ -1011,11 +1043,11 @@ mod tests {
 
         let dir = TempDirGuard(crate::test_support::temp_test_dir("balance_zero_archive"));
         let pw = "pw-zero-archive";
-        let (mut svc, _) = test_utils::setup_service_with_profile(&dir.0, &ACTORS.alice, "Alice", pw);
+        let (mut svc, _) =
+            test_utils::setup_service_with_profile(&dir.0, &ACTORS.alice, "Alice", pw);
         svc.unlock_session(pw, 600).unwrap();
         let user_id = svc.with_wallet(|w| w.get_user_id().to_string()).unwrap();
-        let ft_toml =
-            test_utils::generate_signed_standard_toml("voucher_standards/freetaler_v1/standard.toml");
+        let ft_toml = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
 
         let active_v = svc
             .create_new_voucher(
@@ -1043,14 +1075,22 @@ mod tests {
         let zero_id = "zero-active-local".to_string();
         {
             let wallet = svc.get_wallet_mut().unwrap();
-            let mut zero_inst = wallet.voucher_store.vouchers.get(&active_id).unwrap().clone();
+            let mut zero_inst = wallet
+                .voucher_store
+                .vouchers
+                .get(&active_id)
+                .unwrap()
+                .clone();
             zero_inst.status = VoucherStatus::Active;
             zero_inst.voucher.voucher_id = "vid-zero-active".into();
             zero_inst.voucher.nominal_value.amount = "0".into();
             zero_inst.voucher.nominal_value.description = None;
             zero_inst.voucher.creator_profile.service_offer = Some("Repair Fallback".into());
             zero_inst.voucher.transactions.clear();
-            wallet.voucher_store.vouchers.insert(zero_id.clone(), zero_inst);
+            wallet
+                .voucher_store
+                .vouchers
+                .insert(zero_id.clone(), zero_inst);
         }
 
         let state = AppState::new(svc);

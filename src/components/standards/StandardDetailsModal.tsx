@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { VoucherStandardInfo, VoucherStandardDefinition } from '../../types';
 import { standardsService } from '../../services/standardsService';
 import { copyToClipboard } from '../../utils/clipboard';
+import { resolveStandardLocale } from '../../utils/standardI18n';
 import { ModalShell } from '../ui/ModalShell';
 import { Button } from '../ui/Button';
 import {
@@ -76,33 +77,17 @@ export function StandardDetailsModal({
     const def = parsedDef;
 
     // Localized text resolution
-    const lang = (i18n.language || 'en').slice(0, 2);
-    const descriptions = def?.mutable?.i18n?.descriptions || {};
-    const description =
-        descriptions[lang] ||
-        descriptions['de'] ||
-        descriptions['en'] ||
-        Object.values(descriptions)[0];
-
-    const footnotes = def?.mutable?.i18n?.footnotes || {};
-    const footnote =
-        footnotes[lang] ||
-        footnotes['de'] ||
-        footnotes['en'] ||
-        Object.values(footnotes)[0];
-
-    const collateralDescriptions = def?.mutable?.i18n?.collateralDescriptions || {};
-    const collateralDesc =
-        collateralDescriptions[lang] ||
-        collateralDescriptions['de'] ||
-        collateralDescriptions['en'] ||
-        Object.values(collateralDescriptions)[0];
+    const localized = resolveStandardLocale(def, i18n.language);
+    const description = localized?.description;
+    const footnote = localized?.footnote;
+    const collateralDesc = localized?.collateralDescription;
 
     // Identity and blueprint
     const name = def?.immutable?.identity?.name || standard.displayName;
-    const abbreviation = def?.immutable?.identity?.abbreviation;
+    const abbreviation = def?.immutable?.blueprint?.abbreviation;
     const unit = def?.immutable?.blueprint?.unit;
     const uuid = def?.immutable?.identity?.uuid || standard.id;
+    const revision = def?.mutable?.revision;
 
     // Signatures and rules
     const sigRange = def?.immutable?.issuance?.additionalSignaturesRange || [];
@@ -149,7 +134,7 @@ export function StandardDetailsModal({
                             </p>
                         )}
                         <p className="text-[10px] font-mono text-theme-light truncate">
-                            UUID: {uuid}
+                            UUID: {uuid}{revision !== undefined ? ` · v${revision}` : ''}
                         </p>
                     </div>
                 </div>

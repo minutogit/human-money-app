@@ -486,7 +486,9 @@ mod launch_queue_tests {
         let not_dir_err = super::read_log_tail_bounded(&exact_path.join("child.log"), 1024)
             .expect_err("Path under a regular file must fail metadata inspection");
         assert!(
-            not_dir_err.message.starts_with("Failed to inspect log file:"),
+            not_dir_err
+                .message
+                .starts_with("Failed to inspect log file:"),
             "unexpected error: {}",
             not_dir_err.message
         );

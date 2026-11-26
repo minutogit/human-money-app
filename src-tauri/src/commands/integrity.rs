@@ -403,9 +403,12 @@ mod tests {
         assert!(!ok_res.already_known);
 
         // Exact MAX_IMPORT_PROOF_BYTES passes size gate and reaches JSON parsing
-        let exact_err =
-            import_double_spend_proof_impl(vec![b' '; MAX_IMPORT_PROOF_BYTES], None, &fixture.state)
-                .unwrap_err();
+        let exact_err = import_double_spend_proof_impl(
+            vec![b' '; MAX_IMPORT_PROOF_BYTES],
+            None,
+            &fixture.state,
+        )
+        .unwrap_err();
         assert!(
             exact_err.message.contains("EOF while parsing")
                 && !exact_err.message.contains("exceeds maximum"),

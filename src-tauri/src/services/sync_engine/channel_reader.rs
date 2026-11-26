@@ -1632,9 +1632,8 @@ pub async fn remove_public_sync_impl(
                     .commit(state, service, pw)
                     .map_err(FrontendError::from)?;
 
-                if let Some(mut backup_state) =
-                    load_store_opt(service, STORE_BACKUP_SYNC_STATE, pw)
-                        .map_err(FrontendError::from)?
+                if let Some(mut backup_state) = load_store_opt(service, STORE_BACKUP_SYNC_STATE, pw)
+                    .map_err(FrontendError::from)?
                 {
                     let prev_len = backup_state.mirrors_by_write_url.len();
                     backup_state
@@ -2005,15 +2004,20 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let srv = tokio::spawn(async move {
-            let (mut stream, peer_addr) =
-                listener.accept().await.expect("accept delete request");
+            let (mut stream, peer_addr) = listener.accept().await.expect("accept delete request");
             assert!(peer_addr.ip().is_loopback());
             let req = read_http_request_head(&mut stream)
                 .await
                 .expect("non-empty delete HTTP request");
             let first_line = req.lines().next().unwrap_or("").to_string();
-            write_http_response(&mut stream, "500 Internal Server Error", "", "text/plain", "fail")
-                .await;
+            write_http_response(
+                &mut stream,
+                "500 Internal Server Error",
+                "",
+                "text/plain",
+                "fail",
+            )
+            .await;
             first_line
         });
 
@@ -2042,7 +2046,10 @@ mod tests {
             .starts_with("Remote sync deletion failed; local sync settings were preserved:"));
 
         let req_line = srv.await.expect("join delete mock server");
-        assert!(req_line.starts_with("DELETE "), "unexpected req: {req_line}");
+        assert!(
+            req_line.starts_with("DELETE "),
+            "unexpected req: {req_line}"
+        );
 
         let remaining = {
             let mut s = state.lock_service().unwrap();
@@ -2095,7 +2102,9 @@ mod tests {
             sync_state
                 .etags_by_read_url
                 .insert(index_etag_key(keep_read), "e-keep".to_string());
-            state.save_sync_state(&mut s, &sync_state, Some(pw)).unwrap();
+            state
+                .save_sync_state(&mut s, &sync_state, Some(pw))
+                .unwrap();
 
             let mut poll_cache = crate::state::StoredPostPollCache::default();
             poll_cache
@@ -2153,13 +2162,10 @@ mod tests {
         assert_eq!(poll_after.slot_etags_by_write_url.len(), 1);
         assert!(poll_after.slot_etags_by_write_url.contains_key(keep_write));
 
-        let backup_after = crate::state::load_store_opt(
-            &mut s,
-            crate::state::STORE_BACKUP_SYNC_STATE,
-            Some(pw),
-        )
-        .unwrap()
-        .unwrap();
+        let backup_after =
+            crate::state::load_store_opt(&mut s, crate::state::STORE_BACKUP_SYNC_STATE, Some(pw))
+                .unwrap()
+                .unwrap();
         assert_eq!(backup_after.mirrors_by_write_url.len(), 1);
         assert!(backup_after.mirrors_by_write_url.contains_key(keep_write));
     }
@@ -2263,7 +2269,9 @@ mod tests {
         assert!(sync_state.card_base_size_by_write_url.is_empty());
         assert!(sync_state.card_base_versions_by_write_url.is_empty());
         assert!(sync_state.card_delta_active_by_write_url.is_empty());
-        assert!(sync_state.card_last_uploaded_versions_by_write_url.is_empty());
+        assert!(sync_state
+            .card_last_uploaded_versions_by_write_url
+            .is_empty());
         assert!(sync_state.wot_tombstone_fp_by_write_url.is_empty());
         assert_eq!(sync_state.last_revocation_check_at.len(), 1);
         assert_eq!(sync_state.uploaded_media_blobs.len(), 1);
@@ -2718,7 +2726,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_check_revocations_enforces_sticky_revocation_across_policy_and_contacts() {
-        let dir_guard = TempDirGuard(crate::test_support::temp_test_dir("check_revocations_sticky"));
+        let dir_guard = TempDirGuard(crate::test_support::temp_test_dir(
+            "check_revocations_sticky",
+        ));
         let pw = "StrongPassword123!";
         let svc = crate::test_support::setup_test_app(
             &dir_guard.0,
@@ -2752,17 +2762,20 @@ mod tests {
             drop_pub: crate::test_support::test_ed25519_pub_hex(0x54),
         };
 
-        let revoked_desc = |slot_id: Option<&str>, rep: Option<crate::models::FrontendSyncReplacementTarget>| FrontendSyncDescriptor {
-            write_url: sticky_write.clone(),
-            read_url: sticky_read.clone(),
-            slot_id: slot_id.map(str::to_string),
-            drop_pub: sticky_drop_pub.clone(),
-            status: "revoked".to_string(),
-            sunset_at: Some(1_000_000),
-            revocation_reason: Some("Compromised".to_string()),
-            replacement: rep,
-            ..Default::default()
-        };
+        let revoked_desc =
+            |slot_id: Option<&str>, rep: Option<crate::models::FrontendSyncReplacementTarget>| {
+                FrontendSyncDescriptor {
+                    write_url: sticky_write.clone(),
+                    read_url: sticky_read.clone(),
+                    slot_id: slot_id.map(str::to_string),
+                    drop_pub: sticky_drop_pub.clone(),
+                    status: "revoked".to_string(),
+                    sunset_at: Some(1_000_000),
+                    revocation_reason: Some("Compromised".to_string()),
+                    replacement: rep,
+                    ..Default::default()
+                }
+            };
 
         {
             let mut s = state.lock_service().unwrap();
@@ -2790,7 +2803,10 @@ mod tests {
                 "did:key:zContactSticky".to_string(),
                 make_test_contact(
                     "did:key:zContactSticky",
-                    vec![revoked_desc(Some("slot-1"), Some(legit_replacement.clone()))],
+                    vec![revoked_desc(
+                        Some("slot-1"),
+                        Some(legit_replacement.clone()),
+                    )],
                 ),
             );
             ab.contacts.insert(

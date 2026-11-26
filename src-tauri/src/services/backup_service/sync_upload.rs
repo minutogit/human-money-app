@@ -1378,15 +1378,14 @@ pub(crate) async fn sync_backup_with_standards_impl(
 
     // Probe which candidate drops authorize channel "backup"
     let probe_client = crate::sync_client::create_sync_probe_client();
-    let (authorized_targets, probe_errors, probe_retry_after) =
-        discover_authorized_backup_targets(
-            state,
-            &probe_client,
-            candidate_targets,
-            &prep.my_ed_sk,
-            prep.my_prefix.as_deref(),
-        )
-        .await;
+    let (authorized_targets, probe_errors, probe_retry_after) = discover_authorized_backup_targets(
+        state,
+        &probe_client,
+        candidate_targets,
+        &prep.my_ed_sk,
+        prep.my_prefix.as_deref(),
+    )
+    .await;
 
     let authorized_count = authorized_targets.len();
     if authorized_targets.is_empty() {

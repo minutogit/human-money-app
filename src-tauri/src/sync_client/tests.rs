@@ -5,7 +5,7 @@ use super::*;
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 use human_money_core::humoco_proto::{
     causal::{LockEntry, LOCK_ENTRY_WIRE_LEN},
-    crypto::{MAX_LOCK_POW_BITS},
+    crypto::MAX_LOCK_POW_BITS,
     decode_hex_fixed, GenesisTicket,
 };
 use human_money_core::models::layer2_api::{SyncLockBatchRequest, SyncLockBatchResponse};
@@ -519,7 +519,11 @@ fn test_verify_lock_delegation_selftest_and_probe() {
 
     let mut bad_ok_probe = probe_resp.clone();
     bad_ok_probe.probe_ok = false;
-    assert!(!verify_lock_probe_response(&lock_hex, &nonce, &bad_ok_probe));
+    assert!(!verify_lock_probe_response(
+        &lock_hex,
+        &nonce,
+        &bad_ok_probe
+    ));
 
     let mut tampered_ts_probe = probe_resp;
     tampered_ts_probe.server_time += 1;
@@ -801,7 +805,10 @@ async fn test_push_lock_delegation_signs_put_lock_delegate() {
         );
 
         let hdrs = parse_http_headers(lines);
-        let hdr_pub = hdrs.get("x-drop-pubkey").expect("missing X-Drop-Pubkey").clone();
+        let hdr_pub = hdrs
+            .get("x-drop-pubkey")
+            .expect("missing X-Drop-Pubkey")
+            .clone();
         let hdr_sig = hdrs
             .get("x-drop-signature")
             .expect("missing X-Drop-Signature")
@@ -811,7 +818,10 @@ async fn test_push_lock_delegation_signs_put_lock_delegate() {
             .expect("missing X-Drop-Timestamp")
             .parse()
             .unwrap();
-        let hdr_nonce = hdrs.get("x-drop-nonce").expect("missing X-Drop-Nonce").clone();
+        let hdr_nonce = hdrs
+            .get("x-drop-nonce")
+            .expect("missing X-Drop-Nonce")
+            .clone();
 
         assert_eq!(hdr_pub, admin_pub_expected);
         let canonical = humoco_market::format_admin_request_message(
@@ -901,9 +911,7 @@ async fn test_request_genesis_ticket_direct_and_stealth_vs_pow_rejected() {
                 .map(|v| v.to_ascii_lowercase())
                 .unwrap_or_default();
             let hdr_sig = hdrs.get("x-drop-signature").cloned().unwrap_or_default();
-            let hdr_ts: Option<u64> = hdrs
-                .get("x-drop-timestamp")
-                .and_then(|v| v.parse().ok());
+            let hdr_ts: Option<u64> = hdrs.get("x-drop-timestamp").and_then(|v| v.parse().ok());
             let hdr_nonce = hdrs.get("x-drop-nonce").cloned().unwrap_or_default();
 
             let authorized_key = hdr_pub == exp_admin || hdr_pub == exp_stealth;
@@ -1077,11 +1085,7 @@ fn test_h11_ssrf_blocks_ipv4_mapped_v6_nat64_and_filters_resolved_ips() {
         ),
     ];
     for (url, expected) in bad_urls {
-        assert_local_validation_contains(
-            validate_sync_url_strict(url, false),
-            expected,
-            url,
-        );
+        assert_local_validation_contains(validate_sync_url_strict(url, false), expected, url);
     }
     validate_sync_url_strict("https://sync.example.org/sync.php", false).unwrap();
 
@@ -1690,7 +1694,8 @@ fn test_s08_f5_revocation_notice_verification_gates() {
         "outer ws on signature",
     );
 
-    for (label, issued_at, effective_at) in [("issued_at == 0", 0, 200), ("effective_at == 0", 100, 0)]
+    for (label, issued_at, effective_at) in
+        [("issued_at == 0", 0, 200), ("effective_at == 0", 100, 0)]
     {
         let mut zero_ts = max_reason_notice.clone();
         zero_ts.issued_at = issued_at;
@@ -1739,7 +1744,8 @@ fn test_s08_f5_revocation_notice_verification_gates() {
             },
         ),
     ] {
-        let padded_msg = canonical_revocation_message(&admin_pub, 100, 200, Some(&padded_rep), None);
+        let padded_msg =
+            canonical_revocation_message(&admin_pub, 100, 200, Some(&padded_rep), None);
         let padded_notice = SyncRevocationNotice {
             drop_pub: admin_pub.clone(),
             issued_at: 100,
@@ -2456,7 +2462,11 @@ async fn test_fetch_text_bounded_handles_success_ssrf_http_size_and_utf8() {
 async fn test_weak_small_order_ed25519_keys_rejected_in_revocation_and_delegation() {
     let admin_sk = SigningKey::from_bytes(&[71u8; 32]);
     let admin_pub = hex::encode(admin_sk.verifying_key().as_bytes());
-    let valid_target_pub = hex::encode(SigningKey::from_bytes(&[72u8; 32]).verifying_key().as_bytes());
+    let valid_target_pub = hex::encode(
+        SigningKey::from_bytes(&[72u8; 32])
+            .verifying_key()
+            .as_bytes(),
+    );
     let zero_key = "00".repeat(32);
     let order1_key = {
         let mut b = [0u8; 32];
@@ -2563,7 +2573,11 @@ async fn test_weak_small_order_ed25519_keys_rejected_in_revocation_and_delegatio
             issued_at: 1_700_000_000,
             sig: hex::encode(admin_sk.sign(weak_del_msg.as_bytes()).to_bytes()),
         };
-        assert!(!verify_lock_delegation(weak_pub, &weak_del, Some(&admin_pub)));
+        assert!(!verify_lock_delegation(
+            weak_pub,
+            &weak_del,
+            Some(&admin_pub)
+        ));
 
         assert_local_validation_contains(
             push_lock_delegation(

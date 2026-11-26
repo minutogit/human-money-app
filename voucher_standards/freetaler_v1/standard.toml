@@ -4,74 +4,79 @@
 # All parameters in this zone determine the SHA-256 logic_hash of the standard.
 # ==============================================================================
 [immutable.identity]
-# (String) Unique economic anchor (UUID)
-uuid = "a1b2c3d4-e5f6-4789-8012-3456789abcde"
-# (String) Primary display name of the currency
+uuid = "b8f3c6a2-4d91-4f7a-9b2e-1c5d8a3f6e90"
 name = "FreeTaler"
-# (String) Official currency abbreviation
-abbreviation = "Taler"
-issuer_id = "issuer:3iQ@did:key:z6Mkis9kjqMUCyP1nM6MmyTgN6JGpG9XyUYYCfQSwr9CVPox"
-
+issuer_id = "issuer:Kod@did:key:z6Mkea1UhGgahJn59UEhv6CvYDPzYTofk32wbQcGjnDsNBsE"
 [immutable.blueprint]
-# (String) Countable unit of service
 unit = "Taler"
-# (Enum: goods_or_services, time, physical_asset) Redemption type
-primary_redemption_type = "goods_or_services"
-# (Enum: personal_guarantee, fiat_backed, crypto_backed, physical_asset) Collateral type
-collateral_type = "personal_guarantee"
+abbreviation = "Taler"
 
 [immutable.features]
-# (Boolean) Allows partial transfers (split)
 allow_partial_transfers = true
-# (Boolean) Allows balance aggregation in wallet UI
 balances_are_summable = true
-# (Integer) Decimal places (2 = cent divisibility)
 amount_decimal_places = 2
-# (Enum: public, stealth, flexible) Privacy mode on L2
 privacy_mode = "flexible"
-# (Array[String]) Allowed transaction types
 allowed_t_types = ["init", "transfer", "split", "redeem", "claim"]
+test_only = true
 
 [immutable.issuance]
-# (Array[String]) Allowed total validity duration range [Min, Max] (ISO 8601)
 validity_duration_range = ["P1Y", "P10Y"]
-# (String) Circulation firewall: Required remaining validity duration upon creation
 issuance_minimum_validity_duration = "P1M"
-# (Array[Integer]) Required number of guarantors [Min, Max] (0 to 3 guarantors allowed, MVP mode)
 additional_signatures_range = [0, 3]
-# (Array[String]) Allowed signature roles
 allowed_signature_roles = ["guarantor"]
 
-# No special dynamic CEL rules for the generic FreeTaler standard
 [immutable.custom_rules]
 
 # ==============================================================================
-# MUTABLE ZONE (Presentation & Metadata Layer)
+# MUTABLE ZONE (Presentation, Config & i18n)
 # Changes here do NOT alter the logic_hash.
 # ==============================================================================
+[mutable]
+revision = 1
+
 [mutable.metadata]
 issuer_name = "Human Money Project"
 homepage_url = "https://human-money.org"
-keywords = ["free", "taler", "example", "community", "mvp"]
+keywords = ["free", "taler", "example", "test", "community"]
 
 [mutable.app_config]
-# (String) Preselected validity duration in the wallet form
 default_validity_duration = "P1Y"
-# (String) Retention period on L2 nodes after expiration
-server_history_retention = "P3M"
 
-[mutable.i18n.descriptions]
-en = "A universal, divisible voucher for the exchange of goods and services. The FreeTaler serves as a generic example for self-issued clearing units."
-de = "Ein universeller, teilbarer Gutschein für den Tausch von Waren und Dienstleistungen. Der FreeTaler dient als generisches Beispiel für selbstgeschöpfte Verrechnungseinheiten."
+[mutable.i18n.en]
+description = "A universal, divisible test voucher for the exchange of goods and services. FreeTaler serves as a sample standard for self-issued clearing units."
+footnote = "IMPORTANT NOTICE: This voucher standard ('FreeTaler') is a non-redeemable example template of the human_money_core library and carries no financial or legal value. Every voucher created under it is permanently marked as a test voucher."
+collateral_description = "Technical example standard without binding collateral. Additional guarantor signatures may still be added to explore Web of Trust workflows."
+unit_singular = "Taler"
+unit_plural = "Taler"
 
-[mutable.i18n.footnotes]
-de = "WICHTIGER HINWEIS: Dieser Gutschein-Standard ('FreeTaler') ist ein reines Architektur-Beispiel der human_money_core Bibliothek und stellt keinen inhärenten finanziellen, gesetzlichen oder durch das System garantierten Wert dar. Dieser Standard dient als Vorlage für beliebige Währungen oder Einheiten. Die Einlösbarkeit und der Gegenwert basieren ausschließlich auf dem sozialen Vertrauen in den Ersteller dieses spezifischen Gutscheins."
-en = "IMPORTANT NOTE: This voucher standard ('FreeTaler') is a pure architectural example of the human_money_core library and represents no inherent financial, legal, or system-guaranteed value. This standard serves as a template for any currencies or units. Redeemability and value are based solely on social trust in the creator of this specific voucher."
+[mutable.i18n.de]
+description = "Ein universeller, teilbarer Testgutschein für den Tausch von Waren und Dienstleistungen. Der FreeTaler dient als Beispiel-Standard für selbstgeschöpfte Verrechnungseinheiten."
+footnote = "WICHTIGER HINWEIS: Dieser Gutschein-Standard ('FreeTaler') ist eine nicht einlösbare Beispiel-Vorlage der Bibliothek human_money_core und besitzt keinen finanziellen oder rechtlichen Wert. Jeder damit erstellte Gutschein wird dauerhaft als Testgutschein markiert."
+collateral_description = "Technischer Beispiel-Standard ohne verbindliche Besicherung. Zusätzliche Bürgensignaturen sind dennoch möglich, um Vertrauenspfade im Web of Trust zu testen."
+unit_singular = "Taler"
+unit_plural = "Taler"
 
-[mutable.i18n.collateral_descriptions]
-en = "This voucher is technically usable immediately after signature by the issuer. Further signatures (e.g., by guarantors or institutions) are possible and recommended in the Web of Trust to increase social acceptance, but are not mandatory for this MVP."
-de = "Dieser Gutschein ist sofort nach der Signatur durch den Aussteller technisch nutzbar. Weitere Signaturen (z. B. durch Bürgen oder Institutionen) sind möglich und im Web of Trust empfohlen, um die soziale Akzeptanz zu erhöhen, für dieses MVP aber nicht zwingend erforderlich."
+[mutable.i18n.es]
+description = "Un vale de prueba universal y divisible para el intercambio de bienes y servicios. FreeTaler sirve como estándar de ejemplo para unidades de compensación autoemitidas."
+footnote = "AVISO IMPORTANTE: Este estándar de vale ('FreeTaler') es una plantilla de ejemplo no canjeable de la biblioteca human_money_core y no tiene ningún valor financiero ni legal. Cada vale creado con él queda marcado permanentemente como vale de prueba."
+collateral_description = "Estándar técnico de ejemplo sin garantía vinculante. Aún se pueden añadir firmas de garantes para probar los flujos de la Red de Confianza."
+unit_singular = "Taler"
+unit_plural = "Taler"
+
+[mutable.i18n.fr]
+description = "Un bon de test universel et divisible pour l'échange de biens et de services. FreeTaler sert de standard d'exemple pour des unités de compensation auto-émises."
+footnote = "AVIS IMPORTANT : Ce standard de bon ('FreeTaler') est un modèle d'exemple non remboursable de la bibliothèque human_money_core et n'a aucune valeur financière ou juridique. Chaque bon créé avec ce standard est marqué en permanence comme bon de test."
+collateral_description = "Standard technique d'exemple sans garantie contraignante. Des signatures de garants supplémentaires restent possibles pour explorer les flux du Web of Trust."
+unit_singular = "Taler"
+unit_plural = "Taler"
+
+[mutable.i18n.it]
+description = "Un buono di prova universale e divisibile per lo scambio di beni e servizi. FreeTaler funge da standard di esempio per unità di compensazione auto-emesse."
+footnote = "AVVISO IMPORTANTE: Questo standard di buono ('FreeTaler') è un modello di esempio non riscattabile della libreria human_money_core e non ha alcun valore finanziario o legale. Ogni buono creato con questo standard è contrassegnato permanentemente come buono di prova."
+collateral_description = "Standard tecnico di esempio senza garanzia vincolante. È comunque possibile aggiungere firme di garanti per esplorare i flussi del Web of Trust."
+unit_singular = "Taler"
+unit_plural = "Taler"
 
 [signature]
 # The final Base58-encoded Ed25519 signature bound to immutable.identity.issuer_id.
-signature = "52RPtNNthrg2PZfVuMfMDJmzncNXWN9C4PzUZAniXUszL5Ev6JiA4ib7ucJkUGXQDEqT2NjW6rAgj91ypQn7VDUU"
+signature = "5fakrNBt8zALvZaJoFUxndnCYrs3RL7RUckpyRTvUVGfVMD7CR2HQ8qhsVc1vCk5gC8ZtS5CCUe1uQjR3eMhpHrS"

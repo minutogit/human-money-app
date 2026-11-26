@@ -81,18 +81,19 @@ pub fn get_my_quick_contact_impl(state: &AppState) -> Result<FrontendQuickContac
             }
             fe
         });
-    let mut sync_urls: Vec<String> = crate::services::sync_endpoints::resolve_active_prioritized_sync_descriptors(
-        &policy,
-        own_sync_fe.as_ref(),
-        &[],
-        my_prefix,
-        None,
-        Some(humoco_market::MAX_CARD_DROPS),
-    )
-    .into_iter()
-    .map(|d| compact_sync_url_for_contact_uri(d.write_url.trim()))
-    .filter(|u| !u.is_empty())
-    .collect();
+    let mut sync_urls: Vec<String> =
+        crate::services::sync_endpoints::resolve_active_prioritized_sync_descriptors(
+            &policy,
+            own_sync_fe.as_ref(),
+            &[],
+            my_prefix,
+            None,
+            Some(humoco_market::MAX_CARD_DROPS),
+        )
+        .into_iter()
+        .map(|d| compact_sync_url_for_contact_uri(d.write_url.trim()))
+        .filter(|u| !u.is_empty())
+        .collect();
 
     const MAX_CONTACT_QR_URI_BYTES: usize = 600;
     let build_uri = |urls: &[String]| -> String {
@@ -226,9 +227,7 @@ mod tests {
         assert!(quick.uri.contains("sync=sync.example.com"));
         assert!(!quick.uri.contains("d-own12345"));
         assert!(!quick.uri.contains("d-pub67890"));
-        let svg = quick
-            .qr_svg
-            .expect("quick contact must produce QR SVG");
+        let svg = quick.qr_svg.expect("quick contact must produce QR SVG");
         assert!(svg.contains("<svg") && svg.contains("</svg>"));
     }
 
@@ -404,7 +403,9 @@ mod tests {
             "http://c.example/path"
         );
 
-        let dir = TempDirGuard(crate::test_support::temp_test_dir("quick_contact_dedup_org"));
+        let dir = TempDirGuard(crate::test_support::temp_test_dir(
+            "quick_contact_dedup_org",
+        ));
         let pw = "pw-dedup";
         let mut svc = crate::test_support::setup_test_app(
             &dir.0,
@@ -424,15 +425,13 @@ mod tests {
         .unwrap();
         let state = crate::test_support::create_test_state(svc);
         state.set_cached_security_policy(Some(crate::settings::SecurityPolicy {
-            market_selected_syncs: vec![
-                crate::models::FrontendSyncDescriptor {
-                    write_url: "https://one.example/sync.php".to_string(),
-                    read_url: "https://one.example/d".to_string(),
-                    drop_pub: crate::test_support::test_ed25519_pub_hex(0x11),
-                    status: "active".to_string(),
-                    ..Default::default()
-                },
-            ],
+            market_selected_syncs: vec![crate::models::FrontendSyncDescriptor {
+                write_url: "https://one.example/sync.php".to_string(),
+                read_url: "https://one.example/d".to_string(),
+                drop_pub: crate::test_support::test_ed25519_pub_hex(0x11),
+                status: "active".to_string(),
+                ..Default::default()
+            }],
             public_syncs: vec![
                 crate::settings::StoredPublicSync {
                     write_url: "https://disabled.example/sync.php".to_string(),

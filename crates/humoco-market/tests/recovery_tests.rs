@@ -13,9 +13,9 @@ use humoco_market::{
     unseal_recovery_master_payload, validate_and_canonicalize_answers, validate_kdf_params,
     verify_guardian_vault_entry, verify_rehearsal_answers, DropDescriptor, EmergencyKitData,
     GuardianLocatorUpdate, GuardianReleasePayload, GuardianRevoke, GuardianVaultAck,
-    GuardianVaultStore, MarketError, RecoveryKdfParams, RecoveryMasterPayload,
-    ShamirShare, KDF_M_KIB_MAX, KDF_M_KIB_MIN, KDF_M_KIB_PRODUCTION, KDF_P_COST_MAX,
-    KDF_P_COST_MIN, KDF_P_COST_PRODUCTION, KDF_T_COST_MAX, KDF_T_COST_MIN, KDF_T_COST_PRODUCTION,
+    GuardianVaultStore, MarketError, RecoveryKdfParams, RecoveryMasterPayload, ShamirShare,
+    KDF_M_KIB_MAX, KDF_M_KIB_MIN, KDF_M_KIB_PRODUCTION, KDF_P_COST_MAX, KDF_P_COST_MIN,
+    KDF_P_COST_PRODUCTION, KDF_T_COST_MAX, KDF_T_COST_MIN, KDF_T_COST_PRODUCTION,
     MAX_GUARDIAN_WARDS, PAYLOAD_GUARDIAN_ACK_V1, PAYLOAD_GUARDIAN_ASSIGN_V1,
     PAYLOAD_GUARDIAN_LOCATOR_V1, PAYLOAD_GUARDIAN_REVOKE_V1, RECOVERY_MIN_ANSWER_LEN,
     RECOVERY_MIN_TOTAL_LEN, RECOVERY_QUESTION_COUNT,
@@ -653,7 +653,10 @@ fn test_guardian_vault_entry_verification_and_tamper_detection() {
     // Tamper with kdf_params to exceed ceiling -> triggers validation error
     let mut bomb_entry = entries[0].clone();
     bomb_entry.kdf_params.m_kib = 1_000_000;
-    assert_validation_err(verify_guardian_vault_entry(&bomb_entry), "m_kib out of bounds");
+    assert_validation_err(
+        verify_guardian_vault_entry(&bomb_entry),
+        "m_kib out of bounds",
+    );
 }
 
 // ============================================================================

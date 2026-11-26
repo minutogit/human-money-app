@@ -27,10 +27,9 @@ describe('signatureHints', () => {
                 identity: {
                     uuid: 'test-uuid',
                     name: 'Test Standard',
-                    abbreviation: 'TST',
                     issuerId: '0:is@did:key:z6Mkexample',
                 },
-                blueprint: {} as VoucherStandardDefinition['immutable']['blueprint'],
+                blueprint: { unit: 'TST', abbreviation: 'TST' } as VoucherStandardDefinition['immutable']['blueprint'],
                 features: {} as VoucherStandardDefinition['immutable']['features'],
                 issuance: {
                     allowedSignatureRoles: [],

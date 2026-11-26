@@ -7,8 +7,7 @@ use std::path::{Path, PathBuf};
 use crate::state::canonicalize_did;
 use human_money_core::humoco_proto::{
     crypto::DEFAULT_LOCK_POW_BASE_BITS,
-    decode_hex_fixed,
-    encode_quarter,
+    decode_hex_fixed, encode_quarter,
     manifest::{AnchorAuthority, AnchorManifest, GenesisTicket, NominatedBy, ServerEntry},
     rotation::{
         CommitteeSignature, ImportAck, MigrationCert, MigrationProposal, ProposalInitiator,
@@ -105,10 +104,11 @@ impl TwoPartyEnv {
         let alice_id = svc_alice
             .with_wallet(|w| w.get_user_id().to_string())
             .unwrap();
-        let bob_id = svc_bob.with_wallet(|w| w.get_user_id().to_string()).unwrap();
+        let bob_id = svc_bob
+            .with_wallet(|w| w.get_user_id().to_string())
+            .unwrap();
 
-        let std_toml =
-            test_utils::generate_signed_standard_toml("voucher_standards/freetaler_v1/standard.toml");
+        let std_toml = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
         let (std_def, _) = VoucherStandardDefinition::from_toml(&std_toml).unwrap();
         let standards = HashMap::from([(std_def.immutable.identity.uuid, std_toml.clone())]);
 
@@ -135,7 +135,11 @@ impl TwoPartyEnv {
         }
     }
 
-    fn issue_voucher(&mut self, amount: &str, layer2_anchor: Option<[u8; 32]>) -> (Voucher, String) {
+    fn issue_voucher(
+        &mut self,
+        amount: &str,
+        layer2_anchor: Option<[u8; 32]>,
+    ) -> (Voucher, String) {
         let voucher = self
             .svc_alice
             .create_new_voucher(
@@ -901,7 +905,10 @@ async fn checkout_bundle_returns_offline_only_for_n0_voucher() {
     assert_eq!(payload.is_replay, Some(false));
     assert_eq!(payload.involved_vouchers.len(), 1);
     assert_eq!(
-        payload.checkout_verdict.as_ref().map(|v| v.outcome.as_str()),
+        payload
+            .checkout_verdict
+            .as_ref()
+            .map(|v| v.outcome.as_str()),
         Some("OfflineOnly")
     );
 }
@@ -923,7 +930,9 @@ async fn checkout_bundle_untrusted_committee_yields_yellow_then_trusted_confirms
             (&sk1, &sk1, srv1.port, NominatedBy::Guarantor(0)),
             (&sk2, &sk2, srv2.port, NominatedBy::Guarantor(0)),
         ],
-        vec![SigningKey::from_bytes(&[99u8; 32]).verifying_key().to_bytes()],
+        vec![SigningKey::from_bytes(&[99u8; 32])
+            .verifying_key()
+            .to_bytes()],
     );
     let (_, lid) = env.issue_voucher("50", Some(anchor_id));
     let transfer_bytes = env.send_sources_to(&env.bob_id.clone(), &[(&lid, "20")]);
@@ -1004,7 +1013,9 @@ async fn checkout_bundle_multi_voucher_requires_manual_approval() {
             (&sk1, &sk1, srv1.port, NominatedBy::Guarantor(0)),
             (&sk2, &sk2, srv2.port, NominatedBy::Guarantor(0)),
         ],
-        vec![SigningKey::from_bytes(&[99u8; 32]).verifying_key().to_bytes()],
+        vec![SigningKey::from_bytes(&[99u8; 32])
+            .verifying_key()
+            .to_bytes()],
     );
     let (_, lid1) = env.issue_voucher("50", Some(anchor_id));
     let (_, lid2) = env.issue_voucher("40", Some(anchor_id));
@@ -1057,15 +1068,21 @@ async fn k2_precommit_returns_retry_later_when_committee_unreachable() {
             (&sk1, &sk1, p1, NominatedBy::Guarantor(0)),
             (&sk2, &sk2, p2, NominatedBy::Guarantor(0)),
         ],
-        vec![SigningKey::from_bytes(&[98u8; 32]).verifying_key().to_bytes()],
+        vec![SigningKey::from_bytes(&[98u8; 32])
+            .verifying_key()
+            .to_bytes()],
     );
     let (_, lid) = env.issue_voucher("50", Some(anchor_id));
     let transfer_bytes = env.send_sources_to(&env.bob_id.clone(), &[(&lid, "20")]);
 
-    let offline_pre =
-        verify_bundle_l2_precommit(&env.state_bob, &env.bob_session, &transfer_bytes, Some(env.pw))
-            .await
-            .unwrap();
+    let offline_pre = verify_bundle_l2_precommit(
+        &env.state_bob,
+        &env.bob_session,
+        &transfer_bytes,
+        Some(env.pw),
+    )
+    .await
+    .unwrap();
     assert!(
         matches!(offline_pre, PrecommitL2Verification::RetryLater { .. }),
         "Offline/unreachable committee MUST return RetryLater, got {:?}",
@@ -1092,7 +1109,9 @@ async fn k2_precommit_detects_conflict_and_atomically_quarantines_voucher() {
             (&sk1, &sk1, p1, NominatedBy::Guarantor(0)),
             (&sk2, &sk2, p2, NominatedBy::Guarantor(0)),
         ],
-        vec![SigningKey::from_bytes(&[98u8; 32]).verifying_key().to_bytes()],
+        vec![SigningKey::from_bytes(&[98u8; 32])
+            .verifying_key()
+            .to_bytes()],
     );
     let (_, lid) = env.issue_voucher("50", Some(anchor_id));
     let competing_entry = build_competing_lock_entry(
@@ -1110,10 +1129,14 @@ async fn k2_precommit_detects_conflict_and_atomically_quarantines_voucher() {
     let srv2 = spawn_conflict_on_listener(l2, sk2, retain_q, competing_entry);
     assert_eq!((srv1.port, srv2.port), (p1, p2));
 
-    let conflict_pre =
-        verify_bundle_l2_precommit(&env.state_bob, &env.bob_session, &transfer_bytes, Some(env.pw))
-            .await
-            .unwrap();
+    let conflict_pre = verify_bundle_l2_precommit(
+        &env.state_bob,
+        &env.bob_session,
+        &transfer_bytes,
+        Some(env.pw),
+    )
+    .await
+    .unwrap();
     let (qcs, comp_entries) = match conflict_pre {
         PrecommitL2Verification::ConflictDetected {
             quorum_certificates,
@@ -1167,7 +1190,9 @@ async fn k1_precommit_rejects_invalid_competing_entry_without_quorum() {
             (&sk1, &sk1, p1, NominatedBy::Guarantor(0)),
             (&sk2, &sk2, srv2.port, NominatedBy::Guarantor(0)),
         ],
-        vec![SigningKey::from_bytes(&[95u8; 32]).verifying_key().to_bytes()],
+        vec![SigningKey::from_bytes(&[95u8; 32])
+            .verifying_key()
+            .to_bytes()],
     );
     let (_, lid) = env.issue_voucher("50", Some(anchor_id));
     let mut bogus_comp = build_competing_lock_entry(
@@ -1184,10 +1209,14 @@ async fn k1_precommit_rejects_invalid_competing_entry_without_quorum() {
     let srv1 = spawn_conflict_on_listener(l1, sk1, retain_q, bogus_comp);
     assert_eq!(srv1.port, p1);
 
-    let res =
-        verify_bundle_l2_precommit(&env.state_bob, &env.bob_session, &single_bytes, Some(env.pw))
-            .await
-            .unwrap();
+    let res = verify_bundle_l2_precommit(
+        &env.state_bob,
+        &env.bob_session,
+        &single_bytes,
+        Some(env.pw),
+    )
+    .await
+    .unwrap();
     assert!(
         matches!(res, PrecommitL2Verification::RetryLater { .. }),
         "K1: Cryptographically invalid competing LockEntry without quorum must return RetryLater, got {:?}",
@@ -1213,7 +1242,9 @@ async fn k1_precommit_retries_mixed_bundle_with_unsettled_second_voucher() {
             (&sk1, &sk1, p1, NominatedBy::Guarantor(0)),
             (&sk2, &sk2, srv2.port, NominatedBy::Guarantor(0)),
         ],
-        vec![SigningKey::from_bytes(&[95u8; 32]).verifying_key().to_bytes()],
+        vec![SigningKey::from_bytes(&[95u8; 32])
+            .verifying_key()
+            .to_bytes()],
     );
     let (_, lid1) = env.issue_voucher("50", Some(anchor_id));
     let valid_comp = build_competing_lock_entry(
@@ -1257,8 +1288,15 @@ async fn h7_precommit_epoch_frozen_409_upgrades_manifest_and_retries() {
     let p1 = l1.local_addr().unwrap().port();
 
     let anchor_nonce = [83u8; 32];
-    let (rev1, rev2, anchor_id, tickets) =
-        make_rev1_to_rev2_migration(&env.svc_alice, &anchor_nonce, retain_q, &sk1, p1, &sk2, srv2.port);
+    let (rev1, rev2, anchor_id, tickets) = make_rev1_to_rev2_migration(
+        &env.svc_alice,
+        &anchor_nonce,
+        retain_q,
+        &sk1,
+        p1,
+        &sk2,
+        srv2.port,
+    );
     env.svc_alice
         .register_l2_anchor_template_with_nonce(rev1, tickets, Some(&anchor_nonce), Some(env.pw))
         .unwrap();
@@ -1276,10 +1314,14 @@ async fn h7_precommit_epoch_frozen_409_upgrades_manifest_and_retries() {
     );
     assert_eq!(srv1.port, p1);
 
-    let upgraded =
-        verify_bundle_l2_precommit(&env.state_bob, &env.bob_session, &bundle_bytes, Some(env.pw))
-            .await
-            .unwrap();
+    let upgraded = verify_bundle_l2_precommit(
+        &env.state_bob,
+        &env.bob_session,
+        &bundle_bytes,
+        Some(env.pw),
+    )
+    .await
+    .unwrap();
     assert!(
         matches!(upgraded, PrecommitL2Verification::CleanQuorum { .. }),
         "H7: Precommit must upgrade rev-1 -> rev-2 on 409 epoch_frozen and succeed on s2, got {:?}",
@@ -1612,7 +1654,8 @@ async fn test_s04_f9_hop1_contact_sync_in_base_trusted_not_independently_pinned(
         "https://hop1-contact.example/d",
         retain_q,
     );
-    lc.l2_probe_cache.insert(p_pinned.lock_pub.clone(), p_pinned);
+    lc.l2_probe_cache
+        .insert(p_pinned.lock_pub.clone(), p_pinned);
     lc.l2_probe_cache
         .insert(p_contact.lock_pub.clone(), p_contact);
 
@@ -1694,7 +1737,8 @@ async fn test_s04_f8_hop2_contact_trusted_until_bridge_marked_known_offender() {
     let mut lc = InternalLifecycleState::default();
     let p_bridge =
         make_signed_probe_for_test(&sk_bridge, &sk_bridge, url_bridge, read_bridge, retain_q);
-    lc.l2_probe_cache.insert(p_bridge.lock_pub.clone(), p_bridge);
+    lc.l2_probe_cache
+        .insert(p_bridge.lock_pub.clone(), p_bridge);
 
     let alice_did = ACTORS.alice.identity.user_id.clone();
     let dave_did = ACTORS.david.identity.user_id.clone();
@@ -1824,7 +1868,13 @@ async fn test_s04_f8_hop2_contact_trusted_until_bridge_marked_known_offender() {
     );
 }
 
-fn configure_live_probe(state: &AppState, sk: &SigningKey, port: u16, retain_q: u16, pow_base_bits: u32) {
+fn configure_live_probe(
+    state: &AppState,
+    sk: &SigningKey,
+    port: u16,
+    retain_q: u16,
+    pow_base_bits: u32,
+) {
     let mut lc = InternalLifecycleState::default();
     let mut probe = make_signed_probe_for_test(
         sk,
@@ -1856,10 +1906,14 @@ async fn test_s04_f1_precommit_rejects_wrong_recipient_nonce() {
     let (_, lid_ok) = env_ok.issue_voucher("50", Some(anchor_ok));
     let bundle_ok = env_ok.send_sources_to(&env_ok.bob_id.clone(), &[(&lid_ok, "20")]);
     configure_live_probe(&env_ok.state_bob, &sk_ok, srv_ok.port, retain_q, 18);
-    let res_ok =
-        verify_bundle_l2_precommit(&env_ok.state_bob, &env_ok.bob_session, &bundle_ok, Some(env_ok.pw))
-            .await
-            .unwrap();
+    let res_ok = verify_bundle_l2_precommit(
+        &env_ok.state_bob,
+        &env_ok.bob_session,
+        &bundle_ok,
+        Some(env_ok.pw),
+    )
+    .await
+    .unwrap();
     assert!(
         matches!(res_ok, PrecommitL2Verification::CleanQuorum { .. }),
         "Positive baseline: matching recipient_nonce must yield CleanQuorum, got {:?}",
@@ -1915,10 +1969,14 @@ async fn test_s04_f1_precommit_rejects_revoked_server_receipt() {
     configure_live_probe(&env.state_bob, &sk1, srv1.port, retain_q, 18);
 
     // Positive baseline: non-revoked server yields CleanQuorum
-    let ok_res =
-        verify_bundle_l2_precommit(&env.state_bob, &env.bob_session, &bundle_clean, Some(env.pw))
-            .await
-            .unwrap();
+    let ok_res = verify_bundle_l2_precommit(
+        &env.state_bob,
+        &env.bob_session,
+        &bundle_clean,
+        Some(env.pw),
+    )
+    .await
+    .unwrap();
     assert!(
         matches!(ok_res, PrecommitL2Verification::CleanQuorum { .. }),
         "Positive baseline before revocation must yield CleanQuorum, got {:?}",
@@ -1932,8 +1990,11 @@ async fn test_s04_f1_precommit_rejects_revoked_server_receipt() {
             .revoked_lock_pubs
             .insert(sk1.verifying_key().to_bytes());
         let s = env.state_bob.service.lock().unwrap();
-        env.state_bob
-            .write_cache_slot_for_service(&s, |c| &mut c.server_offenders, Some(offenders));
+        env.state_bob.write_cache_slot_for_service(
+            &s,
+            |c| &mut c.server_offenders,
+            Some(offenders),
+        );
     }
     let revoked_res = verify_bundle_l2_precommit(
         &env.state_bob,
@@ -1979,10 +2040,14 @@ async fn test_s04_f1_precommit_verifies_historical_default_pow_conflict_despite_
     assert_eq!(srv1.port, p1);
     configure_live_probe(&env.state_bob, &sk1, p1, retain_q, 18);
 
-    let res_conflict =
-        verify_bundle_l2_precommit(&env.state_bob, &env.bob_session, &bundle_bytes, Some(env.pw))
-            .await
-            .unwrap();
+    let res_conflict = verify_bundle_l2_precommit(
+        &env.state_bob,
+        &env.bob_session,
+        &bundle_bytes,
+        Some(env.pw),
+    )
+    .await
+    .unwrap();
     match res_conflict {
         PrecommitL2Verification::ConflictDetected {
             competing_entries, ..
@@ -2082,8 +2147,15 @@ async fn test_s04_f6_inline_less_409_epoch_frozen_triggers_discovery() {
     let p1 = l1.local_addr().unwrap().port();
 
     let anchor_nonce = [213u8; 32];
-    let (rev1, rev2, anchor_id, tickets) =
-        make_rev1_to_rev2_migration(&env.svc_alice, &anchor_nonce, retain_q, &sk1, p1, &sk2, srv2.port);
+    let (rev1, rev2, anchor_id, tickets) = make_rev1_to_rev2_migration(
+        &env.svc_alice,
+        &anchor_nonce,
+        retain_q,
+        &sk1,
+        p1,
+        &sk2,
+        srv2.port,
+    );
     env.svc_alice
         .register_l2_anchor_template_with_nonce(rev1, tickets, Some(&anchor_nonce), Some(env.pw))
         .unwrap();
@@ -2115,10 +2187,14 @@ async fn test_s04_f6_inline_less_409_epoch_frozen_triggers_discovery() {
     });
     env.state_bob.set_cached_security_policy(Some(policy));
 
-    let upgraded =
-        verify_bundle_l2_precommit(&env.state_bob, &env.bob_session, &bundle_bytes, Some(env.pw))
-            .await
-            .unwrap();
+    let upgraded = verify_bundle_l2_precommit(
+        &env.state_bob,
+        &env.bob_session,
+        &bundle_bytes,
+        Some(env.pw),
+    )
+    .await
+    .unwrap();
     assert!(
         matches!(upgraded, PrecommitL2Verification::CleanQuorum { .. }),
         "S04-F6: inline-less 409 epoch_frozen must trigger discovery and succeed on Rev 2, got {:?}",

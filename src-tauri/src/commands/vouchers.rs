@@ -416,17 +416,28 @@ pub(crate) fn open_voucher_signing_request_impl(
                 .clone()
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or_else(|| v.nominal_value.unit.clone());
-            let display_currency = if is_test_voucher && !raw_currency.starts_with("TEST-") {
+            let display_currency = if is_test_voucher
+                && !raw_currency
+                    .trim_start()
+                    .to_ascii_uppercase()
+                    .starts_with("TEST")
+            {
                 format!("TEST-{}", raw_currency)
             } else {
                 raw_currency
             };
-            let display_standard_name =
-                if is_test_voucher && !v.voucher_standard.name.starts_with("TEST-") {
-                    format!("TEST-{}", v.voucher_standard.name)
-                } else {
-                    v.voucher_standard.name.clone()
-                };
+            let display_standard_name = if is_test_voucher
+                && !v
+                    .voucher_standard
+                    .name
+                    .trim_start()
+                    .to_ascii_uppercase()
+                    .starts_with("TEST")
+            {
+                format!("TEST-{}", v.voucher_standard.name)
+            } else {
+                v.voucher_standard.name.clone()
+            };
             let current_amount = v.nominal_value.amount.clone();
 
             let local_manifest = v.layer2_anchor.and_then(|aid| {
@@ -1027,7 +1038,11 @@ mod tests {
         .unwrap()
     }
 
-    fn make_server_entry(seed: u8, url: &str, nominated_by: NominatedBy) -> (ServerEntry, SigningKey) {
+    fn make_server_entry(
+        seed: u8,
+        url: &str,
+        nominated_by: NominatedBy,
+    ) -> (ServerEntry, SigningKey) {
         let sk = SigningKey::from_bytes(&[seed; 32]);
         let pub_bytes = sk.verifying_key().to_bytes();
         let entry = ServerEntry {
@@ -1258,12 +1273,8 @@ mod tests {
             pw,
         );
         svc_creator.unlock_session(pw, 600).unwrap();
-        let (mut svc_guarantor, _) = test_utils::setup_service_with_profile(
-            &dir_guard.0.join("g"),
-            &ACTORS.bob,
-            "Bob",
-            pw,
-        );
+        let (mut svc_guarantor, _) =
+            test_utils::setup_service_with_profile(&dir_guard.0.join("g"), &ACTORS.bob, "Bob", pw);
         svc_guarantor.unlock_session(pw, 600).unwrap();
         let creator_id = svc_creator
             .with_wallet(|w| w.get_user_id().to_string())
@@ -1393,7 +1404,9 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(reject_err.code, "error.voucher.guarantorAnchorCheckFailed");
-        assert!(reject_err.message.contains(GUARANTOR_ISSUE_MISSING_ANCHOR_MANIFEST));
+        assert!(reject_err
+            .message
+            .contains(GUARANTOR_ISSUE_MISSING_ANCHOR_MANIFEST));
 
         let check = evaluate_guarantor_anchor_check_impl(
             details.voucher,
@@ -1451,8 +1464,7 @@ mod tests {
             (id, p)
         };
 
-        let ft_toml =
-            test_utils::generate_signed_standard_toml("voucher_standards/freetaler_v1/standard.toml");
+        let ft_toml = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
         let minuto_toml =
             test_utils::generate_signed_standard_toml("voucher_standards/minuto_v1/standard.toml");
 
@@ -1629,9 +1641,7 @@ mod tests {
         );
         let profile = svc.with_wallet(|w| w.profile.to_public_profile()).unwrap();
         let state = crate::test_support::create_test_state(svc);
-        let ft_toml = human_money_core::test_utils::generate_signed_standard_toml(
-            "voucher_standards/freetaler_v1/standard.toml",
-        );
+        let ft_toml = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
 
         let err = create_new_voucher_impl(
             ft_toml.clone(),
@@ -1906,7 +1916,12 @@ mod tests {
             .service
             .lock()
             .unwrap()
-            .with_wallet(|w| w.profile.l2_anchor_manifests.get(&anchor_hex).map(|m| m.revision))
+            .with_wallet(|w| {
+                w.profile
+                    .l2_anchor_manifests
+                    .get(&anchor_hex)
+                    .map(|m| m.revision)
+            })
             .unwrap();
         assert_eq!(stored_rev, Some(1));
     }
@@ -2036,7 +2051,10 @@ mod tests {
 
         let (manifest, anchor_id, s1_sk, s2_sk, creator_mig_sk) = build_two_server_manifest(
             (41, 42, 43, 44),
-            ("https://private-lock-a.example", "https://private-lock-b.example"),
+            (
+                "https://private-lock-a.example",
+                "https://private-lock-b.example",
+            ),
             encode_quarter(2035, 4).unwrap(),
         );
         let creator_mig_pub_hex = hex::encode(creator_mig_sk.verifying_key().to_bytes());
@@ -2124,8 +2142,9 @@ mod tests {
         );
         let tampered_bytes = serde_json::to_vec(&outer_tampered).unwrap();
         let opened_tampered =
-            open_voucher_signing_request_impl(&tampered_bytes, None, &svc_guarantor)
-                .expect("extra outer JSON keys must be ignored without breaking container decryption");
+            open_voucher_signing_request_impl(&tampered_bytes, None, &svc_guarantor).expect(
+                "extra outer JSON keys must be ignored without breaking container decryption",
+            );
         assert_eq!(
             opened_tampered.anchor_manifest_json,
             opened_target.anchor_manifest_json
@@ -2160,8 +2179,7 @@ mod tests {
         let guar_state = AppState::new(svc_guar);
 
         let minuto_toml = load_minuto_standard_toml();
-        let ft_toml =
-            test_utils::generate_signed_standard_toml("voucher_standards/freetaler_v1/standard.toml");
+        let ft_toml = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
         let (manifest, anchor_id, s1_sk, s2_sk, _) = build_two_server_manifest(
             (61, 62, 63, 64),
             ("https://edge1.example", "https://edge2.example"),
@@ -2189,12 +2207,9 @@ mod tests {
             &svc_creator,
         )
         .unwrap();
-        let opened_test = open_voucher_signing_request_impl(
-            &ask_test,
-            None,
-            &guar_state.lock_service().unwrap(),
-        )
-        .unwrap();
+        let opened_test =
+            open_voucher_signing_request_impl(&ask_test, None, &guar_state.lock_service().unwrap())
+                .unwrap();
         assert!(opened_test.is_test_voucher);
         assert!(opened_test.display_currency.starts_with("TEST-"));
         assert!(!opened_test.display_currency.starts_with("TEST-TEST-"));
@@ -2297,8 +2312,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_create_new_voucher_explicit_anchor_template_guards_and_committee_mismatch() {
-        let dir_guard =
-            TempDirGuard(crate::test_support::temp_test_dir("vouchers_explicit_anchor"));
+        let dir_guard = TempDirGuard(crate::test_support::temp_test_dir(
+            "vouchers_explicit_anchor",
+        ));
         let pw = "StrongPassword123!";
         let svc = crate::test_support::setup_test_app(
             &dir_guard.0,
@@ -2308,9 +2324,7 @@ mod tests {
         );
         let profile = svc.with_wallet(|w| w.profile.to_public_profile()).unwrap();
         let state = crate::test_support::create_test_state(svc);
-        let ft_toml = human_money_core::test_utils::generate_signed_standard_toml(
-            "voucher_standards/freetaler_v1/standard.toml",
-        );
+        let ft_toml = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
 
         let (manifest, anchor_id, s1_sk, _, _) = build_two_server_manifest(
             (81, 82, 83, 84),
@@ -2356,11 +2370,17 @@ mod tests {
             .unwrap_err();
         assert_eq!(committee_err.code, "error.voucher.l2CommitteeChanged");
         assert_eq!(
-            committee_err.details.get("expectedSource").map(String::as_str),
+            committee_err
+                .details
+                .get("expectedSource")
+                .map(String::as_str),
             Some("live")
         );
         assert_eq!(
-            committee_err.details.get("actualSource").map(String::as_str),
+            committee_err
+                .details
+                .get("actualSource")
+                .map(String::as_str),
             Some("none")
         );
     }

@@ -1271,7 +1271,8 @@ mod tests {
             user_id: None,
         };
 
-        let serialized = serde_json::to_string(&metadata).expect("ProfileMetadata should serialize");
+        let serialized =
+            serde_json::to_string(&metadata).expect("ProfileMetadata should serialize");
         let deserialized: ProfileMetadata =
             serde_json::from_str(&serialized).expect("ProfileMetadata should deserialize");
         assert_eq!(deserialized.last_used, metadata.last_used);
@@ -1439,16 +1440,18 @@ mod tests {
         assert_eq!(st.base_access_mode, "dailyPay");
 
         env.app_state.set_cached_security_policy(None);
-        let fail_closed = elevate_session_with_password_impl(env.master_pw, &env.app_state).unwrap();
+        let fail_closed =
+            elevate_session_with_password_impl(env.master_pw, &env.app_state).unwrap();
         assert!(fail_closed.is_unlocked);
         assert!(!fail_closed.has_cached_session);
         assert_eq!(fail_closed.access_mode, "dailyPay");
         assert_eq!(fail_closed.base_access_mode, "dailyPay");
 
-        env.app_state.set_cached_security_policy(Some(SecurityPolicy {
-            session_timeout_seconds: 300,
-            ..Default::default()
-        }));
+        env.app_state
+            .set_cached_security_policy(Some(SecurityPolicy {
+                session_timeout_seconds: 300,
+                ..Default::default()
+            }));
         let elevated = elevate_session_with_password_impl(env.master_pw, &env.app_state).unwrap();
         assert_eq!(
             elevated,
@@ -1472,10 +1475,11 @@ mod tests {
             }
         );
 
-        env.app_state.set_cached_security_policy(Some(SecurityPolicy {
-            session_timeout_seconds: 0,
-            ..Default::default()
-        }));
+        env.app_state
+            .set_cached_security_policy(Some(SecurityPolicy {
+                session_timeout_seconds: 0,
+                ..Default::default()
+            }));
         let ephemeral = unlock_session_with_pin_impl(
             &env.folder,
             "246810",
@@ -1490,10 +1494,11 @@ mod tests {
             .as_deref()
             .is_some_and(|g| g.starts_with(crate::state::ONE_SHOT_PIN_GRANT_PREFIX)));
 
-        env.app_state.set_cached_security_policy(Some(SecurityPolicy {
-            session_timeout_seconds: 300,
-            ..Default::default()
-        }));
+        env.app_state
+            .set_cached_security_policy(Some(SecurityPolicy {
+                session_timeout_seconds: 300,
+                ..Default::default()
+            }));
         let wrong_once = unlock_session_with_pin_impl(
             &env.folder,
             "000000",
@@ -1771,10 +1776,11 @@ mod tests {
         )
         .unwrap();
         env.app_state.service.lock().unwrap().lock_session();
-        env.app_state.set_cached_security_policy(Some(SecurityPolicy {
-            session_timeout_seconds: 0,
-            ..Default::default()
-        }));
+        env.app_state
+            .set_cached_security_policy(Some(SecurityPolicy {
+                session_timeout_seconds: 0,
+                ..Default::default()
+            }));
 
         let denied_daily = env
             .app_state
@@ -1841,10 +1847,11 @@ mod tests {
             clear_err
         );
 
-        env.app_state.set_cached_security_policy(Some(SecurityPolicy {
-            session_timeout_seconds: 300,
-            ..Default::default()
-        }));
+        env.app_state
+            .set_cached_security_policy(Some(SecurityPolicy {
+                session_timeout_seconds: 300,
+                ..Default::default()
+            }));
         unlock_session_with_pin_impl(
             &env.folder,
             "246810",

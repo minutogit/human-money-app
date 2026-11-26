@@ -216,7 +216,8 @@ mod tests {
     fn s06_f2_f17_standards_authorize_before_fs_and_reject_unsafe_ids() {
         let dir = TempDirGuard(crate::test_support::temp_test_dir("s06_f2_f17_standards"));
         let pw = "pw-s06-std";
-        let (mut svc, _) = test_utils::setup_service_with_profile(&dir.0, &ACTORS.alice, "Alice", pw);
+        let (mut svc, _) =
+            test_utils::setup_service_with_profile(&dir.0, &ACTORS.alice, "Alice", pw);
         svc.logout();
         let state = AppState::new(svc);
 
@@ -281,7 +282,8 @@ mod tests {
     fn test_standards_export_import_delete_roundtrip_and_missing_or_invalid_utf8() {
         let dir = TempDirGuard(crate::test_support::temp_test_dir("standards_roundtrip"));
         let pw = "pw-std-roundtrip";
-        let (mut svc, _) = test_utils::setup_service_with_profile(&dir.0, &ACTORS.alice, "Alice", pw);
+        let (mut svc, _) =
+            test_utils::setup_service_with_profile(&dir.0, &ACTORS.alice, "Alice", pw);
         svc.unlock_session(pw, 600).unwrap();
         let state = AppState::new(svc);
 
@@ -311,7 +313,9 @@ mod tests {
         )
         .unwrap_err();
         assert!(
-            utf8_err.message.starts_with("Standard file is not valid UTF-8:"),
+            utf8_err
+                .message
+                .starts_with("Standard file is not valid UTF-8:"),
             "unexpected utf8 error: {}",
             utf8_err.message
         );
@@ -319,7 +323,11 @@ mod tests {
         let minuto_toml =
             test_utils::generate_signed_standard_toml("voucher_standards/minuto_v1/standard.toml");
         std::fs::create_dir_all(src_dir.join("minuto_custom")).unwrap();
-        std::fs::write(src_dir.join("minuto_custom").join("standard.toml"), minuto_toml).unwrap();
+        std::fs::write(
+            src_dir.join("minuto_custom").join("standard.toml"),
+            minuto_toml,
+        )
+        .unwrap();
 
         let exported = export_voucher_standard_impl(
             "minuto_custom",
@@ -336,7 +344,10 @@ mod tests {
         let imported_id =
             import_voucher_standard_impl(&exported, None, Some(pw), &import_dir, &state).unwrap();
         assert!(!imported_id.is_empty());
-        assert!(import_dir.join(&imported_id).join("standard.toml").is_file());
+        assert!(import_dir
+            .join(&imported_id)
+            .join("standard.toml")
+            .is_file());
 
         delete_voucher_standard_impl(&imported_id, Some(pw), &import_dir, &state).unwrap();
         assert!(!import_dir.join(&imported_id).exists());
@@ -352,6 +363,95 @@ mod tests {
                 .starts_with("Failed to create standards directory:"),
             "Existing path must not enter create_dir_all guard: {}",
             file_err.message
+        );
+    }
+
+    #[test]
+    fn test_import_standard_revision_update_downgrade_and_immutable_conflict_errors() {
+        let dir = TempDirGuard(crate::test_support::temp_test_dir("std_rev_updates"));
+        let pw = "pw-rev-updates";
+        let (mut svc, _) = test_utils::setup_service_with_profile(&dir.0, &ACTORS.alice, "A", pw);
+        svc.unlock_session(pw, 600).unwrap();
+        let state = AppState::new(svc);
+        let standards_dir = dir.0.join("imported");
+
+        let rev1_toml = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
+        let (rev1_def, _) =
+            human_money_core::models::voucher_standard_definition::VoucherStandardDefinition::from_toml(
+                &rev1_toml,
+            )
+            .unwrap();
+        let old_sig = rev1_def.signature.as_ref().unwrap().signature.clone();
+
+        let sign_toml_variant = |base_toml: &str,
+                                 replace_from: &str,
+                                 replace_to: &str,
+                                 mutate: &dyn Fn(
+            &mut human_money_core::models::voucher_standard_definition::VoucherStandardDefinition,
+        )| {
+            let mut def = rev1_def.clone();
+            mutate(&mut def);
+            def.signature = None;
+            let canonical = human_money_core::services::utils::to_canonical_json(&def).unwrap();
+            let hash = human_money_core::services::crypto::get_hash(canonical.as_bytes());
+            let sig = human_money_core::services::crypto::sign_ed25519(
+                &human_money_core::test_utils::TEST_ISSUER
+                    .identity
+                    .signing_key,
+                hash.as_bytes(),
+            );
+            let new_sig = bs58::encode(sig.to_bytes()).into_string();
+            base_toml
+                .replace(replace_from, replace_to)
+                .replace(&old_sig, &new_sig)
+                .into_bytes()
+        };
+
+        let rev1_bytes = rev1_toml.as_bytes().to_vec();
+        let rev2_bytes = sign_toml_variant(&rev1_toml, "revision = 1", "revision = 2", &|s| {
+            s.mutable.revision = 2;
+        });
+        let conflict_bytes = sign_toml_variant(
+            &rev1_toml,
+            "unit = \"Taler\"",
+            "unit = \"HijackedUnit\"",
+            &|s| {
+                s.immutable.blueprint.unit = "HijackedUnit".into();
+            },
+        );
+
+        let id1 = import_voucher_standard_impl(&rev1_bytes, None, Some(pw), &standards_dir, &state)
+            .expect("rev 1 import must succeed");
+        let id2 = import_voucher_standard_impl(&rev2_bytes, None, Some(pw), &standards_dir, &state)
+            .expect("rev 2 in-place update must succeed");
+        assert_eq!(id1, id2);
+
+        let downgrade_err =
+            import_voucher_standard_impl(&rev1_bytes, None, Some(pw), &standards_dir, &state)
+                .expect_err("downgrade rev 1 < 2 must fail");
+        assert_eq!(downgrade_err.code, "error.standards.revisionDowngrade");
+        assert_eq!(
+            downgrade_err
+                .details
+                .get("installedRevision")
+                .map(String::as_str),
+            Some("2")
+        );
+        assert_eq!(
+            downgrade_err
+                .details
+                .get("incomingRevision")
+                .map(String::as_str),
+            Some("1")
+        );
+
+        let conflict_err =
+            import_voucher_standard_impl(&conflict_bytes, None, Some(pw), &standards_dir, &state)
+                .expect_err("immutable logic_hash conflict must fail");
+        assert_eq!(conflict_err.code, "error.standards.immutableConflict");
+        assert_eq!(
+            conflict_err.details.get("uuid").map(String::as_str),
+            Some(id1.as_str())
         );
     }
 }

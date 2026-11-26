@@ -392,8 +392,7 @@ mod tests {
     #[test]
     fn test_wallet_dto_conversions_and_integrity_report_serde() {
         use super::{
-            FrontendInvolvedVoucherInfo, FrontendTransferSummary, IntegrityReport,
-            MnemonicLanguage,
+            FrontendInvolvedVoucherInfo, FrontendTransferSummary, IntegrityReport, MnemonicLanguage,
         };
         use human_money_core::models::storage_integrity::IntegrityReport as CoreIntegrity;
         use human_money_core::wallet::types::{InvolvedVoucherInfo, TransferSummary};
@@ -452,7 +451,10 @@ mod tests {
             summable_amounts: HashMap::from([("Minuto".into(), "12.5".into())]),
             countable_items: HashMap::from([("Coupon".into(), 2)]),
         });
-        assert_eq!(sum.summable_amounts.get("Minuto").map(String::as_str), Some("12.5"));
+        assert_eq!(
+            sum.summable_amounts.get("Minuto").map(String::as_str),
+            Some("12.5")
+        );
         assert_eq!(sum.countable_items.get("Coupon"), Some(&2));
 
         let info = FrontendInvolvedVoucherInfo::from(InvolvedVoucherInfo {

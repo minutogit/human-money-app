@@ -381,7 +381,10 @@ fn test_decode_post_slot_corruptions() {
     // Wrong magic
     let mut bad_magic = valid_slot.clone();
     bad_magic[0] = b'X';
-    assert_slot_err(decode_post_slot(&bad_magic), "Invalid post slot magic header");
+    assert_slot_err(
+        decode_post_slot(&bad_magic),
+        "Invalid post slot magic header",
+    );
 
     // Truncated entry header
     assert_slot_err(
@@ -762,10 +765,9 @@ fn s02_x3_deny_unknown_fields_on_market_and_post_wire_structs() {
         "extra",
     );
 
-    let ok_ad_target: InquiryTarget = serde_json::from_str(
-        r#"{"kind":"ad","ad_id":"0123456789abcdef","ad_title":"Honey"}"#,
-    )
-    .unwrap();
+    let ok_ad_target: InquiryTarget =
+        serde_json::from_str(r#"{"kind":"ad","ad_id":"0123456789abcdef","ad_title":"Honey"}"#)
+            .unwrap();
     assert_eq!(ok_ad_target.target_key(), "ad:0123456789abcdef");
     assert_unknown_field_err(
         serde_json::from_str::<InquiryTarget>(

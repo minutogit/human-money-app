@@ -224,7 +224,12 @@ impl AppState {
             }
             let contacts_cache = current_caches.and_then(|c| c.contacts.clone());
             let card_store_cache = current_caches.and_then(|c| c.card_store.clone());
-            (eval, provider_filter_names, contacts_cache, card_store_cache)
+            (
+                eval,
+                provider_filter_names,
+                contacts_cache,
+                card_store_cache,
+            )
         };
 
         let score = eval.score;

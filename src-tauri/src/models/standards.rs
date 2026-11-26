@@ -1,6 +1,6 @@
 use human_money_core::models::voucher_standard_definition as core;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -23,7 +23,6 @@ impl From<core::DynamicRule> for DynamicRuleDto {
 pub struct ImmutableIdentityDto {
     pub uuid: String,
     pub name: String,
-    pub abbreviation: String,
     pub issuer_id: String,
 }
 
@@ -32,46 +31,7 @@ impl From<core::ImmutableIdentity> for ImmutableIdentityDto {
         Self {
             uuid: identity.uuid,
             name: identity.name,
-            abbreviation: identity.abbreviation,
             issuer_id: identity.issuer_id,
-        }
-    }
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub enum PrimaryRedemptionTypeDto {
-    GoodsOrServices,
-    Time,
-    PhysicalAsset,
-}
-
-impl From<core::PrimaryRedemptionType> for PrimaryRedemptionTypeDto {
-    fn from(t: core::PrimaryRedemptionType) -> Self {
-        match t {
-            core::PrimaryRedemptionType::GoodsOrServices => Self::GoodsOrServices,
-            core::PrimaryRedemptionType::Time => Self::Time,
-            core::PrimaryRedemptionType::PhysicalAsset => Self::PhysicalAsset,
-        }
-    }
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub enum CollateralTypeDto {
-    PersonalGuarantee,
-    FiatBacked,
-    CryptoBacked,
-    PhysicalAsset,
-}
-
-impl From<core::CollateralType> for CollateralTypeDto {
-    fn from(t: core::CollateralType) -> Self {
-        match t {
-            core::CollateralType::PersonalGuarantee => Self::PersonalGuarantee,
-            core::CollateralType::FiatBacked => Self::FiatBacked,
-            core::CollateralType::CryptoBacked => Self::CryptoBacked,
-            core::CollateralType::PhysicalAsset => Self::PhysicalAsset,
         }
     }
 }
@@ -98,16 +58,16 @@ impl From<core::PrivacyMode> for PrivacyModeDto {
 #[serde(rename_all = "camelCase")]
 pub struct ImmutableBlueprintDto {
     pub unit: String,
-    pub primary_redemption_type: PrimaryRedemptionTypeDto,
-    pub collateral_type: CollateralTypeDto,
+    pub abbreviation: Option<String>,
+    pub collateral_type: Option<String>,
 }
 
 impl From<core::ImmutableBlueprint> for ImmutableBlueprintDto {
     fn from(b: core::ImmutableBlueprint) -> Self {
         Self {
             unit: b.unit,
-            primary_redemption_type: b.primary_redemption_type.into(),
-            collateral_type: b.collateral_type.into(),
+            abbreviation: b.abbreviation,
+            collateral_type: b.collateral_type,
         }
     }
 }
@@ -117,6 +77,7 @@ impl From<core::ImmutableBlueprint> for ImmutableBlueprintDto {
 pub struct ImmutableFeaturesDto {
     pub allow_partial_transfers: bool,
     pub balances_are_summable: bool,
+    pub test_only: bool,
     pub amount_decimal_places: u8,
     pub privacy_mode: PrivacyModeDto,
     pub allowed_t_types: Vec<String>,
@@ -127,6 +88,7 @@ impl From<core::ImmutableFeatures> for ImmutableFeaturesDto {
         Self {
             allow_partial_transfers: f.allow_partial_transfers,
             balances_are_summable: f.balances_are_summable,
+            test_only: f.test_only,
             amount_decimal_places: f.amount_decimal_places,
             privacy_mode: f.privacy_mode.into(),
             allowed_t_types: f.allowed_t_types,
@@ -163,7 +125,7 @@ pub struct ImmutableZoneDto {
     pub blueprint: ImmutableBlueprintDto,
     pub features: ImmutableFeaturesDto,
     pub issuance: ImmutableIssuanceDto,
-    pub custom_rules: HashMap<String, DynamicRuleDto>,
+    pub custom_rules: BTreeMap<String, DynamicRuleDto>,
 }
 
 impl From<core::ImmutableZone> for ImmutableZoneDto {
@@ -206,32 +168,36 @@ impl From<core::MutableMetadata> for MutableMetadataDto {
 #[serde(rename_all = "camelCase")]
 pub struct MutableAppConfigDto {
     pub default_validity_duration: Option<String>,
-    pub server_history_retention: Option<String>,
 }
 
 impl From<core::MutableAppConfig> for MutableAppConfigDto {
     fn from(c: core::MutableAppConfig) -> Self {
         Self {
             default_validity_duration: c.default_validity_duration,
-            server_history_retention: c.server_history_retention,
         }
     }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
-pub struct MutableI18nDto {
-    pub descriptions: HashMap<String, String>,
-    pub footnotes: HashMap<String, String>,
-    pub collateral_descriptions: HashMap<String, String>,
+pub struct LocalizedStandardTextDto {
+    pub description: String,
+    pub footnote: Option<String>,
+    pub collateral_description: Option<String>,
+    pub unit_singular: Option<String>,
+    pub unit_plural: Option<String>,
+    pub rule_messages: BTreeMap<String, String>,
 }
 
-impl From<core::MutableI18n> for MutableI18nDto {
-    fn from(i: core::MutableI18n) -> Self {
+impl From<core::LocalizedStandardText> for LocalizedStandardTextDto {
+    fn from(t: core::LocalizedStandardText) -> Self {
         Self {
-            descriptions: i.descriptions,
-            footnotes: i.footnotes,
-            collateral_descriptions: i.collateral_descriptions,
+            description: t.description,
+            footnote: t.footnote,
+            collateral_description: t.collateral_description,
+            unit_singular: t.unit_singular,
+            unit_plural: t.unit_plural,
+            rule_messages: t.rule_messages,
         }
     }
 }
@@ -239,17 +205,19 @@ impl From<core::MutableI18n> for MutableI18nDto {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MutableZoneDto {
+    pub revision: u64,
     pub metadata: MutableMetadataDto,
     pub app_config: MutableAppConfigDto,
-    pub i18n: MutableI18nDto,
+    pub i18n: BTreeMap<String, LocalizedStandardTextDto>,
 }
 
 impl From<core::MutableZone> for MutableZoneDto {
     fn from(z: core::MutableZone) -> Self {
         Self {
+            revision: z.revision,
             metadata: z.metadata.into(),
             app_config: z.app_config.into(),
-            i18n: z.i18n.into(),
+            i18n: z.i18n.into_iter().map(|(k, v)| (k, v.into())).collect(),
         }
     }
 }

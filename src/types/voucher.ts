@@ -64,12 +64,9 @@ export interface DynamicRule {
 export interface ImmutableIdentity {
     uuid: string;
     name: string;
-    abbreviation: string;
     issuerId: string;
 }
 
-export type PrimaryRedemptionType = "goodsOrServices" | "time" | "physicalAsset";
-export type CollateralType = "personalGuarantee" | "fiatBacked" | "cryptoBacked" | "physicalAsset";
 export type PrivacyMode = "public" | "stealth" | "flexible";
 
 export type ContainerConfig = 
@@ -80,13 +77,14 @@ export type ContainerConfig =
 
 export interface ImmutableBlueprint {
     unit: string;
-    primaryRedemptionType: PrimaryRedemptionType;
-    collateralType: CollateralType;
+    abbreviation?: string;
+    collateralType?: string;
 }
 
 export interface ImmutableFeatures {
     allowPartialTransfers: boolean;
     balancesAreSummable: boolean;
+    testOnly: boolean;
     amountDecimalPlaces: number;
     privacyMode: PrivacyMode;
     allowedTTypes: string[];
@@ -117,19 +115,22 @@ export interface MutableMetadata {
 
 export interface MutableAppConfig {
     defaultValidityDuration?: string;
-    serverHistoryRetention?: string;
 }
 
-export interface MutableI18n {
-    descriptions: Record<string, string>;
-    footnotes: Record<string, string>;
-    collateralDescriptions: Record<string, string>;
+export interface LocalizedStandardText {
+    description: string;
+    footnote?: string;
+    collateralDescription?: string;
+    unitSingular?: string;
+    unitPlural?: string;
+    ruleMessages: Record<string, string>;
 }
 
 export interface MutableZone {
+    revision: number;
     metadata: MutableMetadata;
     appConfig: MutableAppConfig;
-    i18n: MutableI18n;
+    i18n: Record<string, LocalizedStandardText>;
 }
 
 export interface SignatureBlock {

@@ -474,9 +474,7 @@ fn test_frontend_voucher_l2_status_dto_serialization() {
 fn k1_reconcile_requires_quorum_404_and_survives_corrupt_candidate_entry() {
     let dir = TempDirGuard::new("k1_quorum_404");
     let pw = "pw-k1-test";
-    let std_toml = human_money_core::test_utils::generate_signed_standard_toml(
-        "voucher_standards/freetaler_v1/standard.toml",
-    );
+    let std_toml = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
     let mut svc =
         crate::test_support::setup_test_app(&dir, "Alice", crate::test_support::ALICE_PHRASE, pw);
     svc.unlock_session(pw, 600).unwrap();
@@ -790,13 +788,8 @@ async fn test_k1_unverified_404_never_populates_verified_locator() {
     assert!(learned.is_empty());
 
     // Positive baseline: verified signed delegation in cache resolves the verified locator
-    let verified_probe = build_signed_probe_dto(
-        &admin_sk,
-        &lock_sk,
-        &write_url,
-        &read_url,
-        1_760_000_010,
-    );
+    let verified_probe =
+        build_signed_probe_dto(&admin_sk, &lock_sk, &write_url, &read_url, 1_760_000_010);
     assert!(upsert_verified_lock_probe(&mut cache, verified_probe));
     let resolved = resolve_verified_server_locator(&srv_entry, &cache)
         .expect("verified cached delegation must resolve server locator");
@@ -858,7 +851,10 @@ fn test_h9_negative_health_probe_overwrites_stale_passed_preserving_delegation()
     };
     assert!(upsert_verified_lock_probe(&mut cache, failed_later));
     let cached = cache.get(&lock_hex).unwrap();
-    assert!(!cached.passed, "H9: newer failed probe must mark passed=false");
+    assert!(
+        !cached.passed,
+        "H9: newer failed probe must mark passed=false"
+    );
     assert!(
         cached.delegation_valid,
         "H9: verified delegation must remain intact"
@@ -1036,8 +1032,16 @@ fn test_s05_f12_ticket_auth_rejects_mismatched_admin_pub_on_same_url() {
     let mut policy = SecurityPolicy::default();
     let expected_admin_sk = SigningKey::from_bytes(&[0xAAu8; 32]);
     let expected_drop_pub = hex::encode(expected_admin_sk.verifying_key().as_bytes());
-    let hijacked_admin_pub = hex::encode(SigningKey::from_bytes(&[0xBBu8; 32]).verifying_key().as_bytes());
-    let lock_pub = hex::encode(SigningKey::from_bytes(&[0xCCu8; 32]).verifying_key().as_bytes());
+    let hijacked_admin_pub = hex::encode(
+        SigningKey::from_bytes(&[0xBBu8; 32])
+            .verifying_key()
+            .as_bytes(),
+    );
+    let lock_pub = hex::encode(
+        SigningKey::from_bytes(&[0xCCu8; 32])
+            .verifying_key()
+            .as_bytes(),
+    );
     policy.market_selected_syncs.push(
         humoco_market::DropDescriptor {
             write_url: "https://sync.example/sync.php".to_string(),
@@ -1156,9 +1160,7 @@ fn test_s05_f14_has_offline_cached_anchor_requires_preview_deletable_coverage() 
     )
     .unwrap();
 
-    let std_toml = human_money_core::test_utils::generate_signed_standard_toml(
-        "voucher_standards/freetaler_v1/standard.toml",
-    );
+    let std_toml = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
     let state = AppState::new(svc);
     {
         let mut s = state.lock_service().unwrap();
@@ -1295,9 +1297,7 @@ async fn test_s05_f4_reconcile_restored_wallet_preserves_fork_or_stale_alert() {
 async fn test_s05_f5_check_voucher_l2_status_discovers_missing_manifest() {
     let dir = TempDirGuard::new("s05_f5_discover_missing");
     let pw = "pw-s05-f5";
-    let std_toml = human_money_core::test_utils::generate_signed_standard_toml(
-        "voucher_standards/freetaler_v1/standard.toml",
-    );
+    let std_toml = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
     let mut svc =
         crate::test_support::setup_test_app(&dir, "Alice", crate::test_support::ALICE_PHRASE, pw);
     svc.unlock_session(pw, 600).unwrap();

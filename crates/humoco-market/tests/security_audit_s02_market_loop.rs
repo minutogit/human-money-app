@@ -385,7 +385,10 @@ fn s02_f7_sd_card_rejects_malformed_sd_digest_length() {
     let pl = serde_json::to_string(&bad_sd_payload).unwrap();
     let jws_bad_sd = sign_raw_card_jws(&hdr, &pl, &sk);
     let wire_bad_sd = format!("{}~", jws_bad_sd);
-    assert_validation_err(verify_sd_card(&wire_bad_sd), "Invalid 128-bit digest in _sd");
+    assert_validation_err(
+        verify_sd_card(&wire_bad_sd),
+        "Invalid 128-bit digest in _sd",
+    );
     let parsed_bad_sd = SdCard {
         jws: jws_bad_sd,
         payload: bad_sd_payload,
@@ -414,9 +417,18 @@ fn s02_f7_sd_card_validates_profile_url_and_raw_field_lengths() {
     // CardItem::Url validation: reject dangerous schemes/userinfo/port0/whitespace, accept valid web URLs
     for (bad_profile_url, expected_err) in [
         ("javascript:alert(1)", "must not specify a non-http scheme"),
-        ("data:text/html,<script>", "must not specify a non-http scheme"),
-        ("file:///etc/passwd", "Url scheme must be http:// or https://"),
-        ("ftp://example.com", "Url scheme must be http:// or https://"),
+        (
+            "data:text/html,<script>",
+            "must not specify a non-http scheme",
+        ),
+        (
+            "file:///etc/passwd",
+            "Url scheme must be http:// or https://",
+        ),
+        (
+            "ftp://example.com",
+            "Url scheme must be http:// or https://",
+        ),
         (
             "https://user:pass@example.com",
             "Url must not contain userinfo credentials",
@@ -569,7 +581,10 @@ fn s02_f7_sd_card_enforces_strict_wire_framing() {
         verify_sd_card(without_trailing_tilde),
         "SD-card wire must end with '~'",
     );
-    assert_invalid_jws_err(verify_sd_card(&ok_card.jws), "SD-card wire must end with '~'");
+    assert_invalid_jws_err(
+        verify_sd_card(&ok_card.jws),
+        "SD-card wire must end with '~'",
+    );
     let disc = ok_card.disclosures.values().next().unwrap();
     assert_invalid_jws_err(
         verify_sd_card(&format!("{}~~{}~", ok_card.jws, disc)),

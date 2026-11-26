@@ -112,8 +112,12 @@ fn create_test_state(service: AppService) -> AppState {
 fn test_ad_duration_validation_and_renewals() {
     let base_dir = temp_test_dir("ad_duration_and_renewals");
     let password = "TestPassword123!";
-    let alice_service =
-        setup_test_app(&base_dir.path().join("alice"), "Alice", ALICE_PHRASE, password);
+    let alice_service = setup_test_app(
+        &base_dir.path().join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    );
     let alice_state = create_test_state(alice_service);
 
     // Invalid duration 365 rejected
@@ -157,8 +161,12 @@ fn test_ad_duration_validation_and_renewals() {
 fn test_ad_limit_enforced_and_edit_preserves_timestamps() {
     let base_dir = temp_test_dir("ad_limits_and_edit");
     let password = "TestPassword123!";
-    let alice_service =
-        setup_test_app(&base_dir.path().join("alice"), "Alice", ALICE_PHRASE, password);
+    let alice_service = setup_test_app(
+        &base_dir.path().join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    );
     let alice_state = create_test_state(alice_service);
 
     // Create 10 active ads
@@ -237,8 +245,12 @@ fn test_ad_limit_enforced_and_edit_preserves_timestamps() {
 fn test_event_ad_lifecycle_and_validation() {
     let base_dir = temp_test_dir("event_ad_lifecycle");
     let password = "TestPassword123!";
-    let alice_service =
-        setup_test_app(&base_dir.path().join("alice"), "Alice", ALICE_PHRASE, password);
+    let alice_service = setup_test_app(
+        &base_dir.path().join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    );
     let alice_state = create_test_state(alice_service);
     let now = chrono::Utc::now().timestamp().max(0) as u64;
 
@@ -358,8 +370,12 @@ fn test_event_ad_lifecycle_and_validation() {
 async fn test_ad_draft_lifecycle_no_card_sign_publish_pause_and_delete() {
     let base_dir = temp_test_dir("ad_draft_lifecycle");
     let password = "TestPassword123!";
-    let alice_service =
-        setup_test_app(&base_dir.path().join("alice"), "Alice", ALICE_PHRASE, password);
+    let alice_service = setup_test_app(
+        &base_dir.path().join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    );
     let alice_state = create_test_state(alice_service);
 
     // 1. Create a draft ad while card is unpublished -> saved locally as draft
@@ -508,8 +524,12 @@ async fn test_ad_draft_lifecycle_no_card_sign_publish_pause_and_delete() {
 fn test_ad_draft_allowed_at_active_limit_but_publish_fails_with_ad_limit_reached() {
     let base_dir = temp_test_dir("ad_draft_limit");
     let password = "TestPassword123!";
-    let alice_service =
-        setup_test_app(&base_dir.path().join("alice"), "Alice", ALICE_PHRASE, password);
+    let alice_service = setup_test_app(
+        &base_dir.path().join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    );
     let alice_state = create_test_state(alice_service);
 
     for i in 1..=10 {
@@ -544,8 +564,12 @@ fn test_ad_draft_allowed_at_active_limit_but_publish_fails_with_ad_limit_reached
 fn test_atomic_also_publish_card_publishes_card_and_draft_together() {
     let base_dir = temp_test_dir("atomic_also_publish_card");
     let password = "TestPassword123!";
-    let alice_service =
-        setup_test_app(&base_dir.path().join("alice"), "Alice", ALICE_PHRASE, password);
+    let alice_service = setup_test_app(
+        &base_dir.path().join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    );
     let alice_state = create_test_state(alice_service);
 
     let draft = upsert_ad_impl(
@@ -575,8 +599,12 @@ fn test_atomic_also_publish_card_publishes_card_and_draft_together() {
 async fn test_unpublish_tombstone_only_signed_on_true_to_false_transition() {
     let base_dir = temp_test_dir("unpublish_tombstone_guard");
     let password = "TestPassword123!";
-    let alice_service =
-        setup_test_app(&base_dir.path().join("alice"), "Alice", ALICE_PHRASE, password);
+    let alice_service = setup_test_app(
+        &base_dir.path().join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    );
     let alice_state = create_test_state(alice_service);
 
     // Never published -> unpublishing leaves last_card == None
@@ -681,8 +709,12 @@ async fn test_unpublish_tombstone_only_signed_on_true_to_false_transition() {
 async fn test_visibility_rules_and_sd_card_disclosures() {
     let base_dir = temp_test_dir("visibility_rules");
     let password = "TestPassword123!";
-    let alice_service =
-        setup_test_app(&base_dir.path().join("alice"), "Alice", ALICE_PHRASE, password);
+    let alice_service = setup_test_app(
+        &base_dir.path().join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    );
     let alice_state = create_test_state(alice_service);
 
     let save_req = FrontendSaveMyMarketProfileRequest {
@@ -765,8 +797,12 @@ async fn test_visibility_rules_and_sd_card_disclosures() {
 fn test_service_offer_derivation_and_needs_preservation() {
     let base_dir = temp_test_dir("service_offer_and_needs");
     let password = "TestPassword123!";
-    let mut alice_service =
-        setup_test_app(&base_dir.path().join("alice"), "Alice", ALICE_PHRASE, password);
+    let mut alice_service = setup_test_app(
+        &base_dir.path().join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    );
 
     // Precondition: Set Core needs on wallet profile
     let mut p = alice_service
@@ -824,8 +860,12 @@ async fn test_full_marketplace_flow_import_forward_and_board() {
     let base_dir = temp_test_dir("full_marketplace_flow");
     let password = "TestPassword123!";
 
-    let alice_service =
-        setup_test_app(&base_dir.path().join("alice"), "Alice", ALICE_PHRASE, password);
+    let alice_service = setup_test_app(
+        &base_dir.path().join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    );
     let bob_service = setup_test_app(&base_dir.path().join("bob"), "Bob", BOB_PHRASE, password);
     let charlie_service = setup_test_app(
         &base_dir.path().join("charlie"),
@@ -994,8 +1034,12 @@ fn test_market_profile_avatar_validation_webp_and_jpeg() {
 
     let base_dir = temp_test_dir("market_avatar_validation");
     let password = "TestPassword123!";
-    let alice_service =
-        setup_test_app(&base_dir.path().join("alice"), "Alice", ALICE_PHRASE, password);
+    let alice_service = setup_test_app(
+        &base_dir.path().join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    );
     let alice_state = create_test_state(alice_service);
 
     let initial_profile =
@@ -1089,8 +1133,12 @@ async fn test_market_ad_media_crud_webp_and_jpeg() {
 
     let base_dir = temp_test_dir("market_ad_media_crud");
     let password = "TestPassword123!";
-    let alice_service =
-        setup_test_app(&base_dir.path().join("alice"), "Alice", ALICE_PHRASE, password);
+    let alice_service = setup_test_app(
+        &base_dir.path().join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    );
     let alice_state = create_test_state(alice_service);
     let alice_did = {
         let s = alice_state.service.lock().unwrap();
@@ -1189,8 +1237,12 @@ async fn test_market_ad_media_crud_webp_and_jpeg() {
 async fn test_market_ad_image_invalid_token_and_negative_cache() {
     let base_dir = temp_test_dir("market_ad_neg_cache");
     let password = "TestPassword123!";
-    let alice_service =
-        setup_test_app(&base_dir.path().join("alice"), "Alice", ALICE_PHRASE, password);
+    let alice_service = setup_test_app(
+        &base_dir.path().join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    );
     let alice_state = create_test_state(alice_service);
     let alice_did = {
         let s = alice_state.service.lock().unwrap();
@@ -1316,8 +1368,12 @@ fn alice_service_update_org(
 fn test_save_profile_p8_privacy_guardrails_and_inquiry_sync() {
     let base_dir = temp_test_dir("p8_guardrails");
     let password = "TestPassword123!";
-    let alice_service =
-        setup_test_app(&base_dir.path().join("alice"), "Alice", ALICE_PHRASE, password);
+    let alice_service = setup_test_app(
+        &base_dir.path().join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    );
     let alice_state = create_test_state(alice_service);
 
     // Create an ad first with allow_inquiries = true
@@ -1412,8 +1468,12 @@ fn test_save_profile_p8_privacy_guardrails_and_inquiry_sync() {
 fn test_import_contact_card_uri_with_surrounding_chat_text() {
     let base_dir = temp_test_dir("card_uri_chat_text");
     let password = "TestPassword123!";
-    let alice_service =
-        setup_test_app(&base_dir.path().join("alice"), "Alice", ALICE_PHRASE, password);
+    let alice_service = setup_test_app(
+        &base_dir.path().join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    );
     let alice_state = create_test_state(alice_service);
 
     let env_json = serde_json::to_string(&humoco_market::CardEnvelope {
@@ -1441,8 +1501,12 @@ async fn test_k1_k2_market_cache_error_propagation_and_access_mode_guards() {
     let base_dir = temp_test_dir("market_k1_k2_guards");
     let password = "MasterPassword123!";
     let daily_pin = "445566";
-    let mut alice_service =
-        setup_test_app(&base_dir.path().join("alice"), "Alice", ALICE_PHRASE, password);
+    let mut alice_service = setup_test_app(
+        &base_dir.path().join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    );
     alice_service
         .enable_secondary_auth(
             password,
@@ -1713,10 +1777,7 @@ fn h5_resolve_card_recipient_preserves_subaccount_and_rejects_tamper() {
         .unwrap();
     let (expected_uid, alice_pk) = service
         .with_wallet_and_identity(|w, id| {
-            (
-                w.get_user_id().to_string(),
-                id.signing_key.verifying_key(),
-            )
+            (w.get_user_id().to_string(), id.signing_key.verifying_key())
         })
         .unwrap();
     assert!(expected_uid.starts_with("shop:"));
@@ -1759,7 +1820,8 @@ fn h5_resolve_card_recipient_preserves_subaccount_and_rejects_tamper() {
     let mut did_tampered = payload_val.clone();
     did_tampered["did"] = serde_json::json!(format!("evil:999@{}", resolved.did));
     let mut did_parts = parts.clone();
-    did_parts[1] = human_money_core::crypto::encode_base64(&serde_json::to_vec(&did_tampered).unwrap());
+    did_parts[1] =
+        human_money_core::crypto::encode_base64(&serde_json::to_vec(&did_tampered).unwrap());
     let mut env_bad_did = env.clone();
     env_bad_did.card_wire = did_parts.join(".");
     assert_frontend_err_msg(
@@ -1769,11 +1831,13 @@ fn h5_resolve_card_recipient_preserves_subaccount_and_rejects_tamper() {
 
     // Tampering payload.recipient_did with another valid canonical subaccount for the same key passes
     // DID checks and MUST fail at JWS signature verification!
-    let evil_recipient_did = human_money_core::crypto::create_user_id(&alice_pk, Some("evil")).unwrap();
+    let evil_recipient_did =
+        human_money_core::crypto::create_user_id(&alice_pk, Some("evil")).unwrap();
     let mut sig_tampered = payload_val;
     sig_tampered["recipient_did"] = serde_json::json!(evil_recipient_did);
     let mut sig_parts = parts;
-    sig_parts[1] = human_money_core::crypto::encode_base64(&serde_json::to_vec(&sig_tampered).unwrap());
+    sig_parts[1] =
+        human_money_core::crypto::encode_base64(&serde_json::to_vec(&sig_tampered).unwrap());
     let mut env_bad_sig = env;
     env_bad_sig.card_wire = sig_parts.join(".");
     assert_frontend_err_msg(
@@ -1899,13 +1963,10 @@ fn h10_import_contact_card_updates_contacts_atomically_and_rolls_back_cache_on_w
                 .as_deref(),
             Some("Alice Updated")
         );
-        let persisted = crate::state::load_store_opt(
-            &mut s,
-            crate::state::STORE_MARKET_CARDS,
-            Some(pw),
-        )
-        .unwrap()
-        .expect("CardStore must be persisted after clean retry");
+        let persisted =
+            crate::state::load_store_opt(&mut s, crate::state::STORE_MARKET_CARDS, Some(pw))
+                .unwrap()
+                .expect("CardStore must be persisted after clean retry");
         assert!(persisted.cards.contains_key(&alice_did));
     }
 }
@@ -2401,8 +2462,13 @@ fn seed_s11_f5_wallet(name: &str, pw: &str, cashier_pin: &str) -> SeededS11F5Env
                 received_at: 100,
             },
         );
-        crate::state::save_store(&mut s, crate::state::STORE_MARKET_CARDS, &card_store, Some(pw))
-            .unwrap();
+        crate::state::save_store(
+            &mut s,
+            crate::state::STORE_MARKET_CARDS,
+            &card_store,
+            Some(pw),
+        )
+        .unwrap();
         crate::state::save_blob_bytes(
             &mut s,
             crate::state::StorageTier::Cache,
@@ -2470,7 +2536,10 @@ async fn s11_f5_one_shot_pin_grant_and_foreign_media_owner_binding() {
 
     let pw = "MasterPass-S11-F5!";
     let env = seed_s11_f5_wallet("s11_f5_one_shot", pw, "112233");
-    let expected_webp_uri = format!("data:image/webp;base64,{}", STANDARD.encode(&env.valid_webp));
+    let expected_webp_uri = format!(
+        "data:image/webp;base64,{}",
+        STANDARD.encode(&env.valid_webp)
+    );
 
     let mut m_svc = human_money_core::app_service::AppService::new(&env.wallet_dir).unwrap();
     m_svc
@@ -2839,47 +2908,51 @@ async fn wave3_empty_card_rejected_and_last_ad_removal_unpublishes() {
         .await
         .unwrap();
     assert!(p_pub.published);
-    assert!(
-        !alice_state
-            .cache_own_market_profile()
-            .unwrap()
-            .last_card
-            .unwrap()
-            .disclosures
-            .is_empty()
-    );
+    assert!(!alice_state
+        .cache_own_market_profile()
+        .unwrap()
+        .last_card
+        .unwrap()
+        .disclosures
+        .is_empty());
 
     // Pausing last active ad auto-unpublishes card + signs tombstone (never an empty active card)
-    let p_paused =
-        set_ad_published_impl(ad1_id.clone(), false, None, Some(pw.to_string()), &alice_state)
-            .unwrap();
+    let p_paused = set_ad_published_impl(
+        ad1_id.clone(),
+        false,
+        None,
+        Some(pw.to_string()),
+        &alice_state,
+    )
+    .unwrap();
     assert!(!p_paused.published);
-    assert!(
-        alice_state
-            .cache_own_market_profile()
-            .unwrap()
-            .last_card
-            .unwrap()
-            .disclosures
-            .is_empty()
-    );
+    assert!(alice_state
+        .cache_own_market_profile()
+        .unwrap()
+        .last_card
+        .unwrap()
+        .disclosures
+        .is_empty());
 
     // Re-publish via ad + delete last ad -> auto-unpublishes card + signs tombstone
-    let p_repub =
-        set_ad_published_impl(ad1_id.clone(), true, Some(true), Some(pw.to_string()), &alice_state)
-            .unwrap();
+    let p_repub = set_ad_published_impl(
+        ad1_id.clone(),
+        true,
+        Some(true),
+        Some(pw.to_string()),
+        &alice_state,
+    )
+    .unwrap();
     assert!(p_repub.published);
     let p_deleted = delete_ad_impl(ad1_id, Some(pw.to_string()), &alice_state).unwrap();
     assert!(!p_deleted.published);
-    assert!(
-        alice_state
-            .cache_own_market_profile()
-            .unwrap()
-            .last_card
-            .unwrap()
-            .disclosures
-            .is_empty()
-    );
+    assert!(alice_state
+        .cache_own_market_profile()
+        .unwrap()
+        .last_card
+        .unwrap()
+        .disclosures
+        .is_empty());
 }
 
 #[tokio::test]
@@ -2933,19 +3006,37 @@ async fn wave3_market_mutations_wake_coordinator_and_reject_own_card_import() {
     assert_eq!(own_err.code, "error.market.ownCard");
 
     // set_ad_published_impl(true), renew_ad_impl, set_ad_published_impl(false), delete_ad_impl, set_card_published_impl(false)
-    set_ad_published_impl(draft_id.clone(), true, None, Some(pw.to_string()), &alice_state)
-        .unwrap();
+    set_ad_published_impl(
+        draft_id.clone(),
+        true,
+        None,
+        Some(pw.to_string()),
+        &alice_state,
+    )
+    .unwrap();
     assert!(alice_state.take_sync_coordinator_snapshot().1.market);
 
     renew_ad_impl(draft_id.clone(), 180, Some(pw.to_string()), &alice_state).unwrap();
     assert!(alice_state.take_sync_coordinator_snapshot().1.market);
 
-    set_ad_published_impl(draft_id.clone(), false, None, Some(pw.to_string()), &alice_state)
-        .unwrap();
+    set_ad_published_impl(
+        draft_id.clone(),
+        false,
+        None,
+        Some(pw.to_string()),
+        &alice_state,
+    )
+    .unwrap();
     assert!(alice_state.take_sync_coordinator_snapshot().1.market);
 
-    set_ad_published_impl(draft_id.clone(), true, None, Some(pw.to_string()), &alice_state)
-        .unwrap();
+    set_ad_published_impl(
+        draft_id.clone(),
+        true,
+        None,
+        Some(pw.to_string()),
+        &alice_state,
+    )
+    .unwrap();
     assert!(alice_state.take_sync_coordinator_snapshot().1.market);
     delete_ad_impl(draft_id, Some(pw.to_string()), &alice_state).unwrap();
     assert!(alice_state.take_sync_coordinator_snapshot().1.market);
@@ -3025,7 +3116,10 @@ fn wave4_market_view_enriches_address_book_and_get_known_card_names() {
             allow_inquiries: false,
             drops: vec![],
         },
-        vec![(humoco_market::CardItem::Organization("Old Org".to_string()), 2)],
+        vec![(
+            humoco_market::CardItem::Organization("Old Org".to_string()),
+            2,
+        )],
         &carol_sk,
     )
     .unwrap();
@@ -3061,7 +3155,9 @@ fn wave4_market_view_enriches_address_book_and_get_known_card_names() {
                 received_at: now,
             },
         );
-        alice_state.save_card_store(&mut s, &store, Some(pw)).unwrap();
+        alice_state
+            .save_card_store(&mut s, &store, Some(pw))
+            .unwrap();
         alice_state
             .save_contact(
                 &mut s,
@@ -3086,7 +3182,11 @@ fn wave4_market_view_enriches_address_book_and_get_known_card_names() {
     }
 
     let snap = get_market_view_impl(Some(pw.to_string()), &alice_state).unwrap();
-    let bob_person = snap.people.iter().find(|p| p.recipient_did == bob_prefixed).unwrap();
+    let bob_person = snap
+        .people
+        .iter()
+        .find(|p| p.recipient_did == bob_prefixed)
+        .unwrap();
     assert!(bob_person.is_in_address_book);
     assert_eq!(bob_person.profile.first_name.as_deref(), Some("Onkel Bob"));
     assert_eq!(snap.board[0].owner_name, "Onkel Bob");
@@ -3135,8 +3235,14 @@ fn wave5_market_view_preserves_card_organization_on_nickname() {
                 },
                 2,
             ),
-            (humoco_market::CardItem::Organization("Biohof Bob".to_string()), 2),
-            (humoco_market::CardItem::Community("Wandelstadt".to_string()), 2),
+            (
+                humoco_market::CardItem::Organization("Biohof Bob".to_string()),
+                2,
+            ),
+            (
+                humoco_market::CardItem::Community("Wandelstadt".to_string()),
+                2,
+            ),
             (
                 humoco_market::CardItem::Ad(humoco_market::Ad {
                     id: "0123456789abcdef".to_string(),
@@ -3177,7 +3283,9 @@ fn wave5_market_view_preserves_card_organization_on_nickname() {
                 received_at: now,
             },
         );
-        alice_state.save_card_store(&mut s, &store, Some(pw)).unwrap();
+        alice_state
+            .save_card_store(&mut s, &store, Some(pw))
+            .unwrap();
         alice_state
             .save_contact(
                 &mut s,
@@ -3202,10 +3310,17 @@ fn wave5_market_view_preserves_card_organization_on_nickname() {
     }
 
     let snap = get_market_view_impl(Some(pw.to_string()), &alice_state).unwrap();
-    let bob_person = snap.people.iter().find(|p| p.recipient_did == bob_prefixed).unwrap();
+    let bob_person = snap
+        .people
+        .iter()
+        .find(|p| p.recipient_did == bob_prefixed)
+        .unwrap();
     assert!(bob_person.is_in_address_book);
     assert_eq!(bob_person.profile.first_name.as_deref(), Some("Onkel Bob"));
-    assert_eq!(bob_person.profile.organization.as_deref(), Some("Biohof Bob"));
+    assert_eq!(
+        bob_person.profile.organization.as_deref(),
+        Some("Biohof Bob")
+    );
     assert_eq!(bob_person.profile.community.as_deref(), Some("Wandelstadt"));
     assert_eq!(snap.board[0].owner_name, "Onkel Bob");
 }
@@ -3270,7 +3385,9 @@ async fn wave5_upsert_ad_last_item_auto_unpublishes_cleanly() {
         let mut s = alice_state.service.lock().unwrap();
         super::storage::load_own_market_profile_state(&alice_state, &mut s, Some(pw)).unwrap()
     };
-    let tomb = stored_after.last_card.expect("tombstone card must be retained");
+    let tomb = stored_after
+        .last_card
+        .expect("tombstone card must be retained");
     assert!(tomb.disclosures.is_empty());
     assert_eq!(tomb.payload.ad_count, 0);
     assert!(alice_state.take_sync_coordinator_snapshot().1.market);
@@ -3362,10 +3479,7 @@ fn seed_media_cache_fixture(tag: &str) -> MediaCachePruneFixture {
     let single_blob_bytes = {
         let mut s = state.service.lock().unwrap();
         let fixed_payload = vec![0xABu8; 64];
-        for k in ref_keys
-            .iter()
-            .chain([&orphan_old_key, &orphan_young_key])
-        {
+        for k in ref_keys.iter().chain([&orphan_old_key, &orphan_young_key]) {
             crate::state::save_blob_bytes(
                 &mut s,
                 crate::state::StorageTier::Cache,
@@ -3428,7 +3542,12 @@ fn prune_media_cache_skips_quietly_without_dailypay() {
     )
     .unwrap();
     assert_eq!(pruned, 0);
-    assert_eq!(s.list_blobs(crate::state::StorageTier::Cache).unwrap().len(), 5);
+    assert_eq!(
+        s.list_blobs(crate::state::StorageTier::Cache)
+            .unwrap()
+            .len(),
+        5
+    );
 }
 
 #[test]
@@ -3440,13 +3559,21 @@ fn prune_media_cache_enforces_exact_orphan_grace_boundary() {
         prune_media_cache_with_limits(&mut s, &f.store, f.t0, cap, cap, 100, Some(f.pw)).unwrap();
     assert_eq!(removed, 1);
     assert!(matches!(
-        s.load_blob(crate::state::StorageTier::Cache, &f.orphan_old_key, Some(f.pw)),
+        s.load_blob(
+            crate::state::StorageTier::Cache,
+            &f.orphan_old_key,
+            Some(f.pw)
+        ),
         Err(human_money_core::app_service::AppFacadeError::Storage(
             human_money_core::StorageError::NotFound
         ))
     ));
     assert!(s
-        .load_blob(crate::state::StorageTier::Cache, &f.orphan_young_key, Some(f.pw))
+        .load_blob(
+            crate::state::StorageTier::Cache,
+            &f.orphan_young_key,
+            Some(f.pw)
+        )
         .is_ok());
     assert!(s
         .load_blob(crate::state::StorageTier::Cache, &f.ref_keys[0], Some(f.pw))
@@ -3468,16 +3595,9 @@ fn prune_media_cache_evicts_oldest_entries_down_to_target_cap() {
 
     let mut s = f.state.service.lock().unwrap();
     let cap_two = f.single_blob_bytes * 2 + 1;
-    let removed = prune_media_cache_with_limits(
-        &mut s,
-        &f.store,
-        f.t0,
-        cap_two,
-        cap_two,
-        100,
-        Some(f.pw),
-    )
-    .unwrap();
+    let removed =
+        prune_media_cache_with_limits(&mut s, &f.store, f.t0, cap_two, cap_two, 100, Some(f.pw))
+            .unwrap();
     // orphan_old pruned by grace (1) + oldest active blobs ref[0] & ref[1] evicted by LRU cap (2)
     assert_eq!(removed, 3);
     for gone in [&f.orphan_old_key, &f.ref_keys[0], &f.ref_keys[1]] {
@@ -3492,7 +3612,11 @@ fn prune_media_cache_evicts_oldest_entries_down_to_target_cap() {
         .load_blob(crate::state::StorageTier::Cache, &f.ref_keys[2], Some(f.pw))
         .is_ok());
     assert!(s
-        .load_blob(crate::state::StorageTier::Cache, &f.orphan_young_key, Some(f.pw))
+        .load_blob(
+            crate::state::StorageTier::Cache,
+            &f.orphan_young_key,
+            Some(f.pw)
+        )
         .is_ok());
 }
 

@@ -291,8 +291,10 @@ mod tests {
         let (pk, _) = generate_ed25519_keypair_for_tests(Some("dto-conv"));
         let valid_did = create_user_id(&pk, None).unwrap();
 
-        let victim_summary =
-            FrontendProofOfDoubleSpendSummary::from(make_dummy_summary(&valid_did, ConflictRole::Victim));
+        let victim_summary = FrontendProofOfDoubleSpendSummary::from(make_dummy_summary(
+            &valid_did,
+            ConflictRole::Victim,
+        ));
         assert_eq!(victim_summary.proof_id, "p1");
         assert_eq!(victim_summary.conflict_role, "victim");
         assert!(victim_summary.local_override);
@@ -345,7 +347,10 @@ mod tests {
         assert_eq!(fe_rich.conflicting_transactions[1].t_id, "later");
         assert!(fe_rich.has_victim_witness);
         assert_eq!(fe_rich.victim_witness_count, 1);
-        assert_eq!(fe_rich.suspected_identity.as_deref(), Some(valid_did.as_str()));
+        assert_eq!(
+            fe_rich.suspected_identity.as_deref(),
+            Some(valid_did.as_str())
+        );
 
         let res = fe_rich.resolutions.unwrap();
         assert_eq!(res.len(), 1);

@@ -274,8 +274,10 @@ fn collect_flush_context(
                     std::collections::HashSet<String>,
                 > = std::collections::HashMap::new();
                 let now_instant = std::time::Instant::now();
-                let mut recipient_health_by_write_url: std::collections::HashMap<String, (u8, u32)> =
-                    std::collections::HashMap::new();
+                let mut recipient_health_by_write_url: std::collections::HashMap<
+                    String,
+                    (u8, u32),
+                > = std::collections::HashMap::new();
                 let mut note_descriptor_health = |d: &FrontendSyncDescriptor| {
                     let norm = normalize_sync_url(&d.write_url);
                     if norm.is_empty() {

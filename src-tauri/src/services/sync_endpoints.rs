@@ -474,13 +474,11 @@ pub(crate) fn resolve_all_sync_candidates(
             {
                 existing.descriptor.drop_pub = incoming.drop_pub.clone();
             }
-            existing.descriptor.last_seen_at = match (
-                existing.descriptor.last_seen_at,
-                incoming.last_seen_at,
-            ) {
-                (Some(a), Some(b)) => Some(a.max(b)),
-                (a, b) => a.or(b),
-            };
+            existing.descriptor.last_seen_at =
+                match (existing.descriptor.last_seen_at, incoming.last_seen_at) {
+                    (Some(a), Some(b)) => Some(a.max(b)),
+                    (a, b) => a.or(b),
+                };
         };
 
     // 1. Own Sync (highest default tier = 0)
@@ -561,8 +559,8 @@ pub(crate) fn resolve_all_sync_candidates(
             let status = desc.status.clone();
             let is_revoked = is_endpoint_revoked(&status);
             let is_paused = !is_revoked && is_url_in_disabled_set(&disabled_set, &desc);
-            let is_authorized =
-                (status == "active" || status == "deprecating") && is_valid_usable_descriptor(&desc);
+            let is_authorized = (status == "active" || status == "deprecating")
+                && is_valid_usable_descriptor(&desc);
             ordered_keys.push(norm_key.clone());
             map.insert(
                 norm_key.clone(),
@@ -614,8 +612,8 @@ pub(crate) fn resolve_all_sync_candidates(
             let status = desc.status.clone();
             let is_revoked = is_endpoint_revoked(&status);
             let is_paused = !is_revoked && is_url_in_disabled_set(&disabled_set, &desc);
-            let is_authorized =
-                (status == "active" || status == "deprecating") && is_valid_usable_descriptor(&desc);
+            let is_authorized = (status == "active" || status == "deprecating")
+                && is_valid_usable_descriptor(&desc);
             ordered_keys.push(norm_key.clone());
             map.insert(
                 norm_key.clone(),
@@ -648,7 +646,8 @@ pub(crate) fn resolve_all_sync_candidates(
     for pd in &policy.public_syncs {
         let clean_write = pd.write_url.trim().to_string();
         let clean_read = pd.read_url.trim().to_string();
-        let clean_drop_pub = canonical_drop_pub_hex(&pd.drop_pub).unwrap_or_else(|_| pd.drop_pub.clone());
+        let clean_drop_pub =
+            canonical_drop_pub_hex(&pd.drop_pub).unwrap_or_else(|_| pd.drop_pub.clone());
         let slot_id = canonical_drop_pub_hex(&pd.access_pubkey)
             .ok()
             .and_then(|pk| humoco_market::format_slot_id(&pk, my_prefix).ok());
@@ -685,7 +684,9 @@ pub(crate) fn resolve_all_sync_candidates(
                 && pd.authorized_channels.is_empty()
                 && !is_revoked
                 && !raw_status.eq_ignore_ascii_case("active"));
-        let is_paused = !is_revoked && !is_pending && (is_url_in_disabled_set(&disabled_set, &desc) || !pd.enabled);
+        let is_paused = !is_revoked
+            && !is_pending
+            && (is_url_in_disabled_set(&disabled_set, &desc) || !pd.enabled);
         let is_authorized = !is_revoked && !is_pending && is_valid_usable_descriptor(&desc);
         if is_pending && raw_status != "pending_auth" {
             desc.status = "pending_auth".to_string();
@@ -968,16 +969,16 @@ mod tests {
             err_order8.message
         );
 
-        let err_non_hex = canonical_drop_pub_hex("not-hex")
-            .expect_err("non-hex drop_pub must be rejected");
+        let err_non_hex =
+            canonical_drop_pub_hex("not-hex").expect_err("non-hex drop_pub must be rejected");
         assert!(
             err_non_hex.message.contains("64-character lowercase hex"),
             "unexpected error: {}",
             err_non_hex.message
         );
 
-        let err_short = canonical_drop_pub_hex(&"aa".repeat(31))
-            .expect_err("62-hex drop_pub must be rejected");
+        let err_short =
+            canonical_drop_pub_hex(&"aa".repeat(31)).expect_err("62-hex drop_pub must be rejected");
         assert!(
             err_short.message.contains("64-character lowercase hex"),
             "unexpected error: {}",
@@ -1484,7 +1485,10 @@ mod tests {
         assert_eq!(paused_res[0].active_rank, None);
         assert_eq!(paused_res[1].active_rank, Some(1));
         assert_eq!(paused_res[2].active_rank, Some(2));
-        assert_eq!(paused_res[3].norm_key, "https://public.example.org/sync.php");
+        assert_eq!(
+            paused_res[3].norm_key,
+            "https://public.example.org/sync.php"
+        );
         assert_eq!(paused_res[3].active_rank, Some(3));
 
         // 3. Unpausing #1 restores Own back to #1 and pushes Public back to Standby
@@ -1507,7 +1511,10 @@ mod tests {
             Some("post"),
             Some(3),
         );
-        assert_eq!(custom_top[0].write_url, "https://public.example.org/sync.php");
+        assert_eq!(
+            custom_top[0].write_url,
+            "https://public.example.org/sync.php"
+        );
         assert_eq!(custom_top[1].write_url, "https://bob.example.org/sync.php");
         assert_eq!(custom_top[2].write_url, "https://own.example.org/sync.php");
 
@@ -1564,7 +1571,11 @@ mod tests {
             .collect();
         assert_eq!(
             ranked_urls,
-            vec![h1.write_url.as_str(), h2.write_url.as_str(), h3.write_url.as_str()]
+            vec![
+                h1.write_url.as_str(),
+                h2.write_url.as_str(),
+                h3.write_url.as_str()
+            ]
         );
 
         let top3 = resolve_active_prioritized_sync_descriptors(

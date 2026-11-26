@@ -676,9 +676,7 @@ mod tests {
         let user_id = service
             .with_wallet(|w| w.get_user_id().to_string())
             .unwrap();
-        let std_toml = test_utils::generate_signed_standard_toml(
-            "voucher_standards/freetaler_v1/standard.toml",
-        );
+        let std_toml = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
         service
             .create_new_voucher(
                 &std_toml,
@@ -842,7 +840,9 @@ mod tests {
         server_task.abort();
         assert!(
             err.message.contains("Failed to parse")
-                && err.message.contains(crate::state::STORE_KNOWN_LOCK_HEADS.key),
+                && err
+                    .message
+                    .contains(crate::state::STORE_KNOWN_LOCK_HEADS.key),
             "unexpected corrupt known_heads error: {:?}",
             err
         );
@@ -978,7 +978,9 @@ mod tests {
             servers: vec![mk(1, s1_sk), mk(2, s2_sk), mk(3, s3_sk)],
             successors: vec![],
             authority: AnchorAuthority {
-                creator_mig_pub: SigningKey::from_bytes(&[41u8; 32]).verifying_key().to_bytes(),
+                creator_mig_pub: SigningKey::from_bytes(&[41u8; 32])
+                    .verifying_key()
+                    .to_bytes(),
                 guarantor_mig_pubs: vec![],
             },
             migration_chain: vec![],
@@ -1082,8 +1084,14 @@ mod tests {
             },
         )
         .expect_err("KnownOffender counterparty must block preflight");
-        assert!(offender_err.message.contains(bob_did) && offender_err.message.contains("proof-h5-pre"));
-        s.get_unlocked_mut_for_test().0.proof_store.proofs.remove("proof-h5-pre");
+        assert!(
+            offender_err.message.contains(bob_did) && offender_err.message.contains("proof-h5-pre")
+        );
+        s.get_unlocked_mut_for_test()
+            .0
+            .proof_store
+            .proofs
+            .remove("proof-h5-pre");
 
         s.prepare_l2_send_intent(&local_id, DEFAULT_LOCK_POW_BASE_BITS, Some(pw))
             .unwrap();
@@ -1142,7 +1150,11 @@ mod tests {
             .revoked_lock_pubs
             .insert(s1_sk.verifying_key().to_bytes());
         crate::l2_lifecycle::save_server_offender_list(&mut s, &offenders, Some(pw)).unwrap();
-        state.write_cache_slot_for_service(&s, |c| &mut c.server_offenders, Some(offenders.clone()));
+        state.write_cache_slot_for_service(
+            &s,
+            |c| &mut c.server_offenders,
+            Some(offenders.clone()),
+        );
 
         run_value_outflow_preflight(
             &state,

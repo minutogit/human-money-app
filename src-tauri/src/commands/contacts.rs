@@ -240,7 +240,10 @@ mod tests {
         assert_eq!(original.profile.gender, deserialized.profile.gender);
         assert_eq!(original.profile.email, deserialized.profile.email);
         assert_eq!(original.profile.phone, deserialized.profile.phone);
-        assert_eq!(original.profile.coordinates, deserialized.profile.coordinates);
+        assert_eq!(
+            original.profile.coordinates,
+            deserialized.profile.coordinates
+        );
         assert_eq!(original.profile.url, deserialized.profile.url);
         assert_eq!(
             original.profile.service_offer,
@@ -255,8 +258,9 @@ mod tests {
         use chrono::Utc;
         use human_money_core::app_service::AppService;
 
-        let temp_guard =
-            crate::services::fs_helpers::TempDirGuard(crate::test_support::temp_test_dir("contacts_cache"));
+        let temp_guard = crate::services::fs_helpers::TempDirGuard(
+            crate::test_support::temp_test_dir("contacts_cache"),
+        );
         let service = AppService::new(&temp_guard.0).unwrap();
 
         let state_raw = AppState::new(service);
@@ -264,7 +268,9 @@ mod tests {
             .get_cached_contacts()
             .expect_err("uninitialized contacts cache must fail closed");
         assert!(
-            init_err.to_string().contains("Contacts cache not initialized"),
+            init_err
+                .to_string()
+                .contains("Contacts cache not initialized"),
             "unexpected error: {}",
             init_err
         );
@@ -491,10 +497,12 @@ mod tests {
             write_url: "http://169.254.169.254/latest/meta-data".to_string(),
             ..Default::default()
         };
-        let err_ssrf = validate_contact_sync_descriptors(&[ssrf_write])
-            .expect_err("SSRF writeUrl must fail");
+        let err_ssrf =
+            validate_contact_sync_descriptors(&[ssrf_write]).expect_err("SSRF writeUrl must fail");
         assert!(
-            err_ssrf.message.contains("blocked internal/private address"),
+            err_ssrf
+                .message
+                .contains("blocked internal/private address"),
             "unexpected error for SSRF writeUrl: {}",
             err_ssrf.message
         );
@@ -504,8 +512,8 @@ mod tests {
             drop_pub: "not-hex".to_string(),
             ..Default::default()
         };
-        let err_bad_pub = validate_contact_sync_descriptors(&[bad_pub])
-            .expect_err("non-hex dropPub must fail");
+        let err_bad_pub =
+            validate_contact_sync_descriptors(&[bad_pub]).expect_err("non-hex dropPub must fail");
         assert!(
             err_bad_pub.message.contains("Invalid sync dropPub"),
             "unexpected error for non-hex dropPub: {}",
@@ -530,8 +538,8 @@ mod tests {
             slot_id: Some("bad slot with spaces".to_string()),
             ..Default::default()
         };
-        let err_slot = validate_contact_sync_descriptors(&[bad_slot])
-            .expect_err("invalid slotId must fail");
+        let err_slot =
+            validate_contact_sync_descriptors(&[bad_slot]).expect_err("invalid slotId must fail");
         assert!(
             err_slot.message.contains("Invalid sync slotId"),
             "unexpected error for invalid slotId: {}",
@@ -639,7 +647,13 @@ mod tests {
         state
             .save_contact_with_options(&mut service, contact, Some(password), false)
             .unwrap();
-        assert_eq!(state.load_contacts(&mut service, Some(password)).unwrap().len(), 1);
+        assert_eq!(
+            state
+                .load_contacts(&mut service, Some(password))
+                .unwrap()
+                .len(),
+            1
+        );
 
         state
             .delete_contact_with_options(&mut service, &bob_did, Some(password), false)

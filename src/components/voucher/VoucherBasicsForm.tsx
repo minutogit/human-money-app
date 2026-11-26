@@ -21,6 +21,7 @@ interface VoucherBasicsFormProps {
     validityUnit: "Y" | "M" | "D";
     onValidityUnitChange: (unit: "Y" | "M" | "D") => void;
     nonRedeemable: boolean;
+    isTestOnlyLocked?: boolean;
     onNonRedeemableChange: (val: boolean) => void;
     allowOfflineOnly?: boolean;
     onAllowOfflineOnlyChange?: (val: boolean) => void;
@@ -45,6 +46,7 @@ export function VoucherBasicsForm({
     validityUnit,
     onValidityUnitChange,
     nonRedeemable,
+    isTestOnlyLocked = false,
     onNonRedeemableChange,
     allowOfflineOnly = false,
     onAllowOfflineOnlyChange,
@@ -296,19 +298,37 @@ export function VoucherBasicsForm({
                         
                         <button
                             type="button"
-                            disabled={isLoading}
+                            disabled={isLoading || isTestOnlyLocked}
                             onClick={() => onNonRedeemableChange(false)}
                             data-testid="voucher-mode-real"
-                            className={`flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-[18px] text-xs font-black tracking-wider uppercase transition-all duration-300 tap-bounce cursor-pointer ${
-                                !nonRedeemable
-                                    ? 'bg-white text-rose-600 shadow-premium border border-rose-100/50 scale-[1.02]'
-                                    : 'text-theme-light hover:text-theme-secondary hover:bg-white/40'
+                            className={`flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-[18px] text-xs font-black tracking-wider uppercase transition-all duration-300 ${
+                                isTestOnlyLocked
+                                    ? 'opacity-40 cursor-not-allowed text-theme-light'
+                                    : 'tap-bounce cursor-pointer ' +
+                                      (!nonRedeemable
+                                          ? 'bg-white text-rose-600 shadow-premium border border-rose-100/50 scale-[1.02]'
+                                          : 'text-theme-light hover:text-theme-secondary hover:bg-white/40')
                             }`}
                         >
                             <AlertCircle size={14} />
                             <span>{t('voucher.mode.real')}</span>
                         </button>
                     </div>
+
+                    {isTestOnlyLocked && (
+                        <p
+                            data-testid="voucher-test-only-lock-hint"
+                            className="text-[11px] font-medium text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-2xl px-3 py-2 flex items-start gap-2"
+                        >
+                            <FlaskConical size={14} className="shrink-0 mt-0.5 text-emerald-600" />
+                            <span>
+                                {t(
+                                    'voucher.mode.testOnlyStandardLocked',
+                                    'This standard is restricted to non-redeemable test vouchers.'
+                                )}
+                            </span>
+                        </p>
+                    )}
                     
                     <div className={`p-4 rounded-3xl border text-xs font-medium leading-relaxed transition-all duration-300 shadow-sm ${
                         nonRedeemable 

@@ -33,8 +33,8 @@ pub use storage::{
     prepare_outgoing_history_and_bundle_companions, prepare_receive_history_companion,
     record_known_head_receipts, BackupMirrorState, CompanionBlobBatch, KnownLockHeadsState,
     OutboxMessageClass, OutgoingCompanionBatch, PostOutboxEntry, StoredBackupSyncState,
-    StoredPendingTolerancePayment, StoredPostPollCache, StoredPostState,
-    StoredPrecommitL2Evidence, StoredSyncAdmin, StoredSyncState,
+    StoredPendingTolerancePayment, StoredPostPollCache, StoredPostState, StoredPrecommitL2Evidence,
+    StoredSyncAdmin, StoredSyncState,
 };
 pub use store_registry::*;
 pub use wot_repo::{canonicalize_did, DidWotSigner};

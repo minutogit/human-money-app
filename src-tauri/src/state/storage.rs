@@ -797,8 +797,9 @@ impl AppState {
             .map(|p| p.share_min_level)
         {
             Some(v) => Some(v),
-            None => load_store_opt(service, STORE_UI_PREFERENCES, password)?
-                .map(|p| p.share_min_level),
+            None => {
+                load_store_opt(service, STORE_UI_PREFERENCES, password)?.map(|p| p.share_min_level)
+            }
         };
         let new_min = prefs.share_min_level;
         self.save_store(

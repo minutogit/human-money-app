@@ -553,8 +553,7 @@ pub async fn revoke_social_recovery_impl(
                 let sp = state
                     .get_or_load_security_policy(service, password.as_deref())
                     .map_err(FrontendError::from)?;
-                let own =
-                    load_active_own_sync_descriptor(state, service, password.as_deref());
+                let own = load_active_own_sync_descriptor(state, service, password.as_deref());
                 Ok((sp, own))
             },
         )?;

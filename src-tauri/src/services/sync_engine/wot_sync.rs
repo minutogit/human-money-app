@@ -9,7 +9,9 @@ use crate::models::{
 use crate::services::common::{normalize_sync_url, DropChannelSigner, SyncIdentityContext};
 use crate::session::SessionToken;
 use crate::settings::{SecurityPolicy, UiPreferences, SYNC_WOT_MAX_BYTES};
-use crate::state::{canonicalize_did, load_store_or_default, AppState, StoredSyncState, STORE_ADDRESS_BOOK};
+use crate::state::{
+    canonicalize_did, load_store_or_default, AppState, StoredSyncState, STORE_ADDRESS_BOOK,
+};
 use crate::sync_client::{self, PutSlotOutcome};
 
 use super::channel_reader::{

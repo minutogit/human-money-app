@@ -148,6 +148,18 @@ pub(crate) fn load_all_standard_tomls(
         built_in_uuids.insert(std.immutable.identity.uuid.clone());
         map.insert(std.immutable.identity.uuid, freetaler_toml);
     }
+    #[cfg(test)]
+    {
+        let reg_uuid = human_money_core::test_utils::REGULAR_TEST_STANDARD
+            .0
+            .immutable
+            .identity
+            .uuid
+            .clone();
+        built_in_uuids.insert(reg_uuid.clone());
+        map.entry(reg_uuid)
+            .or_insert_with(|| human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone());
+    }
     if let Some(extra_map) = extra {
         let mut extra_entries: Vec<(&String, &String)> = extra_map.iter().collect();
         extra_entries.sort_by(|a, b| a.0.cmp(b.0));
@@ -1031,11 +1043,17 @@ mod tests {
 
         let admin_sk = SigningKey::from_bytes(&[0x33u8; 32]);
         let admin_hex = hex::encode(admin_sk.verifying_key().as_bytes());
-        let lock_bytes = SigningKey::from_bytes(&[0x44u8; 32]).verifying_key().to_bytes();
+        let lock_bytes = SigningKey::from_bytes(&[0x44u8; 32])
+            .verifying_key()
+            .to_bytes();
         let lock_hex = hex::encode(lock_bytes);
-        let lock2_bytes = SigningKey::from_bytes(&[0x45u8; 32]).verifying_key().to_bytes();
+        let lock2_bytes = SigningKey::from_bytes(&[0x45u8; 32])
+            .verifying_key()
+            .to_bytes();
         let lock2_hex = hex::encode(lock2_bytes);
-        let lock3_bytes = SigningKey::from_bytes(&[0x46u8; 32]).verifying_key().to_bytes();
+        let lock3_bytes = SigningKey::from_bytes(&[0x46u8; 32])
+            .verifying_key()
+            .to_bytes();
         let lock3_hex = hex::encode(lock3_bytes);
         let w_url = "https://sync.example.org/sync.php";
         let r_url = "https://sync.example.org/data";
@@ -1073,17 +1091,27 @@ mod tests {
         let mut bad_sig = valid_del.clone();
         bad_sig.sig = "00".repeat(64);
         assert!(!is_valid_delegation_for_entry(&manifest_entry, &bad_sig));
-        let mut bad_scheme = make_signed_delegation(&admin_sk, &lock_hex, "http://10.0.0.1/s", r_url, 200);
+        let mut bad_scheme =
+            make_signed_delegation(&admin_sk, &lock_hex, "http://10.0.0.1/s", r_url, 200);
         assert!(!is_valid_delegation_for_entry(&manifest_entry, &bad_scheme));
         bad_scheme = make_signed_delegation(&admin_sk, &lock_hex, w_url, "http://10.0.0.1/d", 200);
         assert!(!is_valid_delegation_for_entry(&manifest_entry, &bad_scheme));
 
         let mut cache = std::collections::BTreeMap::new();
-        assert_eq!(collect_verified_delegations_for_manifest(&manifest, &cache), None);
-        assert_eq!(resolve_verified_server_locator(&manifest_entry, &cache), None);
+        assert_eq!(
+            collect_verified_delegations_for_manifest(&manifest, &cache),
+            None
+        );
+        assert_eq!(
+            resolve_verified_server_locator(&manifest_entry, &cache),
+            None
+        );
         assert_eq!(
             resolve_server_locator(&manifest_entry, &cache),
-            ("https://fallback.example/sync.php".to_string(), "https://fallback.example/data".to_string())
+            (
+                "https://fallback.example/sync.php".to_string(),
+                "https://fallback.example/data".to_string()
+            )
         );
 
         let embedded = std::collections::BTreeMap::from([(lock_hex.clone(), valid_del.clone())]);
@@ -1093,7 +1121,21 @@ mod tests {
         );
 
         // Cache entry resolution + URL/delegation mismatch guards
-        cache.insert(lock_hex.clone(), make_probe(&lock_hex, &admin_hex, w_url, r_url, true, 500, 20304, 14, 8, Some(valid_del.clone())));
+        cache.insert(
+            lock_hex.clone(),
+            make_probe(
+                &lock_hex,
+                &admin_hex,
+                w_url,
+                r_url,
+                true,
+                500,
+                20304,
+                14,
+                8,
+                Some(valid_del.clone()),
+            ),
+        );
         assert_eq!(
             resolve_verified_server_locator(&manifest_entry, &cache),
             Some((w_url.to_string(), r_url.to_string()))
@@ -1103,23 +1145,100 @@ mod tests {
         assert!(collected.contains(w_url));
 
         let mut url_mismatch_cache = cache.clone();
-        url_mismatch_cache.get_mut(&lock_hex).unwrap().write_url = "https://other.example/sync.php".into();
-        assert_eq!(resolve_verified_server_locator(&manifest_entry, &url_mismatch_cache), None);
-        assert_eq!(collect_verified_delegations_for_manifest(&manifest, &url_mismatch_cache), None);
+        url_mismatch_cache.get_mut(&lock_hex).unwrap().write_url =
+            "https://other.example/sync.php".into();
+        assert_eq!(
+            resolve_verified_server_locator(&manifest_entry, &url_mismatch_cache),
+            None
+        );
+        assert_eq!(
+            collect_verified_delegations_for_manifest(&manifest, &url_mismatch_cache),
+            None
+        );
 
         let mut del_invalid_cache = cache.clone();
-        del_invalid_cache.get_mut(&lock_hex).unwrap().delegation_valid = false;
-        assert_eq!(resolve_verified_server_locator(&manifest_entry, &del_invalid_cache), None);
-        assert_eq!(collect_verified_delegations_for_manifest(&manifest, &del_invalid_cache), None);
+        del_invalid_cache
+            .get_mut(&lock_hex)
+            .unwrap()
+            .delegation_valid = false;
+        assert_eq!(
+            resolve_verified_server_locator(&manifest_entry, &del_invalid_cache),
+            None
+        );
+        assert_eq!(
+            collect_verified_delegations_for_manifest(&manifest, &del_invalid_cache),
+            None
+        );
 
         // max_pow_base_bits_for_servers: ignores !passed or !delegation_valid, clamps at MAX_LOCK_POW_BITS
         let mut lc = InternalLifecycleState::default();
-        assert_eq!(max_pow_base_bits_for_servers(&lc, [lock_bytes]), DEFAULT_LOCK_POW_BASE_BITS);
-        lc.l2_probe_cache.insert(lock_hex.clone(), make_probe(&lock_hex, &admin_hex, w_url, r_url, true, 1, 1, 14, 8, Some(valid_del.clone())));
-        let mut no_del = make_probe(&lock2_hex, &admin_hex, w_url, r_url, true, 1, 1, 20, 8, None);
+        assert_eq!(
+            max_pow_base_bits_for_servers(&lc, [lock_bytes]),
+            DEFAULT_LOCK_POW_BASE_BITS
+        );
+        lc.l2_probe_cache.insert(
+            lock_hex.clone(),
+            make_probe(
+                &lock_hex,
+                &admin_hex,
+                w_url,
+                r_url,
+                true,
+                1,
+                1,
+                14,
+                8,
+                Some(valid_del.clone()),
+            ),
+        );
+        let mut no_del = make_probe(
+            &lock2_hex, &admin_hex, w_url, r_url, true, 1, 1, 20, 8, None,
+        );
         no_del.delegation_valid = false;
         lc.l2_probe_cache.insert(lock2_hex, no_del);
-        lc.l2_probe_cache.insert(lock3_hex.clone(), make_probe(&lock3_hex, &admin_hex, w_url, r_url, false, 1, 1, 20, 8, Some(valid_del)));
-        assert_eq!(max_pow_base_bits_for_servers(&lc, [lock_bytes, lock2_bytes, lock3_bytes]), 14);
+        lc.l2_probe_cache.insert(
+            lock3_hex.clone(),
+            make_probe(
+                &lock3_hex,
+                &admin_hex,
+                w_url,
+                r_url,
+                false,
+                1,
+                1,
+                20,
+                8,
+                Some(valid_del),
+            ),
+        );
+        assert_eq!(
+            max_pow_base_bits_for_servers(&lc, [lock_bytes, lock2_bytes, lock3_bytes]),
+            14
+        );
+    }
+
+    #[test]
+    fn test_app_builtin_standard_tomls_match_core_bytes_and_parse_v1() {
+        let app_minuto = include_str!("../../../voucher_standards/minuto_v1/standard.toml");
+        let app_freetaler = include_str!("../../../voucher_standards/freetaler_v1/standard.toml");
+        assert_eq!(
+            app_minuto,
+            human_money_core::BUILTIN_MINUTO_V1_TOML,
+            "App minuto_v1/standard.toml must stay byte-identical to Core"
+        );
+        assert_eq!(
+            app_freetaler,
+            human_money_core::BUILTIN_FREETALER_V1_TOML,
+            "App freetaler_v1/standard.toml must stay byte-identical to Core"
+        );
+        let (minuto_def, _) = VoucherStandardDefinition::from_toml(app_minuto)
+            .expect("bundled minuto_v1 TOML must verify cleanly");
+        assert!(!minuto_def.immutable.features.test_only);
+        assert_eq!(minuto_def.mutable.revision, 1);
+
+        let (freetaler_def, _) = VoucherStandardDefinition::from_toml(app_freetaler)
+            .expect("bundled freetaler_v1 TOML must verify cleanly");
+        assert!(freetaler_def.immutable.features.test_only);
+        assert_eq!(freetaler_def.mutable.revision, 1);
     }
 }

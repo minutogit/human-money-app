@@ -629,8 +629,8 @@ mod tests {
         );
         assert_eq!(state.cache_wot().unwrap().policy.own_list_max_hops, 2);
 
-        let applied_near = apply_reach_preset_impl("near".to_string(), Some(pw.clone()), &state)
-            .unwrap();
+        let applied_near =
+            apply_reach_preset_impl("near".to_string(), Some(pw.clone()), &state).unwrap();
         assert_eq!(applied_near.preset, "near");
         assert_eq!(applied_near.own_list_max_hops, 1);
         assert_eq!(applied_near.card_max_hops, 1);
@@ -641,14 +641,17 @@ mod tests {
             applied_near
         );
 
-        let applied_far = apply_reach_preset_impl("far".to_string(), Some(pw.clone()), &state)
-            .unwrap();
+        let applied_far =
+            apply_reach_preset_impl("far".to_string(), Some(pw.clone()), &state).unwrap();
         assert_eq!(applied_far.preset, "far");
         assert_eq!(applied_far.own_list_max_hops, 3);
         assert_eq!(applied_far.card_max_hops, 3);
         assert_eq!(applied_far.share_min_level, 1);
         assert_eq!(applied_far.media_auto_load_max_hops, 2);
-        assert_eq!(get_reach_preset_impl(Some(pw), &state).unwrap(), applied_far);
+        assert_eq!(
+            get_reach_preset_impl(Some(pw), &state).unwrap(),
+            applied_far
+        );
     }
 
     #[test]
@@ -815,7 +818,12 @@ mod tests {
     fn test_patch_security_policy_wake_flags_and_locked_session_suppression() {
         let (dir_guard, state, pw) = setup_s11_settings_fixture("s11_f3_sec_wake");
         assert!(dir_guard.0.exists());
-        state.service.lock().unwrap().unlock_session(&pw, 600).unwrap();
+        state
+            .service
+            .lock()
+            .unwrap()
+            .unlock_session(&pw, 600)
+            .unwrap();
 
         reset_wake(&state);
         patch_security_policy_impl(
@@ -1054,8 +1062,10 @@ mod tests {
                 c.sync_state = Some(StoredSyncState::default());
                 c.post_poll_cache = Some(StoredPostPollCache::default());
                 c.app_notices = Some(crate::models::StoredAppNotices::default());
-                c.media_negative_cache
-                    .insert(("blob".into(), "https://sync.example/d".into()), 9_999_999_999);
+                c.media_negative_cache.insert(
+                    ("blob".into(), "https://sync.example/d".into()),
+                    9_999_999_999,
+                );
             });
             s.lock_session();
         }
@@ -1081,10 +1091,20 @@ mod tests {
         // Inactive session without password must fail closed without touching Cache blobs
         let gate_err = clear_local_cache_impl(None, &state).await.unwrap_err();
         assert_eq!(gate_err.code, "error.auth.sessionNotActive");
-        assert_eq!(get_storage_usage_summary_impl(&state).unwrap().cache_file_count, 5);
+        assert_eq!(
+            get_storage_usage_summary_impl(&state)
+                .unwrap()
+                .cache_file_count,
+            5
+        );
 
         reset_wake(&state);
-        assert_eq!(clear_local_cache_impl(Some(pw.clone()), &state).await.unwrap(), 5);
+        assert_eq!(
+            clear_local_cache_impl(Some(pw.clone()), &state)
+                .await
+                .unwrap(),
+            5
+        );
 
         let after = get_storage_usage_summary_impl(&state).unwrap();
         assert_eq!(after.cache_bytes, 0);

@@ -11,16 +11,20 @@ const minutoStandard: VoucherStandardInfo = {
 [immutable.identity]
 uuid = "MINUTO-V1-2025-09" # inline comment
 name = "Minuto"
-abbreviation = "MIN"
 
 [immutable.blueprint]
 unit = "Minuto"
+abbreviation = "MIN"
 
 [immutable.features]
 allow_partial_transfers = true
 balances_are_summable = true
+test_only = true
 amount_decimal_places = 0
 privacy_mode = "flexible"
+
+[mutable]
+revision = 1
 
 [mutable.metadata]
 issuer_name = "Human Money Project"
@@ -28,8 +32,8 @@ issuer_name = "Human Money Project"
 [mutable.app_config]
 default_validity_duration = "P5Y"
 
-[mutable.i18n.descriptions]
-en = "Hashtag # inside string should not break parsing"
+[mutable.i18n.en]
+description = "Hashtag # inside string should not break parsing"
 `,
 };
 
@@ -54,6 +58,7 @@ describe('useParsedStandards', () => {
         expect(parsedMinuto.decimalPlaces).toBe(0);
         expect(parsedMinuto.allowPartialTransfers).toBe(true);
         expect(parsedMinuto.balancesAreSummable).toBe(true);
+        expect(parsedMinuto.testOnly).toBe(true);
         expect(parsedMinuto.privacyMode).toBe('flexible');
         expect(parsedMinuto.issuerName).toBe('Human Money Project');
         expect(parsedMinuto.defaultValidityDuration).toBe('P5Y');

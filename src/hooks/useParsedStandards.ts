@@ -13,6 +13,7 @@ export interface ParsedStandardRecord {
     decimalPlaces: number;
     allowPartialTransfers: boolean | null;
     balancesAreSummable: boolean | null;
+    testOnly: boolean;
     privacyMode: string | null;
     issuerName: string | null;
     defaultValidityDuration: string | null;
@@ -96,6 +97,7 @@ export function parseStandardInfo(standard: VoucherStandardInfo): ParsedStandard
         decimalPlaces: DEFAULT_DECIMAL_PLACES,
         allowPartialTransfers: null,
         balancesAreSummable: null,
+        testOnly: false,
         privacyMode: null,
         issuerName: null,
         defaultValidityDuration: null,
@@ -126,10 +128,10 @@ export function parseStandardInfo(standard: VoucherStandardInfo): ParsedStandard
         if ((inTopLevel || section === 'immutable.identity') && typeof value === 'string') {
             if (key === 'uuid') record.uuid = value;
             else if (key === 'name') record.name = value;
-            else if (key === 'abbreviation') record.abbreviation = value;
         }
         if ((inTopLevel || section === 'immutable.blueprint') && typeof value === 'string') {
             if (key === 'unit') record.unit = value;
+            else if (key === 'abbreviation') record.abbreviation = value;
         }
         if (inTopLevel || section === 'immutable.features') {
             if ((key === 'amount_decimal_places' || key === 'amountDecimalPlaces') && typeof value === 'number') {
@@ -138,6 +140,8 @@ export function parseStandardInfo(standard: VoucherStandardInfo): ParsedStandard
                 record.allowPartialTransfers = value;
             } else if ((key === 'balances_are_summable' || key === 'balancesAreSummable') && typeof value === 'boolean') {
                 record.balancesAreSummable = value;
+            } else if ((key === 'test_only' || key === 'testOnly') && typeof value === 'boolean') {
+                record.testOnly = value;
             } else if ((key === 'privacy_mode' || key === 'privacyMode') && typeof value === 'string') {
                 record.privacyMode = value;
             }

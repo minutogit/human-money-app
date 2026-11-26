@@ -885,9 +885,8 @@ mod launch_tests {
         // Extra trailing field rejected
         assert!(parse_ipc_addr_file(&format!("127.0.0.1:12345 {} extra", valid_token)).is_none());
 
-        let dir = TempDirGuard(
-            std::env::temp_dir().join(format!("ipc-addr-{}", uuid::Uuid::new_v4())),
-        );
+        let dir =
+            TempDirGuard(std::env::temp_dir().join(format!("ipc-addr-{}", uuid::Uuid::new_v4())));
         let path = dir.0.join("instance_ipc.addr");
         let addr: std::net::SocketAddr = "127.0.0.1:45678".parse().unwrap();
         write_ipc_addr_file(&path, addr, valid_token).unwrap();
@@ -954,10 +953,11 @@ mod launch_tests {
 
         // Wrong token, missing newline, and invalid JSON rejected
         assert!(parse_authenticated_ipc_frame(&valid_frame, wrong_token).is_none());
-        assert!(
-            parse_authenticated_ipc_frame(format!("HUMOCO_IPC_V1 {}", token).as_bytes(), token)
-                .is_none()
-        );
+        assert!(parse_authenticated_ipc_frame(
+            format!("HUMOCO_IPC_V1 {}", token).as_bytes(),
+            token
+        )
+        .is_none());
         assert!(parse_authenticated_ipc_frame(
             format!("HUMOCO_IPC_V1 {}\n{{not-json", token).as_bytes(),
             token

@@ -850,16 +850,17 @@ pub struct FrontendResolvedCardRecipient {
 mod s11_tests {
     use super::*;
 
-    fn assert_accepts_base_and_rejects_unknown<
-        T: serde::de::DeserializeOwned + std::fmt::Debug,
-    >(
+    fn assert_accepts_base_and_rejects_unknown<T: serde::de::DeserializeOwned + std::fmt::Debug>(
         label: &str,
         valid_json: &str,
         with_unknown_json: &str,
         unknown_field: &str,
     ) {
         serde_json::from_str::<T>(valid_json).unwrap_or_else(|e| {
-            panic!("{}: baseline valid JSON must deserialize cleanly: {}", label, e)
+            panic!(
+                "{}: baseline valid JSON must deserialize cleanly: {}",
+                label, e
+            )
         });
         let err = serde_json::from_str::<T>(with_unknown_json).unwrap_err();
         let msg = err.to_string();

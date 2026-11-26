@@ -525,7 +525,11 @@ fn test_validate_avatar_data_uri() {
 
     // Declared MIME mismatch: valid PNG bytes under WebP prefix fails RIFF parser
     let valid_png_96 = make_test_png(96, 96);
-    let mismatched = format!("{}{}", MEDIA_DATA_URI_PREFIX, STANDARD.encode(&valid_png_96));
+    let mismatched = format!(
+        "{}{}",
+        MEDIA_DATA_URI_PREFIX,
+        STANDARD.encode(&valid_png_96)
+    );
     let err = validate_avatar_data_uri(&mismatched).unwrap_err();
     assert!(
         matches!(&err, MarketError::Validation(msg) if msg.contains("Missing RIFF header")),

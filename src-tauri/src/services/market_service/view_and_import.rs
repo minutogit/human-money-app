@@ -231,10 +231,9 @@ pub fn get_market_view_impl(
         .map(|bi| {
             let mut item = FrontendBoardItem::from_board_item(bi, now);
             if let Some(contact_name) =
-                crate::state::lookup_contact_name(Some(&address_book), &item.recipient_did)
-                    .or_else(|| {
-                        crate::state::lookup_contact_name(Some(&address_book), &item.owner_did)
-                    })
+                crate::state::lookup_contact_name(Some(&address_book), &item.recipient_did).or_else(
+                    || crate::state::lookup_contact_name(Some(&address_book), &item.owner_did),
+                )
             {
                 item.owner_name = contact_name;
             } else if item.owner_name.trim().starts_with("did:")
@@ -354,16 +353,14 @@ pub fn get_known_card_names_impl(
         let prof = humoco_market::extract_public_profile(&sc.card);
         let display_name = crate::state::format_public_profile_name(&prof);
         let did = sc.card.payload.recipient_id().to_string();
-        let canonical_did = crate::state::canonicalize_did(&sc.card.payload.did)
-            .unwrap_or_else(|_| did.clone());
+        let canonical_did =
+            crate::state::canonicalize_did(&sc.card.payload.did).unwrap_or_else(|_| did.clone());
         let active_ads_count = humoco_market::sd_card::active_ads(&sc.card, now).len();
         summaries.push(crate::models::FrontendKnownCardSummary {
             did,
             canonical_did,
             display_name,
-            picture_url: prof
-                .picture_url
-                .filter(|s| !s.trim().is_empty()),
+            picture_url: prof.picture_url.filter(|s| !s.trim().is_empty()),
             active_ads_count,
         });
     }

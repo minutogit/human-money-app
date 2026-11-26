@@ -217,7 +217,8 @@ async fn setup_3_of_5_approved_fixture(label: &str, password: &str) -> Approved3
     let base_dir = TempDirGuard::new(label);
     let (alice_state, alice_did) = create_wallet_state(&base_dir, "Alice", ALICE_PHRASE, password);
     let (bob_state, bob_did) = create_wallet_state(&base_dir, "Bob", BOB_PHRASE, password);
-    let (carol_state, carol_did) = create_wallet_state(&base_dir, "Carol", CHARLIE_PHRASE, password);
+    let (carol_state, carol_did) =
+        create_wallet_state(&base_dir, "Carol", CHARLIE_PHRASE, password);
     let (dave_state, dave_did) = create_wallet_state(&base_dir, "Dave", READER1_PHRASE, password);
     let (_eve_state, eve_did) = create_wallet_state(&base_dir, "Eve", READER2_PHRASE, password);
     let (_frank_state, frank_did) = create_wallet_state(&base_dir, "Frank", "", password);
@@ -441,7 +442,11 @@ async fn test_setup_social_recovery_validation_and_guards() {
     save_trusted_contacts(
         &alice_state,
         password,
-        &[(&bob_did, "Bob", 0), (&carol_did, "Carol", 2), (&dave_did, "Dave", 2)],
+        &[
+            (&bob_did, "Bob", 0),
+            (&carol_did, "Carol", 2),
+            (&dave_did, "Dave", 2),
+        ],
     );
     let err_low_trust = setup_social_recovery_guardians_with_params(
         password.to_string(),
@@ -621,7 +626,11 @@ async fn test_local_password_reset_mode() {
     save_trusted_contacts(
         &alice_state,
         old_pass,
-        &[(&bob_did, "Bob", 2), (&carol_did, "Carol", 2), (&dave_did, "Dave", 2)],
+        &[
+            (&bob_did, "Bob", 2),
+            (&carol_did, "Carol", 2),
+            (&dave_did, "Dave", 2),
+        ],
     );
 
     let reset_answers = [
@@ -787,7 +796,11 @@ async fn test_revoke_social_recovery_clears_guardians() {
     save_trusted_contacts(
         &alice_state,
         pass,
-        &[(&bob_did, "Bob", 2), (&carol_did, "Carol", 2), (&dave_did, "Dave", 2)],
+        &[
+            (&bob_did, "Bob", 2),
+            (&carol_did, "Carol", 2),
+            (&dave_did, "Dave", 2),
+        ],
     );
 
     setup_social_recovery_guardians_with_params(
@@ -842,7 +855,11 @@ async fn test_ward_vault_max_limit_and_epoch_guards() {
     save_trusted_contacts(
         &alice_state,
         password,
-        &[(&bob_did, "Bob", 2), (&carol_did, "Carol", 2), (&dave_did, "Dave", 2)],
+        &[
+            (&bob_did, "Bob", 2),
+            (&carol_did, "Carol", 2),
+            (&dave_did, "Dave", 2),
+        ],
     );
 
     let setup_res = setup_social_recovery_guardians_with_params(
@@ -1101,7 +1118,11 @@ async fn test_12_question_setup_and_spaced_repetition_rehearsal() {
     save_trusted_contacts(
         &alice_state,
         pass,
-        &[(&bob_did, "Bob", 3), (&carol_did, "Carol", 2), (&dave_did, "Dave", 1)],
+        &[
+            (&bob_did, "Bob", 3),
+            (&carol_did, "Carol", 2),
+            (&dave_did, "Dave", 1),
+        ],
     );
 
     setup_social_recovery_guardians_with_params(
@@ -1267,7 +1288,9 @@ async fn test_subaccount_social_recovery_vault_isolation_and_locked_session_stat
     // Timeout = 0 (unlocked session absent after initialize_profile_session): status reads cleanly from cache
     {
         let mut s = laden_state.service.lock().unwrap();
-        let mut policy = laden_state.load_security_policy(&mut s, Some(pass)).unwrap();
+        let mut policy = laden_state
+            .load_security_policy(&mut s, Some(pass))
+            .unwrap();
         policy.session_timeout_seconds = 0;
         laden_state
             .save_security_policy(&mut s, policy, Some(pass))
@@ -1297,8 +1320,15 @@ async fn s07_f5_setup_rejects_self_guardian_and_same_root_subaccount_duplicates(
     let (alice_state, alice_did) = create_wallet_state(&base_dir, "Alice", ALICE_PHRASE, pass);
     let (_bob_state, bob_did) = create_wallet_state(&base_dir, "Bob", BOB_PHRASE, pass);
     let (_carol_state, carol_did) = create_wallet_state(&base_dir, "Carol", CHARLIE_PHRASE, pass);
-    let (_, _, bob_work_did) =
-        create_custom_wallet_state(&base_dir, "Bob Work", "bob_sub", BOB_PHRASE, None, Some("work"), pass);
+    let (_, _, bob_work_did) = create_custom_wallet_state(
+        &base_dir,
+        "Bob Work",
+        "bob_sub",
+        BOB_PHRASE,
+        None,
+        Some("work"),
+        pass,
+    );
 
     {
         let mut s = alice_state.service.lock().unwrap();
@@ -1315,13 +1345,8 @@ async fn s07_f5_setup_rejects_self_guardian_and_same_root_subaccount_duplicates(
         let ab = crate::models::FrontendAddressBook {
             contacts: contacts_map,
         };
-        crate::state::save_store(
-            &mut s,
-            crate::state::STORE_ADDRESS_BOOK,
-            &ab,
-            Some(pass),
-        )
-        .unwrap();
+        crate::state::save_store(&mut s, crate::state::STORE_ADDRESS_BOOK, &ab, Some(pass))
+            .unwrap();
         alice_state.set_cached_contacts_for_service(&s, Some(ab));
     }
 
@@ -1378,7 +1403,11 @@ async fn s07_f11_wrong_bip39_passphrase_rejected_and_preserves_session() {
     save_trusted_contacts(
         &alice_state,
         pass,
-        &[(&bob_did, "Bob", 2), (&carol_did, "Carol", 2), (&dave_did, "Dave", 2)],
+        &[
+            (&bob_did, "Bob", 2),
+            (&carol_did, "Carol", 2),
+            (&dave_did, "Dave", 2),
+        ],
     );
 
     setup_social_recovery_guardians_with_params(
@@ -1491,7 +1520,11 @@ async fn s07_f19_inconsistent_same_epoch_reply_rejected_and_tampered_share_not_w
     save_trusted_contacts(
         &alice_state,
         pass,
-        &[(&bob_did, "Bob", 2), (&carol_did, "Carol", 2), (&dave_did, "Dave", 2)],
+        &[
+            (&bob_did, "Bob", 2),
+            (&carol_did, "Carol", 2),
+            (&dave_did, "Dave", 2),
+        ],
     );
 
     setup_social_recovery_guardians_with_params(

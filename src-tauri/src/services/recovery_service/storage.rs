@@ -287,9 +287,8 @@ pub async fn enqueue_guardian_locator_updates_if_configured(
             let policy = state
                 .get_or_load_security_policy(service, password)
                 .map_err(FrontendError::from)?;
-            let own = crate::services::common::load_active_own_sync_descriptor(
-                state, service, password,
-            );
+            let own =
+                crate::services::common::load_active_own_sync_descriptor(state, service, password);
             Ok((descriptors, policy, own))
         })?
     else {

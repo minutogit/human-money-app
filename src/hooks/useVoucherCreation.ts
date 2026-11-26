@@ -18,6 +18,19 @@ import {
 } from "../types";
 import { normalizeCoordinates } from "../utils/geoUtils";
 import { APP_EVENTS, useAppEvent } from "../utils/appEvents";
+import { resolveStandardLocale } from "../utils/standardI18n";
+
+/**
+ * Checks whether a parsed standard enforces non-redeemable test vouchers only.
+ */
+export function isTestOnlyStandard(
+    parsedStandard?: VoucherStandardDefinition | null
+): boolean {
+    if (!parsedStandard) return false;
+    if (parsedStandard.immutable?.features?.testOnly) return true;
+    const rawName = parsedStandard.immutable?.identity?.name ?? "";
+    return rawName.trimStart().toUpperCase().startsWith("TEST");
+}
 
 /**
  * Checks whether a voucher standard's immutable custom CEL rules require the creator's own gender.
@@ -46,13 +59,7 @@ export function getStandardShortSummary(
     fallback: (name: string, unit: string) => string
 ): string | null {
     if (!parsedStandard) return null;
-    const descriptions = parsedStandard.mutable?.i18n?.descriptions || {};
-    const langCode = language.split(/[-_]/)[0]?.toLowerCase() || "";
-    const rawTemplate =
-        (langCode ? descriptions[langCode] : undefined) ||
-        descriptions.de ||
-        descriptions.en ||
-        Object.values(descriptions).find((val) => typeof val === "string" && val.trim().length > 0);
+    const rawTemplate = resolveStandardLocale(parsedStandard, language)?.description;
     if (rawTemplate && rawTemplate.trim().length > 0) {
         return rawTemplate.replace(/\{\{amount\}\}/g, amount.trim() || "1");
     }
@@ -185,6 +192,9 @@ export function useVoucherCreation() {
                 const parsed = await standardsService.parseStandard(selectedStd.content);
                 if (!isMountedRef.current || standardParseSeqRef.current !== seq) return;
                 setParsedStandard(parsed);
+                if (isTestOnlyStandard(parsed)) {
+                    setNonRedeemable(true);
+                }
 
                 if (parsed.mutable.appConfig.defaultValidityDuration) {
                     const duration = parsed.mutable.appConfig.defaultValidityDuration;
@@ -284,9 +294,18 @@ export function useVoucherCreation() {
         }
     }, [parsedStandard, identity.gender]);
 
+    const forcedTestOnly = isTestOnlyStandard(parsedStandard);
+    const effectiveNonRedeemable = forcedTestOnly ? true : nonRedeemable;
+
+    useEffect(() => {
+        if (forcedTestOnly && !nonRedeemable) {
+            setNonRedeemable(true);
+        }
+    }, [forcedTestOnly, nonRedeemable]);
+
     const hasOnlineProtection =
         (lockOverview?.readyTrustedCount ?? 0) > 0 || Boolean(lockOverview?.hasOfflineCachedAnchor);
-    const requiresOfflineOnlyConfirm = !nonRedeemable && !hasOnlineProtection;
+    const requiresOfflineOnlyConfirm = !effectiveNonRedeemable && !hasOnlineProtection;
 
     useEffect(() => {
         if (!requiresOfflineOnlyConfirm) {
@@ -337,7 +356,7 @@ export function useVoucherCreation() {
             (s) => s.trusted && s.status === 'ok' && Boolean(s.lockPub?.trim())
         );
         const derivedExpectedCommittee: ExpectedL2Committee | null =
-            !nonRedeemable && !effectiveOfflineOnly
+            !effectiveNonRedeemable && !effectiveOfflineOnly
                 ? lockOverview?.expectedLockPubs &&
                   lockOverview.expectedLockPubs.length > 0 &&
                   (lockOverview.expectedThreshold ?? 0) > 0 &&
@@ -362,7 +381,7 @@ export function useVoucherCreation() {
 
         return {
             validityDuration,
-            nonRedeemableTestVoucher: nonRedeemable,
+            nonRedeemableTestVoucher: effectiveNonRedeemable,
             nominalValue: { amount: normalizedAmount, unit: parsedStandard?.immutable.blueprint.unit || "Units" },
             collateral: { ...collateral, amount: normalizedCollateral },
             creator: {
@@ -376,17 +395,18 @@ export function useVoucherCreation() {
             forceReprobe: Boolean(options?.forceReprobe),
             explicitOfflineOnly: Boolean(options?.explicitOfflineOnly ?? effectiveOfflineOnly),
         };
-    }, [identity, collateral, amount, nonRedeemable, parsedStandard, validityValue, validityUnit, allowOfflineOnly, lockOverview]);
+    }, [identity, collateral, amount, effectiveNonRedeemable, parsedStandard, validityValue, validityUnit, allowOfflineOnly, lockOverview]);
 
     return {
         standards,
         selectedStandardId,
         parsedStandard,
         isParsingStandard,
+        isTestOnlyLocked: forcedTestOnly,
         amount,
         validityValue,
         validityUnit,
-        nonRedeemable,
+        nonRedeemable: effectiveNonRedeemable,
         allowOfflineOnly,
         requiresOfflineOnlyConfirm,
         identity,
