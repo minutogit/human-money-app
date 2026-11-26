@@ -8,6 +8,7 @@ import {
     ThreadContext,
 } from "../../types";
 import { useOptionalSession } from "../../context/SessionContext";
+import { protectCommandOptions } from "../../services/commandPolicy";
 import { postService } from "../../services/postService";
 import { translateError } from "../../utils/errorHelper";
 import { Button } from "../ui/Button";
@@ -98,7 +99,10 @@ export const ComposeMessageModal: React.FC<ComposeMessageModalProps> = ({
                 );
 
             const sentThread = session
-                ? await session.protectAction(async (pwd) => runSend(pwd || undefined))
+                ? await session.protectAction(
+                      async (pwd) => runSend(pwd || undefined),
+                      protectCommandOptions("start_message_thread_via_post")
+                  )
                 : await runSend();
 
             if (!mountedRef.current || seq !== seqRef.current) return;

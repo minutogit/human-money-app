@@ -3266,8 +3266,10 @@ fn profile_batch_commit_invalidates_uncommitted_cache_ram_on_cache_tier_failure(
     std::fs::write(&cache_path, b"blocking-file").unwrap();
 
     let mut batch = super::ProfileBatchCommit::new();
-    let mut new_ui = crate::settings::UiPreferences::default();
-    new_ui.ui_mode = "expert".to_string();
+    let new_ui = crate::settings::UiPreferences {
+        ui_mode: "expert".to_string(),
+        ..Default::default()
+    };
     batch.ui_preferences(new_ui);
     batch.internal_lifecycle(crate::settings::InternalLifecycleState {
         l2_last_tick_secs: 222,

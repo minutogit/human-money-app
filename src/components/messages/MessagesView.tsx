@@ -11,6 +11,7 @@ import {
 } from "../../types";
 import { useNavigation } from "../../context/NavigationContext";
 import { useOptionalSession } from "../../context/SessionContext";
+import { protectCommandOptions } from "../../services/commandPolicy";
 import { contactService } from "../../services/contactService";
 import { marketService } from "../../services/marketService";
 import { postService } from "../../services/postService";
@@ -194,10 +195,27 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
         }
     };
 
+    const scrolledThreadRef = useRef<string | null>(null);
+    useEffect(() => {
+        if (!initialThreadId || isLoading || scrolledThreadRef.current === initialThreadId) {
+            return;
+        }
+        const el = document.querySelector(`[data-testid="message-thread-${initialThreadId}"]`);
+        if (el) {
+            scrolledThreadRef.current = initialThreadId;
+            if (typeof el.scrollIntoView === "function") {
+                el.scrollIntoView({ behavior: "smooth", block: "center" });
+            }
+        }
+    }, [initialThreadId, isLoading, allThreads]);
+
     const handleSendReply = async (threadId: string, text: string) => {
-        await protectAction(async (pwd) => {
-            await postService.sendThreadReplyViaPost(threadId, text, pwd || undefined);
-        });
+        await protectAction(
+            async (pwd) => {
+                await postService.sendThreadReplyViaPost(threadId, text, pwd || undefined);
+            },
+            protectCommandOptions("send_thread_reply_via_post")
+        );
         await loadData(false);
     };
 
@@ -205,9 +223,12 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
         const target = allThreads.find((tItem) => tItem.threadId === threadId);
         if (!target || !target.unread) return;
         try {
-            await protectAction(async (pwd) => {
-                await postService.markMessageThreadRead(threadId, pwd || undefined);
-            });
+            await protectAction(
+                async (pwd) => {
+                    await postService.markMessageThreadRead(threadId, pwd || undefined);
+                },
+                protectCommandOptions("mark_message_thread_read")
+            );
             await loadData(false);
         } catch {
             // Non-critical background read status update
@@ -215,9 +236,12 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
     };
 
     const handleDismiss = async (threadId: string) => {
-        await protectAction(async (pwd) => {
-            await postService.dismissMessageThread(threadId, pwd || undefined);
-        });
+        await protectAction(
+            async (pwd) => {
+                await postService.dismissMessageThread(threadId, pwd || undefined);
+            },
+            protectCommandOptions("dismiss_message_thread")
+        );
         await loadData(false);
     };
 
@@ -457,9 +481,12 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                         isOpen={!!addContactTarget}
                         onClose={() => setAddContactTarget(null)}
                         onSave={async (contact) => {
-                            await protectAction(async (pwd) => {
-                                await contactService.saveContact(contact, pwd || undefined);
-                            });
+                            await protectAction(
+                                async (pwd) => {
+                                    await contactService.saveContact(contact, pwd || undefined);
+                                },
+                                protectCommandOptions("save_contact")
+                            );
                             setAddContactTarget(null);
                             await loadData(false);
                         }}

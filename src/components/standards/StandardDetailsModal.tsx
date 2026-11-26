@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { VoucherStandardInfo, VoucherStandardDefinition } from '../../types';
 import { standardsService } from '../../services/standardsService';
 import { copyToClipboard } from '../../utils/clipboard';
-import { resolveStandardLocale } from '../../utils/standardI18n';
+import { resolveRuleMessage, resolveStandardLocale } from '../../utils/standardI18n';
 import { ModalShell } from '../ui/ModalShell';
 import { Button } from '../ui/Button';
 import {
@@ -232,12 +232,26 @@ export function StandardDetailsModal({
                     </div>
                 )}
 
-                {def && rulesCount > 0 && (
-                    <div className="p-3 bg-blue-50 rounded-xl border border-blue-200 text-xs text-blue-900 font-medium flex items-center gap-2">
-                        <CheckCircle2 size={16} className="text-blue-600 shrink-0" />
-                        <span>{t('standards.customRulesCount', { count: rulesCount })}</span>
-                    </div>
-                )}
+                {def && rulesCount > 0 && (() => {
+                    const ruleMessages = Object.keys(def.immutable.customRules || {})
+                        .map((ruleId) => resolveRuleMessage(def, ruleId, i18n.language))
+                        .filter((msg): msg is string => Boolean(msg));
+                    return (
+                        <div className="p-3 bg-blue-50 rounded-xl border border-blue-200 text-xs text-blue-900 font-medium space-y-1.5">
+                            <div className="flex items-center gap-2">
+                                <CheckCircle2 size={16} className="text-blue-600 shrink-0" />
+                                <span>{t('standards.customRulesCount', { count: rulesCount })}</span>
+                            </div>
+                            {ruleMessages.length > 0 && (
+                                <ul className="pl-6 list-disc space-y-0.5 text-[11px] text-blue-800/90 font-normal">
+                                    {ruleMessages.map((msg, idx) => (
+                                        <li key={idx}>{msg}</li>
+                                    ))}
+                                </ul>
+                            )}
+                        </div>
+                    );
+                })()}
 
                 {/* Collapsible Raw TOML Section */}
                 <div className="space-y-3 pt-2 border-t border-slate-100">

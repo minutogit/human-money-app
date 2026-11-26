@@ -185,11 +185,15 @@ description = "Ein Minuto-Gutschein für eine Minute Arbeit."
                     description: 'A human-backed time currency standard based on 1 minute of work.',
                     footnote: 'Redeemable with community members.',
                     collateralDescription: 'Backed by personal labor guarantee.',
-                    ruleMessages: {},
+                    ruleMessages: {
+                        rule1: 'Maximum 1000 units per voucher',
+                    },
                 },
                 de: {
                     description: 'Ein Minuto-Gutschein für eine Minute Arbeit.',
-                    ruleMessages: {},
+                    ruleMessages: {
+                        rule1: 'Höchstens 1000 Einheiten pro Gutschein',
+                    },
                 },
             },
         },
@@ -263,6 +267,7 @@ description = "Ein Minuto-Gutschein für eine Minute Arbeit."
 
         // Key rules grid
         expect(inModal.getByText('Minuto Initiative')).toBeInTheDocument();
+        expect(inModal.getByText('Maximum 1000 units per voucher')).toBeInTheDocument();
         expect(inModal.getByText('1Y – 3Y')).toBeInTheDocument();
         expect(inModal.getByText('Yes')).toBeInTheDocument();
         expect(inModal.getByText('stealth')).toBeInTheDocument();
