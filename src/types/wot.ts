@@ -22,6 +22,8 @@ export interface WotSummaryDto {
     friendsCount?: number;
     acquaintancesCount?: number;
     extendedReachableCount?: number;
+    friendsOfFriendsCount?: number;
+    furtherReachableCount?: number;
     reachableNetworkCount?: number;
     importedPeerListsCount: number;
     ownListVersion?: number | null;

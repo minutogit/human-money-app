@@ -5,6 +5,7 @@ import { useSession } from '../../context/SessionContext';
 import { marketService } from '../../services/marketService';
 import { postService } from '../../services/postService';
 import { settingsService } from '../../services/settingsService';
+import { wotService } from '../../services/wotService';
 import type {
     Ad,
     FrontendAdInput,
@@ -13,6 +14,7 @@ import type {
     FrontendMyMarketProfile,
     FrontendPostInboxSummary,
     FrontendSaveMyMarketProfileRequest,
+    WotSummaryDto,
 } from '../../types';
 import { APP_EVENTS } from '../../utils/appEvents';
 import { stringifyError, translateError } from '../../utils/errorHelper';
@@ -79,6 +81,7 @@ export function useMarketplaceView({
     const [activeTab, setActiveTab] = useState<MarketplaceTab>(initialTab || 'board');
     const [snapshot, setSnapshot] = useState<FrontendMarketSnapshot | null>(null);
     const [myProfile, setMyProfile] = useState<FrontendMyMarketProfile | null>(null);
+    const [wotSummary, setWotSummary] = useState<WotSummaryDto | null>(null);
     const [inboxSummary, setInboxSummary] = useState<FrontendPostInboxSummary | null>(null);
     const [lastSyncAt, setLastSyncAt] = useState<number | null>(null);
     const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -187,13 +190,17 @@ export function useMarketplaceView({
             if (isInitial) setIsLoading(true);
             setError(null);
             try {
-                const [snap, profile] = await Promise.all([
+                const [snap, profile, wotSum] = await Promise.all([
                     marketService.getMarketView(),
                     marketService.getMyMarketProfile(),
+                    typeof wotService?.getSummary === 'function'
+                        ? wotService.getSummary().catch(() => null)
+                        : Promise.resolve(null),
                 ]);
                 if (!mountedRef.current || seq !== refreshSeqRef.current) return;
                 setSnapshot(snap);
                 setMyProfile(profile);
+                setWotSummary(wotSum ?? null);
                 await Promise.all([refreshInbox(), refreshSyncStatus()]);
             } catch (err) {
                 if (!mountedRef.current || seq !== refreshSeqRef.current) return;
@@ -540,6 +547,7 @@ export function useMarketplaceView({
         setActiveTab,
         snapshot,
         myProfile,
+        wotSummary,
         currentProfile,
         defaultEmptyInbox: DEFAULT_EMPTY_INBOX,
         inboxSummary,

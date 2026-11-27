@@ -1139,4 +1139,36 @@ describe('MarketplaceView Component', () => {
       });
     });
   });
+
+  it('renders compact personal network size bar with 3-tier breakdown when WoT summary is available', async () => {
+    const baseImpl = (invoke as Mock).getMockImplementation()!;
+    (invoke as Mock).mockImplementation((cmd: string, args?: unknown) => {
+      if (cmd === 'get_wot_summary') {
+        return Promise.resolve({
+          ratedContactsCount: 4,
+          verifiedHumansCount: 1,
+          closeConfidantsCount: 2,
+          friendsCount: 2,
+          acquaintancesCount: 0,
+          extendedReachableCount: 15,
+          friendsOfFriendsCount: 9,
+          furtherReachableCount: 6,
+          reachableNetworkCount: 19,
+          importedPeerListsCount: 4,
+          ownListVersion: 1,
+          ownListMaxHops: 3,
+          providerFiltersCount: 0,
+        });
+      }
+      return baseImpl(cmd, args);
+    });
+
+    render(<MarketplaceView />);
+
+    const bar = await screen.findByTestId('wot-trust-circle-compact');
+    expect(within(bar).getByTestId('wot-trust-circle-total')).toHaveTextContent(/19/);
+    expect(within(bar).getByTestId('wot-trust-circle-direct')).toHaveTextContent(/4/);
+    expect(within(bar).getByTestId('wot-trust-circle-hop2')).toHaveTextContent(/\+9/);
+    expect(within(bar).getByTestId('wot-trust-circle-hop3')).toHaveTextContent(/\+6/);
+  });
 });

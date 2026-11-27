@@ -16,6 +16,7 @@ import { isExactSameUserId } from '../../utils/userIdHelper';
 import { Button } from '../ui/Button';
 import { PageLayout } from '../ui/PageLayout';
 import { PageLoadingState } from '../ui/PageState';
+import { WotTrustCircleCard } from '../wot/WotTrustCircleCard';
 import { BoardTab } from './BoardTab';
 import { MarketplaceModals } from './MarketplaceModals';
 import { MarketplaceOptionsPanel } from './MarketplaceOptionsPanel';
@@ -254,6 +255,12 @@ export function MarketplaceView({
                         </span>
                     )}
                 </div>
+
+                <WotTrustCircleCard
+                    wotSummary={view.wotSummary}
+                    contactsCount={view.wotSummary?.ratedContactsCount ?? 0}
+                    compact
+                />
 
                 {/* Tab content */}
                 <div>

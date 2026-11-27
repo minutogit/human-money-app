@@ -28,6 +28,10 @@ pub struct FrontendWotSummaryDto {
     #[serde(default)]
     pub extended_reachable_count: usize,
     #[serde(default)]
+    pub friends_of_friends_count: usize,
+    #[serde(default)]
+    pub further_reachable_count: usize,
+    #[serde(default)]
     pub reachable_network_count: usize,
     pub imported_peer_lists_count: usize,
     pub own_list_version: Option<u64>,

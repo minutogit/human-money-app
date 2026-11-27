@@ -7,6 +7,7 @@ import type { WotSummaryDto } from '../../types';
 export interface WotTrustCircleCardProps {
     wotSummary: WotSummaryDto | null;
     contactsCount: number;
+    compact?: boolean;
 }
 
 interface OrbitNode {
@@ -39,11 +40,19 @@ function buildOrbitNodes(
 export const WotTrustCircleCard: React.FC<WotTrustCircleCardProps> = ({
     wotSummary,
     contactsCount,
+    compact = false,
 }) => {
     const { t } = useTranslation();
 
     const directTrusted = wotSummary?.ratedContactsCount ?? 0;
-    const extendedReachable = wotSummary?.extendedReachableCount ?? 0;
+    const hasTierSplit =
+        wotSummary?.friendsOfFriendsCount !== undefined ||
+        wotSummary?.furtherReachableCount !== undefined;
+    const friendsOfFriends = wotSummary?.friendsOfFriendsCount ?? 0;
+    const furtherReachable = wotSummary?.furtherReachableCount ?? 0;
+    const extendedReachable =
+        wotSummary?.extendedReachableCount ??
+        (hasTierSplit ? friendsOfFriends + furtherReachable : 0);
     const totalReachable = wotSummary?.reachableNetworkCount ?? directTrusted;
 
     const closeCount = wotSummary?.closeConfidantsCount ?? 0;
@@ -89,6 +98,87 @@ export const WotTrustCircleCard: React.FC<WotTrustCircleCardProps> = ({
         return null;
     }
 
+    const tierPills = (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span
+                data-testid="wot-trust-circle-direct"
+                className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200/70 font-semibold"
+            >
+                {t('contacts.trustCircleDirect', {
+                    count: directTrusted,
+                    defaultValue: `${directTrusted} direkt vertraut`,
+                })}
+            </span>
+            {hasTierSplit && (extendedReachable > 0 || compact) ? (
+                <>
+                    <span
+                        data-testid="wot-trust-circle-hop2"
+                        className="inline-flex items-center px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200/80 font-semibold"
+                    >
+                        {t('contacts.trustCircleFriendsOfFriends', {
+                            count: friendsOfFriends,
+                            defaultValue: `+${friendsOfFriends} Freundesfreunde`,
+                        })}
+                    </span>
+                    <span
+                        data-testid="wot-trust-circle-hop3"
+                        className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-semibold"
+                    >
+                        {t('contacts.trustCircleFurtherReach', {
+                            count: furtherReachable,
+                            defaultValue: `+${furtherReachable} 3.+ Stufe`,
+                        })}
+                    </span>
+                </>
+            ) : extendedReachable > 0 ? (
+                <span
+                    data-testid="wot-trust-circle-extended"
+                    className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-semibold"
+                >
+                    {t('contacts.trustCircleExtended', {
+                        count: extendedReachable,
+                        defaultValue: `+${extendedReachable} über Kontakte erreichbar`,
+                    })}
+                </span>
+            ) : !compact ? (
+                <span className="text-[11px] text-theme-light">
+                    {t(
+                        'contacts.trustCircleBuildHint',
+                        'Bewerte Kontakte ab Bekannt, damit weitere Menschen über dein Netz erreichbar werden.',
+                    )}
+                </span>
+            ) : null}
+        </div>
+    );
+
+    if (compact) {
+        return (
+            <div
+                data-testid="wot-trust-circle-compact"
+                className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-white/80 border border-theme-subtle shadow-xs"
+            >
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <span className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-emerald-50 border border-emerald-200/70 text-emerald-700 shrink-0">
+                        <Users size={13} />
+                    </span>
+                    <span className="text-[11px] font-black uppercase tracking-wider text-theme-light">
+                        {t('contacts.trustCircleCompactTitle', 'Dein Netzwerk')}
+                    </span>
+                    <span
+                        data-testid="wot-trust-circle-total"
+                        className="text-xs font-extrabold text-theme-secondary"
+                    >
+                        {t('contacts.trustCircleTotalPeople', {
+                            count: totalReachable,
+                            defaultValue: `${totalReachable} erreichbare Menschen`,
+                        })}
+                    </span>
+                </div>
+                {tierPills}
+            </div>
+        );
+    }
+
     return (
         <div
             data-testid="wot-trust-circle-card"
@@ -114,35 +204,7 @@ export const WotTrustCircleCard: React.FC<WotTrustCircleCardProps> = ({
                         </span>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span
-                            data-testid="wot-trust-circle-direct"
-                            className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200/70 font-semibold"
-                        >
-                            {t('contacts.trustCircleDirect', {
-                                count: directTrusted,
-                                defaultValue: `${directTrusted} direkt vertraut`,
-                            })}
-                        </span>
-                        {extendedReachable > 0 ? (
-                            <span
-                                data-testid="wot-trust-circle-extended"
-                                className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-semibold"
-                            >
-                                {t('contacts.trustCircleExtended', {
-                                    count: extendedReachable,
-                                    defaultValue: `+${extendedReachable} über Kontakte erreichbar`,
-                                })}
-                            </span>
-                        ) : (
-                            <span className="text-[11px] text-theme-light">
-                                {t(
-                                    'contacts.trustCircleBuildHint',
-                                    'Bewerte Kontakte ab Bekannt, damit weitere Menschen über dein Netz erreichbar werden.',
-                                )}
-                            </span>
-                        )}
-                    </div>
+                    {tierPills}
                 </div>
             </div>
 

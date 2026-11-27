@@ -968,6 +968,39 @@ describe('AddressBook Component', () => {
     expect(screen.getByTestId('wot-trust-circle-extended')).toHaveTextContent(/\+5/);
   });
 
+  it('renders 3-tier breakdown (direct, friends-of-friends, 3rd+ degree) when split counts are provided', async () => {
+    (invoke as Mock).mockImplementation((cmd: string) => {
+      if (cmd === 'get_contacts') return Promise.resolve(mockContacts);
+      if (cmd === 'get_wot_summary') {
+        return Promise.resolve({
+          ratedContactsCount: 3,
+          verifiedHumansCount: 0,
+          closeConfidantsCount: 1,
+          friendsCount: 2,
+          acquaintancesCount: 0,
+          extendedReachableCount: 11,
+          friendsOfFriendsCount: 7,
+          furtherReachableCount: 4,
+          reachableNetworkCount: 14,
+          importedPeerListsCount: 3,
+          ownListVersion: 1,
+          ownListMaxHops: 3,
+          providerFiltersCount: 0,
+        });
+      }
+      return Promise.resolve(undefined);
+    });
+
+    render(<AddressBook onBack={mockOnBack} />);
+
+    expect(await screen.findByTestId('wot-trust-circle-card')).toBeInTheDocument();
+    expect(screen.getByTestId('wot-trust-circle-total')).toHaveTextContent(/14/);
+    expect(screen.getByTestId('wot-trust-circle-direct')).toHaveTextContent(/3/);
+    expect(screen.getByTestId('wot-trust-circle-hop2')).toHaveTextContent(/\+7/);
+    expect(screen.getByTestId('wot-trust-circle-hop3')).toHaveTextContent(/\+4/);
+    expect(screen.queryByTestId('wot-trust-circle-extended')).not.toBeInTheDocument();
+  });
+
   it('shows business card jump button for contacts with known cards and navigates to marketplace', async () => {
     mockNavigate.mockClear();
     (invoke as Mock).mockImplementation((cmd: string) => {

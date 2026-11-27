@@ -43,10 +43,15 @@ fn summary_from_register(reg: &humoco_wot::TrustRegister) -> FrontendWotSummaryD
     let max_depth = reg.policy.max_eval_depth.max(1);
     let graph = reg.get_or_build_graph_cache();
     let distances = graph.shortest_distances_from_self();
-    let extended_reachable_count = distances
+    let friends_of_friends_count = distances
         .values()
-        .filter(|&&dist| dist >= 2 && dist <= max_depth)
+        .filter(|&&dist| dist == 2 && dist <= max_depth)
         .count();
+    let further_reachable_count = distances
+        .values()
+        .filter(|&&dist| dist >= 3 && dist <= max_depth)
+        .count();
+    let extended_reachable_count = friends_of_friends_count + further_reachable_count;
     let reachable_network_count = distances
         .values()
         .filter(|&&dist| dist >= 1 && dist <= max_depth)
@@ -59,6 +64,8 @@ fn summary_from_register(reg: &humoco_wot::TrustRegister) -> FrontendWotSummaryD
         friends_count,
         acquaintances_count,
         extended_reachable_count,
+        friends_of_friends_count,
+        further_reachable_count,
         reachable_network_count,
         imported_peer_lists_count,
         own_list_version,
@@ -2259,7 +2266,69 @@ mod tests {
         assert_eq!(summary.friends_count, 1);
         assert_eq!(summary.close_confidants_count, 0);
         assert_eq!(summary.acquaintances_count, 0);
+        assert_eq!(summary.friends_of_friends_count, 2);
+        assert_eq!(summary.further_reachable_count, 0);
         assert_eq!(summary.extended_reachable_count, 2);
         assert_eq!(summary.reachable_network_count, 3);
+    }
+
+    #[test]
+    fn summary_from_register_splits_hop1_hop2_and_hop3_plus() {
+        use humoco_wot::WotSigner;
+        let alice_sk = ed25519_dalek::SigningKey::from_bytes(&[21u8; 32]);
+        let alice_signer = humoco_wot::Ed25519WotSigner::new(alice_sk).unwrap();
+        let bob_sk = ed25519_dalek::SigningKey::from_bytes(&[22u8; 32]);
+        let bob_signer = humoco_wot::Ed25519WotSigner::new(bob_sk).unwrap();
+        let charlie_sk = ed25519_dalek::SigningKey::from_bytes(&[23u8; 32]);
+        let charlie_signer = humoco_wot::Ed25519WotSigner::new(charlie_sk).unwrap();
+        let dave_sk = ed25519_dalek::SigningKey::from_bytes(&[24u8; 32]);
+        let dave_signer = humoco_wot::Ed25519WotSigner::new(dave_sk).unwrap();
+        let erin_sk = ed25519_dalek::SigningKey::from_bytes(&[25u8; 32]);
+        let erin_signer = humoco_wot::Ed25519WotSigner::new(erin_sk).unwrap();
+
+        let now = 1_750_000_000u64;
+        let policy_3hop = humoco_wot::WotPolicy {
+            own_list_max_hops: 3,
+            unreciprocated_hops: 3,
+            ..humoco_wot::WotPolicy::default()
+        };
+        let mut bob_reg =
+            humoco_wot::TrustRegister::new(bob_signer.did(), policy_3hop.clone()).unwrap();
+        bob_reg
+            .set_contact_trust(charlie_signer.did(), 2, 3, now)
+            .unwrap();
+        let bob_list = bob_reg.sign_own_list(&bob_signer, now).unwrap();
+
+        let mut charlie_reg =
+            humoco_wot::TrustRegister::new(charlie_signer.did(), policy_3hop.clone()).unwrap();
+        charlie_reg
+            .set_contact_trust(dave_signer.did(), 2, 3, now)
+            .unwrap();
+        let charlie_list = charlie_reg.sign_own_list(&charlie_signer, now).unwrap();
+
+        let mut dave_reg =
+            humoco_wot::TrustRegister::new(dave_signer.did(), policy_3hop.clone()).unwrap();
+        dave_reg
+            .set_contact_trust(erin_signer.did(), 1, 3, now)
+            .unwrap();
+        let dave_list = dave_reg.sign_own_list(&dave_signer, now).unwrap();
+
+        let mut alice_reg =
+            humoco_wot::TrustRegister::new(alice_signer.did(), policy_3hop).unwrap();
+        alice_reg
+            .set_contact_trust(bob_signer.did(), 3, 3, now)
+            .unwrap();
+        let pkg = humoco_wot::WotSyncPackage {
+            format_version: 1,
+            lists: vec![bob_list, charlie_list, dave_list],
+        };
+        alice_reg.import_sync_package(&pkg, None, now).unwrap();
+
+        let summary = summary_from_register(&alice_reg);
+        assert_eq!(summary.rated_contacts_count, 1); // Bob (hop 1)
+        assert_eq!(summary.friends_of_friends_count, 1); // Charlie (hop 2)
+        assert_eq!(summary.further_reachable_count, 2); // Dave (hop 3) + Erin (hop 4)
+        assert_eq!(summary.extended_reachable_count, 3);
+        assert_eq!(summary.reachable_network_count, 4);
     }
 }
