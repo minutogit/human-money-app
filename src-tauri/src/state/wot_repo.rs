@@ -243,6 +243,7 @@ impl AppState {
         let mut primary_bridge_did = None;
         let mut primary_bridge_name = None;
         let mut via_guarantor = false;
+        let mut primary_bridge_is_provider = false;
         let mut best_path_names = Vec::new();
 
         let resolve_name = |did: &str| -> Option<String> {
@@ -262,6 +263,10 @@ impl AppState {
                 primary_bridge_name = resolve_name(hop1);
 
                 if hops.len() >= 3 {
+                    primary_bridge_is_provider = canonicalize_did(hop1)
+                        .ok()
+                        .is_some_and(|can| provider_filter_names.contains_key(&can));
+
                     let penultimate = &hops[hops.len() - 2];
                     if let Ok(pen_can) = canonicalize_did(penultimate) {
                         if guarantor_canonical_set.contains(&pen_can) {
@@ -289,6 +294,7 @@ impl AppState {
             primary_bridge_name,
             additional_paths_count,
             via_guarantor,
+            primary_bridge_is_provider,
             best_path_names,
         }
     }

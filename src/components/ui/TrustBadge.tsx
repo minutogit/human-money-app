@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { Shield, ShieldCheck, ShieldAlert, ArrowRight } from 'lucide-react';
+import { Shield, ShieldCheck, ShieldAlert, BadgeCheck, ArrowRight } from 'lucide-react';
 import { useUiMode } from '../../context/UiModeContext';
 import { VoucherTrustDto } from '../../types';
 
@@ -135,6 +135,18 @@ export const TrustBadge: React.FC<TrustBadgeProps> = ({
 
     if (trust.shortestHops === 1 && !trust.viaGuarantor) {
       label = t('voucher.trustDirect', { percent: trust.trustPercent }) + extra;
+    } else if (trust.primaryBridgeIsProvider && trust.primaryBridgeName) {
+      Icon = BadgeCheck;
+      label =
+        (trust.viaGuarantor
+          ? t('voucher.trustViaSealGuarantor', {
+              percent: trust.trustPercent,
+              name: trust.primaryBridgeName,
+            })
+          : t('voucher.trustViaSeal', {
+              percent: trust.trustPercent,
+              name: trust.primaryBridgeName,
+            })) + extra;
     } else if (trust.viaGuarantor && trust.primaryBridgeName) {
       label =
         t('voucher.trustViaGuarantor', {
@@ -152,6 +164,10 @@ export const TrustBadge: React.FC<TrustBadgeProps> = ({
         t('voucher.trustViaNetwork', { percent: trust.trustPercent }) + extra;
     }
   }
+
+  const isSealBridge = Boolean(
+    trust.primaryBridgeIsProvider && !(trust.shortestHops === 1 && !trust.viaGuarantor)
+  );
 
   const sizeClasses =
     size === 'sm'
@@ -197,6 +213,12 @@ export const TrustBadge: React.FC<TrustBadgeProps> = ({
           <p className="text-white/80 leading-relaxed text-[11px]">
             {t('voucher.trustBadgeExplanation')}
           </p>
+
+          {isSealBridge && (
+            <p className="text-sky-200 leading-relaxed text-[11px] bg-sky-500/15 border border-sky-400/30 rounded-xl p-2">
+              {t('voucher.trustBadgeSealNote')}
+            </p>
+          )}
 
           {trust.blockedByOffender && (
             <div className="p-2 bg-rose-500/20 border border-rose-500/30 rounded-xl text-rose-300 text-[11px]">

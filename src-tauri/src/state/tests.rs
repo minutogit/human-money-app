@@ -3402,3 +3402,122 @@ fn cache_and_device_state_writes_keep_wallet_seal_and_differential_backup_quiesc
     assert!(diff.put_blobs.is_empty());
     assert!(diff.delete_blobs.is_empty());
 }
+
+#[test]
+fn evaluate_voucher_trust_distinguishes_seal_bridges_from_contacts_and_direct_seals() {
+    use ed25519_dalek::SigningKey;
+    use human_money_core::crypto::create_user_id;
+
+    let dir_guard = crate::services::fs_helpers::TempDirGuard(crate::test_support::temp_test_dir(
+        "trust_seal_bridge_distinction",
+    ));
+    let pw = "TestPassword123!";
+    let svc = crate::test_support::setup_test_app(
+        &dir_guard.0.join("wallet"),
+        "Alice",
+        crate::test_support::ALICE_PHRASE,
+        pw,
+    );
+    let state = crate::test_support::create_test_state(svc);
+
+    let seal_sk = SigningKey::from_bytes(&[71u8; 32]);
+    let seal_did = create_user_id(&seal_sk.verifying_key(), None).unwrap();
+    let bob_sk = SigningKey::from_bytes(&[72u8; 32]);
+    let bob_did = create_user_id(&bob_sk.verifying_key(), None).unwrap();
+    let carol_did =
+        create_user_id(&SigningKey::from_bytes(&[73u8; 32]).verifying_key(), None).unwrap();
+    let dave_did =
+        create_user_id(&SigningKey::from_bytes(&[74u8; 32]).verifying_key(), None).unwrap();
+    let guarantor_did =
+        create_user_id(&SigningKey::from_bytes(&[75u8; 32]).verifying_key(), None).unwrap();
+    let unknown_creator_did =
+        create_user_id(&SigningKey::from_bytes(&[76u8; 32]).verifying_key(), None).unwrap();
+
+    let alice_did = {
+        let s = state.lock_service().unwrap();
+        super::canonicalize_did(&s.with_wallet(|w| w.get_user_id().to_string()).unwrap()).unwrap()
+    };
+    let now = chrono::Utc::now().timestamp().max(0) as u64;
+
+    let mut reg =
+        humoco_wot::TrustRegister::new(&alice_did, humoco_wot::WotPolicy::default()).unwrap();
+    // 1) Direct personal contact Bob
+    reg.set_contact_trust(&bob_did, 2, 2, now).unwrap();
+    let bob_signer = humoco_wot::Ed25519WotSigner::new(bob_sk).unwrap();
+    let (_, bob_list) =
+        humoco_wot::create_and_sign_sd_jwt(&bob_signer, 1, now, 2, &[(carol_did.clone(), 2, 2)])
+            .unwrap();
+    reg.raw_list_store.insert(bob_did.clone(), bob_list);
+
+    // 2) Community Seal certifying Dave (creator) and Guarantor
+    let seal_signer = humoco_wot::Ed25519WotSigner::new(seal_sk).unwrap();
+    let raw_seal = humoco_wot::create_and_sign_provider_filter(
+        &seal_signer,
+        "Bio-Verband Süd",
+        1,
+        now,
+        humoco_wot::ProviderFilterMetadata {
+            description: Some("Geprüfte Betriebe".to_string()),
+            info_url: Some("https://bio-sued.example/info".to_string()),
+            ..Default::default()
+        },
+        &[(dave_did.clone(), 3), (guarantor_did.clone(), 2)],
+    )
+    .unwrap();
+    reg.import_provider_filter(&raw_seal, now).unwrap();
+    reg.set_provider_trust(&seal_did, 2).unwrap();
+
+    let mut s = state.lock_service().unwrap();
+    state.save_wot_register(&mut s, &reg, Some(pw)).unwrap();
+
+    // Case 1: Direct personal contact -> false
+    let dto_direct = s
+        .with_wallet(|w| state.evaluate_voucher_trust_internal(w, &bob_did, &[]))
+        .unwrap();
+    assert_eq!(dto_direct.shortest_hops, Some(1));
+    assert!(!dto_direct.primary_bridge_is_provider);
+
+    // Case 2: Contact bridge (Alice -> Bob -> Carol) -> false
+    let dto_contact_bridge = s
+        .with_wallet(|w| state.evaluate_voucher_trust_internal(w, &carol_did, &[]))
+        .unwrap();
+    assert_eq!(dto_contact_bridge.shortest_hops, Some(2));
+    assert!(!dto_contact_bridge.primary_bridge_is_provider);
+
+    // Case 3: Direct voucher issued by the Seal DID itself (Alice -> Seal, hops.len() == 2) -> false
+    let dto_direct_seal = s
+        .with_wallet(|w| state.evaluate_voucher_trust_internal(w, &seal_did, &[]))
+        .unwrap();
+    assert_eq!(dto_direct_seal.shortest_hops, Some(1));
+    assert!(!dto_direct_seal.primary_bridge_is_provider);
+
+    // Case 4: Seal bridge (Alice -> Seal -> Dave) -> true, via_guarantor = false
+    let dto_seal_creator = s
+        .with_wallet(|w| state.evaluate_voucher_trust_internal(w, &dave_did, &[]))
+        .unwrap();
+    assert_eq!(dto_seal_creator.shortest_hops, Some(2));
+    assert!(dto_seal_creator.primary_bridge_is_provider);
+    assert!(!dto_seal_creator.via_guarantor);
+    assert_eq!(
+        dto_seal_creator.primary_bridge_name.as_deref(),
+        Some("Bio-Verband Süd")
+    );
+
+    // Case 5: Seal + Guarantor (Alice -> Seal -> Guarantor -> UnknownCreator) -> true, via_guarantor = true
+    let dto_seal_guarantor = s
+        .with_wallet(|w| {
+            state.evaluate_voucher_trust_internal(
+                w,
+                &unknown_creator_did,
+                &[guarantor_did.as_str()],
+            )
+        })
+        .unwrap();
+    assert_eq!(dto_seal_guarantor.shortest_hops, Some(3));
+    assert!(dto_seal_guarantor.primary_bridge_is_provider);
+    assert!(dto_seal_guarantor.via_guarantor);
+    assert_eq!(
+        dto_seal_guarantor.primary_bridge_name.as_deref(),
+        Some("Bio-Verband Süd")
+    );
+}

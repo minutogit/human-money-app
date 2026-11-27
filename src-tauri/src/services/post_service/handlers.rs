@@ -6,12 +6,12 @@ use human_money_core::crypto::get_pubkey_from_user_id;
 use human_money_core::models::profile::UserIdentity;
 use human_money_core::models::secure_container::PayloadType;
 use humoco_market::{
-    validate_message_thread_reply, validate_message_thread_start, validate_payment_request_post_payload,
-    validate_post_delivery_receipt, validate_wot_handshake_assertion, MessageThreadReply,
-    MessageThreadStart, PaymentRequestPostPayload, PostDeliveryReceipt, PostEnvelope,
-    WotHandshakeAssertion, MAX_MESSAGES_PER_THREAD, MAX_STORED_THREADS,
-    PAYLOAD_MESSAGE_THREAD_REPLY_V1, PAYLOAD_MESSAGE_THREAD_START_V1, PAYLOAD_PAYMENT_REQUEST_V1,
-    PAYLOAD_POST_RECEIPT_V1,
+    validate_message_thread_reply, validate_message_thread_start,
+    validate_payment_request_post_payload, validate_post_delivery_receipt,
+    validate_wot_handshake_assertion, MessageThreadReply, MessageThreadStart,
+    PaymentRequestPostPayload, PostDeliveryReceipt, PostEnvelope, WotHandshakeAssertion,
+    MAX_MESSAGES_PER_THREAD, MAX_STORED_THREADS, PAYLOAD_MESSAGE_THREAD_REPLY_V1,
+    PAYLOAD_MESSAGE_THREAD_START_V1, PAYLOAD_PAYMENT_REQUEST_V1, PAYLOAD_POST_RECEIPT_V1,
 };
 
 use crate::models::{

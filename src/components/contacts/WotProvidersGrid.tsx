@@ -1,8 +1,9 @@
 // src/components/contacts/WotProvidersGrid.tsx
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Building2, RefreshCw, Trash2 } from 'lucide-react';
+import { Building2, ExternalLink, RefreshCw, Trash2 } from 'lucide-react';
 import { WotProviderDto } from '../../types';
+import { isStrictHttpsUrl, openStrictHttpsUrl } from '../../utils/externalLinks';
 import { Advanced } from '../ui/Advanced';
 import { TechId } from '../ui/TechId';
 
@@ -22,7 +23,7 @@ const PROVIDER_TRUST_OPTIONS = [
 ];
 
 /**
- * Expert-mode grid of imported community seals and WoT trust providers.
+ * Grid of imported community seals.
  */
 export const WotProvidersGrid: React.FC<WotProvidersGridProps> = ({
     providers,
@@ -34,7 +35,11 @@ export const WotProvidersGrid: React.FC<WotProvidersGridProps> = ({
     const { t } = useTranslation();
 
     return (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="space-y-4">
+            <p className="text-xs text-theme-light bg-white/80 border border-theme-subtle rounded-2xl px-4 py-3 leading-relaxed">
+                {t('contacts.sealsExplanation')}
+            </p>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {providers.map((provider) => (
                 <div key={provider.issuerDid} className="group h-full">
                     <div className="h-full bg-white border border-theme-subtle rounded-[32px] p-6 flex flex-col group-hover:border-theme-primary/30 group-hover:shadow-premium transition-all">
@@ -95,6 +100,23 @@ export const WotProvidersGrid: React.FC<WotProvidersGridProps> = ({
                                 )}
                             </div>
 
+                            {provider.description && (
+                                <p className="text-xs text-theme-secondary/90 leading-relaxed break-words mb-3">
+                                    {provider.description}
+                                </p>
+                            )}
+
+                            {isStrictHttpsUrl(provider.infoUrl) && (
+                                <button
+                                    type="button"
+                                    onClick={() => void openStrictHttpsUrl(provider.infoUrl)}
+                                    className="inline-flex items-center gap-1.5 text-xs font-bold text-theme-primary hover:underline mb-4 w-fit cursor-pointer"
+                                >
+                                    <ExternalLink size={13} className="shrink-0" />
+                                    <span>{t('contacts.sealInfoLink')}</span>
+                                </button>
+                            )}
+
                             <div className="space-y-1.5 pt-3 border-t border-theme-subtle/40 mt-auto">
                                 <label className="block text-[10px] font-black uppercase tracking-widest text-theme-light">
                                     {t('contacts.trustSectionLabel')}
@@ -123,6 +145,7 @@ export const WotProvidersGrid: React.FC<WotProvidersGridProps> = ({
                     </div>
                 </div>
             ))}
+            </div>
         </div>
     );
 };

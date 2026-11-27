@@ -1015,9 +1015,7 @@ pub fn validate_payment_request_post_payload(
         ("unit", &payload.unit),
     ] {
         if let Some(s) = val {
-            if s.chars().count() > MAX_PAYMENT_REQUEST_TEXT_CHARS
-                || s.len() > MAX_RAW_TITLE_BYTES
-            {
+            if s.chars().count() > MAX_PAYMENT_REQUEST_TEXT_CHARS || s.len() > MAX_RAW_TITLE_BYTES {
                 return Err(MarketError::Validation(format!(
                     "Payment request `{}` exceeds maximum length",
                     label
@@ -1092,8 +1090,7 @@ mod payment_request_tests {
         ));
 
         let mut oversized_jwt = valid.clone();
-        oversized_jwt.own_wot_list_sd_jwt =
-            Some("a".repeat(MAX_PAYMENT_REQUEST_WOT_JWT_BYTES + 1));
+        oversized_jwt.own_wot_list_sd_jwt = Some("a".repeat(MAX_PAYMENT_REQUEST_WOT_JWT_BYTES + 1));
         assert!(matches!(
             validate_payment_request_post_payload(&oversized_jwt).unwrap_err(),
             MarketError::Validation(_)

@@ -15,8 +15,8 @@ use crate::models::FrontendSyncDescriptor;
 use crate::services::balance_service::{build_enriched_voucher_details, compute_creator_balances};
 use crate::services::fs_helpers::TempDirGuard;
 use crate::services::post_service::{
-    dismiss_pending_post_item_impl, get_post_inbox_summary_impl, send_payment_request_via_post_impl,
-    sync_post_channels_with_options_impl,
+    dismiss_pending_post_item_impl, get_post_inbox_summary_impl,
+    send_payment_request_via_post_impl, sync_post_channels_with_options_impl,
 };
 use crate::services::sync_engine::{probe_public_sync_impl, save_public_sync_impl};
 use crate::services::transfer_service::prepare_transfer_plan_impl;
@@ -116,14 +116,8 @@ fn sign_own_wot_sd_jwt(sk: &SigningKey, issuer_did: &str, contacts: Vec<(&str, u
         let can = crate::state::canonicalize_did(did).unwrap();
         reg.set_contact_trust(&can, lvl, 2, now).unwrap();
     }
-    reg.sign_own_list(
-        &TestWotSigner {
-            sk,
-            did: &can_iss,
-        },
-        now,
-    )
-    .unwrap();
+    reg.sign_own_list(&TestWotSigner { sk, did: &can_iss }, now)
+        .unwrap();
     let (pkg, _) = reg
         .prepare_sync_package(None, Some(48_000), true, humoco_wot::SyncScope::OwnListOnly)
         .unwrap();
@@ -136,7 +130,9 @@ fn prepare_transfer_plan_geo_and_ephemeral_wot_invariants() {
     let dir = TempDirGuard(temp_test_dir("plan_geo_wot"));
     let mut alice_svc = setup_test_app(&dir.0, "Alice", ALICE_PHRASE, TEST_PW);
     alice_svc.unlock_session(TEST_PW, 3600).unwrap();
-    let alice_id = alice_svc.with_wallet(|w| w.get_user_id().to_string()).unwrap();
+    let alice_id = alice_svc
+        .with_wallet(|w| w.get_user_id().to_string())
+        .unwrap();
     let (_charlie_sk, charlie_did) = actor_identity(21, Some("ch"));
     let (bob_sk, bob_did) = actor_identity(22, Some("bo"));
     let (dave_sk, dave_did) = actor_identity(23, Some("da"));
@@ -173,7 +169,15 @@ fn prepare_transfer_plan_geo_and_ephemeral_wot_invariants() {
         );
         w.add_voucher_instance(
             "lid-dave-wot".into(),
-            synthetic_voucher("v-dave", &dave_did, &alice_id, vec![], "50", &valid_future, None),
+            synthetic_voucher(
+                "v-dave",
+                &dave_did,
+                &alice_id,
+                vec![],
+                "50",
+                &valid_future,
+                None,
+            ),
             VoucherStatus::Active,
         );
     }
@@ -243,7 +247,13 @@ async fn setup_post_pay_req_party(
     phrase: &str,
     tag: &str,
     admin_hex: &str,
-) -> (crate::AppState, String, MockSyncServer, FrontendSyncDescriptor, String) {
+) -> (
+    crate::AppState,
+    String,
+    MockSyncServer,
+    FrontendSyncDescriptor,
+    String,
+) {
     let svc = setup_test_app(dir, name, phrase, TEST_PW);
     let state = create_test_state(svc);
     let did = state
@@ -385,8 +395,7 @@ async fn send_payment_request_via_post_enforces_own_list_only_and_hard_geo_lock(
 
     let (_friend_sk, friend_did) = actor_identity(31, Some("fr"));
     let (charlie_sk, charlie_real_did) = actor_identity(32, Some("ch"));
-    let charlie_jwt =
-        sign_own_wot_sd_jwt(&charlie_sk, &charlie_real_did, vec![(&friend_did, 2)]);
+    let charlie_jwt = sign_own_wot_sd_jwt(&charlie_sk, &charlie_real_did, vec![(&friend_did, 2)]);
     {
         let mut s = alice_state.service.lock().unwrap();
         let mut reg = alice_state
@@ -557,13 +566,10 @@ async fn incoming_payment_request_rejects_spoofed_to_did_mismatch() {
     );
     let bob_pk = human_money_core::crypto::get_pubkey_from_user_id(&bob_did).unwrap();
     let box_entry = humoco_market::seal_post_box(&eve_sk, &bob_pk, &env).unwrap();
-    let slot_blob = humoco_market::pack_post_slot(
-        &[9u8; 32],
-        &[box_entry],
-        humoco_market::DROP_POST_MAX_BYTES,
-    )
-    .unwrap()
-    .blob;
+    let slot_blob =
+        humoco_market::pack_post_slot(&[9u8; 32], &[box_entry], humoco_market::DROP_POST_MAX_BYTES)
+            .unwrap()
+            .blob;
     server_b
         .slots
         .lock()
@@ -628,7 +634,15 @@ fn creator_balances_and_post_expiry_details_report_accurate_values() {
         // Bob active voucher -> 40
         w.add_voucher_instance(
             "bob-act".into(),
-            synthetic_voucher("v-b1", &bob_did, &alice_id.user_id, vec![], "40", &valid_future, None),
+            synthetic_voucher(
+                "v-b1",
+                &bob_did,
+                &alice_id.user_id,
+                vec![],
+                "40",
+                &valid_future,
+                None,
+            ),
             VoucherStatus::Active,
         );
         // Bob expired voucher (past valid_until, past L2 retention) -> 25

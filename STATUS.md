@@ -7,6 +7,12 @@ last_updated: "2026-11-27"
 blocks: []
 blocked_by: []
 priority_tasks:
+  - id: "APP-079"
+    title: "ADR-08 Community Seals Polish: Metadata (`description` & `infoUrl`), `TrustBadge` Distinction & 5-Locale Cleanup"
+    status: "completed"
+    priority: "medium"
+    depends_on: ["APP-078", "WOT-017"]
+    description: "Completed ADR-08 community seals pre-v1.0 polish across `src-tauri`, React/TS UI, and all 5 locales: 1) Backend DTOs & bridge (`src-tauri/src/{models/wot.rs, state/wot_repo.rs, services/wot_service.rs}`): exposed `primary_bridge_is_provider` (only when `hops.len() >= 3` so direct seals stay 1-hop) and threaded `description`/`info_url` through `FrontendWotProviderDto` and `FrontendWotImportResultDto`; 2) Shared click-only strict HTTPS helper (`src/utils/externalLinks.ts`: `isStrictHttpsUrl` / `openStrictHttpsUrl`) blocking non-HTTPS, credentials, and invalid hosts; 3) UI & `TrustBadge` (`TrustBadge.tsx`, `WotProvidersGrid.tsx`, `ReceivePreviewStep.tsx`): preserved direct-contact precedence (`shortestHops === 1`) and evaluated `primaryBridgeIsProvider` before `viaGuarantor` with `BadgeCheck` icon + seal popover notice, added 1-sentence explainer banner + `description` + click-only `infoUrl` link, and switched import CTA to `transfer.wotImport.saveSealAction`; 4) Cleaned user-facing \"Provider\" wording across all 5 locales (`de`/`en`/`es`/`fr`/`it`) and added 6 glossary-compliant keys + Rust/Vitest regression tests."
   - id: "APP-078"
     title: "Payment Requests (`humoco://pay`), ManualGeo L1 Clean Break, 1:1 PoST Routing, Post-Expiry Courtesy `redeem` & Passive Local Balance Pull"
     status: "completed"

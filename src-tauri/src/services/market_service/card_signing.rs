@@ -441,12 +441,8 @@ pub(crate) fn rebuild_and_sign_own_card_with_drops_and_profile_and_coords(
     };
 
     // Maintainer Decision 7 & Rule 2: DO NOT include service_offer or needs as CardItem!
-    let mut items = collect_profile_card_items_with_coords(
-        &profile,
-        coordinates.as_deref(),
-        stored,
-        max_hops,
-    );
+    let mut items =
+        collect_profile_card_items_with_coords(&profile, coordinates.as_deref(), stored, max_hops);
 
     for skill in &stored.skills {
         items.push((humoco_market::CardItem::Skill(skill.clone()), max_hops));

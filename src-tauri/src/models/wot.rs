@@ -12,6 +12,7 @@ pub struct FrontendVoucherTrustDto {
     pub primary_bridge_name: Option<String>,
     pub additional_paths_count: usize,
     pub via_guarantor: bool,
+    pub primary_bridge_is_provider: bool,
     pub best_path_names: Vec<String>,
 }
 
@@ -47,6 +48,8 @@ pub struct FrontendWotProviderDto {
     pub version: u64,
     pub issued_at: u64,
     pub source_url: Option<String>,
+    pub description: Option<String>,
+    pub info_url: Option<String>,
     pub member_count: u32,
     pub trust_level: u8,
     pub imported_at: u64,
@@ -69,4 +72,6 @@ pub struct FrontendWotImportResultDto {
     pub is_provider_filter: bool,
     pub provider_name: Option<String>,
     pub provider_member_count: Option<u32>,
+    pub provider_description: Option<String>,
+    pub provider_info_url: Option<String>,
 }

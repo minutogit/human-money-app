@@ -136,6 +136,8 @@ fn provider_filter_to_dto(
         version: prov.payload.v,
         issued_at: prov.payload.iat,
         source_url: prov.payload.source_url.clone(),
+        description: prov.payload.description.clone(),
+        info_url: prov.payload.info_url.clone(),
         member_count: prov.payload.member_count,
         trust_level,
         imported_at: prov.imported_at,
@@ -184,6 +186,8 @@ fn import_provider_filter_to_dto(
         is_provider_filter: true,
         provider_name: Some(stored.payload.name.clone()),
         provider_member_count: Some(stored.payload.member_count),
+        provider_description: stored.payload.description.clone(),
+        provider_info_url: stored.payload.info_url.clone(),
     })
 }
 
@@ -500,6 +504,8 @@ pub fn import_wot_package_impl(
         is_provider_filter: false,
         provider_name: None,
         provider_member_count: None,
+        provider_description: None,
+        provider_info_url: None,
     })
 }
 
@@ -768,7 +774,15 @@ mod tests {
         svc.with_wallet_and_identity(|_w, id| {
             let signer = crate::state::DidWotSigner::from_identity(id);
             humoco_wot::create_and_sign_provider_filter(
-                &signer, name, version, iat, source_url, members,
+                &signer,
+                name,
+                version,
+                iat,
+                humoco_wot::ProviderFilterMetadata {
+                    source_url,
+                    ..Default::default()
+                },
+                members,
             )
             .unwrap()
         })
@@ -2330,5 +2344,68 @@ mod tests {
         assert_eq!(summary.further_reachable_count, 2); // Dave (hop 3) + Erin (hop 4)
         assert_eq!(summary.extended_reachable_count, 3);
         assert_eq!(summary.reachable_network_count, 4);
+    }
+
+    #[test]
+    fn provider_filter_import_and_list_preserve_description_and_info_url() {
+        let dir_guard = crate::services::fs_helpers::TempDirGuard(
+            crate::test_support::temp_test_dir("wot_provider_metadata_roundtrip"),
+        );
+        let pw = "TestPassword123!";
+        let seal_svc = crate::test_support::setup_test_app(
+            &dir_guard.0.join("seal"),
+            "Verband",
+            crate::test_support::BOB_PHRASE,
+            pw,
+        );
+        let alice_svc = crate::test_support::setup_test_app(
+            &dir_guard.0.join("alice"),
+            "Alice",
+            crate::test_support::ALICE_PHRASE,
+            pw,
+        );
+        let alice_state = crate::test_support::create_test_state(alice_svc);
+
+        let now = Utc::now().timestamp().max(0) as u64;
+        let desc = "Solidarfonds für geprüfte Mitglieder bis 300 Minuto pro Fall.";
+        let info = "https://solidarfonds.example/bedingungen";
+        let raw_seal = seal_svc
+            .with_wallet_and_identity(|_w, id| {
+                let signer = crate::state::DidWotSigner::from_identity(id);
+                humoco_wot::create_and_sign_provider_filter(
+                    &signer,
+                    "Solidarfonds Süd",
+                    1,
+                    now,
+                    humoco_wot::ProviderFilterMetadata {
+                        source_url: Some("https://solidarfonds.example/seal.json".to_string()),
+                        description: Some(desc.to_string()),
+                        info_url: Some(info.to_string()),
+                    },
+                    &[],
+                )
+                .unwrap()
+            })
+            .unwrap();
+
+        let import_res = import_wot_package_impl(
+            raw_seal.into_bytes(),
+            None,
+            Some(pw.to_string()),
+            &alice_state,
+        )
+        .unwrap();
+        assert!(import_res.is_provider_filter);
+        assert_eq!(
+            import_res.provider_name.as_deref(),
+            Some("Solidarfonds Süd")
+        );
+        assert_eq!(import_res.provider_description.as_deref(), Some(desc));
+        assert_eq!(import_res.provider_info_url.as_deref(), Some(info));
+
+        let providers = get_wot_providers_impl(&alice_state).unwrap();
+        assert_eq!(providers.len(), 1);
+        assert_eq!(providers[0].description.as_deref(), Some(desc));
+        assert_eq!(providers[0].info_url.as_deref(), Some(info));
     }
 }

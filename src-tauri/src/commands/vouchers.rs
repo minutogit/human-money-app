@@ -2536,7 +2536,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn create_new_voucher_roundtrips_required_signatures_and_triggers_guarantor_anchor_check() {
+    async fn create_new_voucher_roundtrips_required_signatures_and_triggers_guarantor_anchor_check()
+    {
         let dir_guard = TempDirGuard(crate::test_support::temp_test_dir("hm_req_sigs_tauri"));
         let pw = "StrongPassword123!";
         let svc = crate::test_support::setup_test_app(
@@ -2578,7 +2579,8 @@ mod tests {
 
         // Case-insensitive guarantor role key triggers guarantor anchor check just as allowed_signature_roles does
         let mut case_variant = anchored.clone();
-        case_variant.required_signatures = std::collections::BTreeMap::from([("Guarantor".into(), 2)]);
+        case_variant.required_signatures =
+            std::collections::BTreeMap::from([("Guarantor".into(), 2)]);
         let with_case_variant = evaluate_guarantor_anchor_check_impl(
             case_variant,
             ft_toml.clone(),
@@ -2611,7 +2613,9 @@ mod tests {
             .await
             .expect_err("required_signatures exceeding FreeTaler max=3 must fail");
         assert!(
-            oob_err.message.contains("Invalid required_signatures configuration"),
+            oob_err
+                .message
+                .contains("Invalid required_signatures configuration"),
             "Expected Invalid required_signatures configuration error, got: {:?}",
             oob_err
         );

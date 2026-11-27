@@ -12,6 +12,7 @@ export interface VoucherTrustDto {
     primaryBridgeName?: string | null;
     additionalPathsCount: number;
     viaGuarantor: boolean;
+    primaryBridgeIsProvider?: boolean;
     bestPathNames: string[];
 }
 
@@ -44,6 +45,8 @@ export interface WotImportResultDto {
     isProviderFilter?: boolean;
     providerName?: string | null;
     providerMemberCount?: number | null;
+    providerDescription?: string | null;
+    providerInfoUrl?: string | null;
 }
 
 export interface WotProviderDto {
@@ -52,6 +55,8 @@ export interface WotProviderDto {
     version: number;
     issuedAt: number;
     sourceUrl?: string | null;
+    description?: string | null;
+    infoUrl?: string | null;
     memberCount: number;
     trustLevel: number;
     importedAt: number;

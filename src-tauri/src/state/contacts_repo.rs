@@ -575,11 +575,14 @@ impl AppState {
                                 false
                             });
                         if let Some(ref c) = card_coords {
-                            if let Ok(mut book) =
-                                load_store_or_default::<FrontendAddressBook>(service, STORE_ADDRESS_BOOK, password)
-                            {
+                            if let Ok(mut book) = load_store_or_default::<FrontendAddressBook>(
+                                service,
+                                STORE_ADDRESS_BOOK,
+                                password,
+                            ) {
                                 if apply_card_coordinates_to_contact(&mut book, &did, Some(c)) {
-                                    let _ = save_store(service, STORE_ADDRESS_BOOK, &book, password);
+                                    let _ =
+                                        save_store(service, STORE_ADDRESS_BOOK, &book, password);
                                     changed = true;
                                 }
                             }

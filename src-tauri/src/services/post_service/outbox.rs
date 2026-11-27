@@ -2249,7 +2249,10 @@ pub async fn send_payment_request_via_post_impl(
                         humoco_wot::SyncScope::OwnListOnly,
                     )
                     .map_err(FrontendError::from)?;
-                debug_assert!(pkg.lists.len() <= 1, "OwnListOnly must never export third-party lists");
+                debug_assert!(
+                    pkg.lists.len() <= 1,
+                    "OwnListOnly must never export third-party lists"
+                );
                 pkg.lists.into_iter().next()
             } else {
                 None
@@ -2261,9 +2264,7 @@ pub async fn send_payment_request_via_post_impl(
 
     let request_id = uuid::Uuid::new_v4().to_string();
     let msg_id = uuid::Uuid::new_v4().to_string();
-    let trim_opt = |o: Option<String>| {
-        o.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
-    };
+    let trim_opt = |o: Option<String>| o.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     let payload = humoco_market::PaymentRequestPostPayload {
         request_id,
         to: signing_ctx.identity.user_id.clone(),
@@ -2323,7 +2324,8 @@ pub async fn send_payment_request_via_post_impl(
     .await;
 
     if post_state != post_flush_baseline {
-        let _ = merge_and_save_post_state(state, &session, &post_flush_baseline, &mut post_state, pw);
+        let _ =
+            merge_and_save_post_state(state, &session, &post_flush_baseline, &mut post_state, pw);
     }
 
     let recipient_deposited = usize::from(

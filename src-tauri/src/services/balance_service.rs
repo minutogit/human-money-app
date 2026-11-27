@@ -19,10 +19,7 @@ pub fn get_user_profile_impl(
     let service = state.authorize_and_lock(crate::state::RequiredAccess::Unlocked, None)?;
     let profile = service
         .with_wallet(|w| {
-            crate::models::FrontendUserProfile::from_user_profile(
-                &w.profile,
-                Some(w.get_user_id()),
-            )
+            crate::models::FrontendUserProfile::from_user_profile(&w.profile, Some(w.get_user_id()))
         })
         .map_err(FrontendError::from)?;
     Ok(profile)

@@ -1133,17 +1133,19 @@ pub fn extract_public_profile(card: &SdCard) -> PublicProfile {
 }
 
 pub fn extract_card_coordinates(card: &SdCard) -> Option<String> {
-    decoded_items(card).into_iter().find_map(|(item, _)| match item {
-        CardItem::Coordinates(s) => {
-            let trimmed = s.trim();
-            if trimmed.is_empty() {
-                None
-            } else {
-                Some(trimmed.to_string())
+    decoded_items(card)
+        .into_iter()
+        .find_map(|(item, _)| match item {
+            CardItem::Coordinates(s) => {
+                let trimmed = s.trim();
+                if trimmed.is_empty() {
+                    None
+                } else {
+                    Some(trimmed.to_string())
+                }
             }
-        }
-        _ => None,
-    })
+            _ => None,
+        })
 }
 
 pub fn extract_skills(card: &SdCard) -> Vec<Skill> {

@@ -219,4 +219,65 @@ describe('TrustBadge', () => {
     expect(badge).toHaveTextContent('voucher.trustOffender');
     expect(badge.className).toContain('rose');
   });
+
+  it('distinguishes community seal bridges from personal contacts and guarantors', () => {
+    const trust: VoucherTrustDto = {
+      score: 0.51,
+      trustPercent: 51,
+      isOwnVoucher: false,
+      blockedByOffender: false,
+      shortestHops: 2,
+      primaryBridgeName: 'Bio-Verband Süd',
+      primaryBridgeIsProvider: true,
+      additionalPathsCount: 0,
+      viaGuarantor: false,
+      bestPathNames: ['Bio-Verband Süd'],
+    };
+    render(<TrustBadge trust={trust} />);
+    const badge = screen.getByTestId('trust-badge');
+    expect(badge).toHaveTextContent('voucher.trustViaSeal:51%:Bio-Verband Süd');
+
+    fireEvent.click(badge);
+    expect(screen.getByText('voucher.trustBadgeSealNote')).toBeInTheDocument();
+  });
+
+  it('uses seal-guarantor label (never guarantor-backed) when seal sits before guarantor', () => {
+    const trust: VoucherTrustDto = {
+      score: 0.31,
+      trustPercent: 31,
+      isOwnVoucher: false,
+      blockedByOffender: false,
+      shortestHops: 3,
+      primaryBridgeName: 'Bio-Verband Süd',
+      primaryBridgeIsProvider: true,
+      additionalPathsCount: 0,
+      viaGuarantor: true,
+      bestPathNames: ['Bio-Verband Süd', 'Bürge Bob'],
+    };
+    render(<TrustBadge trust={trust} />);
+    const badge = screen.getByTestId('trust-badge');
+    expect(badge).toHaveTextContent('voucher.trustViaSealGuarantor:31%:Bio-Verband Süd');
+    expect(badge).not.toHaveTextContent('voucher.trustViaGuarantor');
+  });
+
+  it('keeps direct personal contact label and omits seal note when shortestHops is 1', () => {
+    const trust: VoucherTrustDto = {
+      score: 0.85,
+      trustPercent: 85,
+      isOwnVoucher: false,
+      blockedByOffender: false,
+      shortestHops: 1,
+      primaryBridgeName: 'Alice',
+      primaryBridgeIsProvider: true,
+      additionalPathsCount: 0,
+      viaGuarantor: false,
+      bestPathNames: [],
+    };
+    render(<TrustBadge trust={trust} />);
+    const badge = screen.getByTestId('trust-badge');
+    expect(badge).toHaveTextContent('voucher.trustDirect:85%');
+
+    fireEvent.click(badge);
+    expect(screen.queryByText('voucher.trustBadgeSealNote')).toBeNull();
+  });
 });

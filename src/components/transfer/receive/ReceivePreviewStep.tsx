@@ -1,7 +1,8 @@
 // src/components/transfer/receive/ReceivePreviewStep.tsx
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Lock, CheckCircle2 } from 'lucide-react';
+import { Lock, CheckCircle2, ExternalLink } from 'lucide-react';
+import { isStrictHttpsUrl, openStrictHttpsUrl } from '../../../utils/externalLinks';
 import { Button } from '../../ui/Button';
 import { Input } from '../../ui/Input';
 import { ConfirmationModal } from '../../ui/ConfirmationModal';
@@ -249,7 +250,7 @@ export function ReceivePreviewStep({
                             >
                                 {isSavingProviderTrust
                                     ? t('common.loading')
-                                    : t('contacts.saveContact')}
+                                    : t('transfer.wotImport.saveSealAction')}
                             </Button>
                         ) : (
                             <Button
@@ -278,6 +279,27 @@ export function ReceivePreviewStep({
                                           updated: wotImportModalData.updated,
                                       })}
                             </p>
+                            {wotImportModalData.isProviderFilter &&
+                                wotImportModalData.providerDescription && (
+                                    <p className="text-xs text-theme-secondary/90 leading-relaxed break-words">
+                                        {wotImportModalData.providerDescription}
+                                    </p>
+                                )}
+                            {wotImportModalData.isProviderFilter &&
+                                isStrictHttpsUrl(wotImportModalData.providerInfoUrl) && (
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            void openStrictHttpsUrl(
+                                                wotImportModalData.providerInfoUrl,
+                                            )
+                                        }
+                                        className="inline-flex items-center gap-1.5 text-xs font-bold text-theme-primary hover:underline cursor-pointer"
+                                    >
+                                        <ExternalLink size={13} className="shrink-0" />
+                                        <span>{t('contacts.sealInfoLink')}</span>
+                                    </button>
+                                )}
                             <TechId value={wotImportModalData.senderDid} kind="did" />
                         </div>
 

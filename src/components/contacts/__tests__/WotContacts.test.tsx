@@ -7,6 +7,7 @@ import { UiModeProvider } from '../../../context/UiModeContext';
 import { invoke } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { readFile, writeFile } from '@tauri-apps/plugin-fs';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import { Contact, WotSummaryDto, WotImportResultDto, WotProviderDto } from '../../../types';
 
 vi.mock('../../../context/SessionContext', () => {
@@ -662,6 +663,8 @@ describe('WoT Contacts & Trust Ratings', () => {
         version: 1,
         issuedAt: Math.floor(Date.now() / 1000),
         sourceUrl: 'https://alliance.example/filter.wot',
+        description: 'Regional community solidarity fund up to 300 Minuto.',
+        infoUrl: 'https://alliance.example/terms',
         memberCount: 42,
         trustLevel: 1,
         importedAt: Math.floor(Date.now() / 1000),
@@ -679,7 +682,7 @@ describe('WoT Contacts & Trust Ratings', () => {
       await waitFor(() => {
         expect(screen.getByText('Alice')).toBeInTheDocument();
       });
-      expect(screen.getByRole('tab', { name: /contacts\.tabProviders|Community Seals & Providers/i })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: /contacts\.tabProviders|Community Seals/i })).toBeInTheDocument();
       unmountSimple();
 
       // Test 1 (Expert mode): Empty providers -> Tab switcher is NOT rendered
@@ -700,7 +703,7 @@ describe('WoT Contacts & Trust Ratings', () => {
         expect(screen.getByText('Alice')).toBeInTheDocument();
       });
 
-      expect(screen.queryByText(/contacts\.tabProviders|Community Seals & Providers/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/contacts\.tabProviders|Community Seals/i)).not.toBeInTheDocument();
       unmount();
 
       // Test 2: Provider present -> Tab switcher is rendered, switch tab, update trust
@@ -715,16 +718,25 @@ describe('WoT Contacts & Trust Ratings', () => {
       render(<AddressBook onBack={vi.fn()} />);
 
       await waitFor(() => {
-        expect(screen.getByText(/contacts\.tabProviders|Community Seals & Providers/i)).toBeInTheDocument();
+        expect(screen.getByText(/contacts\.tabProviders|Community Seals/i)).toBeInTheDocument();
       });
 
       // Switch to providers tab
-      const providersTabBtn = screen.getByRole('tab', { name: /contacts\.tabProviders|Community Seals & Providers/i });
+      const providersTabBtn = screen.getByRole('tab', { name: /contacts\.tabProviders|Community Seals/i });
       fireEvent.click(providersTabBtn);
 
       await waitFor(() => {
         expect(screen.getByText('Regional Alliance')).toBeInTheDocument();
         expect(screen.getByText(/contacts\.providerMembers|42 Members/i)).toBeInTheDocument();
+        expect(screen.getByText(/contacts\.sealsExplanation|effective only when you trust the seal itself/i)).toBeInTheDocument();
+        expect(screen.getByText('Regional community solidarity fund up to 300 Minuto.')).toBeInTheDocument();
+      });
+
+      // Click infoUrl button and verify openUrl is called with strict https URL
+      const infoBtn = screen.getByRole('button', { name: /contacts\.sealInfoLink|Open info & terms/i });
+      fireEvent.click(infoBtn);
+      await waitFor(() => {
+        expect(openUrl).toHaveBeenCalledWith('https://alliance.example/terms');
       });
 
       // Click trust level 2 button for provider
@@ -854,6 +866,63 @@ describe('WoT Contacts & Trust Ratings', () => {
         expect(screen.getByTestId('contact-firstname-input')).toHaveValue('Alice');
       });
       expect(screen.queryByDisplayValue('did:key:zAliceSender')).not.toBeInTheDocument();
+    });
+
+    it('renders community seal description, strict https info link, and Save Community Seal CTA on seal import', async () => {
+      const mockSealImport: WotImportResultDto = {
+        senderDid: 'did:key:zSealIssuer',
+        senderProfile: null,
+        imported: 1,
+        updated: 0,
+        merged: 0,
+        skippedUnchanged: 0,
+        rejectedSpam: 0,
+        isKnownContact: false,
+        existingTrustLevel: 0,
+        isProviderFilter: true,
+        providerName: 'Solidarfonds Süd',
+        providerMemberCount: 120,
+        providerDescription: 'Hilfe bei Ausfall bis 300 Minuto pro Fall.',
+        providerInfoUrl: 'https://solidarfonds.example/bedingungen',
+      };
+
+      (invoke as unknown as Mock).mockImplementation((cmd: string) => {
+        if (cmd === 'get_voucher_standards') return Promise.resolve([]);
+        if (cmd === 'get_app_config') {
+          return Promise.resolve({
+            uiPreferences: {},
+            securityPolicy: {},
+            lifecycle: {},
+          });
+        }
+        if (cmd === 'import_wot_package') return Promise.resolve(mockSealImport);
+        return Promise.resolve();
+      });
+
+      (open as unknown as Mock).mockResolvedValue('/tmp/seal.wot');
+      (readFile as unknown as Mock).mockResolvedValue(new Uint8Array([1, 2, 3]));
+
+      render(<ReceiveView onBack={vi.fn()} onReceiveSuccess={vi.fn()} />);
+
+      fireEvent.click(screen.getByText(/transfer\.importFile\.selectFile|Select File/i));
+
+      await waitFor(() => {
+        expect(
+          screen.getByText(/transfer\.wotImport\.providerTitle|Import Community Seal/i),
+        ).toBeInTheDocument();
+      });
+
+      expect(screen.getByText('Hilfe bei Ausfall bis 300 Minuto pro Fall.')).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: /transfer\.wotImport\.saveSealAction|Save Community Seal/i }),
+      ).toBeInTheDocument();
+
+      fireEvent.click(
+        screen.getByRole('button', { name: /contacts\.sealInfoLink|Open info & terms/i }),
+      );
+      await waitFor(() => {
+        expect(openUrl).toHaveBeenCalledWith('https://solidarfonds.example/bedingungen');
+      });
     });
   });
 });
