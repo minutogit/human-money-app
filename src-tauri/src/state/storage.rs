@@ -74,6 +74,8 @@ pub struct StoredPostState {
     #[serde(default)]
     pub pending_wot_handshakes: Vec<crate::models::FrontendPendingWotHandshake>,
     #[serde(default)]
+    pub pending_payment_requests: Vec<crate::models::FrontendPendingPaymentRequest>,
+    #[serde(default)]
     pub pending_wot_packages_by_msg_id: std::collections::BTreeMap<String, String>,
     #[serde(default)]
     pub message_threads: Vec<crate::models::FrontendMessageThread>,

@@ -22,8 +22,9 @@ pub use contacts_repo::{
     merge_contact_syncs,
 };
 pub(crate) use contacts_repo::{
-    apply_contact_sync_health_batch, apply_contact_update_from_card, find_card_in_store,
-    find_contact_in_book, format_public_profile_name, lookup_contact_name, resolve_display_name,
+    apply_card_coordinates_to_contact, apply_contact_sync_health_batch,
+    apply_contact_update_from_card, find_card_in_store, find_contact_in_book,
+    format_public_profile_name, lookup_contact_name, resolve_display_name,
 };
 pub(crate) use profile_cache::{active_own_sync_descriptor, ProfileBatchCommit};
 pub use session_auth::{PendingProfileLock, ProfileSessionLock, RequiredAccess};

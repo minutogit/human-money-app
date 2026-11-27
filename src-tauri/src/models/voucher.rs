@@ -48,7 +48,7 @@ pub struct FrontendCreatorData {
     #[serde(default)]
     pub needs: Option<String>,
     #[serde(default)]
-    pub coordinates: Option<String>,
+    pub geo: Vec<String>,
     #[serde(default)]
     pub picture_url: Option<String>,
 }
@@ -69,7 +69,7 @@ impl From<human_money_core::models::profile::PublicProfile> for FrontendCreatorD
             gender: p.gender,
             service_offer: p.service_offer,
             needs: p.needs,
-            coordinates: p.coordinates,
+            geo: p.geo,
             picture_url: p.picture_url,
         }
     }
@@ -139,7 +139,7 @@ pub struct FrontendVoucherSummary {
     pub has_collateral: bool,
     pub creator_first_name: String,
     pub creator_last_name: String,
-    pub creator_coordinates: String,
+    pub creator_geo: Vec<String>,
     pub is_test_voucher: bool,
     pub display_currency: String,
     pub display_standard_name: String,
@@ -176,7 +176,7 @@ impl From<human_money_core::wallet::types::VoucherSummary> for FrontendVoucherSu
             has_collateral: s.has_collateral,
             creator_first_name: s.creator_first_name,
             creator_last_name: s.creator_last_name,
-            creator_coordinates: s.creator_coordinates,
+            creator_geo: s.creator_geo,
             is_test_voucher: s.is_test_voucher,
             display_currency: s.display_currency,
             display_standard_name: s.display_standard_name,
@@ -201,12 +201,38 @@ pub struct FrontendVoucherDetails {
     pub is_test_voucher: bool,
     pub trust: super::wot::FrontendVoucherTrustDto,
     pub reduced_guarantor_protection: bool,
+    #[serde(default)]
+    pub is_expired: bool,
+    #[serde(default)]
+    pub expired_days: u64,
+    #[serde(default)]
+    pub past_l2_retention: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub manifest_revision: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub anchor_manifest_json: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub anchor_delegations_json: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FrontendCreatorCurrencyBalance {
+    pub standard_uuid: String,
+    pub unit: String,
+    pub abbreviation: Option<String>,
+    pub is_test_voucher: bool,
+    pub active_amount: String,
+    pub expired_amount: String,
+    pub active_count: usize,
+    pub expired_count: usize,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FrontendCreatorBalanceSummary {
+    pub creator_did: String,
+    pub balances: Vec<FrontendCreatorCurrencyBalance>,
 }
 
 impl From<human_money_core::wallet::types::VoucherDetails> for FrontendVoucherDetails {
@@ -231,6 +257,9 @@ impl From<human_money_core::wallet::types::VoucherDetails> for FrontendVoucherDe
             is_test_voucher: d.is_test_voucher,
             trust: super::wot::FrontendVoucherTrustDto::default(),
             reduced_guarantor_protection: false,
+            is_expired: false,
+            expired_days: 0,
+            past_l2_retention: false,
             manifest_revision: None,
             anchor_manifest_json: None,
             anchor_delegations_json: None,
@@ -504,7 +533,7 @@ impl From<FrontendCreatorData> for human_money_core::models::profile::PublicProf
             email: c.email,
             url: c.url,
             gender: c.gender,
-            coordinates: c.coordinates,
+            geo: c.geo,
             service_offer: c.service_offer,
             needs: c.needs,
             picture_url: c.picture_url,
@@ -605,7 +634,7 @@ mod tests {
             last_name: None,
             address: None,
             gender: None,
-            coordinates: None,
+            geo: vec!["u0t8".into()],
             picture_url: Some("https://example.org/avatar.png".into()),
             ..Default::default()
         };
@@ -613,7 +642,7 @@ mod tests {
         let roundtripped = human_money_core::models::profile::PublicProfile::from(fe_creator);
         assert_eq!(roundtripped.address, None);
         assert_eq!(roundtripped.gender, None);
-        assert_eq!(roundtripped.coordinates, None);
+        assert_eq!(roundtripped.geo, vec!["u0t8".to_string()]);
         assert_eq!(roundtripped.last_name, None);
         assert_eq!(
             roundtripped.picture_url.as_deref(),
@@ -719,7 +748,7 @@ mod tests {
                 has_collateral: false,
                 creator_first_name: "Alice".into(),
                 creator_last_name: "Smith".into(),
-                creator_coordinates: "48.1,11.5".into(),
+                creator_geo: vec!["u0t8".into()],
                 is_test_voucher: false,
                 display_currency: "FT".into(),
                 display_standard_name: "FreeTaler".into(),

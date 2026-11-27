@@ -10,6 +10,8 @@ import { truncateUserId } from '../../utils/userIdHelper';
 import { isMeteredOrCellularConnection } from '../../utils/networkStatus';
 import { formatEventDateTime, getAdKindBadgeClass } from '../../utils/adEventFormat';
 import { marketService } from '../../services/marketService';
+import type { ResolvedCreatorBalance } from '../../hooks/useCreatorBalances';
+import { CreatorBalanceBadge } from '../common/CreatorBalanceBadge';
 
 const MAX_AD_IMAGE_CACHE_ENTRIES = 128;
 const adImageCache = new Map<string, string | null>();
@@ -48,6 +50,7 @@ export interface AdCardProps {
     mediaAutoLoadMaxHops?: number;
     wifiOnly?: boolean;
     authorHops?: number;
+    creatorBalance?: ResolvedCreatorBalance | null;
     onEditOwnAd?: (ad: Ad) => void;
     onInquire?: (ad: Ad, ownerDid: string, ownerName: string) => void;
     onPay?: (ownerDid: string) => void;
@@ -65,6 +68,7 @@ export const AdCard: React.FC<AdCardProps> = ({
     mediaAutoLoadMaxHops = 2,
     wifiOnly = false,
     authorHops,
+    creatorBalance,
     onEditOwnAd,
     onInquire,
     onPay,
@@ -314,11 +318,16 @@ export const AdCard: React.FC<AdCardProps> = ({
                     </div>
                 )}
 
-                {/* Pricing badge */}
-                {ad.pricing && (
-                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-theme-primary/5 text-theme-primary text-xs font-semibold border border-theme-primary/10">
-                        <Tag size={12} />
-                        <span>{ad.pricing}</span>
+                {/* Pricing badge & passive creator balance pull */}
+                {(ad.pricing || (!isOwn && creatorBalance)) && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        {ad.pricing && (
+                            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-theme-primary/5 text-theme-primary text-xs font-semibold border border-theme-primary/10">
+                                <Tag size={12} />
+                                <span>{ad.pricing}</span>
+                            </div>
+                        )}
+                        {!isOwn && <CreatorBalanceBadge balance={creatorBalance} />}
                     </div>
                 )}
             </div>

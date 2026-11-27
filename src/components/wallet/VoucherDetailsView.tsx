@@ -1,5 +1,5 @@
 // src/components/wallet/VoucherDetailsView.tsx
-import { Fragment } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
     Shield,
@@ -11,9 +11,11 @@ import {
     CheckCircle2,
     Clock,
     ShieldAlert,
+    Store,
 } from 'lucide-react';
 import type { VoucherStatus } from '../../types';
 import { useNavigation } from '../../context/NavigationContext';
+import { marketService } from '../../services/marketService';
 import { getMissingProfileHint } from '../../utils/signatureHints';
 import { findContactByDid, isExactSameUserId, isSameRootIdentity } from '../../utils/userIdHelper';
 import { resolveStandardLocale } from '../../utils/standardI18n';
@@ -63,6 +65,47 @@ export function VoucherDetailsView() {
     const { appState } = useNavigation();
     const voucherId = appState.view === 'voucher_details' ? appState.voucherId : '';
     const state = useVoucherDetails(voucherId);
+    const [creatorMarketPerson, setCreatorMarketPerson] = useState<{
+        did: string;
+        activeAdsCount: number;
+    } | null>(null);
+
+    const creatorIdForMarket = state.details?.voucher?.creator?.id;
+    const ownIdForMarket = state.ownUserId;
+    useEffect(() => {
+        let active = true;
+        if (!creatorIdForMarket || creatorIdForMarket === ownIdForMarket || typeof marketService?.getMarketView !== 'function') {
+            setCreatorMarketPerson(null);
+            return () => {
+                active = false;
+            };
+        }
+        marketService
+            .getMarketView()
+            .then((snapshot) => {
+                if (!active) return;
+                const match = (snapshot?.people || []).find(
+                    (p) =>
+                        isExactSameUserId(p.recipientDid || p.did, creatorIdForMarket) ||
+                        isExactSameUserId(p.did, creatorIdForMarket) ||
+                        isSameRootIdentity(p.did, creatorIdForMarket),
+                );
+                if (match) {
+                    setCreatorMarketPerson({
+                        did: match.recipientDid || match.did,
+                        activeAdsCount: match.activeAds?.length ?? 0,
+                    });
+                } else {
+                    setCreatorMarketPerson(null);
+                }
+            })
+            .catch(() => {
+                if (active) setCreatorMarketPerson(null);
+            });
+        return () => {
+            active = false;
+        };
+    }, [creatorIdForMarket, ownIdForMarket]);
 
     if (state.isLoading) {
         return (
@@ -121,12 +164,14 @@ export function VoucherDetailsView() {
     const isOwnVoucher = Boolean(
         voucher.creator.id && state.ownUserId && voucher.creator.id === state.ownUserId,
     );
-    const canRedeemAtIssuer = statusInfo.id === 'active' && !isOwnVoucher && Boolean(voucher.creator.id);
+    const isExpired = statusInfo.id === 'expired' || Boolean(details.isExpired);
+    const canRedeemAtIssuer =
+        (statusInfo.id === 'active' || isExpired) && !isOwnVoucher && Boolean(voucher.creator.id);
     const guarantorSignatures = (voucher.signatures || []).filter(
         (s) => s.role === 'guarantor' && s.signerId && s.signerId !== state.ownUserId,
     );
     const canClaimAtGuarantor =
-        statusInfo.id === 'active' && !isOwnVoucher && guarantorSignatures.length > 0;
+        statusInfo.id === 'active' && !details.isExpired && !isOwnVoucher && guarantorSignatures.length > 0;
     const formatDateTime = (iso?: string) => (iso ? new Date(iso).toLocaleString() : t('common.na'));
 
     return (
@@ -182,6 +227,69 @@ export function VoucherDetailsView() {
                     onOpenExportModal={() => state.setShowExportModal(true)}
                     onImportSignatureFile={state.handleImportSignatureFile}
                 />
+
+                {isExpired && !isOwnVoucher && (
+                    <AlertBanner
+                        variant="info"
+                        data-testid="voucher-expired-courtesy-banner"
+                        icon={<Clock size={18} className="text-sky-600" />}
+                        title={t('voucher.expiredCourtesyTitle', 'Gültigkeitsdatum überschritten')}
+                    >
+                        <div className="space-y-1 text-xs leading-relaxed">
+                            <p>
+                                {t('voucher.expiredCourtesyDesc', {
+                                    days: details.expiredDays ?? 0,
+                                    defaultValue:
+                                        'Dieser Gutschein ist seit {{days}} Tagen abgelaufen. Eine Weitergabe an Dritte oder Inanspruchnahme von Bürgen ist nicht mehr möglich, er kann jedoch weiterhin aus Kulanz vollständig beim Ersteller eingelöst oder umgetauscht werden.',
+                                })}
+                            </p>
+                            {details.pastL2Retention && (
+                                <p className="text-amber-800 font-medium">
+                                    {t(
+                                        'voucher.expiredCourtesyPastRetention',
+                                        'Hinweis: Das Online-Prüffenster ist bereits abgelaufen.',
+                                    )}
+                                </p>
+                            )}
+                        </div>
+                    </AlertBanner>
+                )}
+
+                {creatorMarketPerson && (
+                    <div
+                        data-testid="voucher-creator-market-banner"
+                        className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 flex flex-wrap items-center justify-between gap-3"
+                    >
+                        <div className="flex items-center gap-2 text-xs text-emerald-900 font-medium">
+                            <Store size={15} className="text-emerald-600 shrink-0" />
+                            <span>
+                                {creatorMarketPerson.activeAdsCount > 0
+                                    ? t('voucher.creatorHasMarketOffers', {
+                                          count: creatorMarketPerson.activeAdsCount,
+                                          defaultValue:
+                                              'Der Ersteller hat aktuell {{count}} aktive Angebote im Marktplatz.',
+                                      })
+                                    : t(
+                                          'voucher.creatorHasMarketCard',
+                                          'Visitenkarte des Erstellers im Marktplatz verfügbar.',
+                                      )}
+                            </span>
+                        </div>
+                        <button
+                            type="button"
+                            data-testid="voucher-creator-market-link"
+                            onClick={() =>
+                                state.navigate({
+                                    view: 'marketplace',
+                                    selectedDid: creatorMarketPerson.did,
+                                })
+                            }
+                            className="px-3 py-1 rounded-xl bg-white border border-emerald-300 text-xs font-bold text-emerald-800 hover:bg-emerald-100/60 transition-colors cursor-pointer"
+                        >
+                            {t('voucher.viewCreatorOffersBtn', 'Angebote ansehen')}
+                        </button>
+                    </div>
+                )}
 
                 {state.claimFeedback && (
                     <AlertBanner

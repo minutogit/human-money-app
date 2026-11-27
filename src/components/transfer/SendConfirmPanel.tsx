@@ -24,6 +24,12 @@ interface SendConfirmPanelProps {
     isPreviewPending: boolean;
     showConfirm: boolean;
     confirmedSnapshot: ConfirmedTransferSnapshot | null;
+    courtesyRedeemMeta?: {
+        localInstanceId: string;
+        expiredDays: number;
+        pastL2Retention: boolean;
+        creatorId: string;
+    } | null;
     onPrepareTransfer: (e: React.FormEvent) => void;
     onConfirmExecute: () => void;
     onCancelConfirm: () => void;
@@ -41,6 +47,7 @@ export function SendConfirmPanel({
     isPreviewPending,
     showConfirm,
     confirmedSnapshot,
+    courtesyRedeemMeta,
     onPrepareTransfer,
     onConfirmExecute,
     onCancelConfirm,
@@ -148,6 +155,28 @@ export function SendConfirmPanel({
                                     .join(', ')}
                             </div>
                         </div>
+                        {courtesyRedeemMeta && (
+                            <div
+                                data-testid="confirm-courtesy-redeem-notice"
+                                className="p-3 rounded-2xl bg-sky-50 border border-sky-200 text-xs text-sky-900 leading-relaxed space-y-1"
+                            >
+                                <p>
+                                    {t('voucher.courtesyRedeemConfirmHint', {
+                                        days: courtesyRedeemMeta.expiredDays,
+                                        defaultValue:
+                                            'Abgelaufener Gutschein ({{days}} Tage nach Ablauf): Kulanz-Rückgabe direkt an den Ersteller.',
+                                    })}
+                                </p>
+                                {courtesyRedeemMeta.pastL2Retention && (
+                                    <p className="text-[11px] text-amber-800 font-medium">
+                                        {t(
+                                            'voucher.courtesyRedeemPastRetentionHint',
+                                            'Hinweis: Das Online-Prüffenster ist bereits abgelaufen. Bitte nur als freiwillige Kulanz annehmen.',
+                                        )}
+                                    </p>
+                                )}
+                            </div>
+                        )}
                         <Advanced>
                             <div className="flex items-center gap-2 px-1">
                                 <Shield

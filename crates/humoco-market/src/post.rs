@@ -41,6 +41,11 @@ pub const POST_BOX_TIERS: [usize; 4] = [4_096, 16_384, 65_536, 262_144]; // 4 KB
 pub const PAYLOAD_POST_RECEIPT_V1: &str = "post_delivery_receipt_v1";
 pub const PAYLOAD_MESSAGE_THREAD_START_V1: &str = "message_thread_start_v1";
 pub const PAYLOAD_MESSAGE_THREAD_REPLY_V1: &str = "message_thread_reply_v1";
+pub const PAYLOAD_PAYMENT_REQUEST_V1: &str = "humoco-payment-request-v1";
+pub const MAX_PAYMENT_REQUEST_WOT_JWT_BYTES: usize = 48_000;
+const MAX_PAYMENT_REQUEST_TEXT_CHARS: usize = 120;
+const MAX_PAYMENT_REQUEST_NOTE_CHARS: usize = 500;
+const MAX_PAYMENT_REQUEST_AMOUNT_CHARS: usize = 40;
 
 pub const MAX_MESSAGE_CHARS: usize = 500;
 pub const MAX_MESSAGES_PER_THREAD: usize = 200;
@@ -953,5 +958,145 @@ impl MessageRateTracker {
             .get(context_key.trim())
             .map(|s| s.contains(&sender))
             .unwrap_or(false)
+    }
+}
+
+/// 1:1 PoST payment request payload (`PAYLOAD_PAYMENT_REQUEST_V1`) carrying optional ManualGeo
+/// routing hints and an optional ephemeral `OwnListOnly` signed WoT list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PaymentRequestPostPayload {
+    pub request_id: String,
+    pub to: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standard_uuid: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standard_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amount: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_test: Option<bool>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub geo: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_wot_list_sd_jwt: Option<String>,
+}
+
+pub fn validate_payment_request_post_payload(
+    payload: &PaymentRequestPostPayload,
+) -> Result<(), MarketError> {
+    let req_id = payload.request_id.trim();
+    if req_id.is_empty() || req_id.chars().count() > 64 || req_id.len() > MAX_POST_ID_BYTES {
+        return Err(MarketError::Validation(
+            "Payment request request_id must be non-empty and <= 64 chars".to_string(),
+        ));
+    }
+    if payload.to.trim().is_empty() {
+        return Err(MarketError::Validation(
+            "Payment request `to` DID cannot be empty".to_string(),
+        ));
+    }
+    human_money_core::ValidatedUserId::parse(payload.to.trim())
+        .map_err(|e| MarketError::Identity(format!("Invalid payment request `to` DID: {}", e)))?;
+
+    human_money_core::services::geo::validate_geo_list(&payload.geo)
+        .map_err(|e| MarketError::Validation(format!("Invalid payment request geo: {}", e)))?;
+
+    for (label, val) in [
+        ("name", &payload.name),
+        ("standard_uuid", &payload.standard_uuid),
+        ("standard_name", &payload.standard_name),
+        ("unit", &payload.unit),
+    ] {
+        if let Some(s) = val {
+            if s.chars().count() > MAX_PAYMENT_REQUEST_TEXT_CHARS
+                || s.len() > MAX_RAW_TITLE_BYTES
+            {
+                return Err(MarketError::Validation(format!(
+                    "Payment request `{}` exceeds maximum length",
+                    label
+                )));
+            }
+        }
+    }
+    if let Some(ref amount) = payload.amount {
+        if amount.chars().count() > MAX_PAYMENT_REQUEST_AMOUNT_CHARS || amount.len() > 64 {
+            return Err(MarketError::Validation(
+                "Payment request `amount` exceeds maximum length".to_string(),
+            ));
+        }
+    }
+    if let Some(ref note) = payload.note {
+        if note.chars().count() > MAX_PAYMENT_REQUEST_NOTE_CHARS
+            || note.len() > MAX_RAW_MESSAGE_TEXT_BYTES
+        {
+            return Err(MarketError::Validation(
+                "Payment request `note` exceeds maximum length".to_string(),
+            ));
+        }
+    }
+    if let Some(ref jwt) = payload.own_wot_list_sd_jwt {
+        if jwt.trim().is_empty() || jwt.len() > MAX_PAYMENT_REQUEST_WOT_JWT_BYTES {
+            return Err(MarketError::Validation(format!(
+                "Payment request `own_wot_list_sd_jwt` must be non-empty and <= {} bytes",
+                MAX_PAYMENT_REQUEST_WOT_JWT_BYTES
+            )));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod payment_request_tests {
+    use super::*;
+
+    #[test]
+    fn payment_request_post_payload_validation_enforces_geo_and_jwt_bounds() {
+        let sk = SigningKey::from_bytes(&[7u8; 32]);
+        let did =
+            human_money_core::services::crypto::create_user_id(&sk.verifying_key(), Some("pr"))
+                .expect("create did");
+
+        let valid = PaymentRequestPostPayload {
+            request_id: "req-1".to_string(),
+            to: did.clone(),
+            name: Some("Alice".to_string()),
+            standard_uuid: Some("minuto-v1".to_string()),
+            standard_name: Some("Minuto".to_string()),
+            unit: Some("Min".to_string()),
+            amount: Some("25.00".to_string()),
+            note: Some("Coffee".to_string()),
+            is_test: Some(false),
+            geo: vec!["u0t8".to_string(), "u33dc".to_string()],
+            own_wot_list_sd_jwt: Some("eyJ.eyJ.sig~disc".to_string()),
+        };
+        validate_payment_request_post_payload(&valid)
+            .expect("valid payment request payload must pass");
+
+        let mut weighted_geo = valid.clone();
+        weighted_geo.geo = vec!["u0t8:2".to_string()];
+        let err_geo = validate_payment_request_post_payload(&weighted_geo).unwrap_err();
+        assert!(matches!(err_geo, MarketError::Validation(_)));
+
+        let mut dup_geo = valid.clone();
+        dup_geo.geo = vec!["u0t8".to_string(), "u0t8".to_string()];
+        assert!(matches!(
+            validate_payment_request_post_payload(&dup_geo).unwrap_err(),
+            MarketError::Validation(_)
+        ));
+
+        let mut oversized_jwt = valid.clone();
+        oversized_jwt.own_wot_list_sd_jwt =
+            Some("a".repeat(MAX_PAYMENT_REQUEST_WOT_JWT_BYTES + 1));
+        assert!(matches!(
+            validate_payment_request_post_payload(&oversized_jwt).unwrap_err(),
+            MarketError::Validation(_)
+        ));
     }
 }

@@ -219,7 +219,31 @@ describe('humocoUri Utilities', () => {
         amount: undefined,
         note: undefined,
         isTest: undefined,
+        geo: undefined,
       });
+    });
+
+    it('emits &geo= only when valid entries exist and filters invalid/weighted/excess entries on parse', () => {
+      const uriWithGeo = buildPaymentRequestUri({
+        to: sampleDid,
+        amount: '10',
+        unit: 'Minuto',
+        geo: ['u0t8', 'u33dc:2', 'u33dc', 'a', 'u0mp', 'u1x0'],
+      });
+      expect(uriWithGeo).toContain('&geo=u0t8%2Cu33dc%2Cu0mp');
+      expect(uriWithGeo).not.toContain(':2');
+
+      const parsed = parsePaymentRequest(uriWithGeo);
+      expect(parsed?.geo).toEqual(['u0t8', 'u33dc', 'u0mp']);
+
+      const uriNoGeo = buildPaymentRequestUri({
+        to: sampleDid,
+        amount: '10',
+        unit: 'Minuto',
+        geo: [],
+      });
+      expect(uriNoGeo).not.toContain('geo=');
+      expect(parsePaymentRequest(`humoco://pay?to=${encodeURIComponent(sampleDid)}&geo=bad!,u0t8:3`)?.geo).toBeUndefined();
     });
 
     it('returns null if to is missing or not a did', () => {

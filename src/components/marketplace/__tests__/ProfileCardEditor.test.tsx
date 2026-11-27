@@ -780,4 +780,43 @@ describe('ProfileCardEditor Component', () => {
       screen.getByText(/sichtbares Profilfeld|visible profile field|mindestens einen/i)
     ).toBeInTheDocument();
   });
+
+  it('supports 4-life-situation geo setup and clears geo when choosing none', async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(
+      <ProfileCardEditor
+        isOpen={true}
+        onClose={vi.fn()}
+        myProfile={{
+          ...mockMyProfile,
+          profile: {
+            ...mockMyProfile.profile,
+            coordinates: '52.52, 13.40',
+            geo: ['u33d'],
+          },
+        }}
+        onSave={onSave}
+      />,
+    );
+
+    expect(screen.getByTestId('profile-geo-chips')).toHaveTextContent('u33d');
+
+    fireEvent.click(screen.getByTestId('geo-mode-wide'));
+    expect(screen.getByTestId('profile-geo-chips')).toHaveTextContent('u3');
+
+    fireEvent.click(screen.getByTestId('geo-mode-none'));
+    expect(screen.queryByTestId('profile-geo-chips')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('save-profile-card-button'));
+    await waitFor(() => {
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          profile: expect.objectContaining({
+            coordinates: '52.52, 13.40',
+            geo: [],
+          }),
+        }),
+      );
+    });
+  });
 });

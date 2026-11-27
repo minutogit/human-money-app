@@ -6,15 +6,18 @@ use human_money_core::crypto::get_pubkey_from_user_id;
 use human_money_core::models::profile::UserIdentity;
 use human_money_core::models::secure_container::PayloadType;
 use humoco_market::{
-    validate_message_thread_reply, validate_message_thread_start, validate_post_delivery_receipt,
-    validate_wot_handshake_assertion, MessageThreadReply, MessageThreadStart, PostDeliveryReceipt,
-    PostEnvelope, WotHandshakeAssertion, MAX_MESSAGES_PER_THREAD, MAX_STORED_THREADS,
-    PAYLOAD_MESSAGE_THREAD_REPLY_V1, PAYLOAD_MESSAGE_THREAD_START_V1, PAYLOAD_POST_RECEIPT_V1,
+    validate_message_thread_reply, validate_message_thread_start, validate_payment_request_post_payload,
+    validate_post_delivery_receipt, validate_wot_handshake_assertion, MessageThreadReply,
+    MessageThreadStart, PaymentRequestPostPayload, PostDeliveryReceipt, PostEnvelope,
+    WotHandshakeAssertion, MAX_MESSAGES_PER_THREAD, MAX_STORED_THREADS,
+    PAYLOAD_MESSAGE_THREAD_REPLY_V1, PAYLOAD_MESSAGE_THREAD_START_V1, PAYLOAD_PAYMENT_REQUEST_V1,
+    PAYLOAD_POST_RECEIPT_V1,
 };
 
 use crate::models::{
-    FrontendMessageThread, FrontendPendingSignRequest, FrontendPendingWotHandshake,
-    FrontendSyncDescriptor, FrontendThreadContext, FrontendThreadMessage, TransactionRecord,
+    FrontendMessageThread, FrontendPendingPaymentRequest, FrontendPendingSignRequest,
+    FrontendPendingWotHandshake, FrontendSyncDescriptor, FrontendThreadContext,
+    FrontendThreadMessage, TransactionRecord,
 };
 use crate::services::common::{are_dids_equal, load_all_standard_tomls};
 use crate::services::recovery_service::{
@@ -43,6 +46,7 @@ pub(crate) struct PostDispatchStats {
     pub imported_signatures: usize,
     pub new_sign_requests: usize,
     pub new_wot_handshakes: usize,
+    pub new_payment_requests: usize,
     pub imported_wot_lists: usize,
     pub new_message_threads: usize,
     pub new_thread_messages: usize,
@@ -117,6 +121,9 @@ pub(crate) async fn dispatch_post_payload(
         }
         PayloadType::Generic(ref s) if s == PAYLOAD_MESSAGE_THREAD_REPLY_V1 => {
             handle_message_thread_reply(ctx, post_state, stats)
+        }
+        PayloadType::Generic(ref s) if s == PAYLOAD_PAYMENT_REQUEST_V1 => {
+            as_outcome(handle_payment_request(ctx, post_state, stats))
         }
         PayloadType::Generic(ref s) if s == humoco_market::PAYLOAD_GUARDIAN_ASSIGN_V1 => {
             as_outcome(handle_guardian_assign(ctx, post_state, stats))
@@ -838,8 +845,12 @@ fn handle_trust_assertion(
                         .ensure_wot_list_signed(service, &mut reg)
                         .map_err(crate::models::FrontendError::from)?;
                 }
-                let wot_sync_json = match reg.prepare_sync_package(Some(&can_recipient), None, true)
-                {
+                let wot_sync_json = match reg.prepare_sync_package(
+                    Some(&can_recipient),
+                    None,
+                    true,
+                    humoco_wot::SyncScope::WithThirdParty,
+                ) {
                     Ok((pkg, _)) => serde_json::to_string(&pkg).ok(),
                     Err(_) => None,
                 };
@@ -1231,6 +1242,113 @@ fn handle_message_thread_reply(
     stats.last_message_notice_target = Some((thread.thread_id.clone(), cp_name));
     queue_ack_receipt(ctx, post_state, None);
     PostDispatchOutcome::Handled
+}
+
+const MAX_PENDING_PAYMENT_REQUESTS: usize = 50;
+
+fn handle_payment_request(
+    ctx: &PostEnvelopeContext<'_>,
+    post_state: &mut StoredPostState,
+    stats: &mut PostDispatchStats,
+) -> bool {
+    let payload = match serde_json::from_slice::<PaymentRequestPostPayload>(ctx.decrypted_bytes) {
+        Ok(p) => p,
+        Err(e) => {
+            stats
+                .errors
+                .push(format!("Failed to parse PaymentRequestPostPayload: {}", e));
+            return true;
+        }
+    };
+    if let Err(e) = validate_payment_request_post_payload(&payload) {
+        stats
+            .errors
+            .push(format!("Invalid payment request payload rejected: {}", e));
+        return true;
+    }
+    if !are_dids_equal(&payload.to, ctx.sender_did) {
+        stats.errors.push(format!(
+            "Payment request `to` DID {} does not match sender {}",
+            payload.to, ctx.sender_did
+        ));
+        return true;
+    }
+
+    if post_state.pending_payment_requests.iter().any(|r| {
+        (r.msg_id == ctx.envelope.msg_id || r.request_id == payload.request_id)
+            && are_dids_equal(&r.sender_did, ctx.sender_did)
+    }) {
+        queue_ack_receipt(ctx, post_state, None);
+        return true;
+    }
+
+    let jwt_len = payload
+        .own_wot_list_sd_jwt
+        .as_deref()
+        .map(str::len)
+        .unwrap_or(0);
+    let current_bytes: usize = post_state
+        .pending_payment_requests
+        .iter()
+        .filter_map(|r| r.ephemeral_wot_list.as_deref().map(str::len))
+        .sum();
+    if post_state.pending_payment_requests.len() >= MAX_PENDING_PAYMENT_REQUESTS
+        || current_bytes.saturating_add(jwt_len) > MAX_PENDING_QUEUE_BYTES
+    {
+        stats.errors.push(
+            "Pending payment request queue limit reached; pay or dismiss existing requests first"
+                .to_string(),
+        );
+        return false;
+    }
+
+    // Verify optional ephemeral own_wot_list_sd_jwt signature & iss == canonicalize_did(sender_did).
+    let verified_wot_jwt = payload.own_wot_list_sd_jwt.as_deref().and_then(|jwt| {
+        let can_sender = crate::state::canonicalize_did(ctx.sender_did)
+            .unwrap_or_else(|_| ctx.sender_did.to_string());
+        let scratch_reg =
+            humoco_wot::TrustRegister::new(&can_sender, humoco_wot::WotPolicy::default()).ok()?;
+        if scratch_reg
+            .evaluate_voucher_with_ephemeral_list(
+                &can_sender,
+                jwt.trim(),
+                &can_sender,
+                &[],
+                false,
+                ctx.now_secs,
+            )
+            .is_ok()
+        {
+            Some(jwt.trim().to_string())
+        } else {
+            None
+        }
+    });
+
+    let (sender_name, _, _) =
+        resolve_counterparty_info_for_session(ctx.state, ctx.session, ctx.sender_did, ctx.password);
+
+    post_state
+        .pending_payment_requests
+        .push(FrontendPendingPaymentRequest {
+            msg_id: ctx.envelope.msg_id.clone(),
+            request_id: payload.request_id,
+            sender_did: ctx.sender_did.to_string(),
+            sender_name,
+            name: payload.name,
+            standard_uuid: payload.standard_uuid,
+            standard_name: payload.standard_name,
+            unit: payload.unit,
+            amount: payload.amount,
+            note: payload.note,
+            is_test: payload.is_test,
+            geo: payload.geo,
+            ephemeral_wot_list: verified_wot_jwt,
+            created_at: super::clamp_post_ts(ctx.envelope.created_at, ctx.now_secs),
+        });
+    stats.new_payment_requests += 1;
+    queue_ack_receipt(ctx, post_state, None);
+    true
 }
 
 fn handle_guardian_assign(

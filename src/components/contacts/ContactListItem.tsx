@@ -14,6 +14,8 @@ import {
     UserCheck,
 } from 'lucide-react';
 import { Contact, FrontendKnownCardSummary, FrontendSyncDescriptor } from '../../types';
+import type { ResolvedCreatorBalance } from '../../hooks/useCreatorBalances';
+import { CreatorBalanceBadge } from '../common/CreatorBalanceBadge';
 import { Advanced } from '../ui/Advanced';
 import { TechId } from '../ui/TechId';
 import { UserAvatar } from '../ui/UserAvatar';
@@ -23,6 +25,7 @@ export interface ContactListItemProps {
     isGuardian: boolean;
     isGuardianWard: boolean;
     knownCard?: FrontendKnownCardSummary;
+    creatorBalance?: ResolvedCreatorBalance | null;
     onOpenCard?: (did: string) => void;
     onShareWot: (contact: Contact) => void;
     onEdit: (contact: Contact) => void;
@@ -113,6 +116,7 @@ export const ContactListItem: React.FC<ContactListItemProps> = ({
     isGuardian,
     isGuardianWard,
     knownCard,
+    creatorBalance,
     onOpenCard,
     onShareWot,
     onEdit,
@@ -263,6 +267,8 @@ export const ContactListItem: React.FC<ContactListItemProps> = ({
                                 )}
                             </button>
                         )}
+
+                        <CreatorBalanceBadge balance={creatorBalance} />
 
                         <Advanced>
                             {contact.hasPeerList &&

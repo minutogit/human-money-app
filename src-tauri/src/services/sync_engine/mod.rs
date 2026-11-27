@@ -1630,7 +1630,12 @@ pub(crate) mod tests {
                 .ensure_wot_list_signed(&mut bob_s, &mut bob_reg)
                 .unwrap();
             bob_reg
-                .prepare_sync_package(Some(&can_alice), None, true)
+                .prepare_sync_package(
+                    Some(&can_alice),
+                    None,
+                    true,
+                    humoco_wot::SyncScope::WithThirdParty,
+                )
                 .unwrap()
                 .0
         };
@@ -2761,9 +2766,14 @@ pub(crate) mod tests {
                 .get_or_load_wot_register(&mut bs, Some(password))
                 .unwrap();
             bob_state.ensure_wot_list_signed(&mut bs, &mut reg).unwrap();
-            reg.prepare_sync_package(Some(&can_alice), None, true)
-                .unwrap()
-                .0
+            reg.prepare_sync_package(
+                Some(&can_alice),
+                None,
+                true,
+                humoco_wot::SyncScope::WithThirdParty,
+            )
+            .unwrap()
+            .0
         };
         let alice_init_pkg = {
             save_contact_for(
@@ -2801,7 +2811,12 @@ pub(crate) mod tests {
                 .save_wot_register(&mut s, &reg_after, Some(password))
                 .unwrap();
             reg_after
-                .prepare_sync_package(Some(&can_bob), None, true)
+                .prepare_sync_package(
+                    Some(&can_bob),
+                    None,
+                    true,
+                    humoco_wot::SyncScope::WithThirdParty,
+                )
                 .unwrap()
                 .0
         };

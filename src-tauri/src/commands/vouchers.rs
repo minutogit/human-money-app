@@ -475,6 +475,8 @@ pub(crate) fn open_voucher_signing_request_impl(
                 .unwrap_or(false);
             let manifest_revision = resolved_manifest.as_ref().map(|m| m.revision);
 
+            let is_expired = v.is_expired(None);
+
             Ok(crate::models::FrontendVoucherDetails {
                 local_instance_id: format!(
                     "external-{}",
@@ -488,6 +490,9 @@ pub(crate) fn open_voucher_signing_request_impl(
                 is_test_voucher,
                 trust: Default::default(),
                 reduced_guarantor_protection,
+                is_expired,
+                expired_days: 0,
+                past_l2_retention: false,
                 manifest_revision,
                 anchor_manifest_json,
                 anchor_delegations_json,

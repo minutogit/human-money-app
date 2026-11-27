@@ -57,10 +57,29 @@ pub struct FrontendUserProfile {
     pub email: Option<String>,
     pub phone: Option<String>,
     pub coordinates: Option<String>,
+    #[serde(default)]
+    pub geo: Vec<String>,
     pub url: Option<String>,
     pub service_offer: Option<String>,
     pub needs: Option<String>,
     pub picture_url: Option<String>,
+}
+
+impl FrontendUserProfile {
+    /// Builds a `FrontendUserProfile` from the full local `UserProfile`, preserving both
+    /// ~1 km comfort `coordinates` and `0..=3` L1 routing `geo` entries.
+    pub fn from_user_profile(
+        p: &human_money_core::models::profile::UserProfile,
+        user_id: Option<&str>,
+    ) -> Self {
+        let mut fe: Self = p.to_public_profile_with_id(user_id.is_some()).into();
+        if let Some(uid) = user_id {
+            fe.id = Some(uid.to_string());
+        }
+        fe.coordinates = p.coordinates.clone();
+        fe.geo = p.geo.clone();
+        fe
+    }
 }
 
 impl From<human_money_core::models::profile::PublicProfile> for FrontendUserProfile {
@@ -76,7 +95,8 @@ impl From<human_money_core::models::profile::PublicProfile> for FrontendUserProf
             gender: p.gender,
             email: p.email,
             phone: p.phone,
-            coordinates: p.coordinates,
+            coordinates: None,
+            geo: p.geo,
             url: p.url,
             service_offer: p.service_offer,
             needs: p.needs,
@@ -98,7 +118,7 @@ impl From<FrontendUserProfile> for human_money_core::models::profile::PublicProf
             gender: p.gender,
             email: p.email,
             phone: p.phone,
-            coordinates: p.coordinates,
+            geo: p.geo,
             url: p.url,
             service_offer: p.service_offer,
             needs: p.needs,

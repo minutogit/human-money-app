@@ -1,14 +1,22 @@
 // src/components/transfer/receive/ReceivePaymentRequestCard.tsx
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Globe, Send } from 'lucide-react';
 import { profileService } from '../../../services/profileService';
+import { contactService } from '../../../services/contactService';
+import { postService } from '../../../services/postService';
+import { protectCommandOptions } from '../../../services/commandPolicy';
+import { useOptionalSession } from '../../../context/SessionContext';
 import { buildPaymentRequestText, buildPaymentRequestUri } from '../../../utils/humocoUri';
+import { normalizeGeoList } from '../../../utils/geoUtils';
+import { translateError } from '../../../utils/errorHelper';
 import { parseStandardInfo } from '../../../hooks/useParsedStandards';
 import { Input } from '../../ui/Input';
+import { Button } from '../../ui/Button';
 import { Advanced } from '../../ui/Advanced';
 import { CopyButton } from '../../ui/CopyButton';
 import { QrCodeDisplay } from '../../ui/QrCodeDisplay';
-import type { PublicProfile, VoucherStandardInfo } from '../../../types';
+import type { Contact, PublicProfile, VoucherStandardInfo } from '../../../types';
 
 interface ReceivePaymentRequestCardProps {
     ownUserId: string;
@@ -24,11 +32,49 @@ export function ReceivePaymentRequestCard({
     onCopyError,
 }: ReceivePaymentRequestCardProps) {
     const { t } = useTranslation();
+    const session = useOptionalSession();
+    const protectAction = session?.protectAction ?? (async <T,>(fn: (pwd: string | null) => Promise<T>) => fn(null));
     const [reqStandardId, setReqStandardId] = useState('');
     const [reqAmount, setReqAmount] = useState('');
     const [reqNote, setReqNote] = useState('');
     const [reqIsTest, setReqIsTest] = useState(false);
     const [qrSvg, setQrSvg] = useState<string | null>(null);
+
+    const ownGeo = normalizeGeoList(ownProfile?.geo);
+    const hasOwnGeo = ownGeo.length > 0;
+    const [includeGeo, setIncludeGeo] = useState<boolean>(hasOwnGeo);
+    const userTouchedIncludeGeoRef = useRef(false);
+
+    const [contacts, setContacts] = useState<Contact[]>([]);
+    const [directRecipientDid, setDirectRecipientDid] = useState('');
+    const [includeOwnWotList, setIncludeOwnWotList] = useState(false);
+    const [isSendingDirect, setIsSendingDirect] = useState(false);
+    const [directSendMsg, setDirectSendMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+    useEffect(() => {
+        if (!hasOwnGeo) {
+            setIncludeGeo(false);
+        } else if (!userTouchedIncludeGeoRef.current) {
+            setIncludeGeo(true);
+        }
+    }, [hasOwnGeo]);
+
+    useEffect(() => {
+        let active = true;
+        if (typeof contactService?.getContacts === 'function') {
+            contactService
+                .getContacts()
+                .then((list) => {
+                    if (active) setContacts(Array.isArray(list) ? list : []);
+                })
+                .catch(() => {
+                    if (active) setContacts([]);
+                });
+        }
+        return () => {
+            active = false;
+        };
+    }, []);
 
     useEffect(() => {
         if (!reqStandardId && voucherStandards.length === 1) {
@@ -47,6 +93,11 @@ export function ReceivePaymentRequestCard({
     const reqName =
         reqNameParts.length > 0 ? reqNameParts.join(' ') : ownProfile?.organization || '';
 
+    // Hard "Kein Ort" lock: when ownGeo is empty, geo is ALWAYS undefined and NEVER backfilled from coordinates or cards.
+    const effectiveGeo = includeGeo && hasOwnGeo ? ownGeo : undefined;
+    const selectedDirectContact = contacts.find((c) => c.did === directRecipientDid);
+    const showIncludeWotOption = Boolean(selectedDirectContact && (selectedDirectContact.trustLevel ?? 0) < 1);
+
     const requestParams = {
         to: ownUserId,
         name: reqName || undefined,
@@ -56,6 +107,37 @@ export function ReceivePaymentRequestCard({
         amount: hasCurrencySelected && reqAmount.trim() ? reqAmount.trim() : undefined,
         note: reqNote.trim() || undefined,
         isTest: reqIsTest,
+        geo: effectiveGeo,
+    };
+
+    const handleSendDirectPaymentRequest = async () => {
+        if (!directRecipientDid || isSendingDirect) return;
+        setIsSendingDirect(true);
+        setDirectSendMsg(null);
+        try {
+            await protectAction(async (pwd) => {
+                await postService.sendPaymentRequestViaPost({
+                    recipientDid: directRecipientDid,
+                    standardUuid: reqStdUuid || null,
+                    standardName: selectedReqStandard?.displayName || null,
+                    unit: reqUnit || null,
+                    amount: hasCurrencySelected && reqAmount.trim() ? reqAmount.trim() : null,
+                    note: reqNote.trim() || null,
+                    isTest: reqIsTest ? true : null,
+                    includeGeo: Boolean(effectiveGeo),
+                    includeOwnWotList: showIncludeWotOption ? includeOwnWotList : false,
+                    password: pwd || undefined,
+                });
+            }, protectCommandOptions('send_payment_request_via_post'));
+            setDirectSendMsg({
+                type: 'success',
+                text: t('transfer.requestPayment.directSent', 'Zahlungsaufforderung direkt gesendet.'),
+            });
+        } catch (err) {
+            setDirectSendMsg({ type: 'error', text: translateError(err, t) });
+        } finally {
+            setIsSendingDirect(false);
+        }
     };
 
     const generatedPaymentUri = ownUserId ? buildPaymentRequestUri(requestParams) : '';
@@ -185,6 +267,37 @@ export function ReceivePaymentRequestCard({
                         />
                     </div>
 
+                    <div className="pt-1 space-y-2">
+                        <label
+                            className={`flex items-center gap-2.5 text-xs ${hasOwnGeo ? 'cursor-pointer select-none' : 'opacity-60 cursor-not-allowed'}`}
+                            data-testid="payment-request-include-geo-label"
+                        >
+                            <input
+                                type="checkbox"
+                                data-testid="payment-request-include-geo-checkbox"
+                                checked={hasOwnGeo && includeGeo}
+                                disabled={!hasOwnGeo}
+                                onChange={(e) => {
+                                    userTouchedIncludeGeoRef.current = true;
+                                    setIncludeGeo(hasOwnGeo && e.target.checked);
+                                }}
+                                className="rounded accent-theme-primary h-4 w-4"
+                            />
+                            <Globe size={14} className="text-theme-primary shrink-0" />
+                            <span className="font-semibold text-theme-secondary">
+                                {hasOwnGeo
+                                    ? t('transfer.requestPayment.includeGeo', {
+                                          regions: ownGeo.join(', '),
+                                          defaultValue: 'Ungefähre Region(en) mitsenden ({{regions}})',
+                                      })
+                                    : t(
+                                          'transfer.requestPayment.includeGeoDisabled',
+                                          'Keine Region im Profil hinterlegt (rein digital)',
+                                      )}
+                            </span>
+                        </label>
+                    </div>
+
                     <Advanced>
                         <label className="flex items-center gap-3 cursor-pointer select-none pt-1">
                             <input
@@ -198,6 +311,87 @@ export function ReceivePaymentRequestCard({
                             </span>
                         </label>
                     </Advanced>
+
+                    {contacts.length > 0 && (
+                        <div className="pt-3 border-t border-theme-subtle/60 space-y-2.5" data-testid="payment-request-direct-send">
+                            <p className="text-xs font-bold text-theme-secondary">
+                                {t('transfer.requestPayment.directSendTitle', 'Direkt an einen Kontakt senden')}
+                            </p>
+                            <div className="flex flex-col sm:flex-row gap-2">
+                                <select
+                                    data-testid="payment-request-direct-recipient-select"
+                                    value={directRecipientDid}
+                                    onChange={(e) => {
+                                        setDirectRecipientDid(e.target.value);
+                                        setIncludeOwnWotList(false);
+                                        setDirectSendMsg(null);
+                                    }}
+                                    className="flex-1 bg-white border border-theme-subtle rounded-xl px-3 py-2 text-xs font-medium text-theme-secondary"
+                                >
+                                    <option value="">
+                                        {t('transfer.requestPayment.selectContactPlaceholder', 'Kontakt wählen...')}
+                                    </option>
+                                    {contacts.map((c) => {
+                                        const label =
+                                            [c.profile.firstName, c.profile.lastName].filter(Boolean).join(' ') ||
+                                            c.profile.organization ||
+                                            c.did;
+                                        return (
+                                            <option key={c.did} value={c.did}>
+                                                {label}
+                                            </option>
+                                        );
+                                    })}
+                                </select>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="secondary"
+                                    disabled={!directRecipientDid || isSendingDirect}
+                                    onClick={() => void handleSendDirectPaymentRequest()}
+                                    data-testid="payment-request-direct-send-btn"
+                                    className="gap-1.5 shrink-0"
+                                >
+                                    <Send size={13} />
+                                    <span>
+                                        {isSendingDirect
+                                            ? t('common.sending', 'Sende...')
+                                            : t('transfer.requestPayment.directSendBtn', 'Direkt anfordern')}
+                                    </span>
+                                </Button>
+                            </div>
+
+                            {showIncludeWotOption && (
+                                <label
+                                    className="flex items-center gap-2 text-xs text-theme-secondary cursor-pointer select-none"
+                                    data-testid="payment-request-include-wot-label"
+                                >
+                                    <input
+                                        type="checkbox"
+                                        data-testid="payment-request-include-wot-checkbox"
+                                        checked={includeOwnWotList}
+                                        onChange={(e) => setIncludeOwnWotList(e.target.checked)}
+                                        className="rounded accent-theme-primary h-4 w-4"
+                                    />
+                                    <span>
+                                        {t(
+                                            'transfer.requestPayment.includeOwnWotList',
+                                            'Meine Vertrauensliste beifügen (hilft bei unbekanntem Kontakt)',
+                                        )}
+                                    </span>
+                                </label>
+                            )}
+
+                            {directSendMsg && (
+                                <p
+                                    className={`text-xs font-medium ${directSendMsg.type === 'success' ? 'text-emerald-700' : 'text-rose-600'}`}
+                                    data-testid="payment-request-direct-send-feedback"
+                                >
+                                    {directSendMsg.text}
+                                </p>
+                            )}
+                        </div>
+                    )}
                 </div>
             </div>
 

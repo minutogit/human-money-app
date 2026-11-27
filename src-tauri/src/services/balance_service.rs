@@ -18,9 +18,14 @@ pub fn get_user_profile_impl(
 ) -> Result<crate::models::FrontendUserProfile, FrontendError> {
     let service = state.authorize_and_lock(crate::state::RequiredAccess::Unlocked, None)?;
     let profile = service
-        .with_wallet(|w| w.profile.to_public_profile())
+        .with_wallet(|w| {
+            crate::models::FrontendUserProfile::from_user_profile(
+                &w.profile,
+                Some(w.get_user_id()),
+            )
+        })
         .map_err(FrontendError::from)?;
-    Ok(profile.into())
+    Ok(profile)
 }
 
 pub fn get_user_id_impl(state: &AppState) -> Result<String, FrontendError> {
@@ -380,6 +385,27 @@ pub(crate) fn build_enriched_voucher_details(
         .id
         .as_deref()
         .unwrap_or("");
+    let now_utc = chrono::Utc::now();
+    let now_rfc3339 = now_utc.to_rfc3339();
+    let is_expired = raw_details.voucher.is_expired(Some(&now_rfc3339));
+    let expired_days = if is_expired {
+        chrono::DateTime::parse_from_rfc3339(&raw_details.voucher.valid_until)
+            .map(|dt| (now_utc - dt.with_timezone(&chrono::Utc)).num_days().max(0) as u64)
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    let past_l2_retention = raw_details
+        .voucher
+        .transactions
+        .first()
+        .and_then(|init| init.deletable_at.as_deref())
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+        .is_some_and(|dt| now_utc > dt.with_timezone(&chrono::Utc));
+
+    frontend_details.is_expired = is_expired;
+    frontend_details.expired_days = expired_days;
+    frontend_details.past_l2_retention = past_l2_retention;
     frontend_details.trust =
         state.evaluate_voucher_trust(w, creator_id, &raw_details.voucher.signatures);
     if let Some(anchor_id) = raw_details.voucher.layer2_anchor {
@@ -391,6 +417,161 @@ pub(crate) fn build_enriched_voucher_details(
         }
     }
     Ok(frontend_details)
+}
+
+pub fn compute_creator_balances(
+    w: &human_money_core::wallet::Wallet,
+    id: &human_money_core::models::profile::UserIdentity,
+) -> Vec<crate::models::FrontendCreatorBalanceSummary> {
+    use human_money_core::wallet::instance::VoucherStatus;
+    use std::collections::BTreeMap;
+
+    #[derive(Default)]
+    struct Bucket {
+        standard_uuid: String,
+        unit: String,
+        abbreviation: Option<String>,
+        is_test_voucher: bool,
+        active_val: i128,
+        expired_val: i128,
+        active_count: usize,
+        expired_count: usize,
+    }
+
+    let now_utc = chrono::Utc::now();
+    let now_rfc3339 = now_utc.to_rfc3339();
+    let summaries = w.list_vouchers(Some(id), None, None, None);
+    let summary_amounts: std::collections::HashMap<String, String> = summaries
+        .into_iter()
+        .map(|s| (s.local_instance_id, s.current_amount))
+        .collect();
+
+    let mut by_creator: BTreeMap<String, BTreeMap<(String, String, bool), Bucket>> =
+        BTreeMap::new();
+
+    for (local_id, inst) in &w.voucher_store.vouchers {
+        if matches!(
+            inst.status,
+            VoucherStatus::Archived
+                | VoucherStatus::Quarantined { .. }
+                | VoucherStatus::Incomplete { .. }
+        ) {
+            continue;
+        }
+        if inst.voucher.is_to_creator(&id.user_id) {
+            continue;
+        }
+        if inst
+            .voucher
+            .transactions
+            .iter()
+            .any(|tx| tx.t_type == "redeem" || tx.t_type == "claim")
+        {
+            continue;
+        }
+        let Some(raw_creator) = inst.voucher.creator_profile.id.as_deref() else {
+            continue;
+        };
+        let creator_did = crate::state::canonicalize_did(raw_creator)
+            .unwrap_or_else(|_| raw_creator.trim().to_string());
+        if creator_did.is_empty() {
+            continue;
+        }
+
+        let is_expired = matches!(inst.status, VoucherStatus::Expired)
+            || inst.voucher.is_expired(Some(&now_rfc3339));
+
+        // Note: Core's `list_vouchers` returns `"0"` for `VoucherStatus::Expired`.
+        // For unredeemed expired vouchers, inspect the last transaction directly so
+        // courtesy-redeemable balance still surfaces in creator balance lookups.
+        let val = if !is_expired {
+            summary_amounts
+                .get(local_id)
+                .and_then(|s| parse_fixed_point(s))
+                .unwrap_or(0)
+        } else if let Some(last_tx) = inst.voucher.transactions.last() {
+            let amt_str = if last_tx.sender_id.as_deref() == Some(id.user_id.as_str())
+                && last_tx.sender_remaining_amount.is_some()
+            {
+                last_tx.sender_remaining_amount.as_deref().unwrap_or("0")
+            } else if last_tx.sender_id.is_none()
+                && last_tx.sender_remaining_amount.is_some()
+                && last_tx.recipient_id != id.user_id
+            {
+                "0"
+            } else {
+                last_tx.amount.as_str()
+            };
+            parse_fixed_point(amt_str).unwrap_or(0)
+        } else {
+            parse_fixed_point(&inst.voucher.nominal_value.amount).unwrap_or(0)
+        };
+        if val <= 0 {
+            continue;
+        }
+
+        let unit = canonical_asset_unit(&inst.voucher.nominal_value);
+        let is_test = inst.voucher.non_redeemable_test_voucher;
+        let std_uuid = inst.voucher.voucher_standard.uuid.clone();
+        let abbr = inst.voucher.nominal_value.abbreviation.clone();
+
+        let buckets = by_creator.entry(creator_did).or_default();
+        let entry = buckets
+            .entry((std_uuid.clone(), unit.clone(), is_test))
+            .or_insert_with(|| Bucket {
+                standard_uuid: std_uuid,
+                unit,
+                abbreviation: abbr,
+                is_test_voucher: is_test,
+                ..Default::default()
+            });
+
+        if is_expired {
+            entry.expired_val = entry.expired_val.saturating_add(val);
+            entry.expired_count += 1;
+        } else if matches!(inst.status, VoucherStatus::Active) {
+            entry.active_val = entry.active_val.saturating_add(val);
+            entry.active_count += 1;
+        }
+    }
+
+    by_creator
+        .into_iter()
+        .filter_map(|(creator_did, buckets)| {
+            let balances: Vec<crate::models::FrontendCreatorCurrencyBalance> = buckets
+                .into_values()
+                .filter(|b| b.active_count > 0 || b.expired_count > 0)
+                .map(|b| crate::models::FrontendCreatorCurrencyBalance {
+                    standard_uuid: b.standard_uuid,
+                    unit: b.unit,
+                    abbreviation: b.abbreviation,
+                    is_test_voucher: b.is_test_voucher,
+                    active_amount: format_fixed_point(b.active_val),
+                    expired_amount: format_fixed_point(b.expired_val),
+                    active_count: b.active_count,
+                    expired_count: b.expired_count,
+                })
+                .collect();
+            if balances.is_empty() {
+                None
+            } else {
+                Some(crate::models::FrontendCreatorBalanceSummary {
+                    creator_did,
+                    balances,
+                })
+            }
+        })
+        .collect()
+}
+
+pub fn get_creator_balances_impl(
+    state: &AppState,
+) -> Result<Vec<crate::models::FrontendCreatorBalanceSummary>, FrontendError> {
+    let service = state.authorize_and_lock(crate::state::RequiredAccess::Unlocked, None)?;
+    let list = service
+        .with_wallet_and_identity(compute_creator_balances)
+        .map_err(FrontendError::from)?;
+    Ok(list)
 }
 
 pub fn get_voucher_details_impl(

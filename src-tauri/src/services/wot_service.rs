@@ -315,7 +315,12 @@ pub fn export_wot_package_impl(
         }
 
         let (pkg, rcpt) = reg
-            .prepare_sync_package(None, Some(2_000_000), true)
+            .prepare_sync_package(
+                None,
+                Some(2_000_000),
+                true,
+                humoco_wot::SyncScope::WithThirdParty,
+            )
             .map_err(|e| FrontendError::from(e.to_string()))?;
 
         (
@@ -334,8 +339,13 @@ pub fn export_wot_package_impl(
             .transpose()?;
         has_single_recipient = rcpt_can.is_some();
 
+        let scope = if rcpt_can.is_some() {
+            humoco_wot::SyncScope::WithThirdParty
+        } else {
+            humoco_wot::SyncScope::OwnListOnly
+        };
         let (pkg, rcpt) = reg
-            .prepare_sync_package(rcpt_can.as_deref(), Some(2_000_000), true)
+            .prepare_sync_package(rcpt_can.as_deref(), Some(2_000_000), true, scope)
             .map_err(|e| FrontendError::from(e.to_string()))?;
 
         let conf = if let Some(rcpt) = rcpt_can.as_deref() {
@@ -1679,7 +1689,9 @@ mod tests {
             alice_state
                 .ensure_wot_list_signed(&mut s, &mut reg)
                 .unwrap();
-            let (pkg, _) = reg.prepare_sync_package(None, None, false).unwrap();
+            let (pkg, _) = reg
+                .prepare_sync_package(None, None, false, humoco_wot::SyncScope::OwnListOnly)
+                .unwrap();
             let alice_did = s.with_wallet(|w| w.get_user_id().to_string()).unwrap();
             (pkg, alice_did)
         };

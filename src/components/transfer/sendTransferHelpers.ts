@@ -130,6 +130,7 @@ export interface PaymentRequestResolution {
     standardId?: string | null;
     isTest?: boolean;
     amount?: string;
+    geo?: string[];
     missingStandardName?: string;
 }
 
@@ -185,6 +186,7 @@ export function resolvePaymentRequestInput(
             matched: true,
             to: parsed.to,
             note: parsed.note,
+            geo: parsed.geo,
             missingStandardName: parsed.standardName || parsed.unit || parsed.standardUuid,
         };
     }
@@ -193,6 +195,7 @@ export function resolvePaymentRequestInput(
         matched: true,
         to: parsed.to,
         note: parsed.note,
+        geo: parsed.geo,
         standardId: matchedStandardId ?? currentSelectedStandardId,
         isTest: matchedStandardId ? (parsed.isTest ?? false) : parsed.isTest,
         // Ignore unitless amounts when no currency/standard was specified in the payment request
@@ -205,6 +208,8 @@ export interface SendDraftKeyInput {
     targetAmountStr: string;
     standardUuid: string | null;
     isTest: boolean | null;
+    recipientGeo?: string[];
+    hasEphemeralWot?: boolean;
 }
 
 export function buildSendDraftKey({
@@ -212,14 +217,21 @@ export function buildSendDraftKey({
     targetAmountStr,
     standardUuid,
     isTest,
+    recipientGeo,
+    hasEphemeralWot,
 }: SendDraftKeyInput): string {
     const normalizedAmount = targetAmountStr.trim().replace(',', '.');
-    return [
+    const parts = [
         recipientId.trim(),
         normalizedAmount,
         standardUuid ?? '',
         isTest === null ? 'null' : String(isTest),
-    ].join('|');
+    ];
+    if ((recipientGeo && recipientGeo.length > 0) || hasEphemeralWot) {
+        parts.push(recipientGeo?.join(',') ?? '');
+        parts.push(hasEphemeralWot ? 'wot' : '');
+    }
+    return parts.join('|');
 }
 
 export interface ConfirmedTransferSnapshot {

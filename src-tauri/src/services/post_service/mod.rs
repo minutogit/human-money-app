@@ -33,8 +33,9 @@ pub use inbox_poller::{
 pub use outbox::send_wot_handshake_via_post_impl;
 pub use outbox::{
     accept_wot_handshake_impl, deposit_transfer_to_post_impl,
-    reply_detached_signature_via_post_impl, send_signing_request_via_post_impl,
-    send_thread_reply_via_post_impl, start_message_thread_via_post_impl,
+    reply_detached_signature_via_post_impl, send_payment_request_via_post_impl,
+    send_signing_request_via_post_impl, send_thread_reply_via_post_impl,
+    start_message_thread_via_post_impl,
 };
 pub(crate) use outbox::{
     deposit_transfer_to_post_with_session, flush_post_slots_impl,

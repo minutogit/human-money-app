@@ -8,6 +8,7 @@
  */
 
 import type { TFunction } from 'i18next';
+import { normalizeGeoList } from './geoUtils';
 
 export interface ContactCardParams {
   did: string;
@@ -30,6 +31,7 @@ export interface PaymentRequestParams {
   amount?: string | number;
   note?: string;
   isTest?: boolean;
+  geo?: string[];
 }
 
 export interface ParsedPaymentRequest {
@@ -41,6 +43,7 @@ export interface ParsedPaymentRequest {
   amount?: string;
   note?: string;
   isTest?: boolean;
+  geo?: string[];
 }
 
 const CONTACT_URI_REGEX = /(?<![A-Za-z0-9/._-])humoco:\/\/contact\?([^\s<>"'`„“”‚‘’«»‹›#]+)/i;
@@ -318,6 +321,8 @@ export function buildPaymentRequestUri(params: PaymentRequestParams): string {
   if (cleanStdName) searchParams.set('stdName', cleanStdName);
   if (cleanNote) searchParams.set('note', cleanNote);
   if (params.isTest) searchParams.set('test', 'true');
+  const validGeo = normalizeGeoList(params.geo);
+  if (validGeo.length > 0) searchParams.set('geo', validGeo.join(','));
 
   return `humoco://pay?${searchParams.toString().replace(/\+/g, '%20').replace(/\(/g, '%28').replace(/\)/g, '%29')}`;
 }
@@ -405,6 +410,11 @@ export function parsePaymentRequest(input: string): ParsedPaymentRequest | null 
 
     const testParam = searchParams.get('test');
     const isTest = testParam !== null ? (testParam === 'true' || testParam === '1') : undefined;
+    const rawGeoParam = searchParams.get('geo');
+    const parsedGeo = rawGeoParam
+      ? normalizeGeoList(rawGeoParam.split(','))
+      : [];
+    const geo = parsedGeo.length > 0 ? parsedGeo : undefined;
 
     return {
       to,
@@ -415,6 +425,7 @@ export function parsePaymentRequest(input: string): ParsedPaymentRequest | null 
       amount,
       note,
       isTest,
+      geo,
     };
   } catch {
     return null;

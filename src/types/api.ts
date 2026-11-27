@@ -261,7 +261,15 @@ export type AppState =
     | { view: "bug_report" }
     | { view: "create_voucher"; previousView?: AppState }
     | { view: "voucher_details"; voucherId: string; previousView?: AppState }
-    | { view: "send_vouchers"; initialRecipientId?: string; initialVoucherId?: string; initialNote?: string; initialPaymentUri?: string }
+    | {
+          view: "send_vouchers";
+          initialRecipientId?: string;
+          initialVoucherId?: string;
+          initialNote?: string;
+          initialPaymentUri?: string;
+          initialRecipientGeo?: string[];
+          initialEphemeralWotList?: string;
+      }
     | { view: "receive_bundle"; droppedFile?: { name: string; bytes: number[]; launchItem?: string } }
     | { view: "transaction_history" }
     | { view: "transfer_success"; bundleData: number[]; recipientId: string; summary: string; l2Dispatch?: IntentDispatchObservation[]; bundleId?: string; depositedTo?: number; recipientDepositedTo?: number; depositError?: string }

@@ -351,6 +351,11 @@ pub fn dismiss_pending_post_item_impl(
                 .pending_tolerance_payments
                 .retain(|p| p.msg_id != id);
         }
+        "payment_request" => {
+            post_state
+                .pending_payment_requests
+                .retain(|r| r.msg_id != id && r.request_id != id);
+        }
         other => {
             return Err(FrontendError::from(format!(
                 "Unknown pending post item kind: {}",
@@ -410,6 +415,13 @@ pub fn get_post_inbox_summary_impl(
         }
     }
 
+    for req in &mut post_state.pending_payment_requests {
+        let (name, _, _) = resolver.resolve(&req.sender_did);
+        if name.is_some() {
+            req.sender_name = name;
+        }
+    }
+
     let pending_tolerance_payments = post_state
         .pending_tolerance_payments
         .into_iter()
@@ -430,6 +442,7 @@ pub fn get_post_inbox_summary_impl(
     Ok(FrontendPostInboxSummary {
         pending_sign_requests: post_state.pending_sign_requests,
         pending_wot_handshakes: post_state.pending_wot_handshakes,
+        pending_payment_requests: post_state.pending_payment_requests,
         message_threads: post_state.message_threads,
         unacknowledged_payments,
         unsupported_messages: post_state.unsupported_messages,
@@ -1783,6 +1796,7 @@ pub async fn sync_post_channels_with_options_impl(
         imported_signatures: stats.imported_signatures,
         new_sign_requests: stats.new_sign_requests,
         new_wot_handshakes: stats.new_wot_handshakes,
+        new_payment_requests: stats.new_payment_requests,
         imported_wot_lists: stats.imported_wot_lists,
         new_message_threads: stats.new_message_threads,
         new_thread_messages: stats.new_thread_messages,

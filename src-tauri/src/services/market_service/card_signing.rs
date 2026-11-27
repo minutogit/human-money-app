@@ -222,7 +222,14 @@ pub fn rebuild_and_sign_own_card_with_drops(
     now: u64,
     override_drops: Option<Vec<humoco_market::DropDescriptor>>,
 ) -> Result<(), FrontendError> {
-    rebuild_and_sign_own_card_with_drops_and_profile(service, stored, now, override_drops, None)
+    rebuild_and_sign_own_card_with_drops_and_profile_and_coords(
+        service,
+        stored,
+        now,
+        override_drops,
+        None,
+        None,
+    )
 }
 
 fn audience_distance(aud: FieldAudience, max_hops: u8) -> Option<u8> {
@@ -289,8 +296,9 @@ fn append_profile_address_card_items(
     }
 }
 
-fn collect_profile_card_items(
+fn collect_profile_card_items_with_coords(
     profile: &human_money_core::models::profile::PublicProfile,
+    coordinates: Option<&str>,
     stored: &StoredOwnMarketProfile,
     max_hops: u8,
 ) -> Vec<(humoco_market::CardItem, u8)> {
@@ -335,9 +343,10 @@ fn collect_profile_card_items(
     if let Some(ref addr) = profile.address {
         append_profile_address_card_items(&mut items, addr, &stored.visibility, max_hops);
     }
+    let coords_owned = coordinates.map(str::to_string);
     push_optional_trimmed_card_item(
         &mut items,
-        profile.coordinates.as_ref(),
+        coords_owned.as_ref(),
         stored.visibility.coordinates,
         max_hops,
         humoco_market::CardItem::Coordinates,
@@ -381,23 +390,33 @@ fn collect_profile_card_items(
     items
 }
 
+pub(crate) fn has_disclosable_card_items_with_coords(
+    profile: &human_money_core::models::profile::PublicProfile,
+    coordinates: Option<&str>,
+    stored: &StoredOwnMarketProfile,
+    now: u64,
+) -> bool {
+    let max_hops = stored.max_hops.clamp(1, 3);
+    !collect_profile_card_items_with_coords(profile, coordinates, stored, max_hops).is_empty()
+        || !stored.skills.is_empty()
+        || stored.ads.iter().any(|a| a.is_published_active(now))
+}
+
 pub(crate) fn has_disclosable_card_items(
     profile: &human_money_core::models::profile::PublicProfile,
     stored: &StoredOwnMarketProfile,
     now: u64,
 ) -> bool {
-    let max_hops = stored.max_hops.clamp(1, 3);
-    !collect_profile_card_items(profile, stored, max_hops).is_empty()
-        || !stored.skills.is_empty()
-        || stored.ads.iter().any(|a| a.is_published_active(now))
+    has_disclosable_card_items_with_coords(profile, None, stored, now)
 }
 
-pub(crate) fn rebuild_and_sign_own_card_with_drops_and_profile(
+pub(crate) fn rebuild_and_sign_own_card_with_drops_and_profile_and_coords(
     service: &mut AppService,
     stored: &mut StoredOwnMarketProfile,
     now: u64,
     override_drops: Option<Vec<humoco_market::DropDescriptor>>,
     draft_profile: Option<&human_money_core::models::profile::PublicProfile>,
+    draft_coordinates: Option<Option<&str>>,
 ) -> Result<(), FrontendError> {
     let (my_identity, my_signing_key) = service
         .with_wallet_and_identity(|_w, id| (id.clone(), id.signing_key.clone()))
@@ -405,11 +424,13 @@ pub(crate) fn rebuild_and_sign_own_card_with_drops_and_profile(
     let my_account_id = humoco_market::canonicalize_owner_account_id(&my_identity.user_id)
         .map_err(FrontendError::from)?;
 
-    let profile = match draft_profile {
-        Some(p) => p.clone(),
-        None => service
-            .with_wallet(|w| w.profile.to_public_profile())
-            .map_err(FrontendError::from)?,
+    let (wallet_profile, wallet_coords) = service
+        .with_wallet(|w| (w.profile.to_public_profile(), w.profile.coordinates.clone()))
+        .map_err(FrontendError::from)?;
+    let profile = draft_profile.cloned().unwrap_or(wallet_profile);
+    let coordinates: Option<String> = match draft_coordinates {
+        Some(c) => c.map(str::to_string),
+        None => wallet_coords,
     };
 
     let max_hops = stored.max_hops.clamp(1, 3);
@@ -420,7 +441,12 @@ pub(crate) fn rebuild_and_sign_own_card_with_drops_and_profile(
     };
 
     // Maintainer Decision 7 & Rule 2: DO NOT include service_offer or needs as CardItem!
-    let mut items = collect_profile_card_items(&profile, stored, max_hops);
+    let mut items = collect_profile_card_items_with_coords(
+        &profile,
+        coordinates.as_deref(),
+        stored,
+        max_hops,
+    );
 
     for skill in &stored.skills {
         items.push((humoco_market::CardItem::Skill(skill.clone()), max_hops));

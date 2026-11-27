@@ -11,14 +11,27 @@ import {
 } from '../../types';
 import {
     CoordinatePrecision,
+    coordsStringToGeohash,
     geocodeAddress,
     getCurrentLocation,
+    MAX_GEO_ENTRIES,
+    normalizeGeoList,
     roundCoordinates,
 } from '../../utils/geoUtils';
 import { compressAvatarToWebpDataUri } from '../../utils/imageCompression';
 import { translateError } from '../../utils/errorHelper';
 
 export type CardPresetId = 'private' | 'local' | 'business';
+export type GeoLifeMode = 'single' | 'commuter' | 'wide' | 'none';
+
+export function inferGeoLifeMode(geo: string[] | undefined, coordinates?: string): GeoLifeMode {
+    const normalized = normalizeGeoList(geo);
+    if (normalized.length === 0) {
+        return geo !== undefined ? 'none' : (coordinates?.trim() ? 'single' : 'none');
+    }
+    if (normalized.length > 1) return 'commuter';
+    return normalized[0].length <= 3 ? 'wide' : 'single';
+}
 
 export const CARD_VISIBILITY_PRESETS: Record<CardPresetId, CardFieldVisibility> = {
     private: {
@@ -174,6 +187,9 @@ export function useProfileCardEditor({
     const [isSaving, setIsSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [coordPrecision, setCoordPrecision] = useState<CoordinatePrecision>(2);
+    const [geoMode, setGeoMode] = useState<GeoLifeMode>(() =>
+        inferGeoLifeMode(myProfile.profile.geo, myProfile.profile.coordinates),
+    );
     const [isLocating, setIsLocating] = useState(false);
     const [geoError, setGeoError] = useState<string | null>(null);
     const wasOpenRef = useRef(false);
@@ -193,10 +209,11 @@ export function useProfileCardEditor({
         loadedDidRef.current = currentDid;
         const clampedVis = clampStreetVisibility(myProfile.visibility);
         const initialProfile = roundProfileCoordinatesIfPublic(
-            { ...myProfile.profile },
+            { ...myProfile.profile, geo: normalizeGeoList(myProfile.profile.geo) },
             clampedVis.coordinates,
         );
         setProfile(initialProfile);
+        setGeoMode(inferGeoLifeMode(myProfile.profile.geo, myProfile.profile.coordinates));
         setVisibility(clampedVis);
         setSkills(myProfile.skills || []);
         setAllowInquiries(myProfile.allowInquiries);
@@ -260,7 +277,20 @@ export function useProfileCardEditor({
         try {
             const rawCoords = await fetcher();
             const rounded = roundCoordinates(rawCoords, effectivePrecision) || rawCoords;
-            setProfile((prev) => ({ ...prev, coordinates: rounded }));
+            setProfile((prev) => {
+                let nextGeo = normalizeGeoList(prev.geo);
+                if (geoMode === 'single' || geoMode === 'wide') {
+                    const prec = geoMode === 'wide' ? 2 : 4;
+                    const derived = coordsStringToGeohash(rounded, prec);
+                    if (derived) nextGeo = [derived];
+                } else if (geoMode === 'commuter') {
+                    const derived = coordsStringToGeohash(rounded, 4);
+                    if (derived && nextGeo.length < MAX_GEO_ENTRIES) {
+                        nextGeo = normalizeGeoList([...nextGeo, derived]);
+                    }
+                }
+                return { ...prev, coordinates: rounded, geo: nextGeo };
+            });
             setVisibility((prev) => ({ ...prev, coordinates: targetVisibility }));
             if (targetVisibility !== 'contacts') {
                 setCoordPrecision(2);
@@ -270,6 +300,69 @@ export function useProfileCardEditor({
         } finally {
             setIsLocating(false);
         }
+    };
+
+    const handleGeoModeChange = (mode: GeoLifeMode) => {
+        setGeoMode(mode);
+        setProfile((prev) => {
+            if (mode === 'none') {
+                return { ...prev, geo: [] };
+            }
+            const currentGeo = normalizeGeoList(prev.geo);
+            if (mode === 'wide') {
+                const base = currentGeo[0]?.slice(0, 2) || (prev.coordinates ? coordsStringToGeohash(prev.coordinates, 2) : null);
+                return { ...prev, geo: base ? [base] : [] };
+            }
+            if (mode === 'single') {
+                const candidate = currentGeo[0] && currentGeo[0].length >= 4
+                    ? currentGeo[0].slice(0, 5)
+                    : prev.coordinates
+                        ? coordsStringToGeohash(prev.coordinates, 4)
+                        : currentGeo[0] || null;
+                return { ...prev, geo: candidate ? [candidate] : [] };
+            }
+            return { ...prev, geo: currentGeo };
+        });
+    };
+
+    const handleAddGeoFromCityOrInput = async (rawHash?: string) => {
+        if (rawHash !== undefined) {
+            const next = normalizeGeoList([...(profile.geo || []), rawHash]);
+            setProfile((prev) => ({ ...prev, geo: next }));
+            return;
+        }
+        const addr = profile.address || {};
+        if (!addr.city?.trim() && !addr.zipCode?.trim()) return;
+        setIsLocating(true);
+        setGeoError(null);
+        try {
+            const rawCoords = await geocodeAddress(
+                { zipCode: addr.zipCode, city: addr.city, country: addr.country },
+                2,
+                { coarseOnly: true },
+            );
+            const prec = geoMode === 'wide' ? 2 : 4;
+            const hash = coordsStringToGeohash(rawCoords, prec);
+            if (hash) {
+                setProfile((prev) => ({
+                    ...prev,
+                    geo: geoMode === 'commuter'
+                        ? normalizeGeoList([...(prev.geo || []), hash])
+                        : [hash],
+                }));
+            }
+        } catch (err) {
+            setGeoError(translateError(err, t));
+        } finally {
+            setIsLocating(false);
+        }
+    };
+
+    const handleRemoveGeo = (hash: string) => {
+        setProfile((prev) => ({
+            ...prev,
+            geo: normalizeGeoList(prev.geo).filter((g) => g !== hash),
+        }));
     };
 
     const handleFetchGps = () => resolveCoordinatesWith(() => getCurrentLocation(6));
@@ -385,6 +478,10 @@ export function useProfileCardEditor({
             }
 
             finalProfile = roundProfileCoordinatesIfPublic(finalProfile, finalVisibility.coordinates);
+            finalProfile = {
+                ...finalProfile,
+                geo: geoMode === 'none' ? [] : normalizeGeoList(finalProfile.geo),
+            };
 
             await onSave({
                 profile: finalProfile,
@@ -422,11 +519,15 @@ export function useProfileCardEditor({
         isSaving,
         error,
         coordPrecision,
+        geoMode,
         isLocating,
         geoError,
         applyPreset,
         cycleVisibility,
         handlePrecisionChange,
+        handleGeoModeChange,
+        handleAddGeoFromCityOrInput,
+        handleRemoveGeo,
         handleFetchGps,
         handleGeocodeAddress,
         handleHideCityAndZip,

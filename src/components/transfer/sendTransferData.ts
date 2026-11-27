@@ -31,9 +31,15 @@ export interface LoadedSendData {
     appConfig: AppConfigDto;
     contacts: Contact[];
     activeAssetClasses: AssetClassSummary[];
+    courtesyRedeemMeta?: {
+        localInstanceId: string;
+        expiredDays: number;
+        pastL2Retention: boolean;
+        creatorId: string;
+    };
 }
 
-export async function loadSendInitialData(): Promise<LoadedSendData> {
+export async function loadSendInitialData(initialVoucherId?: string): Promise<LoadedSendData> {
     const [
         summaries,
         userId,
@@ -59,6 +65,43 @@ export async function loadSendInitialData(): Promise<LoadedSendData> {
         const amt = parseFloat(String(v.currentAmount ?? '0').replace(',', '.'));
         return statusName.toLowerCase() === 'active' && !Number.isNaN(amt) && amt > 0;
     });
+
+    let courtesyRedeemMeta: LoadedSendData['courtesyRedeemMeta'];
+    if (initialVoucherId && !activeVouchers.some((v) => v.localInstanceId === initialVoucherId)) {
+        const expiredTarget = summaries.find((v) => v.localInstanceId === initialVoucherId);
+        const statusName = expiredTarget
+            ? (typeof expiredTarget.status === 'string'
+                  ? expiredTarget.status
+                  : Object.keys(expiredTarget.status)[0] || ''
+              ).toLowerCase()
+            : '';
+        if (expiredTarget && statusName === 'expired') {
+            try {
+                const details = await voucherService.getDetails(initialVoucherId);
+                const txs = details.voucher?.transactions || [];
+                const lastTx = txs[txs.length - 1];
+                const rawAmount =
+                    lastTx?.amount ||
+                    details.voucher?.nominalValue?.amount ||
+                    details.currentAmount;
+                const amtNum = parseFloat(String(rawAmount ?? '0').replace(',', '.'));
+                if (!Number.isNaN(amtNum) && amtNum > 0 && details.voucher?.creator?.id) {
+                    activeVouchers.push({
+                        ...expiredTarget,
+                        currentAmount: String(rawAmount),
+                    });
+                    courtesyRedeemMeta = {
+                        localInstanceId: initialVoucherId,
+                        expiredDays: details.expiredDays ?? 0,
+                        pastL2Retention: Boolean(details.pastL2Retention),
+                        creatorId: details.voucher.creator.id,
+                    };
+                }
+            } catch (err) {
+                logger.warn(`Failed to load expired courtesy redeem details: ${stringifyError(err)}`);
+            }
+        }
+    }
 
     const newIdMap = new Map<string, string>();
     const newPrecisionMap = new Map<string, number>();
@@ -109,5 +152,6 @@ export async function loadSendInitialData(): Promise<LoadedSendData> {
         appConfig: config,
         contacts: fetchedContacts,
         activeAssetClasses: activeClasses || [],
+        courtesyRedeemMeta,
     };
 }

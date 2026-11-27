@@ -7,24 +7,27 @@ use serde::{Deserialize, Serialize};
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct FrontendScoreBreakdown {
-    pub s_boomerang: i64,
+    pub s_closure: i64,
+    pub s_wot: i64,
+    pub s_geo: i64,
+    pub s_routing: i64,
     pub s_eigen: i64,
     pub s_age: i64,
     pub s_chain: i64,
     pub s_fit: i64,
-    #[serde(default)]
-    pub s_wot: i64,
 }
 
 impl From<ScoreBreakdown> for FrontendScoreBreakdown {
     fn from(b: ScoreBreakdown) -> Self {
         Self {
-            s_boomerang: b.s_boomerang,
+            s_closure: b.s_closure,
+            s_wot: b.s_wot,
+            s_geo: b.s_geo,
+            s_routing: b.s_routing,
             s_eigen: b.s_eigen,
             s_age: b.s_age,
             s_chain: b.s_chain,
             s_fit: b.s_fit,
-            s_wot: b.s_wot,
         }
     }
 }

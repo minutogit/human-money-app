@@ -21,6 +21,7 @@ import {
 } from '../../utils/format';
 import { readFromClipboard } from '../../utils/clipboard';
 import { parseHumocoInput } from '../../utils/humocoUri';
+import { buildStandardDefinitionsToml } from './receive/receiveImportService';
 import {
     buildSendDraftKey,
     commitAndDepositTransfer,
@@ -45,6 +46,8 @@ export interface UseSendTransferParams {
     initialVoucherId?: string;
     initialNote?: string;
     initialPaymentUri?: string;
+    initialRecipientGeo?: string[];
+    initialEphemeralWotList?: string;
 }
 
 function getVoucherStatusName(v: VoucherSummary): string {
@@ -120,7 +123,9 @@ export function useSendTransfer({
     initialVoucherId,
     initialNote,
     initialPaymentUri,
-}: UseSendTransferParams) {
+    initialRecipientGeo,
+    initialEphemeralWotList,
+}: UseSendTransferParams = {}) {
     const { t } = useTranslation();
     const { protectAction, profileName } = useSession();
     const { navigate, goBack } = useNavigation();
@@ -158,6 +163,16 @@ export function useSendTransfer({
     );
     const [isResolvingCard, setIsResolvingCard] = useState(false);
     const [confirmedSnapshot, setConfirmedSnapshot] = useState<ConfirmedTransferSnapshot | null>(null);
+    const [recipientGeo, setRecipientGeo] = useState<string[]>(() => initialRecipientGeo ?? []);
+    const [ephemeralWotList, setEphemeralWotList] = useState<string | null>(
+        () => initialEphemeralWotList ?? null,
+    );
+    const [courtesyRedeemMeta, setCourtesyRedeemMeta] = useState<{
+        localInstanceId: string;
+        expiredDays: number;
+        pastL2Retention: boolean;
+        creatorId: string;
+    } | null>(null);
 
     const {
         selectedMap,
@@ -208,8 +223,22 @@ export function useSendTransfer({
                 targetAmountStr: state.targetAmountStr,
                 standardUuid: selectedStandardUuid,
                 isTest: state.selectedIsTest,
+                recipientGeo,
+                hasEphemeralWot: Boolean(ephemeralWotList),
             }),
-        [state.recipientId, state.targetAmountStr, selectedStandardUuid, state.selectedIsTest],
+        [
+            state.recipientId,
+            state.targetAmountStr,
+            selectedStandardUuid,
+            state.selectedIsTest,
+            recipientGeo,
+            ephemeralWotList,
+        ],
+    );
+
+    const standardDefinitionsToml = useMemo(
+        () => buildStandardDefinitionsToml(voucherStandards),
+        [voucherStandards],
     );
 
     const parsedTargetAmount = parseStrictPositiveDecimal(state.targetAmountStr)?.value ?? NaN;
@@ -276,9 +305,10 @@ export function useSendTransfer({
 
     useEffect(() => {
         let active = true;
-        loadSendInitialData()
+        loadSendInitialData(initialVoucherId)
             .then((loaded) => {
                 if (!active) return;
+                setCourtesyRedeemMeta(loaded.courtesyRedeemMeta ?? null);
                 setHasPublishedCard(loaded.hasPublishedCard);
                 dispatch({ type: 'SET_SENDER_NAME', name: loaded.defaultSenderName });
                 setStandardsDict(loaded.standardsDict);
@@ -404,6 +434,8 @@ export function useSendTransfer({
             targetAmountStr: state.targetAmountStr,
             standardUuid,
             isTest: state.selectedIsTest,
+            recipientGeo,
+            hasEphemeralWot: Boolean(ephemeralWotList),
         });
         const timer = setTimeout(() => {
             if (!active || seq !== autoSelectSeqRef.current) return;
@@ -414,6 +446,11 @@ export function useSendTransfer({
                 precision,
                 state.selectedIsTest,
                 draftKey,
+                {
+                    recipientGeo,
+                    ephemeralWotList,
+                    standardDefinitionsToml,
+                },
             ).catch((e) => {
                 if (!active || seq !== autoSelectSeqRef.current) return;
                 logger.error(`Gravitational auto-select failed: ${stringifyError(e)}`);
@@ -436,6 +473,9 @@ export function useSendTransfer({
         filteredVouchers,
         standardIdToUuidMap,
         uuidToPrecisionMap,
+        recipientGeo,
+        ephemeralWotList,
+        standardDefinitionsToml,
         autoSelectGravitational,
         clearSelection,
         t,
@@ -446,6 +486,8 @@ export function useSendTransfer({
             recipientGenRef.current += 1;
             setIsResolvingCard(false);
             setConfirmedSnapshot(null);
+            setRecipientGeo([]);
+            setEphemeralWotList(null);
             if (selectionMode === 'auto') {
                 autoSelectSeqRef.current += 1;
                 invalidatePreview();
@@ -530,6 +572,10 @@ export function useSendTransfer({
             dispatch({ type: 'SET_FEEDBACK', msg: '' });
             dispatch({ type: 'SET_RECIPIENT', id: res.to });
             dispatch({ type: 'SET_NOTES', notes: res.note ?? '' });
+            setRecipientGeo(res.geo ?? []);
+            if (rawText.trim() !== initialPaymentUri?.trim()) {
+                setEphemeralWotList(null);
+            }
             if (res.missingStandardName) {
                 clearSelection();
                 dispatch({ type: 'SET_TARGET_AMOUNT', amount: '' });
@@ -562,7 +608,7 @@ export function useSendTransfer({
             }, 3500);
             return true;
         },
-        [standardIdToUuidMap, voucherStandards, state.selectedStandardId, state.selectedIsTest, clearSelection, invalidatePreview, t],
+        [initialPaymentUri, standardIdToUuidMap, voucherStandards, state.selectedStandardId, state.selectedIsTest, clearSelection, invalidatePreview, t],
     );
 
     useEffect(() => {
@@ -652,6 +698,16 @@ export function useSendTransfer({
         if (!state.recipientId) {
             dispatch({ type: 'SET_RECIPIENT_ERROR', value: true });
             (document.getElementById('recipientId') || document.querySelector<HTMLElement>('[data-testid="recipient-search-input"]'))?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            return;
+        }
+        if (courtesyRedeemMeta && state.recipientId.trim() !== courtesyRedeemMeta.creatorId) {
+            dispatch({
+                type: 'SET_FEEDBACK',
+                msg: t(
+                    'voucher.courtesyRedeemCreatorOnlyError',
+                    'Ein abgelaufener Gutschein kann ausschließlich an den ursprünglichen Ersteller zurückgegeben werden.',
+                ),
+            });
             return;
         }
         if (selectedMap.size === 0 || (selectionMode === 'auto' && !preserveInitialVoucherRef.current && !currentPlan)) {
@@ -800,6 +856,7 @@ export function useSendTransfer({
         isReconcilingL2, hasPublishedCard, sendCardOverride, setSendCardOverride,
         selectedMap, selectionStats, currentPlan, detectedPrivacy,
         isResolvingCard, isPreviewPending, confirmedSnapshot, closeConfirm,
+        recipientGeo, ephemeralWotList, courtesyRedeemMeta,
         maxAvailableAmount: maxAvailableForSelectedClass?.exact,
         setRecipient, clearRecipient,
         applyPaymentRequest, handlePastePaymentRequest, handleApplyRawCode, handleTargetAmountChange,

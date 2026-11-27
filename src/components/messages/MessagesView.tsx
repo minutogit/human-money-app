@@ -19,6 +19,7 @@ import { APP_EVENTS } from "../../utils/appEvents";
 import { translateError } from "../../utils/errorHelper";
 import { logger } from "../../utils/log";
 import { isExactSameUserId, isSameRootIdentity } from "../../utils/userIdHelper";
+import { buildPaymentRequestUri } from "../../utils/humocoUri";
 import ContactDialog from "../contacts/ContactDialog";
 import { Button } from "../ui/Button";
 import { PageLayout } from "../ui/PageLayout";
@@ -394,6 +395,110 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                                 </button>
                             </div>
                         )}
+                    </div>
+                )}
+
+                {inbox?.pendingPaymentRequests && inbox.pendingPaymentRequests.length > 0 && (
+                    <div className="space-y-2.5" data-testid="pending-payment-requests-section">
+                        <h3 className="text-xs font-black uppercase tracking-wider text-theme-secondary">
+                            {t("messages.paymentRequestsTitle", "Zahlungsaufforderungen")}
+                        </h3>
+                        {inbox.pendingPaymentRequests.map((req) => {
+                            const matchedContact = contacts.find(
+                                (c) => isExactSameUserId(c.did, req.senderDid) || isSameRootIdentity(c.did, req.senderDid)
+                            );
+                            const senderLabel =
+                                req.senderName ||
+                                (matchedContact
+                                    ? [matchedContact.profile.firstName, matchedContact.profile.lastName]
+                                          .filter(Boolean)
+                                          .join(" ") || matchedContact.profile.organization
+                                    : null) ||
+                                req.senderDid;
+                            const amountLabel = [req.amount, req.unit || req.standardName].filter(Boolean).join(" ");
+                            return (
+                                <div
+                                    key={req.msgId}
+                                    data-testid={`pending-payment-request-${req.msgId}`}
+                                    className="p-3.5 rounded-2xl bg-theme-primary/5 border border-theme-primary/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                                >
+                                    <div className="min-w-0 space-y-1">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <span className="text-sm font-bold text-theme-secondary truncate">
+                                                {senderLabel}
+                                            </span>
+                                            {amountLabel && (
+                                                <span className="px-2 py-0.5 rounded-full bg-theme-primary text-white text-[11px] font-bold">
+                                                    {amountLabel}
+                                                </span>
+                                            )}
+                                            {req.geo && req.geo.length > 0 && (
+                                                <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-semibold">
+                                                    {t("messages.paymentRequestWithGeo", "Mit Regionshinweis")}
+                                                </span>
+                                            )}
+                                            {req.ephemeralWotList && (
+                                                <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-semibold">
+                                                    {t("messages.paymentRequestWithWot", "Mit Vertrauensnachweis")}
+                                                </span>
+                                            )}
+                                        </div>
+                                        {req.note && (
+                                            <p className="text-xs text-theme-light truncate">{req.note}</p>
+                                        )}
+                                    </div>
+                                    <div className="flex items-center gap-2 shrink-0">
+                                        <Button
+                                            size="sm"
+                                            variant="primary"
+                                            data-testid={`pay-request-${req.msgId}`}
+                                            onClick={() => {
+                                                const uri = buildPaymentRequestUri({
+                                                    to: req.senderDid,
+                                                    name: req.senderName ?? undefined,
+                                                    standardUuid: req.standardUuid ?? undefined,
+                                                    standardName: req.standardName ?? undefined,
+                                                    unit: req.unit ?? undefined,
+                                                    amount: req.amount ?? undefined,
+                                                    note: req.note ?? undefined,
+                                                    isTest: req.isTest ?? undefined,
+                                                    geo: req.geo,
+                                                });
+                                                navigate({
+                                                    view: "send_vouchers",
+                                                    initialRecipientId: req.senderDid,
+                                                    initialNote: req.note ?? undefined,
+                                                    initialPaymentUri: uri,
+                                                    initialRecipientGeo: req.geo,
+                                                    initialEphemeralWotList: req.ephemeralWotList ?? undefined,
+                                                });
+                                            }}
+                                        >
+                                            {t("messages.payNowBtn", "Jetzt zahlen")}
+                                        </Button>
+                                        <Button
+                                            size="sm"
+                                            variant="outline"
+                                            data-testid={`dismiss-request-${req.msgId}`}
+                                            onClick={() => {
+                                                void protectAction(
+                                                    async (pwd) => {
+                                                        await postService.dismissPendingPostItem(
+                                                            "payment_request",
+                                                            req.msgId,
+                                                            pwd || undefined
+                                                        );
+                                                    },
+                                                    protectCommandOptions("dismiss_pending_post_item")
+                                                ).then(() => loadData(false));
+                                            }}
+                                        >
+                                            {t("common.dismiss", "Verwerfen")}
+                                        </Button>
+                                    </div>
+                                </div>
+                            );
+                        })}
                     </div>
                 )}
 

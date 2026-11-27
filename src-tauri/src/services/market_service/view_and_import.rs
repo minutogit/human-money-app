@@ -584,7 +584,11 @@ pub fn import_contact_card_impl(
                             humoco_market::MAX_CARD_DROPS,
                         );
                     let card_profile = humoco_market::extract_public_profile(&stored.card);
-                    imported_profile = Some(card_profile.clone().into());
+                    let card_coords = humoco_market::extract_card_coordinates(&stored.card);
+                    let mut fe_card_profile: crate::models::FrontendUserProfile =
+                        card_profile.clone().into();
+                    fe_card_profile.coordinates = card_coords.clone();
+                    imported_profile = Some(fe_card_profile);
                     imported_syncs = card_syncs.clone();
 
                     let mut address_book =
@@ -598,6 +602,20 @@ pub fn import_contact_card_impl(
                         Some(&card_profile),
                     ) {
                         updated_address_book = Some(address_book);
+                    }
+                    if let Some(coords) = card_coords.as_deref() {
+                        let book_ref = updated_address_book.get_or_insert_with(|| {
+                            load_store_or_default(&mut service, STORE_ADDRESS_BOOK, pw)
+                                .unwrap_or_default()
+                        });
+                        if !crate::state::apply_card_coordinates_to_contact(
+                            book_ref,
+                            &did,
+                            Some(coords),
+                        ) && updated_address_book.is_none()
+                        {
+                            // no-op
+                        }
                     }
                 }
             }

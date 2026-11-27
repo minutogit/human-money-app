@@ -90,6 +90,7 @@ describe('i18n Key & Placeholder Integrity', () => {
             'voucher.txType.block',
             'profile.field.gender',
             'profile.field.coordinates',
+            'profile.field.geo',
             'profile.field.age',
             'profile.field.firstName',
             'profile.field.lastName',

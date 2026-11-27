@@ -117,6 +117,9 @@ export interface ReceiveSuccessPayload {
     newlyCommitted?: boolean;
     isReplay?: boolean;
     wotImportedLists?: number;
+    hasExpiredRedeem?: boolean;
+    maxExpiredDays?: number;
+    anyPastL2Retention?: boolean;
 }
 
 export interface TransactionFingerprint {

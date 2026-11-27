@@ -22,6 +22,8 @@ export interface SendViewProps {
     initialVoucherId?: string;
     initialNote?: string;
     initialPaymentUri?: string;
+    initialRecipientGeo?: string[];
+    initialEphemeralWotList?: string;
 }
 
 export function SendView({
@@ -29,6 +31,8 @@ export function SendView({
     initialVoucherId,
     initialNote,
     initialPaymentUri,
+    initialRecipientGeo,
+    initialEphemeralWotList,
 }: SendViewProps = {}) {
     const { t } = useTranslation();
     const flow = useSendTransfer({
@@ -36,6 +40,8 @@ export function SendView({
         initialVoucherId,
         initialNote,
         initialPaymentUri,
+        initialRecipientGeo,
+        initialEphemeralWotList,
     });
     const { state, dispatch } = flow;
 
@@ -357,6 +363,19 @@ export function SendView({
                         </div>
                     </Disclosure>
 
+                    {flow.courtesyRedeemMeta && (
+                        <AlertBanner
+                            variant="info"
+                            data-testid="courtesy-redeem-banner"
+                        >
+                            {t('voucher.courtesyRedeemSendHint', {
+                                days: flow.courtesyRedeemMeta.expiredDays,
+                                defaultValue:
+                                    'Kulanz-Rückgabe an den Ersteller: Dieser Gutschein ist seit {{days}} Tagen abgelaufen und kann nur noch vollständig direkt beim Ersteller eingelöst oder umgetauscht werden.',
+                            })}
+                        </AlertBanner>
+                    )}
+
                     <SendConfirmPanel
                         recipientId={state.recipientId}
                         contacts={flow.contacts}
@@ -369,6 +388,7 @@ export function SendView({
                         isPreviewPending={flow.isPreviewPending}
                         showConfirm={state.showConfirm}
                         confirmedSnapshot={flow.confirmedSnapshot}
+                        courtesyRedeemMeta={flow.courtesyRedeemMeta}
                         onPrepareTransfer={flow.handlePrepareTransfer}
                         onConfirmExecute={flow.executeTransfer}
                         onCancelConfirm={flow.closeConfirm}

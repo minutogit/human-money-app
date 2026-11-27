@@ -154,9 +154,32 @@ pub struct FrontendPendingTolerancePayment {
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+pub struct FrontendPendingPaymentRequest {
+    pub msg_id: String,
+    pub request_id: String,
+    pub sender_did: String,
+    pub sender_name: Option<String>,
+    pub name: Option<String>,
+    pub standard_uuid: Option<String>,
+    pub standard_name: Option<String>,
+    pub unit: Option<String>,
+    pub amount: Option<String>,
+    pub note: Option<String>,
+    pub is_test: Option<bool>,
+    #[serde(default)]
+    pub geo: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ephemeral_wot_list: Option<String>,
+    pub created_at: u64,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct FrontendPostInboxSummary {
     pub pending_sign_requests: Vec<FrontendPendingSignRequest>,
     pub pending_wot_handshakes: Vec<FrontendPendingWotHandshake>,
+    #[serde(default)]
+    pub pending_payment_requests: Vec<FrontendPendingPaymentRequest>,
     pub message_threads: Vec<FrontendMessageThread>,
     pub unacknowledged_payments: Vec<String>,
     #[serde(default)]
@@ -175,6 +198,8 @@ pub struct FrontendPostSyncResult {
     pub imported_signatures: usize,
     pub new_sign_requests: usize,
     pub new_wot_handshakes: usize,
+    #[serde(default)]
+    pub new_payment_requests: usize,
     #[serde(default)]
     pub imported_wot_lists: usize,
     pub new_message_threads: usize,

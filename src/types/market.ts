@@ -434,9 +434,27 @@ export interface FrontendPendingTolerancePayment {
     hasConflict: boolean;
 }
 
+export interface FrontendPendingPaymentRequest {
+    msgId: string;
+    requestId: string;
+    senderDid: string;
+    senderName?: string | null;
+    name?: string | null;
+    standardUuid?: string | null;
+    standardName?: string | null;
+    unit?: string | null;
+    amount?: string | null;
+    note?: string | null;
+    isTest?: boolean | null;
+    geo: string[];
+    ephemeralWotList?: string | null;
+    createdAt: number;
+}
+
 export interface FrontendPostInboxSummary {
     pendingSignRequests: FrontendPendingSignRequest[];
     pendingWotHandshakes: FrontendPendingWotHandshake[];
+    pendingPaymentRequests?: FrontendPendingPaymentRequest[];
     messageThreads: FrontendMessageThread[];
     unacknowledgedPayments: string[];
     unsupportedMessages?: FrontendUnsupportedPostItem[];
@@ -451,6 +469,7 @@ export interface FrontendPostSyncResult {
     importedSignatures: number;
     newSignRequests: number;
     newWotHandshakes: number;
+    newPaymentRequests?: number;
     importedWotLists?: number;
     newMessageThreads: number;
     newThreadMessages: number;

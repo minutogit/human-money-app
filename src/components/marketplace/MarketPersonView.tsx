@@ -43,6 +43,8 @@ import { contactService } from '../../services/contactService';
 import { marketService } from '../../services/marketService';
 import { postService } from '../../services/postService';
 import { useRateLimitCooldown } from '../../hooks/useRateLimitCooldown';
+import { useCreatorBalances } from '../../hooks/useCreatorBalances';
+import { CreatorBalanceBadge } from '../common/CreatorBalanceBadge';
 import ContactDialog from '../contacts/ContactDialog';
 import { ComposeMessageModal } from '../messages/ComposeMessageModal';
 import { ShareCardModal } from './ShareCardModal';
@@ -76,6 +78,7 @@ export const MarketPersonView: React.FC<MarketPersonViewProps> = ({
     const { protectAction } = useSession();
 
     const [currentPerson, setCurrentPerson] = useState<FrontendMarketPerson>(person);
+    const { getActiveBalanceForDid } = useCreatorBalances();
     const [isManualSyncing, setIsManualSyncing] = useState(false);
     const { isCoolingDown, checkAndTriggerCooldown } = useRateLimitCooldown();
     const [contacts, setContacts] = useState<Contact[]>([]);
@@ -415,6 +418,10 @@ export const MarketPersonView: React.FC<MarketPersonViewProps> = ({
                                     {t('marketplace.trustUnknown', 'Unbekannter Kontakt')}
                                 </span>
                             )}
+
+                            <CreatorBalanceBadge
+                                balance={getActiveBalanceForDid(currentPerson.recipientDid || currentPerson.did)}
+                            />
                         </div>
 
                         {/* Org / Community */}

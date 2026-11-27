@@ -76,18 +76,27 @@ pub fn get_transaction_history(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn prepare_transfer_plan(
+    app: tauri::AppHandle,
     target_amount: String,
     standard_uuid_filter: Option<String>,
     recipient_id: String,
     is_test_voucher: Option<bool>,
+    recipient_geo: Option<Vec<String>>,
+    ephemeral_wot_list: Option<String>,
+    standard_definitions_toml: Option<HashMap<String, String>>,
     state: tauri::State<AppState>,
 ) -> Result<FrontendTransferPlan, FrontendError> {
     prepare_transfer_plan_impl(
+        Some(&app),
         target_amount,
         standard_uuid_filter,
         recipient_id,
         is_test_voucher,
+        recipient_geo,
+        ephemeral_wot_list,
+        standard_definitions_toml,
         &state,
     )
 }

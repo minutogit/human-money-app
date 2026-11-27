@@ -56,7 +56,9 @@ export function CreatorSection({
               {creator.address?.country && <><br/>{creator.address.country}</>}
             </InfoRow>
             <Advanced>
-              <InfoRow label={t('voucher.coordinatesLabel')} icon={MapPin}>{creator.coordinates}</InfoRow>
+              <InfoRow label={t('voucher.geoLabel', 'Einlöse-Region (Geohash)')} icon={MapPin}>
+                {creator.geo && creator.geo.length > 0 ? creator.geo.join(', ') : '—'}
+              </InfoRow>
             </Advanced>
           </div>
           <div className="space-y-6">

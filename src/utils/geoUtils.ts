@@ -144,6 +144,120 @@ export function calculateDistanceKm(coordsA?: string | null, coordsB?: string | 
     return R * c;
 }
 
+export const MAX_GEO_ENTRIES = 3;
+export const GEOHASH_REGEX = /^[0-9bcdefghjkmnpqrstuvwxyz]{2,5}$/;
+const GEOHASH_BASE32 = "0123456789bcdefghjkmnpqrstuvwxyz";
+
+export function isValidGeohash(value: string): boolean {
+    return GEOHASH_REGEX.test(value);
+}
+
+export function normalizeGeoList(list?: readonly string[] | null): string[] {
+    if (!list || !Array.isArray(list)) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const raw of list) {
+        if (typeof raw !== "string") continue;
+        const normalized = raw.trim().toLowerCase();
+        if (!GEOHASH_REGEX.test(normalized) || seen.has(normalized)) continue;
+        seen.add(normalized);
+        out.push(normalized);
+        if (out.length >= MAX_GEO_ENTRIES) break;
+    }
+    return out;
+}
+
+export function encodeGeohash(lat: number, lon: number, precision: 2 | 3 | 4 | 5 = 4): string {
+    let latMin = -90.0;
+    let latMax = 90.0;
+    let lonMin = -180.0;
+    let lonMax = 180.0;
+    let isLon = true;
+    let bit = 0;
+    let ch = 0;
+    let hash = "";
+
+    const clampedLat = Math.max(-90, Math.min(90, lat));
+    const wrappedLon = ((((lon + 180) % 360) + 360) % 360) - 180;
+
+    while (hash.length < precision) {
+        if (isLon) {
+            const mid = (lonMin + lonMax) / 2;
+            if (wrappedLon >= mid) {
+                ch = (ch << 1) | 1;
+                lonMin = mid;
+            } else {
+                ch = ch << 1;
+                lonMax = mid;
+            }
+        } else {
+            const mid = (latMin + latMax) / 2;
+            if (clampedLat >= mid) {
+                ch = (ch << 1) | 1;
+                latMin = mid;
+            } else {
+                ch = ch << 1;
+                latMax = mid;
+            }
+        }
+        isLon = !isLon;
+        bit++;
+        if (bit === 5) {
+            hash += GEOHASH_BASE32[ch];
+            bit = 0;
+            ch = 0;
+        }
+    }
+    return hash;
+}
+
+export function decodeGeohash(hash: string): { lat: number; lon: number; radiusKm: number } | null {
+    const clean = hash.trim().toLowerCase();
+    if (!GEOHASH_REGEX.test(clean)) return null;
+    let latMin = -90.0;
+    let latMax = 90.0;
+    let lonMin = -180.0;
+    let lonMax = 180.0;
+    let isLon = true;
+
+    for (const c of clean) {
+        const cd = GEOHASH_BASE32.indexOf(c);
+        if (cd < 0) return null;
+        for (let bit = 4; bit >= 0; bit--) {
+            const mask = 1 << bit;
+            if (isLon) {
+                const mid = (lonMin + lonMax) / 2;
+                if ((cd & mask) !== 0) lonMin = mid;
+                else lonMax = mid;
+            } else {
+                const mid = (latMin + latMax) / 2;
+                if ((cd & mask) !== 0) latMin = mid;
+                else latMax = mid;
+            }
+            isLon = !isLon;
+        }
+    }
+
+    const lat = (latMin + latMax) / 2;
+    const lon = (lonMin + lonMax) / 2;
+    const dLatKm = ((latMax - latMin) * Math.PI * 6371) / 180;
+    const dLonKm = (((lonMax - lonMin) * Math.PI * 6371) / 180) * Math.cos((lat * Math.PI) / 180);
+    const radiusKm = 0.5 * Math.hypot(dLatKm, dLonKm);
+    return { lat, lon, radiusKm };
+}
+
+export function coordsStringToGeohash(
+    coords?: string | null,
+    precision: 2 | 3 | 4 | 5 = 4
+): string | null {
+    if (!coords) return null;
+    const norm = normalizeCoordinates(coords);
+    if (!norm) return null;
+    const parts = norm.split(",").map((s) => parseFloat(s.trim()));
+    if (parts.length < 2 || Number.isNaN(parts[0]) || Number.isNaN(parts[1])) return null;
+    return encodeGeohash(parts[0], parts[1], precision);
+}
+
 /**
  * Checks if a string has a valid coordinate format without fully normalizing it yet.
  */

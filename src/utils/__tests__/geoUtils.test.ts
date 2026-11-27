@@ -7,6 +7,11 @@ import {
     getCurrentLocation,
     roundCoordinates,
     calculateDistanceKm,
+    isValidGeohash,
+    normalizeGeoList,
+    encodeGeohash,
+    decodeGeohash,
+    coordsStringToGeohash,
 } from "../geoUtils";
 
 describe("geoUtils", () => {
@@ -329,6 +334,44 @@ describe("geoUtils", () => {
             expect(calculateDistanceKm("52.52, 13.40", undefined)).toBeNull();
             expect(calculateDistanceKm("invalid", "52.52, 13.40")).toBeNull();
             expect(calculateDistanceKm("52.52, 13.40", "invalid")).toBeNull();
+        });
+    });
+
+    describe("geohash routing helpers (ManualGeo)", () => {
+        it("validates strictly lowercase Base32 geohashes of length 2..5 and rejects weights or forbidden letters", () => {
+            expect(isValidGeohash("u0")).toBe(true);
+            expect(isValidGeohash("u0t8")).toBe(true);
+            expect(isValidGeohash("u33dc")).toBe(true);
+
+            expect(isValidGeohash("u")).toBe(false);
+            expect(isValidGeohash("u33dc1")).toBe(false);
+            expect(isValidGeohash("U0T8")).toBe(false);
+            expect(isValidGeohash("u0t8:2")).toBe(false);
+            expect(isValidGeohash("abcd")).toBe(false); // 'a' forbidden in Base32
+            expect(isValidGeohash("u0i8")).toBe(false); // 'i' forbidden
+            expect(isValidGeohash("u0l8")).toBe(false); // 'l' forbidden
+            expect(isValidGeohash("u0o8")).toBe(false); // 'o' forbidden
+        });
+
+        it("normalizes geo lists by lowercasing, deduplicating, filtering invalid tokens, and capping at 3", () => {
+            expect(
+                normalizeGeoList([" U0T8 ", "u0t8", "bad!", "u33dc", "u0mp:2", "u0mp", "ezs4", "u1x0"])
+            ).toEqual(["u0t8", "u33dc", "u0mp"]);
+            expect(normalizeGeoList(null)).toEqual([]);
+        });
+
+        it("encodes and decodes coordinates around Germany consistently", () => {
+            const hash = encodeGeohash(48.1371, 11.5761, 4);
+            expect(isValidGeohash(hash)).toBe(true);
+            expect(hash.length).toBe(4);
+            const decoded = decodeGeohash(hash);
+            expect(decoded).not.toBeNull();
+            expect(decoded!.lat).toBeCloseTo(48.1371, 0);
+            expect(decoded!.lon).toBeCloseTo(11.5761, 0);
+            expect(decoded!.radiusKm).toBeGreaterThan(10);
+            expect(decoded!.radiusKm).toBeLessThan(35);
+            expect(coordsStringToGeohash("48.1371, 11.5761", 4)).toBe(hash);
+            expect(coordsStringToGeohash("invalid", 4)).toBeNull();
         });
     });
 });

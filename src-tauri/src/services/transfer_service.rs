@@ -158,9 +158,12 @@ pub async fn create_transfer_bundle_impl(
                             let _ = state.save_wot_register(service, &reg, pw);
                         }
                     }
-                    if let Ok((pkg, receipt)) =
-                        reg.prepare_sync_package(Some(&can_recipient), Some(48_000), false)
-                    {
+                    if let Ok((pkg, receipt)) = reg.prepare_sync_package(
+                        Some(&can_recipient),
+                        Some(48_000),
+                        false,
+                        humoco_wot::SyncScope::WithThirdParty,
+                    ) {
                         if !pkg.lists.is_empty() {
                             if let Ok(json) = serde_json::to_string(&pkg) {
                                 wot_sync_json = Some(json);
@@ -675,6 +678,31 @@ pub(crate) fn build_receive_success_payload_from_result(
         manifest_revision,
     });
 
+    let now_utc = chrono::Utc::now();
+    let now_rfc3339 = now_utc.to_rfc3339();
+    let mut has_expired_redeem = false;
+    let mut max_expired_days = 0u64;
+    let mut any_past_l2_retention = false;
+    for v in &opened_vouchers {
+        if v.transactions.last().is_some_and(|t| t.t_type == "redeem")
+            && v.is_expired(Some(&now_rfc3339))
+        {
+            has_expired_redeem = true;
+            if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(&v.valid_until) {
+                let d = (now_utc - dt.with_timezone(&chrono::Utc)).num_days().max(0) as u64;
+                max_expired_days = max_expired_days.max(d);
+            }
+            if v.transactions
+                .first()
+                .and_then(|init| init.deletable_at.as_deref())
+                .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+                .is_some_and(|dt| now_utc > dt.with_timezone(&chrono::Utc))
+            {
+                any_past_l2_retention = true;
+            }
+        }
+    }
+
     Ok(ReceiveSuccessPayload {
         sender_id: result.header.sender_id,
         sender_profile_name,
@@ -695,6 +723,9 @@ pub(crate) fn build_receive_success_payload_from_result(
         is_replay: Some(false),
         wot_imported_lists,
         unrelated_open_conflicts_count,
+        has_expired_redeem,
+        max_expired_days,
+        any_past_l2_retention,
     })
 }
 
@@ -909,6 +940,7 @@ fn compute_wot_bonuses(
     state: &AppState,
     wallet: &human_money_core::wallet::Wallet,
     recipient_id: &str,
+    ephemeral_wot_list: Option<&str>,
 ) -> (HashMap<String, i64>, HashMap<String, u8>, bool) {
     use human_money_core::models::conflict::TrustStatus;
     let mut bonuses = HashMap::new();
@@ -938,9 +970,13 @@ fn compute_wot_bonuses(
         None => return (bonuses, trust_percents, false),
     };
 
-    let recipient_list_known =
+    let ephemeral_trimmed = ephemeral_wot_list.map(str::trim).filter(|s| !s.is_empty());
+    let stored_recipient_known =
         reg.raw_list_store.contains_key(&can_recipient) || can_recipient == reg.self_did;
     let now_secs = crate::sync_client::current_unix_timestamp();
+
+    let mut ephemeral_recipient_valid = false;
+    let mut recipient_list_known = stored_recipient_known;
 
     for (local_id, instance) in &wallet.voucher_store.vouchers {
         if instance.status != human_money_core::wallet::instance::VoucherStatus::Active {
@@ -970,16 +1006,56 @@ fn compute_wot_bonuses(
             .collect();
         let guarantor_refs: Vec<&str> = guarantor_canonicals.iter().map(String::as_str).collect();
 
-        if let Ok(eval) = reg.evaluate_voucher_for_observer(
-            &can_recipient,
-            &creator_canonical,
-            &guarantor_refs,
-            false,
-            Some(now_secs),
-        ) {
+        let eval_opt = if stored_recipient_known {
+            reg.evaluate_voucher_for_observer(
+                &can_recipient,
+                &creator_canonical,
+                &guarantor_refs,
+                false,
+                Some(now_secs),
+            )
+            .ok()
+        } else if let Some(ephemeral_jwt) = ephemeral_trimmed {
+            // Try ephemeral OwnListOnly list overlay first (does not mutate TrustRegister),
+            // then fall back to own direct evaluation if invalid/mismatched.
+            match reg.evaluate_voucher_with_ephemeral_list(
+                &can_recipient,
+                ephemeral_jwt,
+                &creator_canonical,
+                &guarantor_refs,
+                false,
+                now_secs,
+            ) {
+                Ok(eval) => {
+                    ephemeral_recipient_valid = true;
+                    recipient_list_known = true;
+                    Some(eval)
+                }
+                Err(_) => reg
+                    .evaluate_voucher_for_observer(
+                        &can_recipient,
+                        &creator_canonical,
+                        &guarantor_refs,
+                        false,
+                        Some(now_secs),
+                    )
+                    .ok(),
+            }
+        } else {
+            reg.evaluate_voucher_for_observer(
+                &can_recipient,
+                &creator_canonical,
+                &guarantor_refs,
+                false,
+                Some(now_secs),
+            )
+            .ok()
+        };
+
+        if let Some(eval) = eval_opt {
             if eval.blocked_by_offender {
                 bonuses.insert(local_id.clone(), -1);
-            } else if recipient_list_known || eval.score >= 1.0 {
+            } else if stored_recipient_known || ephemeral_recipient_valid || eval.score >= 1.0 {
                 let bonus = (eval.score * 6000.0).round() as i64;
                 let pct = (eval.score * 100.0).round().clamp(0.0, 100.0) as u8;
                 bonuses.insert(local_id.clone(), bonus);
@@ -991,25 +1067,66 @@ fn compute_wot_bonuses(
     (bonuses, trust_percents, recipient_list_known)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn prepare_transfer_plan_impl(
+    app: Option<&tauri::AppHandle>,
     target_amount: String,
     standard_uuid_filter: Option<String>,
     recipient_id: String,
     is_test_voucher: Option<bool>,
+    recipient_geo: Option<Vec<String>>,
+    ephemeral_wot_list: Option<String>,
+    standard_definitions_toml: Option<HashMap<String, String>>,
     state: &AppState,
 ) -> Result<FrontendTransferPlan, FrontendError> {
     let recipient_id = recipient_id.trim().to_string();
-    let service = state.authorize_and_lock(crate::state::RequiredAccess::Unlocked, None)?;
+    let mut service = state.authorize_and_lock(crate::state::RequiredAccess::Unlocked, None)?;
+    if state.cache_wot().is_none() {
+        let _ = state.get_or_load_wot_register(&mut service, None);
+    }
+
+    let sanitized_geo: Option<Vec<String>> = recipient_geo.map(|list| {
+        let mut out = Vec::new();
+        for raw in list {
+            let g = raw.trim().to_ascii_lowercase();
+            if human_money_core::services::geo::is_valid_geohash(&g)
+                && !out.contains(&g)
+                && out.len() < human_money_core::services::geo::MAX_GEO_ENTRIES
+            {
+                out.push(g);
+            }
+        }
+        out
+    });
+
+    let combined_tomls =
+        crate::services::common::load_all_standard_tomls(app, standard_definitions_toml.as_ref());
+    let mut standard_rules: HashMap<
+        String,
+        human_money_core::wallet::coin_selection::StandardSelectionRules,
+    > = HashMap::new();
+    for (uuid, toml_str) in combined_tomls {
+        if let Ok((def, _)) = human_money_core::models::voucher_standard_definition::VoucherStandardDefinition::from_toml(&toml_str) {
+            if let Ok(rules) = human_money_core::wallet::coin_selection::StandardSelectionRules::from_standard(&def) {
+                standard_rules.insert(uuid, rules);
+            }
+        }
+    }
+
     let (bonuses, trust_percents, recipient_list_known) = service
-        .with_wallet(|w| compute_wot_bonuses(state, w, &recipient_id))
+        .with_wallet(|w| {
+            compute_wot_bonuses(state, w, &recipient_id, ephemeral_wot_list.as_deref())
+        })
         .map_err(FrontendError::from)?;
     let plan = service
-        .prepare_transfer_with_context(
+        .prepare_transfer_with_rules(
             &target_amount,
             standard_uuid_filter.as_deref(),
             is_test_voucher,
             &recipient_id,
             Some(&bonuses),
+            Some(&standard_rules),
+            sanitized_geo.as_deref(),
         )
         .map_err(FrontendError::from)?;
     let min_recipient_trust_percent = if recipient_list_known && !plan.selected.is_empty() {

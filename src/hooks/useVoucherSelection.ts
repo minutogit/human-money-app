@@ -175,7 +175,12 @@ export function useVoucherSelection(vouchers: VoucherSummary[]) {
     standardUuid: string | null = null,
     precision: number = 4,
     isTest: boolean | null = null,
-    draftKey?: string
+    draftKey?: string,
+    options?: {
+      recipientGeo?: string[] | null;
+      ephemeralWotList?: string | null;
+      standardDefinitionsToml?: Record<string, string>;
+    }
   ) => {
     const parsedTarget = parseStrictPositiveDecimal(targetAmountStr, precision);
     if (!parsedTarget) {
@@ -184,11 +189,19 @@ export function useVoucherSelection(vouchers: VoucherSummary[]) {
     const normalizedTarget = parsedTarget.normalized;
     const requestId = ++latestRequestId.current;
     try {
+      const hasGeo = Boolean(options?.recipientGeo && options.recipientGeo.length > 0);
+      const hasEphemeralWot = Boolean(options?.ephemeralWotList);
+      const hasStandards = Boolean(
+        options?.standardDefinitionsToml && Object.keys(options.standardDefinitionsToml).length > 0
+      );
       const plan = await transferService.prepareTransferPlan({
         targetAmount: normalizedTarget,
         standardUuidFilter: standardUuid,
         recipientId: recipientId.trim(),
         isTestVoucher: isTest,
+        ...(hasGeo ? { recipientGeo: options!.recipientGeo } : {}),
+        ...(hasEphemeralWot ? { ephemeralWotList: options!.ephemeralWotList } : {}),
+        ...(hasStandards ? { standardDefinitionsToml: options!.standardDefinitionsToml } : {}),
       });
       if (requestId !== latestRequestId.current) return null;
       if (!plan) {

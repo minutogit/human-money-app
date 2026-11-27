@@ -8,6 +8,7 @@ import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { calculateDistanceKm, normalizeCoordinates } from '../../utils/geoUtils';
 import { findByDidKey, isExactSameUserId, isSameRootIdentity } from '../../utils/userIdHelper';
+import { useCreatorBalances } from '../../hooks/useCreatorBalances';
 
 export interface BoardTabProps {
     items: FrontendBoardItem[];
@@ -47,6 +48,7 @@ export const BoardTab: React.FC<BoardTabProps> = ({
     wifiOnly = false,
 }) => {
     const { t } = useTranslation();
+    const { getActiveBalanceForDid } = useCreatorBalances();
     const [searchQuery, setSearchQuery] = useState('');
     const [filterKind, setFilterKind] = useState<BoardFilter>('all');
     const [internalMaxDistance, setInternalMaxDistance] = useState<number | null>(null);
@@ -258,6 +260,7 @@ export const BoardTab: React.FC<BoardTabProps> = ({
                                 }
                                 mediaAutoLoadMaxHops={mediaAutoLoadMaxHops}
                                 wifiOnly={wifiOnly}
+                                creatorBalance={!item.isOwn ? getActiveBalanceForDid(targetOwnerDid) : null}
                                 onEditOwnAd={onEditOwnAd}
                                 onInquire={onInquire}
                                 onPay={onPay ? () => onPay(targetOwnerDid) : undefined}

@@ -42,6 +42,7 @@ export interface PublicProfile {
     email?: string;
     phone?: string;
     coordinates?: string;
+    geo?: string[];
     url?: string;
     serviceOffer?: string;
     needs?: string;
@@ -75,7 +76,7 @@ export interface CreatorData {
     gender: string;
     serviceOffer?: string;
     needs?: string;
-    coordinates: string;
+    geo: string[];
     pictureUrl?: string;
 }
 

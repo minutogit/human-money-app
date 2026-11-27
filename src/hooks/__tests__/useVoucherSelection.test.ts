@@ -141,7 +141,17 @@ describe('useVoucherSelection', () => {
       .mockReturnValueOnce(secondPromise);
 
     const { result } = renderHook(() => useVoucherSelection(vouchers));
-    const dummyBreakdown = { sBoomerang: 1, sEigen: 1, sAge: 1, sChain: 1, sFit: 1 };
+    const dummyBreakdown = {
+      sClosure: 1,
+      sWot: 1,
+      sGeo: 1,
+      sRouting: 1,
+      sBoomerang: 1,
+      sEigen: 1,
+      sAge: 1,
+      sChain: 1,
+      sFit: 1,
+    };
 
     let stalePromise!: Promise<TransferPlan | null>;
     let latestPromise!: Promise<TransferPlan | null>;
@@ -195,7 +205,17 @@ describe('useVoucherSelection', () => {
       makeVoucher({ localInstanceId: 'v-real', currentAmount: '10', isTestVoucher: false }),
       makeVoucher({ localInstanceId: 'v-test', currentAmount: '10', isTestVoucher: true }),
     ];
-    const dummyBreakdown = { sBoomerang: 1, sEigen: 1, sAge: 1, sChain: 1, sFit: 1 };
+    const dummyBreakdown = {
+      sClosure: 1,
+      sWot: 1,
+      sGeo: 1,
+      sRouting: 1,
+      sBoomerang: 1,
+      sEigen: 1,
+      sAge: 1,
+      sChain: 1,
+      sFit: 1,
+    };
 
     vi.mocked(transferService.prepareTransferPlan).mockResolvedValueOnce({
       selected: [

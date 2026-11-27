@@ -68,6 +68,7 @@ amount_decimal_places = 4`,
           phone: '123456789',
           url: 'https://example.com',
           coordinates: '51.16, 10.45',
+          geo: ['u0vf'],
           serviceOffer: 'Test services',
           needs: 'Test needs',
           address: {
@@ -901,5 +902,51 @@ amount_decimal_places = 4`,
     });
     expect(screen.queryByText(/raw timeout message/)).not.toBeInTheDocument();
     expect(mockOnVoucherCreated).not.toHaveBeenCalled();
+  });
+
+  it('shows non-blocking geo hint when profile.geo is empty and sends geo: [] cleanly', async () => {
+    const baseImpl = (invoke as Mock).getMockImplementation();
+    (invoke as Mock).mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'get_user_profile') {
+        return Promise.resolve({
+          firstName: 'NoGeo',
+          lastName: 'User',
+          coordinates: '51.16, 10.45',
+          geo: [],
+          address: { city: 'Berlin' },
+        });
+      }
+      if (cmd === 'create_new_voucher') {
+        return Promise.resolve({ localInstanceId: 'v-nogeo', status: 'Active' });
+      }
+      return baseImpl ? baseImpl(cmd, args) : Promise.resolve(undefined);
+    });
+
+    const { container } = render(
+      <CreateVoucher onVoucherCreated={mockOnVoucherCreated} onCancel={mockOnCancel} />
+    );
+
+    expect(await screen.findByTestId('creator-geo-empty-hint')).toBeInTheDocument();
+
+    await userEvent.selectOptions(await screen.findByLabelText(/Voucher Type/i), 'freetaler_v1');
+    await userEvent.type(screen.getByLabelText(/Amount \(e\.g\., 60\)/i), '10');
+
+    const submitButton = container.querySelector('form button[type="submit"]') as HTMLButtonElement;
+    await userEvent.click(submitButton);
+    const confirmDialog = await screen.findByRole('dialog');
+    await userEvent.click(within(confirmDialog).getByRole('button', { name: /Create Voucher/i }));
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith(
+        'create_new_voucher',
+        expect.objectContaining({
+          data: expect.objectContaining({
+            creator: expect.objectContaining({
+              geo: [],
+            }),
+          }),
+        }),
+      );
+    });
   });
 });

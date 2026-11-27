@@ -198,6 +198,9 @@ impl AppState {
             if contact.profile.coordinates.is_none() {
                 contact.profile.coordinates = old_prof.coordinates.clone();
             }
+            if contact.profile.geo.is_empty() && !old_prof.geo.is_empty() {
+                contact.profile.geo = old_prof.geo.clone();
+            }
             if contact.profile.url.is_none() {
                 contact.profile.url = old_prof.url.clone();
             }
@@ -554,19 +557,34 @@ impl AppState {
                             humoco_market::MAX_CARD_DROPS,
                         );
                         let card_profile = humoco_market::extract_public_profile(&stored.card);
-                        if let Err(e) = self.update_contact_from_card(
-                            service,
-                            &did,
-                            &card_syncs,
-                            Some(&card_profile),
-                            password,
-                        ) {
-                            log::warn!(
-                                "Failed to persist piggybacked contact update for {}: {}",
-                                did,
-                                e.message
-                            );
+                        let card_coords = humoco_market::extract_card_coordinates(&stored.card);
+                        let mut changed = self
+                            .update_contact_from_card(
+                                service,
+                                &did,
+                                &card_syncs,
+                                Some(&card_profile),
+                                password,
+                            )
+                            .unwrap_or_else(|e| {
+                                log::warn!(
+                                    "Failed to persist piggybacked contact update for {}: {}",
+                                    did,
+                                    e.message
+                                );
+                                false
+                            });
+                        if let Some(ref c) = card_coords {
+                            if let Ok(mut book) =
+                                load_store_or_default::<FrontendAddressBook>(service, STORE_ADDRESS_BOOK, password)
+                            {
+                                if apply_card_coordinates_to_contact(&mut book, &did, Some(c)) {
+                                    let _ = save_store(service, STORE_ADDRESS_BOOK, &book, password);
+                                    changed = true;
+                                }
+                            }
                         }
+                        let _ = changed;
                     }
                 }
             }
@@ -975,7 +993,48 @@ pub fn apply_card_profile_to_contact(
         }
     }
 
+    if !card_profile.geo.is_empty() && contact.profile.geo != card_profile.geo {
+        contact.profile.geo = card_profile.geo.clone();
+        changed = true;
+    }
+
     changed
+}
+
+/// Applies ~1 km comfort coordinates extracted from an SdCard onto a contact if non-empty.
+pub(crate) fn apply_card_coordinates_to_contact(
+    address_book: &mut FrontendAddressBook,
+    card_did: &str,
+    coords: Option<&str>,
+) -> bool {
+    let Some(trimmed) = coords.map(str::trim).filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    let trimmed_card_did = card_did.trim();
+    let mut updated = false;
+    let apply = |contact: &mut FrontendContact, updated: &mut bool| {
+        if contact.profile.coordinates.as_deref() != Some(trimmed) {
+            contact.profile.coordinates = Some(trimmed.to_string());
+            *updated = true;
+        }
+    };
+    let mut exact_matched = false;
+    for (k, contact) in address_book.contacts.iter_mut() {
+        if k.trim() == trimmed_card_did {
+            exact_matched = true;
+            apply(contact, &mut updated);
+        }
+    }
+    if !exact_matched {
+        if let Ok(can_card) = canonicalize_did(trimmed_card_did) {
+            for contact in address_book.contacts.values_mut() {
+                if canonicalize_did(&contact.did).ok().as_ref() == Some(&can_card) {
+                    apply(contact, &mut updated);
+                }
+            }
+        }
+    }
+    updated
 }
 
 pub(crate) fn apply_contact_update_from_card(

@@ -1582,7 +1582,12 @@ pub(crate) async fn send_wot_handshake_via_post_with_session(
                     .unwrap_or_else(|_| recipient_did.clone());
 
                 let (pkg, _receipt) = reg
-                    .prepare_sync_package(Some(&can_recipient), None, true)
+                    .prepare_sync_package(
+                        Some(&can_recipient),
+                        None,
+                        true,
+                        humoco_wot::SyncScope::WithThirdParty,
+                    )
                     .map_err(FrontendError::from)?;
                 let wot_sync_json = serde_json::to_string(&pkg).map_err(|e| {
                     FrontendError::from(format!("Failed to serialize sync package: {}", e))
@@ -2142,4 +2147,194 @@ async fn send_thread_reply_locked(
     updated_thread.is_contact = is_contact;
 
     Ok(updated_thread)
+}
+
+/// Sends a 1:1 PoST payment request (`PAYLOAD_PAYMENT_REQUEST_V1`) carrying optional ManualGeo
+/// regions (`[]` when `include_geo == false` or own `geo` is empty) and an optional ephemeral
+/// `SyncScope::OwnListOnly` WoT list (strictly 0 third-party lists).
+#[allow(clippy::too_many_arguments)]
+pub async fn send_payment_request_via_post_impl(
+    recipient_did: String,
+    standard_uuid: Option<String>,
+    standard_name: Option<String>,
+    unit: Option<String>,
+    amount: Option<String>,
+    note: Option<String>,
+    is_test: Option<bool>,
+    include_geo: bool,
+    include_own_wot_list: bool,
+    recipient_syncs: Vec<FrontendSyncDescriptor>,
+    password: Option<String>,
+    state: &AppState,
+) -> Result<FrontendPostDepositResult, FrontendError> {
+    let (session, resolved_pw) = state.authorize_and_begin_session_secret(
+        crate::state::RequiredAccess::DailyPay,
+        password.as_deref(),
+    )?;
+    let pw = resolved_pw.as_deref().map(String::as_str);
+    let validated_recipient =
+        ValidatedUserId::parse(&recipient_did).map_err(FrontendError::from)?;
+    let recipient_did = validated_recipient.as_str().to_string();
+    let recipient_ed_pk = validated_recipient.public_key();
+    let now_secs = sync_client::current_unix_timestamp();
+
+    let mut clean_syncs = sanitize_untrusted_frontend_sync_descriptors(
+        &recipient_syncs,
+        humoco_market::MAX_CARD_DROPS,
+    );
+    if clean_syncs.is_empty() {
+        clean_syncs = lookup_counterparty_syncs(state, &session, &recipient_did, pw);
+    }
+
+    let _post_guard = state.post_op_lock.lock().await;
+    let mut post_state = load_post_state_for_session(state, &session, pw)?;
+    let signing_ctx = load_post_signing_context_for_session(state, &session, pw)?;
+
+    let (sender_name, sender_geo, own_wot_list_sd_jwt) = state.with_session_required(
+        &session,
+        "Wallet session changed while preparing payment request",
+        |service| {
+            let (name_opt, wallet_geo) = service
+                .with_wallet(|w| {
+                    let first = w.profile.first_name.as_deref().unwrap_or("").trim();
+                    let last = w.profile.last_name.as_deref().unwrap_or("").trim();
+                    let full = format!("{} {}", first, last).trim().to_string();
+                    let resolved_name = if !full.is_empty() {
+                        Some(full)
+                    } else {
+                        w.profile
+                            .organization
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_string)
+                    };
+                    (resolved_name, w.profile.geo.clone())
+                })
+                .map_err(FrontendError::from)?;
+
+            let geo_to_send = if include_geo {
+                let mut valid = Vec::new();
+                for raw in wallet_geo {
+                    let g = raw.trim().to_ascii_lowercase();
+                    if human_money_core::services::geo::is_valid_geohash(&g)
+                        && !valid.contains(&g)
+                        && valid.len() < human_money_core::services::geo::MAX_GEO_ENTRIES
+                    {
+                        valid.push(g);
+                    }
+                }
+                valid
+            } else {
+                Vec::new()
+            };
+
+            let wot_jwt = if include_own_wot_list {
+                let mut reg = state
+                    .get_or_load_wot_register(service, pw)
+                    .map_err(FrontendError::from)?;
+                if reg.own_list_dirty || reg.own_signed_list.is_none() {
+                    state
+                        .ensure_wot_list_signed(service, &mut reg)
+                        .map_err(FrontendError::from)?;
+                    state
+                        .save_wot_register(service, &reg, pw)
+                        .map_err(FrontendError::from)?;
+                }
+                let (pkg, _rcpt) = reg
+                    .prepare_sync_package(
+                        None,
+                        Some(humoco_market::MAX_PAYMENT_REQUEST_WOT_JWT_BYTES),
+                        true,
+                        humoco_wot::SyncScope::OwnListOnly,
+                    )
+                    .map_err(FrontendError::from)?;
+                debug_assert!(pkg.lists.len() <= 1, "OwnListOnly must never export third-party lists");
+                pkg.lists.into_iter().next()
+            } else {
+                None
+            };
+
+            Ok((name_opt, geo_to_send, wot_jwt))
+        },
+    )?;
+
+    let request_id = uuid::Uuid::new_v4().to_string();
+    let msg_id = uuid::Uuid::new_v4().to_string();
+    let trim_opt = |o: Option<String>| {
+        o.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+    };
+    let payload = humoco_market::PaymentRequestPostPayload {
+        request_id,
+        to: signing_ctx.identity.user_id.clone(),
+        name: sender_name,
+        standard_uuid: trim_opt(standard_uuid),
+        standard_name: trim_opt(standard_name),
+        unit: trim_opt(unit),
+        amount: trim_opt(amount).map(|a| a.replace(',', ".")),
+        note: trim_opt(note),
+        is_test,
+        geo: sender_geo,
+        own_wot_list_sd_jwt,
+    };
+    humoco_market::validate_payment_request_post_payload(&payload).map_err(FrontendError::from)?;
+
+    let container_bytes = seal_post_container_bytes(
+        &signing_ctx.identity,
+        &recipient_did,
+        PayloadType::Generic(humoco_market::PAYLOAD_PAYMENT_REQUEST_V1.to_string()),
+        &payload,
+        "payment request",
+    )?;
+
+    enqueue_post_envelope(
+        &mut post_state,
+        &signing_ctx.identity.user_id,
+        &signing_ctx.sync_ctx.my_ed_sk,
+        &recipient_did,
+        recipient_ed_pk,
+        msg_id.clone(),
+        None,
+        crate::state::OutboxMessageClass::Control,
+        &signing_ctx.own_reply_syncs,
+        container_bytes,
+        now_secs,
+    )?;
+
+    let target_tag16 = post_state
+        .outbox_entries
+        .iter()
+        .find(|e| e.msg_id == msg_id)
+        .map(|e| e.entry.tag16);
+
+    let baseline = load_post_state_for_session(state, &session, pw)?;
+    merge_and_save_post_state(state, &session, &baseline, &mut post_state, pw)?;
+
+    let post_flush_baseline = post_state.clone();
+    let flush_outcome = flush_post_slots_with_scope(
+        state,
+        &session,
+        &mut post_state,
+        Some(&recipient_did),
+        &clean_syncs,
+        pw,
+        FlushTargetScope::All,
+    )
+    .await;
+
+    if post_state != post_flush_baseline {
+        let _ = merge_and_save_post_state(state, &session, &post_flush_baseline, &mut post_state, pw);
+    }
+
+    let recipient_deposited = usize::from(
+        target_tag16.is_some_and(|t| flush_outcome.recipient_uploaded_tags.contains(&t)),
+    );
+    Ok(FrontendPostDepositResult {
+        deposited_to: flush_outcome.deposited_to,
+        recipient_deposited_to: recipient_deposited,
+        msg_id,
+        deferred_count: flush_outcome.deferred_count,
+        queued_for_next_flush: recipient_deposited == 0,
+        errors: flush_outcome.errors,
+    })
 }

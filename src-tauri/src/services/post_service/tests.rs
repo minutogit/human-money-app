@@ -3482,7 +3482,9 @@ async fn s10_f8_accept_wot_handshake_preserves_existing_contact_metadata() {
             bob_state.ensure_wot_list_signed(&mut sb, &mut r).unwrap();
             r
         };
-        let (pkg, _) = bob_reg.prepare_sync_package(None, None, true).unwrap();
+        let (pkg, _) = bob_reg
+            .prepare_sync_package(None, None, true, humoco_wot::SyncScope::OwnListOnly)
+            .unwrap();
         ps.pending_wot_packages_by_msg_id
             .insert(scoped_k, serde_json::to_string(&pkg).unwrap());
         save_post_state_with_service(&alice_state, &mut s_alice, &ps, Some(password)).unwrap();

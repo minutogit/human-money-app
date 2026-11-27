@@ -16,7 +16,7 @@ import {
     PublicProfile,
     LockProtectionOverviewDto
 } from "../types";
-import { normalizeCoordinates } from "../utils/geoUtils";
+import { normalizeGeoList } from "../utils/geoUtils";
 import { APP_EVENTS, useAppEvent } from "../utils/appEvents";
 import { resolveStandardLocale } from "../utils/standardI18n";
 
@@ -84,7 +84,7 @@ function mergeProfileIntoCreatorIdentity(
         email: profile.email || prev.email,
         phone: profile.phone || prev.phone,
         url: profile.url || prev.url,
-        coordinates: profile.coordinates || prev.coordinates,
+        geo: profile.geo && profile.geo.length > 0 ? normalizeGeoList(profile.geo) : prev.geo,
         serviceOffer: serviceOffer || prev.serviceOffer,
         needs: profile.needs || prev.needs,
         pictureUrl: profile.pictureUrl || prev.pictureUrl,
@@ -115,7 +115,7 @@ export function useVoucherCreation() {
         lastName: "",
         address: { street: "", houseNumber: "", zipCode: "", city: "", country: "" },
         gender: "0",
-        coordinates: "",
+        geo: [],
     });
 
     const [collateral, setCollateral] = useState<CollateralData>({
@@ -126,7 +126,6 @@ export function useVoucherCreation() {
 
     const [isLoading, setIsLoading] = useState(true);
     const [isParsingStandard, setIsParsingStandard] = useState(false);
-    const [coordWarning, setCoordWarning] = useState("");
     const [errors, setErrors] = useState<Record<string, boolean>>({});
     const [lockOverview, setLockOverview] = useState<LockProtectionOverviewDto | null>(null);
     const isMountedRef = useRef(true);
@@ -255,20 +254,6 @@ export function useVoucherCreation() {
         void syncProfileIdentity(() => active);
         return () => { active = false; };
     }, [syncProfileIdentity]);
-
-    const handleCoordBlur = useCallback(() => {
-        if (!identity.coordinates) {
-            setCoordWarning("");
-            return;
-        }
-        const normalized = normalizeCoordinates(identity.coordinates);
-        if (normalized) {
-            setIdentity(prev => ({ ...prev, coordinates: normalized }));
-            setCoordWarning("");
-        } else {
-            setCoordWarning("Invalid GPS coordinate format.");
-        }
-    }, [identity.coordinates]);
 
     useEffect(() => {
         if (amount) {
@@ -412,7 +397,6 @@ export function useVoucherCreation() {
         identity,
         collateral,
         isLoading,
-        coordWarning,
         errors,
         lockOverview,
         refreshLockOverview,
@@ -426,7 +410,6 @@ export function useVoucherCreation() {
         setErrors,
         handleStandardChange,
         handleLoadProfile,
-        handleCoordBlur,
         validate,
         prepareVoucherData,
         setIsLoading

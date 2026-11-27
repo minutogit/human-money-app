@@ -1252,11 +1252,19 @@ pub(crate) fn import_decrypted_card_bundle(
                         humoco_market::MAX_CARD_DROPS,
                     );
                     let card_profile = humoco_market::extract_public_profile(&stored.card);
+                    let card_coords = humoco_market::extract_card_coordinates(&stored.card);
                     if crate::state::apply_contact_update_from_card(
                         address_book,
                         &did,
                         &card_syncs,
                         Some(&card_profile),
+                    ) {
+                        *contacts_changed = true;
+                    }
+                    if crate::state::apply_card_coordinates_to_contact(
+                        address_book,
+                        &did,
+                        card_coords.as_deref(),
                     ) {
                         *contacts_changed = true;
                     }

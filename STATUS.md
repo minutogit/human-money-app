@@ -3,10 +3,16 @@ project: human-money-app
 version: "0.5.16"
 phase: "beta"
 health: "green"
-last_updated: "2026-11-26"
+last_updated: "2026-11-27"
 blocks: []
 blocked_by: []
 priority_tasks:
+  - id: "APP-078"
+    title: "Payment Requests (`humoco://pay`), ManualGeo L1 Clean Break, 1:1 PoST Routing, Post-Expiry Courtesy `redeem` & Passive Local Balance Pull"
+    status: "completed"
+    priority: "high"
+    depends_on: ["APP-077", "WOT-016", "CORE-027"]
+    description: "Completed full integration of the v1.0 payment-request, geo-gravitation, WoT-routing, post-expiry courtesy redeem, and passive balance-pull package across `crates/humoco-market`, `src-tauri`, React/TS UI, and all 5 locales: 1) Clean Layer Separation & L1 `ManualGeo`: preserved ~1-km comfort `coordinates` (`UserProfile.coordinates` + `CardItem::Coordinates` for Marketplace radius search) while migrating L1 voucher/signature profiles to `PublicProfile.geo` (`0..=3` geohashes `2..=5`), added 4-life-situation selector in `ProfileCardEditor`/`ProfileCardContactSection` and migrated `CreateVoucher`/`CreatorIdentityForm`/`CreatorSection` + `signatureHints.ts`; 2) `humoco://pay` `&geo=` + 1:1 Direct PoST Requests (`crates/humoco-market::PaymentRequestPostPayload` `48 KB` SD-JWT cap): enforced hard \"Kein Ort\" lock in `ReceivePaymentRequestCard` (never emitting `&geo=` from comfort coords), added honest `includeOwnWotList` opt-in strictly for `trustLevel < 1` contacts (via `SyncScope::OwnListOnly`), and added Pay/Dismiss handling for `pendingPaymentRequests` in `MessagesView` forwarding `recipientGeo` + `ephemeralWotList` + `standardDefinitionsToml` to Core/WoT `prepare_transfer_plan`; 3) Post-Expiry Courtesy `redeem`: kept full-remainder direct-to-creator `redeem` enabled on expired vouchers in `VoucherDetailsView`/`sendTransferData`/`SendConfirmPanel`/`ReceiveSuccessView` while keeping `canClaimAtGuarantor` & third-party transfers locked and showing optional `pastL2Retention` hints without reputation scores; 4) Passive Local Balance Pull: added `get_creator_balances` (resolving expired unredeemed vouchers cleanly), `useCreatorBalances`, calm positive `<CreatorBalanceBadge />` across `BoardTab`/`AdCard`/`PeopleTab`/`MarketPersonView`/`AddressBook`/`ContactListItem`, and creator Marketplace link in `VoucherDetailsView`. Verified with `humoco-market` suites, `src-tauri` (`495` tests, Clippy `0` warnings), `tsc --noEmit`, `npm run i18n:check` (`2670` keys across 5 locales), `npm run lint` (`0` warnings), and `npm test -- --run` (`107/107` files, `1070/1070` tests)."
   - id: "APP-077"
     title: "v1.0 UX, Sync Priority & Polling, Marketplace Card Lifecycle (Plan A), Identity/AddressBook Resolution (Plan B) & 5-Locale Sync/Offline Harmonization"
     status: "completed"

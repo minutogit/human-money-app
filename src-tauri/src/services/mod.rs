@@ -4,6 +4,8 @@ pub mod common;
 pub mod fs_helpers;
 pub mod l2_anchor_service;
 pub mod market_service;
+#[cfg(test)]
+mod payment_routing_tests;
 pub mod post_service;
 pub mod preflight;
 pub mod recovery_service;

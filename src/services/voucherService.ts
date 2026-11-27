@@ -7,6 +7,7 @@ import {
     Voucher,
     TrustStatus,
     AggregatedBalance,
+    CreatorBalanceSummary,
     GuarantorAnchorCheckDto,
     ClaimBundleDto,
 } from "../types";
@@ -100,6 +101,10 @@ export const voucherService = {
 
     getTotalBalanceByCurrency: async () => {
         return await invoke<AggregatedBalance[]>("get_total_balance_by_currency");
+    },
+
+    getCreatorBalances: async () => {
+        return await invoke<CreatorBalanceSummary[]>("get_creator_balances");
     },
 
     getUserId: async () => {

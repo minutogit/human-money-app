@@ -141,7 +141,7 @@ export const postService = {
     },
 
     dismissPendingPostItem: async (
-        itemKind: 'sign_request' | 'wot_handshake' | 'unsupported' | 'tolerance_payment',
+        itemKind: 'sign_request' | 'wot_handshake' | 'unsupported' | 'tolerance_payment' | 'payment_request',
         id: string,
         password?: string
     ): Promise<void> => {
@@ -151,6 +151,36 @@ export const postService = {
             password: password || undefined,
         });
         notifyPostInboxUpdated();
+    },
+
+    sendPaymentRequestViaPost: async (args: {
+        recipientDid: string;
+        standardUuid?: string | null;
+        standardName?: string | null;
+        unit?: string | null;
+        amount?: string | null;
+        note?: string | null;
+        isTest?: boolean | null;
+        includeGeo: boolean;
+        includeOwnWotList: boolean;
+        recipientSyncs?: FrontendSyncDescriptor[];
+        password?: string;
+    }): Promise<FrontendPostDepositResult> => {
+        const res = await invoke<FrontendPostDepositResult>("send_payment_request_via_post", {
+            recipientDid: args.recipientDid,
+            standardUuid: args.standardUuid ?? null,
+            standardName: args.standardName ?? null,
+            unit: args.unit ?? null,
+            amount: args.amount ?? null,
+            note: args.note ?? null,
+            isTest: args.isTest ?? null,
+            includeGeo: args.includeGeo,
+            includeOwnWotList: args.includeOwnWotList,
+            recipientSyncs: args.recipientSyncs ?? [],
+            password: args.password || undefined,
+        });
+        notifyPostInboxUpdated();
+        return res;
     },
 
     confirmPendingPostPayment: async (
@@ -194,6 +224,7 @@ export const postService = {
             res.importedSignatures > 0 ||
             res.newSignRequests > 0 ||
             res.newWotHandshakes > 0 ||
+            (res.newPaymentRequests ?? 0) > 0 ||
             (res.importedWotLists ?? 0) > 0 ||
             res.newMessageThreads > 0 ||
             res.newThreadMessages > 0 ||

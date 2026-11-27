@@ -2,20 +2,25 @@
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { UserCircle, Mail, Phone, Globe, Briefcase, Heart, ChevronDown, ChevronUp, Info, Edit3 } from "lucide-react";
+import { UserCircle, Mail, Phone, Globe, Briefcase, Heart, ChevronDown, ChevronUp, Info, Edit3, MapPin, Plus, X } from "lucide-react";
 import { Card } from "../ui/Card";
 import { Input } from "../ui/Input";
 import { Button } from "../ui/Button";
 import { ExpertTabsLayout } from "../ui/ExpertTabsLayout";
 import { CreatorData } from "../../types";
-import { geocodeAddress, getCurrentLocation } from "../../utils/geoUtils";
+import {
+    coordsStringToGeohash,
+    geocodeAddress,
+    getCurrentLocation,
+    isValidGeohash,
+    MAX_GEO_ENTRIES,
+    normalizeGeoList,
+} from "../../utils/geoUtils";
 
 interface CreatorIdentityFormProps {
     identity: CreatorData;
     onIdentityChange: (identity: CreatorData) => void;
     onLoadProfile: () => void;
-    onCoordBlur: () => void;
-    coordWarning: string;
     errors: Record<string, boolean>;
     firstNameRef: React.RefObject<HTMLInputElement | null>;
     lastNameRef: React.RefObject<HTMLInputElement | null>;
@@ -27,8 +32,6 @@ export function CreatorIdentityForm({
     identity,
     onIdentityChange,
     onLoadProfile,
-    onCoordBlur,
-    coordWarning,
     errors,
     firstNameRef,
     lastNameRef,
@@ -42,6 +45,19 @@ export function CreatorIdentityForm({
     const [geoFeedbackError, setGeoFeedbackError] = useState(false);
     const [isNeedsExpanded, setIsNeedsExpanded] = useState(false);
     const [isEditingSimple, setIsEditingSimple] = useState(false);
+    const [manualGeoInput, setManualGeoInput] = useState("");
+
+    const applyDerivedGeo = (coords: string, successKey: string) => {
+        const hash = coordsStringToGeohash(coords, 4);
+        if (!hash) {
+            setGeoFeedback(t('voucher.creator.invalidGeoHash', 'Keine gültige Region ermittelt'));
+            setGeoFeedbackError(true);
+            return;
+        }
+        const nextGeo = normalizeGeoList([hash, ...(identity.geo || [])]);
+        onIdentityChange({ ...identity, geo: nextGeo });
+        setGeoFeedback(t(successKey));
+    };
 
     const handleUseGPS = async () => {
         setIsLocating(true);
@@ -49,8 +65,7 @@ export function CreatorIdentityForm({
         setGeoFeedbackError(false);
         try {
             const coords = await getCurrentLocation();
-            handleChange("coordinates", coords);
-            setGeoFeedback(t('profile.locationDetected'));
+            applyDerivedGeo(coords, 'profile.locationDetected');
             setTimeout(() => setGeoFeedback(""), 3000);
         } catch (e) {
             const msg = e instanceof Error ? e.message : t('profile.gpsFailed');
@@ -69,8 +84,7 @@ export function CreatorIdentityForm({
         setGeoFeedbackError(false);
         try {
             const coords = await geocodeAddress(identity.address);
-            handleChange("coordinates", coords);
-            setGeoFeedback(t('profile.coordinatesResolved'));
+            applyDerivedGeo(coords, 'profile.coordinatesResolved');
             setTimeout(() => setGeoFeedback(""), 3000);
         } catch (e) {
             const msg = e instanceof Error ? e.message : t('profile.lookupFailed');
@@ -199,6 +213,57 @@ export function CreatorIdentityForm({
                 )}
 
                 {renderGenderField()}
+
+                {identity.geo.length > 0 ? (
+                    <div
+                        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-900"
+                        data-testid="creator-geo-confirmed"
+                    >
+                        <span className="flex items-center gap-1.5 font-medium">
+                            <MapPin size={14} className="text-emerald-600" />
+                            {t('voucher.creator.geoConfirmed', {
+                                regions: identity.geo.join(', '),
+                                defaultValue: 'Einlöse-Region hinterlegt: {{regions}}',
+                            })}
+                        </span>
+                    </div>
+                ) : (
+                    <div
+                        className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-950"
+                        data-testid="creator-geo-empty-hint"
+                    >
+                        <span>
+                            {t(
+                                'voucher.creator.geoEmptyNotice',
+                                'Ohne regionale Zuordnung ist dieser Gutschein für andere später schwerer zu finden (optional).',
+                            )}
+                        </span>
+                        <div className="flex items-center gap-2">
+                            <Button
+                                type="button"
+                                size="xs"
+                                variant="outline"
+                                disabled={isLocating || isGeocoding}
+                                onClick={handleUseGPS}
+                                data-testid="creator-simple-gps-btn"
+                            >
+                                📍 {t('profile.gpsButton')}
+                            </Button>
+                            {identity.address.city?.trim() && (
+                                <Button
+                                    type="button"
+                                    size="xs"
+                                    variant="outline"
+                                    disabled={isLocating || isGeocoding}
+                                    onClick={handleGeocodeAddress}
+                                    data-testid="creator-simple-geocode-btn"
+                                >
+                                    🔍 {t('profile.autoAddressButton')}
+                                </Button>
+                            )}
+                        </div>
+                    </div>
+                )}
             </div>
         </Card>
     );
@@ -271,11 +336,68 @@ export function CreatorIdentityForm({
                             <Input value={identity.address.country || ""} onChange={(e) => handleAddressChange('country', e.target.value)} />
                         </div>
                         <div className="col-span-1 md:col-span-2 space-y-2">
-                            <label className="text-[10px] font-black text-theme-light uppercase tracking-widest">{t('voucher.coordinatesLabel')}</label>
-                            <Input value={identity.coordinates} placeholder={t('profile.coordinatesPlaceholder')} onChange={(e) => handleChange('coordinates', e.target.value)} onBlur={onCoordBlur} className={coordWarning ? 'border-rose-500' : ''} />
+                            <label className="text-[10px] font-black text-theme-light uppercase tracking-widest">
+                                {t('voucher.geoLabel', 'Einlöse-Region (Geohash)')}
+                            </label>
+                            {identity.geo.length > 0 && (
+                                <div className="flex flex-wrap gap-1.5" data-testid="creator-geo-chips">
+                                    {identity.geo.map((hash) => (
+                                        <span
+                                            key={hash}
+                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-theme-primary/10 text-theme-primary text-xs font-mono font-bold"
+                                        >
+                                            <span>{hash}</span>
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    onIdentityChange({
+                                                        ...identity,
+                                                        geo: identity.geo.filter((g) => g !== hash),
+                                                    })
+                                                }
+                                                className="hover:text-rose-600 cursor-pointer"
+                                                aria-label={t('profile.geo.removeRegion', 'Region entfernen')}
+                                            >
+                                                <X size={12} />
+                                            </button>
+                                        </span>
+                                    ))}
+                                </div>
+                            )}
+                            <div className="flex items-center gap-2">
+                                <Input
+                                    value={manualGeoInput}
+                                    onChange={(e) => setManualGeoInput(e.target.value)}
+                                    placeholder={t('voucher.creator.geoPlaceholder', 'z. B. u33d (max. 3)')}
+                                    maxLength={5}
+                                    className="font-mono"
+                                    data-testid="creator-geo-input"
+                                />
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={!isValidGeohash(manualGeoInput) || identity.geo.length >= MAX_GEO_ENTRIES}
+                                    onClick={() => {
+                                        const next = normalizeGeoList([...identity.geo, manualGeoInput]);
+                                        onIdentityChange({ ...identity, geo: next });
+                                        setManualGeoInput("");
+                                    }}
+                                    data-testid="creator-add-geo-btn"
+                                >
+                                    <Plus size={14} />
+                                </Button>
+                            </div>
                             <div className="flex items-center justify-between flex-wrap gap-2 min-h-[26px]">
                                 <div className="flex-1 min-w-[120px]">
-                                    {coordWarning && <p className="text-[10px] text-rose-500 font-bold">{t('voucher.creator.invalidCoordinates')}</p>}
+                                    {identity.geo.length === 0 && (
+                                        <p className="text-[10px] text-amber-700 font-medium">
+                                            {t(
+                                                'voucher.creator.geoEmptyNotice',
+                                                'Ohne regionale Zuordnung ist dieser Gutschein für andere später schwerer zu finden (optional).',
+                                            )}
+                                        </p>
+                                    )}
                                     {geoFeedback && (
                                         <p className={`text-[10px] font-bold ${geoFeedbackError ? 'text-rose-500 animate-pulse' : 'text-emerald-500'}`}>
                                             {geoFeedback}

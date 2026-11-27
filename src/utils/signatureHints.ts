@@ -22,6 +22,10 @@ export const PROFILE_FIELD_MAPPINGS: Record<string, { label: string; checkFn: (p
         label: 'Coordinates',
         checkFn: (profile) => !!profile.coordinates && profile.coordinates.trim() !== ''
     },
+    'geo': {
+        label: 'Geo Region',
+        checkFn: (profile) => Array.isArray(profile.geo) && profile.geo.length > 0
+    },
     'email': {
         label: 'Email',
         checkFn: (profile) => !!profile.email && profile.email.trim() !== ''
@@ -192,7 +196,8 @@ export function translateGentleHint(hint: string, t: TFunction): string {
         // Map snake_case or standard core keywords to camelCase keys for localization lookup
         const keywordMap: Record<string, string> = {
             'gender': 'gender',
-            'location': 'coordinates',
+            'location': 'geo',
+            'geo': 'geo',
             'coordinates': 'coordinates',
             'age': 'age',
             'first_name': 'firstName',

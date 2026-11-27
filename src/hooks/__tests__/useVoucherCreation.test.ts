@@ -238,24 +238,14 @@ describe('useVoucherCreation', () => {
                 firstName: 'Alice',
                 lastName: 'Smith',
                 gender: '1',
-                coordinates: '48.1351, 11.5820',
+                geo: ['u0vf'],
             }));
         });
         act(() => {
-            result.current.handleCoordBlur();
             validationErrors = result.current.validate();
         });
         expect(validationErrors).toEqual({});
-        expect(result.current.coordWarning).toBe('');
-        expect(result.current.identity.coordinates).toBe('48.135100, 11.582000');
-
-        act(() => {
-            result.current.setIdentity((prev) => ({ ...prev, coordinates: 'not-coords' }));
-        });
-        act(() => {
-            result.current.handleCoordBlur();
-        });
-        expect(result.current.coordWarning).toBe('Invalid GPS coordinate format.');
+        expect(result.current.identity.geo).toEqual(['u0vf']);
     });
 
     it('prepares voucher payload with decimal normalization, live committee, and clears state on empty or failed standard parse', async () => {

@@ -188,6 +188,7 @@ describe('signatureHints', () => {
 
     describe('translateGentleHint', () => {
         const rawT = (key: string, options?: { defaultValue?: string; field?: string }) => {
+            if (key === 'profile.field.geo') return 'Region';
             if (key === 'profile.field.coordinates') return 'Koordinaten';
             if (key === 'profile.field.url') return 'Webseite';
             if (key === 'profile.firstName') return 'Vorname';
@@ -198,7 +199,7 @@ describe('signatureHints', () => {
 
         it('translates known core gentle hints and maps aliases like location, website, and snake_case fields', () => {
             expect(translateGentleHint('Note: An open rule checks for your location', t)).toBe(
-                'Prüft: Koordinaten'
+                'Prüft: Region'
             );
             expect(translateGentleHint('Note: An open rule checks for your website', t)).toBe(
                 'Prüft: Webseite'

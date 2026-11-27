@@ -8,6 +8,8 @@ import { UserAvatar } from '../ui/UserAvatar';
 import { Input } from '../ui/Input';
 import { Button } from '../ui/Button';
 import { calculateDistanceKm, normalizeCoordinates } from '../../utils/geoUtils';
+import { useCreatorBalances } from '../../hooks/useCreatorBalances';
+import { CreatorBalanceBadge } from '../common/CreatorBalanceBadge';
 
 export interface PeopleTabProps {
     people: FrontendMarketPerson[];
@@ -25,6 +27,7 @@ export const PeopleTab: React.FC<PeopleTabProps> = ({
     onSelectPerson,
 }) => {
     const { t } = useTranslation();
+    const { getActiveBalanceForDid } = useCreatorBalances();
     const [searchQuery, setSearchQuery] = useState('');
     const [internalMaxDistance, setInternalMaxDistance] = useState<number | null>(null);
 
@@ -198,17 +201,22 @@ export const PeopleTab: React.FC<PeopleTabProps> = ({
                                         </div>
                                     </div>
 
-                                    {/* Active ads badge */}
-                                    {activeAdsCount > 0 && (
-                                        <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-semibold">
-                                            <Tag size={11} />
-                                            <span>
-                                                {activeAdsCount === 1
-                                                    ? t('marketplace.oneActiveAdBadge', '1 aktives Inserat')
-                                                    : t('marketplace.activeAdsBadge', '{{count}} aktive Inserate', { count: activeAdsCount })}
-                                            </span>
-                                        </div>
-                                    )}
+                                    {/* Active ads & local creator balance badges */}
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        {activeAdsCount > 0 && (
+                                            <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-semibold">
+                                                <Tag size={11} />
+                                                <span>
+                                                    {activeAdsCount === 1
+                                                        ? t('marketplace.oneActiveAdBadge', '1 aktives Inserat')
+                                                        : t('marketplace.activeAdsBadge', '{{count}} aktive Inserate', { count: activeAdsCount })}
+                                                </span>
+                                            </div>
+                                        )}
+                                        <CreatorBalanceBadge
+                                            balance={getActiveBalanceForDid(person.recipientDid || person.did)}
+                                        />
+                                    </div>
 
                                     {/* Up to 3 skill chips */}
                                     {topSkills.length > 0 && (

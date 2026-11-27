@@ -300,6 +300,12 @@ pub struct ReceiveSuccessPayload {
     pub wot_imported_lists: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unrelated_open_conflicts_count: Option<usize>,
+    #[serde(default)]
+    pub has_expired_redeem: bool,
+    #[serde(default)]
+    pub max_expired_days: u64,
+    #[serde(default)]
+    pub any_past_l2_retention: bool,
 }
 
 #[derive(Serialize, Clone, Debug)]

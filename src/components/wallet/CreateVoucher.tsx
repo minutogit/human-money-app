@@ -47,7 +47,6 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
         allowOfflineOnly,
         identity,
         isLoading,
-        coordWarning,
         errors,
         lockOverview,
         refreshLockOverview,
@@ -59,7 +58,6 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
         setIdentity,
         handleStandardChange,
         handleLoadProfile,
-        handleCoordBlur,
         validate,
         prepareVoucherData,
         setIsLoading
@@ -264,8 +262,6 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
                         identity={identity}
                         onIdentityChange={setIdentity}
                         onLoadProfile={handleLoadProfile}
-                        onCoordBlur={handleCoordBlur}
-                        coordWarning={coordWarning}
                         errors={errors}
                         firstNameRef={firstNameRef}
                         lastNameRef={lastNameRef}

@@ -1,0 +1,713 @@
+use std::collections::HashMap;
+
+use chrono::{Duration, Utc};
+use ed25519_dalek::SigningKey;
+use human_money_core::models::profile::PublicProfile;
+use human_money_core::models::secure_container::{
+    ContainerConfig, PayloadType, PrivacyMode, SecureContainer,
+};
+use human_money_core::models::voucher::{Transaction, ValueDefinition, Voucher, VoucherStandard};
+use human_money_core::services::crypto::{create_user_id, get_hash, sign_ed25519};
+use human_money_core::test_utils::{REGULAR_TEST_STANDARD, REGULAR_TEST_STANDARD_TOML};
+use human_money_core::wallet::instance::VoucherStatus;
+
+use crate::models::FrontendSyncDescriptor;
+use crate::services::balance_service::{build_enriched_voucher_details, compute_creator_balances};
+use crate::services::fs_helpers::TempDirGuard;
+use crate::services::post_service::{
+    dismiss_pending_post_item_impl, get_post_inbox_summary_impl, send_payment_request_via_post_impl,
+    sync_post_channels_with_options_impl,
+};
+use crate::services::sync_engine::{probe_public_sync_impl, save_public_sync_impl};
+use crate::services::transfer_service::prepare_transfer_plan_impl;
+use crate::test_support::{
+    create_test_state, setup_test_app, temp_test_dir, MockSyncServer, ALICE_PHRASE, BOB_PHRASE,
+    CHARLIE_PHRASE,
+};
+
+const TEST_PW: &str = "TestPassword123!";
+
+struct TestWotSigner<'a> {
+    sk: &'a SigningKey,
+    did: &'a str,
+}
+
+impl humoco_wot::WotSigner for TestWotSigner<'_> {
+    fn did(&self) -> &str {
+        self.did
+    }
+
+    fn sign(&self, payload: &[u8]) -> [u8; 64] {
+        sign_ed25519(self.sk, payload).to_bytes()
+    }
+}
+
+fn actor_identity(seed: u8, prefix: Option<&str>) -> (SigningKey, String) {
+    let sk = SigningKey::from_bytes(&[seed; 32]);
+    let did = create_user_id(&sk.verifying_key(), prefix).unwrap();
+    (sk, did)
+}
+
+fn synthetic_voucher(
+    voucher_id: &str,
+    creator_id: &str,
+    holder_id: &str,
+    geo: Vec<String>,
+    amount: &str,
+    valid_until: &str,
+    deletable_at: Option<&str>,
+) -> Voucher {
+    let (std_def, std_hash) = &*REGULAR_TEST_STANDARD;
+    let mut txs = vec![Transaction {
+        t_id: get_hash(format!("init-{}", voucher_id)),
+        t_type: "init".to_string(),
+        t_time: "2024-01-01T00:00:00Z".to_string(),
+        sender_id: Some(creator_id.to_string()),
+        recipient_id: creator_id.to_string(),
+        amount: amount.to_string(),
+        deletable_at: deletable_at.map(str::to_string),
+        ..Default::default()
+    }];
+    if holder_id != creator_id {
+        txs.push(Transaction {
+            t_id: get_hash(format!("tx-{}", voucher_id)),
+            prev_hash: txs[0].t_id.clone(),
+            t_type: "transfer".to_string(),
+            t_time: "2024-01-02T00:00:00Z".to_string(),
+            sender_id: Some(creator_id.to_string()),
+            recipient_id: holder_id.to_string(),
+            amount: amount.to_string(),
+            ..Default::default()
+        });
+    }
+    Voucher {
+        voucher_id: voucher_id.to_string(),
+        voucher_nonce: format!("nonce-{}", voucher_id),
+        creation_date: "2024-01-01T00:00:00Z".to_string(),
+        valid_until: valid_until.to_string(),
+        non_redeemable_test_voucher: true,
+        voucher_standard: VoucherStandard {
+            name: std_def.immutable.identity.name.clone(),
+            uuid: std_def.immutable.identity.uuid.clone(),
+            standard_definition_hash: std_hash.clone(),
+        },
+        nominal_value: ValueDefinition {
+            amount: amount.to_string(),
+            unit: std_def.immutable.blueprint.unit.clone(),
+            abbreviation: std_def.immutable.blueprint.abbreviation.clone(),
+            description: None,
+        },
+        creator_profile: PublicProfile {
+            id: Some(creator_id.to_string()),
+            geo,
+            ..Default::default()
+        },
+        transactions: txs,
+        ..Default::default()
+    }
+}
+
+fn sign_own_wot_sd_jwt(sk: &SigningKey, issuer_did: &str, contacts: Vec<(&str, u8)>) -> String {
+    let can_iss = crate::state::canonicalize_did(issuer_did).unwrap();
+    let mut reg =
+        humoco_wot::TrustRegister::new(&can_iss, humoco_wot::WotPolicy::default()).unwrap();
+    let now = crate::sync_client::current_unix_timestamp();
+    for (did, lvl) in contacts {
+        let can = crate::state::canonicalize_did(did).unwrap();
+        reg.set_contact_trust(&can, lvl, 2, now).unwrap();
+    }
+    reg.sign_own_list(
+        &TestWotSigner {
+            sk,
+            did: &can_iss,
+        },
+        now,
+    )
+    .unwrap();
+    let (pkg, _) = reg
+        .prepare_sync_package(None, Some(48_000), true, humoco_wot::SyncScope::OwnListOnly)
+        .unwrap();
+    assert_eq!(pkg.lists.len(), 1);
+    pkg.lists.into_iter().next().unwrap()
+}
+
+#[test]
+fn prepare_transfer_plan_geo_and_ephemeral_wot_invariants() {
+    let dir = TempDirGuard(temp_test_dir("plan_geo_wot"));
+    let mut alice_svc = setup_test_app(&dir.0, "Alice", ALICE_PHRASE, TEST_PW);
+    alice_svc.unlock_session(TEST_PW, 3600).unwrap();
+    let alice_id = alice_svc.with_wallet(|w| w.get_user_id().to_string()).unwrap();
+    let (_charlie_sk, charlie_did) = actor_identity(21, Some("ch"));
+    let (bob_sk, bob_did) = actor_identity(22, Some("bo"));
+    let (dave_sk, dave_did) = actor_identity(23, Some("da"));
+    let (_eve_sk, eve_did) = actor_identity(24, Some("ev"));
+
+    let valid_future = (Utc::now() + Duration::days(300)).to_rfc3339();
+    {
+        let w = alice_svc.get_wallet_mut().unwrap();
+        w.add_voucher_instance(
+            "lid-eve".into(),
+            synthetic_voucher(
+                "v-eve",
+                &eve_did,
+                &alice_id,
+                vec!["ezs4".into()],
+                "50",
+                &valid_future,
+                None,
+            ),
+            VoucherStatus::Active,
+        );
+        w.add_voucher_instance(
+            "lid-charlie-geo".into(),
+            synthetic_voucher(
+                "v-charlie",
+                &charlie_did,
+                &alice_id,
+                vec!["u0t8".into()],
+                "50",
+                &valid_future,
+                None,
+            ),
+            VoucherStatus::Active,
+        );
+        w.add_voucher_instance(
+            "lid-dave-wot".into(),
+            synthetic_voucher("v-dave", &dave_did, &alice_id, vec![], "50", &valid_future, None),
+            VoucherStatus::Active,
+        );
+    }
+
+    let state = create_test_state(alice_svc);
+    let bob_can = crate::state::canonicalize_did(&bob_did).unwrap();
+    let std_uuid = REGULAR_TEST_STANDARD.0.immutable.identity.uuid.clone();
+    let std_map = HashMap::from([(std_uuid.clone(), REGULAR_TEST_STANDARD_TOML.clone())]);
+
+    let bob_wot_jwt = sign_own_wot_sd_jwt(&bob_sk, &bob_did, vec![(&dave_did, 3)]);
+    let dave_wot_jwt = sign_own_wot_sd_jwt(&dave_sk, &dave_did, vec![(&charlie_did, 3)]);
+
+    // 1. Valid ephemeral OwnListOnly JWT from Bob + recipient_geo ["u0t8"]
+    let plan = prepare_transfer_plan_impl(
+        None,
+        "50".into(),
+        Some(std_uuid.clone()),
+        bob_did.clone(),
+        Some(true),
+        Some(vec!["u0t8".into()]),
+        Some(bob_wot_jwt),
+        Some(std_map.clone()),
+        &state,
+    )
+    .unwrap();
+    assert_eq!(plan.selected.len(), 1);
+    assert_eq!(plan.selected[0].local_instance_id, "lid-dave-wot");
+    assert_eq!(plan.selected[0].breakdown.s_wot, 5100);
+    assert_eq!(plan.min_recipient_trust_percent, Some(85));
+
+    // TrustRegister must stay 100% unmodified after ephemeral evaluation
+    {
+        let mut s = state.service.lock().unwrap();
+        let reg = state
+            .get_or_load_wot_register(&mut s, Some(TEST_PW))
+            .unwrap();
+        assert!(
+            !reg.raw_list_store.contains_key(&bob_can),
+            "Ephemeral payment-request WoT list must never be persisted in TrustRegister"
+        );
+    }
+
+    // 2. Mismatched iss JWT (Dave's JWT passed for recipient Bob) must yield NO WoT bonus;
+    //    geo match ("u0t8") selects Charlie cleanly with s_geo == 900.
+    let geo_plan = prepare_transfer_plan_impl(
+        None,
+        "50".into(),
+        Some(std_uuid),
+        bob_did,
+        Some(true),
+        Some(vec!["u0t8".into()]),
+        Some(dave_wot_jwt),
+        Some(std_map),
+        &state,
+    )
+    .unwrap();
+    assert_eq!(geo_plan.selected.len(), 1);
+    assert_eq!(geo_plan.selected[0].local_instance_id, "lid-charlie-geo");
+    assert_eq!(geo_plan.selected[0].breakdown.s_wot, 0);
+    assert_eq!(geo_plan.selected[0].breakdown.s_geo, 900);
+    assert_eq!(geo_plan.min_recipient_trust_percent, None);
+}
+
+async fn setup_post_pay_req_party(
+    dir: &std::path::Path,
+    name: &str,
+    phrase: &str,
+    tag: &str,
+    admin_hex: &str,
+) -> (crate::AppState, String, MockSyncServer, FrontendSyncDescriptor, String) {
+    let svc = setup_test_app(dir, name, phrase, TEST_PW);
+    let state = create_test_state(svc);
+    let did = state
+        .service
+        .lock()
+        .unwrap()
+        .with_wallet(|w| w.get_user_id().to_string())
+        .unwrap();
+    let srv = MockSyncServer::start(tag.to_string(), admin_hex.to_string()).await;
+    let wurl = format!("{}/sync.php", srv.base_url);
+    let rurl = format!("{}/{}", srv.base_url, srv.data_dir);
+    let info = probe_public_sync_impl(wurl.clone(), Some(TEST_PW.into()), &state)
+        .await
+        .unwrap();
+    srv.members.lock().unwrap().push(info.access_pubkey);
+    let saved = save_public_sync_impl(
+        wurl.clone(),
+        rurl.clone(),
+        admin_hex.to_string(),
+        None,
+        true,
+        Some(TEST_PW.into()),
+        &state,
+    )
+    .await
+    .unwrap();
+    let desc = FrontendSyncDescriptor {
+        write_url: wurl,
+        read_url: rurl,
+        slot_id: Some(humoco_market::format_slot_id(&saved.access_pubkey, Some("pc")).unwrap()),
+        drop_pub: admin_hex.to_string(),
+        status: "active".into(),
+        ..Default::default()
+    };
+    (state, did, srv, desc, saved.access_pubkey)
+}
+
+fn save_unrated_contact(
+    state: &crate::AppState,
+    did: &str,
+    name: &str,
+    syncs: Vec<FrontendSyncDescriptor>,
+) {
+    let mut s = state.service.lock().unwrap();
+    state
+        .save_contact(
+            &mut s,
+            crate::models::FrontendContact {
+                did: did.to_string(),
+                profile: crate::models::FrontendUserProfile {
+                    first_name: Some(name.to_string()),
+                    ..Default::default()
+                },
+                tags: vec![],
+                added_at: Utc::now().to_rfc3339(),
+                notes: None,
+                trust_level: None,
+                desired_hops: None,
+                has_peer_list: false,
+                peer_list_updated_at: None,
+                syncs,
+            },
+            Some(TEST_PW),
+        )
+        .unwrap();
+}
+
+async fn setup_alice_and_bob_post_pay_fixture(
+    dir: &std::path::Path,
+) -> (
+    crate::AppState,
+    String,
+    MockSyncServer,
+    crate::AppState,
+    String,
+    MockSyncServer,
+    FrontendSyncDescriptor,
+) {
+    let (alice_state, alice_did, server_a, alice_sync_desc, _) = setup_post_pay_req_party(
+        &dir.join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        "d-a",
+        &"aa".repeat(32),
+    )
+    .await;
+    {
+        let mut s = alice_state.service.lock().unwrap();
+        let mut prof = s.with_wallet(|w| w.profile.to_public_profile()).unwrap();
+        prof.geo = vec!["u0t8".to_string()];
+        s.update_public_profile(prof, Some(TEST_PW)).unwrap();
+    }
+    let (bob_state, bob_did, server_b, bob_sync_desc, _) =
+        setup_post_pay_req_party(&dir.join("bob"), "Bob", BOB_PHRASE, "d-b", &"bb".repeat(32))
+            .await;
+    save_unrated_contact(&bob_state, &alice_did, "Alice", vec![alice_sync_desc]);
+
+    let alice_probe_b = probe_public_sync_impl(
+        format!("{}/sync.php", server_b.base_url),
+        Some(TEST_PW.into()),
+        &alice_state,
+    )
+    .await
+    .unwrap();
+    server_b
+        .members
+        .lock()
+        .unwrap()
+        .push(alice_probe_b.access_pubkey);
+    let bob_probe_a = probe_public_sync_impl(
+        format!("{}/sync.php", server_a.base_url),
+        Some(TEST_PW.into()),
+        &bob_state,
+    )
+    .await
+    .unwrap();
+    server_a
+        .members
+        .lock()
+        .unwrap()
+        .push(bob_probe_a.access_pubkey);
+
+    (
+        alice_state,
+        alice_did,
+        server_a,
+        bob_state,
+        bob_did,
+        server_b,
+        bob_sync_desc,
+    )
+}
+
+#[tokio::test]
+async fn send_payment_request_via_post_enforces_own_list_only_and_hard_geo_lock() {
+    let dir = TempDirGuard(temp_test_dir("post_pay_req"));
+    let (alice_state, alice_did, _server_a, bob_state, bob_did, _server_b, bob_sync_desc) =
+        setup_alice_and_bob_post_pay_fixture(&dir.0).await;
+
+    let (_friend_sk, friend_did) = actor_identity(31, Some("fr"));
+    let (charlie_sk, charlie_real_did) = actor_identity(32, Some("ch"));
+    let charlie_jwt =
+        sign_own_wot_sd_jwt(&charlie_sk, &charlie_real_did, vec![(&friend_did, 2)]);
+    {
+        let mut s = alice_state.service.lock().unwrap();
+        let mut reg = alice_state
+            .get_or_load_wot_register(&mut s, Some(TEST_PW))
+            .unwrap();
+        let now = crate::sync_client::current_unix_timestamp();
+        let pkg_charlie = humoco_wot::WotSyncPackage {
+            format_version: 1,
+            lists: vec![charlie_jwt],
+        };
+        let can_ch = crate::state::canonicalize_did(&charlie_real_did).unwrap();
+        reg.set_contact_trust(&can_ch, 2, 2, now).unwrap();
+        reg.import_sync_package(&pkg_charlie, Some(&can_ch), now)
+            .unwrap();
+        alice_state
+            .ensure_wot_list_signed(&mut s, &mut reg)
+            .unwrap();
+        alice_state
+            .save_wot_register(&mut s, &reg, Some(TEST_PW))
+            .unwrap();
+    }
+
+    let res = send_payment_request_via_post_impl(
+        bob_did.clone(),
+        Some("minuto-v1".into()),
+        Some("Minuto".into()),
+        Some("Min".into()),
+        Some("30.00".into()),
+        Some("Bread".into()),
+        Some(true),
+        false,
+        true,
+        vec![bob_sync_desc],
+        Some(TEST_PW.into()),
+        &alice_state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(res.recipient_deposited_to, 1);
+
+    let sync_res = sync_post_channels_with_options_impl(
+        None,
+        None,
+        None,
+        false,
+        Some(TEST_PW.into()),
+        &bob_state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(sync_res.new_payment_requests, 1);
+
+    let inbox = get_post_inbox_summary_impl(Some(TEST_PW.into()), &bob_state).unwrap();
+    assert_eq!(inbox.pending_payment_requests.len(), 1);
+    let req = &inbox.pending_payment_requests[0];
+    assert!(
+        req.geo.is_empty(),
+        "include_geo=false must strictly keep geo empty"
+    );
+    assert_eq!(req.amount.as_deref(), Some("30.00"));
+    let jwt = req
+        .ephemeral_wot_list
+        .as_deref()
+        .expect("include_own_wot_list=true must verify and deliver own list JWT");
+
+    let bob_can = crate::state::canonicalize_did(&bob_did).unwrap();
+    let scratch =
+        humoco_wot::TrustRegister::new(&bob_can, humoco_wot::WotPolicy::default()).unwrap();
+    let eval_ch = scratch
+        .evaluate_voucher_with_ephemeral_list(
+            &crate::state::canonicalize_did(&alice_did).unwrap(),
+            jwt,
+            &crate::state::canonicalize_did(&charlie_real_did).unwrap(),
+            &[],
+            false,
+            crate::sync_client::current_unix_timestamp(),
+        )
+        .unwrap();
+    assert_eq!(eval_ch.score, 0.6);
+    let eval_friend = scratch
+        .evaluate_voucher_with_ephemeral_list(
+            &crate::state::canonicalize_did(&alice_did).unwrap(),
+            jwt,
+            &crate::state::canonicalize_did(&friend_did).unwrap(),
+            &[],
+            false,
+            crate::sync_client::current_unix_timestamp(),
+        )
+        .unwrap();
+    assert_eq!(
+        eval_friend.score, 0.0,
+        "Third-party list must NEVER leak into OwnListOnly payment request"
+    );
+
+    dismiss_pending_post_item_impl(
+        "payment_request".into(),
+        req.msg_id.clone(),
+        Some(TEST_PW.into()),
+        &bob_state,
+    )
+    .unwrap();
+    let inbox_after = get_post_inbox_summary_impl(Some(TEST_PW.into()), &bob_state).unwrap();
+    assert!(inbox_after.pending_payment_requests.is_empty());
+}
+
+#[tokio::test]
+async fn incoming_payment_request_rejects_spoofed_to_did_mismatch() {
+    let dir = TempDirGuard(temp_test_dir("post_pay_spoof"));
+    let (bob_state, bob_did, server_b, _, bob_access_pk) = setup_post_pay_req_party(
+        &dir.0.join("bob"),
+        "Bob",
+        BOB_PHRASE,
+        "d-b",
+        &"bb".repeat(32),
+    )
+    .await;
+    let charlie_state = create_test_state(setup_test_app(
+        &dir.0.join("charlie"),
+        "Charlie",
+        CHARLIE_PHRASE,
+        TEST_PW,
+    ));
+    let charlie_did = charlie_state
+        .service
+        .lock()
+        .unwrap()
+        .with_wallet(|w| w.get_user_id().to_string())
+        .unwrap();
+
+    let (eve_sk, eve_did) = actor_identity(33, Some("ev"));
+    save_unrated_contact(&bob_state, &eve_did, "Eve", vec![]);
+    let spoof = humoco_market::PaymentRequestPostPayload {
+        request_id: "spoof-1".into(),
+        to: charlie_did,
+        name: None,
+        standard_uuid: None,
+        standard_name: None,
+        unit: None,
+        amount: Some("99".into()),
+        note: None,
+        is_test: Some(true),
+        geo: vec![],
+        own_wot_list_sd_jwt: None,
+    };
+    let bob_base_id = bob_state
+        .service
+        .lock()
+        .unwrap()
+        .with_wallet_and_identity(|_, id| id.clone())
+        .unwrap();
+    let mut eve_id = bob_base_id;
+    eve_id.signing_key = eve_sk.clone();
+    eve_id.public_key = eve_sk.verifying_key();
+    eve_id.user_id = eve_did.clone();
+    let container = SecureContainer::seal(
+        &eve_id,
+        &ContainerConfig::TargetDid(bob_did.clone(), PrivacyMode::TrialDecryption),
+        &serde_json::to_vec(&spoof).unwrap(),
+        PayloadType::Generic(humoco_market::PAYLOAD_PAYMENT_REQUEST_V1.into()),
+    )
+    .unwrap();
+    let env = humoco_market::PostEnvelope::new(
+        "msg-spoof-1",
+        &eve_did,
+        crate::sync_client::current_unix_timestamp(),
+        vec![],
+        serde_json::to_vec(&container).unwrap(),
+    );
+    let bob_pk = human_money_core::crypto::get_pubkey_from_user_id(&bob_did).unwrap();
+    let box_entry = humoco_market::seal_post_box(&eve_sk, &bob_pk, &env).unwrap();
+    let slot_blob = humoco_market::pack_post_slot(
+        &[9u8; 32],
+        &[box_entry],
+        humoco_market::DROP_POST_MAX_BYTES,
+    )
+    .unwrap()
+    .blob;
+    server_b
+        .slots
+        .lock()
+        .unwrap()
+        .insert(format!("{}_pc.post", bob_access_pk), slot_blob);
+
+    let spoof_res = sync_post_channels_with_options_impl(
+        None,
+        None,
+        None,
+        false,
+        Some(TEST_PW.into()),
+        &bob_state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(spoof_res.new_payment_requests, 0);
+    assert!(
+        spoof_res
+            .errors
+            .iter()
+            .any(|e| e.contains("does not match sender")),
+        "Expected sender mismatch error, got {:?}",
+        spoof_res.errors
+    );
+    let inbox_final = get_post_inbox_summary_impl(Some(TEST_PW.into()), &bob_state).unwrap();
+    assert!(inbox_final.pending_payment_requests.is_empty());
+}
+
+#[test]
+fn creator_balances_and_post_expiry_details_report_accurate_values() {
+    let dir = TempDirGuard(temp_test_dir("creator_bal_expiry"));
+    let mut alice_svc = setup_test_app(&dir.0, "Alice", ALICE_PHRASE, TEST_PW);
+    let (_bob_sk, bob_did) = actor_identity(41, Some("bo"));
+    let (_charlie_sk, charlie_did) = actor_identity(42, Some("ch"));
+
+    let alice_id = alice_svc
+        .with_wallet_and_identity(|_, id| id.clone())
+        .unwrap();
+    let now = Utc::now();
+    let valid_future = (now + Duration::days(120)).to_rfc3339();
+    let expired_past = (now - Duration::days(15)).to_rfc3339();
+    let retention_past = (now - Duration::days(2)).to_rfc3339();
+    let retention_future = (now + Duration::days(20)).to_rfc3339();
+
+    {
+        let w = alice_svc.get_wallet_mut().unwrap();
+        // Own active voucher -> must be excluded from creator balances!
+        w.add_voucher_instance(
+            "own-1".into(),
+            synthetic_voucher(
+                "v-own",
+                &alice_id.user_id,
+                &alice_id.user_id,
+                vec![],
+                "100",
+                &valid_future,
+                None,
+            ),
+            VoucherStatus::Active,
+        );
+        // Bob active voucher -> 40
+        w.add_voucher_instance(
+            "bob-act".into(),
+            synthetic_voucher("v-b1", &bob_did, &alice_id.user_id, vec![], "40", &valid_future, None),
+            VoucherStatus::Active,
+        );
+        // Bob expired voucher (past valid_until, past L2 retention) -> 25
+        w.add_voucher_instance(
+            "bob-exp-past".into(),
+            synthetic_voucher(
+                "v-b2",
+                &bob_did,
+                &alice_id.user_id,
+                vec![],
+                "25",
+                &expired_past,
+                Some(&retention_past),
+            ),
+            VoucherStatus::Expired,
+        );
+        // Bob archived voucher -> must be excluded
+        w.add_voucher_instance(
+            "bob-arch".into(),
+            synthetic_voucher(
+                "v-b3",
+                &bob_did,
+                &alice_id.user_id,
+                vec![],
+                "99",
+                &expired_past,
+                Some(&retention_future),
+            ),
+            VoucherStatus::Archived,
+        );
+        // Charlie quarantined voucher -> excluded from balances, tested in details for future retention
+        w.add_voucher_instance(
+            "ch-exp-keep".into(),
+            synthetic_voucher(
+                "v-c1",
+                &charlie_did,
+                &alice_id.user_id,
+                vec![],
+                "10",
+                &expired_past,
+                Some(&retention_future),
+            ),
+            VoucherStatus::Quarantined {
+                reason: "test".into(),
+            },
+        );
+    }
+
+    let state = create_test_state(alice_svc);
+    let balances = state
+        .service
+        .lock()
+        .unwrap()
+        .with_wallet_and_identity(compute_creator_balances)
+        .unwrap();
+    assert_eq!(balances.len(), 1);
+    assert_eq!(
+        balances[0].creator_did,
+        crate::state::canonicalize_did(&bob_did).unwrap()
+    );
+    assert_eq!(balances[0].balances.len(), 1);
+    assert_eq!(balances[0].balances[0].active_amount, "40");
+    assert_eq!(balances[0].balances[0].expired_amount, "25");
+    assert_eq!(balances[0].balances[0].active_count, 1);
+    assert_eq!(balances[0].balances[0].expired_count, 1);
+
+    let (det_past, det_keep) = state
+        .service
+        .lock()
+        .unwrap()
+        .with_wallet_and_identity(|w, id| {
+            let p = build_enriched_voucher_details(&state, w, id, "bob-exp-past").unwrap();
+            let k = build_enriched_voucher_details(&state, w, id, "ch-exp-keep").unwrap();
+            (p, k)
+        })
+        .unwrap();
+    assert!(det_past.is_expired);
+    assert!(det_past.expired_days >= 14);
+    assert!(det_past.past_l2_retention);
+    assert!(det_keep.is_expired);
+    assert!(!det_keep.past_l2_retention);
+}

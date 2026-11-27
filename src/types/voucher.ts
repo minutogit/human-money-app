@@ -34,7 +34,7 @@ export interface VoucherSummary {
     hasCollateral: boolean;
     creatorFirstName?: string;
     creatorLastName?: string;
-    creatorCoordinates?: string;
+    creatorGeo?: string[];
     isTestVoucher: boolean;
     displayCurrency: string;
     displayStandardName: string;
@@ -232,9 +232,28 @@ export interface VoucherDetails {
     isTestVoucher: boolean;
     trust?: VoucherTrustDto;
     reducedGuarantorProtection?: boolean;
+    isExpired?: boolean;
+    expiredDays?: number;
+    pastL2Retention?: boolean;
     manifestRevision?: number | null;
     anchorManifestJson?: string;
     anchorDelegationsJson?: string;
+}
+
+export interface CreatorCurrencyBalance {
+    standardUuid: string;
+    unit: string;
+    abbreviation?: string | null;
+    isTestVoucher: boolean;
+    activeAmount: string;
+    expiredAmount: string;
+    activeCount: number;
+    expiredCount: number;
+}
+
+export interface CreatorBalanceSummary {
+    creatorDid: string;
+    balances: CreatorCurrencyBalance[];
 }
 
 export interface SignatureImpact {

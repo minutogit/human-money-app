@@ -568,10 +568,12 @@ pub struct FrontendKnownCardSummary {
 
 impl From<humoco_market::MarketPerson> for FrontendMarketPerson {
     fn from(p: humoco_market::MarketPerson) -> Self {
+        let mut profile: crate::models::FrontendUserProfile = p.profile.into();
+        profile.coordinates = p.coordinates;
         Self {
             did: p.did,
             recipient_did: p.recipient_did,
-            profile: p.profile.into(),
+            profile,
             skills: p.skills.into_iter().map(Into::into).collect(),
             active_ads: p.active_ads,
             ads_pending: p.ads_pending,

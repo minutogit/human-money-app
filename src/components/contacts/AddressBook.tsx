@@ -25,6 +25,7 @@ import { PendingHandshakesList } from './PendingHandshakesList';
 import { WotProvidersGrid } from './WotProvidersGrid';
 import { WotSyncActionsBar, WotTrustPackageModals } from './WotSyncActionsBar';
 import { useAddressBook } from './useAddressBook';
+import { useCreatorBalances } from '../../hooks/useCreatorBalances';
 
 export interface AddressBookProps {
     onBack?: () => void;
@@ -41,6 +42,7 @@ const AddressBook: React.FC<AddressBookProps> = ({
 }) => {
     const { t } = useTranslation();
     const navigation = useOptionalNavigation();
+    const { getActiveBalanceForDid } = useCreatorBalances();
     const [composeContact, setComposeContact] = useState<Contact | null>(null);
     const state = useAddressBook({
         initialSearchQuery,
@@ -168,6 +170,7 @@ const AddressBook: React.FC<AddressBookProps> = ({
                             isGuardian={state.isGuardianFor(contact.did)}
                             isGuardianWard={state.isWardFor(contact.did)}
                             knownCard={state.findKnownCardForContact(contact.did)}
+                            creatorBalance={getActiveBalanceForDid(contact.did)}
                             onOpenCard={state.navigation ? state.handleOpenContactCard : undefined}
                             onShareWot={state.handleShareContactWot}
                             onEdit={state.openEditContactDialog}

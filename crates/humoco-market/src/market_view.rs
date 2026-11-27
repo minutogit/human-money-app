@@ -11,7 +11,10 @@ use crate::model::{
     Ad, DropDescriptor, EntrySource, StandardRef, StoredCard, TrustTier, MAX_SKILL_TEXT_CHARS,
     MAX_SKILL_TITLE_CHARS,
 };
-use crate::sd_card::{active_ads, decoded_items, extract_public_profile, extract_skills, CardItem};
+use crate::sd_card::{
+    active_ads, decoded_items, extract_card_coordinates, extract_public_profile, extract_skills,
+    CardItem,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -37,6 +40,8 @@ pub struct MarketPerson {
     pub did: String,
     pub recipient_did: String,
     pub profile: PublicProfile,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coordinates: Option<String>,
     pub skills: Vec<MarketSkill>,
     pub active_ads: Vec<Ad>,
     pub ads_pending: u8,
@@ -365,10 +370,13 @@ pub fn build_market_view<'a>(
             entry.canonical_did.clone()
         };
 
+        let coordinates = active_card.and_then(|c| extract_card_coordinates(&c.card));
+
         persons.push(MarketPerson {
             did: entry.canonical_did,
             recipient_did,
             profile,
+            coordinates,
             skills,
             active_ads: ads,
             ads_pending,

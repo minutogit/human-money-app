@@ -1233,6 +1233,7 @@ fn test_ad_board_owner_name_formatting_and_id_tiebreaker() {
         did: format!("did:key:z6MkPerson{suffix}"),
         recipient_did: format!("did:key:z6MkPerson{suffix}"),
         profile,
+        coordinates: None,
         skills: vec![],
         active_ads: ads,
         ads_pending: 0,
