@@ -430,9 +430,23 @@ fn sanitize_artifact_filename(filename: &str) -> Result<&str, FrontendError> {
     Ok(filename)
 }
 
+pub fn https_only_redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 5 {
+            return attempt.error("Too many redirects while fetching update.");
+        }
+        if attempt.url().scheme() != "https" {
+            let redirect_url = attempt.url().to_string();
+            return attempt.error(format!("Refusing non-HTTPS redirect to '{redirect_url}'."));
+        }
+        attempt.follow()
+    })
+}
+
 pub fn build_update_http_client() -> Result<reqwest::Client, FrontendError> {
     apply_platform_tls(reqwest::Client::builder())
         .user_agent(UPDATE_HTTP_USER_AGENT)
+        .redirect(https_only_redirect_policy())
         .timeout(Duration::from_secs(10))
         .connect_timeout(Duration::from_secs(5))
         .build()
@@ -858,6 +872,7 @@ pub async fn download_verified_update_for_channel<R: tauri::Runtime>(
 
     let client = apply_platform_tls(reqwest::Client::builder())
         .user_agent(UPDATE_HTTP_USER_AGENT)
+        .redirect(https_only_redirect_policy())
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(600))
         .build()
@@ -932,7 +947,13 @@ pub async fn download_verified_update_for_channel<R: tauri::Runtime>(
     let is_android_apk = channel == "apk";
     let mut opened_installer = false;
     if !is_android_apk {
-        if let Err(err) = app.opener().open_path(&saved_path_str, None::<&str>) {
+        if let Err(active_err) = ensure_no_sensitive_operation_active(state) {
+            log::warn!(
+                "Verified installer saved to '{}' but skipping OS auto-open because a sensitive wallet operation became active: {}",
+                saved_path_str,
+                active_err.message
+            );
+        } else if let Err(err) = app.opener().open_path(&saved_path_str, None::<&str>) {
             log::warn!(
                 "Downloaded installer saved to '{}' but OS opener returned: {}",
                 saved_path_str,
@@ -1282,17 +1303,122 @@ mod tests {
     }
 
     #[test]
-    fn parse_and_verify_accepts_vector_matching_release_manifest_cli() {
-        // Cross-check exact deterministic payload/envelope bytes produced identically to `scripts/release-manifest.mjs`.
-        let payload = sample_payload(1);
-        let raw = sign_envelope_bytes(&payload, ACTIVE_RELEASE_KEY_ID, 0x51);
+    fn parse_and_verify_accepts_independent_node_cli_signed_envelope_and_rejects_tamper() {
+        // Fixture produced independently by `scripts/release-manifest.mjs signReleaseManifest` using seed 0x51*32
+        let cli_envelope = r#"{"payload_b64":"eyJzY2hlbWFfdmVyc2lvbiI6MSwibWFuaWZlc3Rfc2VxIjo5LCJwdWJsaXNoZWRfYXQiOiIyMDI2LTEyLTAxVDEyOjAwOjAwWiIsImFwcCI6eyJ2ZXJzaW9uIjoiMS4wLjAiLCJzZWN1cml0eSI6ZmFsc2UsIm1pbl9zYWZlX3ZlcnNpb24iOm51bGwsInJlcXVpcmVzX2JhY2t1cF9ub3RpY2UiOmZhbHNlLCJub3Rlc19pMThuIjp7ImVuIjoiQ3Jvc3MtbGFuZ3VhZ2UgQ0xJIHZlY3RvciJ9LCJyZWxlYXNlX3VybCI6Imh0dHBzOi8vZ2l0aHViLmNvbS9taW51dG9naXQvaHVtYW4tbW9uZXktYXBwL3JlbGVhc2VzL3RhZy92MS4wLjAiLCJhcnRpZmFjdHMiOnsibGludXgteDg2XzY0LWFwcGltYWdlIjp7InVybCI6Imh0dHBzOi8vZ2l0aHViLmNvbS9taW51dG9naXQvaHVtYW4tbW9uZXktYXBwL3JlbGVhc2VzL2Rvd25sb2FkL3YxLjAuMC9IdW1hbi1Nb25leS1BcHBfMS4wLjBfYW1kNjQuQXBwSW1hZ2UiLCJzaGEyNTYiOiJhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhIiwiYnl0ZXMiOjEyMzQ1NiwiZmlsZW5hbWUiOiJIdW1hbi1Nb25leS1BcHBfMS4wLjBfYW1kNjQuQXBwSW1hZ2UifX19LCJzeW5jIjp7ImxhdGVzdF92ZXJzaW9uIjoiMC4xLjYiLCJtaW5fcHJvdG9jb2xfdmVyc2lvbiI6MSwic2VjdXJpdHkiOmZhbHNlLCJwaHBfemlwX3VybCI6Imh0dHBzOi8vZ2l0aHViLmNvbS9taW51dG9naXQvaHVtb2NvLXN5bmMvcmVsZWFzZXMvZG93bmxvYWQvdjAuMS42L2h1bW9jby1zeW5jLXBocC0wLjEuNi56aXAiLCJwaHBfemlwX3NoYTI1NiI6ImJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmIiLCJyZWxlYXNlX3VybCI6Imh0dHBzOi8vZ2l0aHViLmNvbS9taW51dG9naXQvaHVtb2NvLXN5bmMvcmVsZWFzZXMvdGFnL3YwLjEuNiJ9fQ==","key_id":"release-v1","sig":"cad0d01e353f6aec687eee9eded584e9166f8a0454c01a955c20152a8197d82d2591807859f69eccb302032b8907f1c370130e021ce7867ceded6c87b8350502"}"#;
         let verified = parse_and_verify_manifest_envelope(
-            &raw,
+            cli_envelope.as_bytes(),
             ACTIVE_RELEASE_PUBKEY_HEX,
             BACKUP_RELEASE_PUBKEY_HEX,
         )
         .unwrap();
-        assert_eq!(verified.manifest_seq, 1);
+        assert_eq!(verified.manifest_seq, 9);
+        assert_eq!(
+            verified.app.notes_i18n.get("en").map(String::as_str),
+            Some("Cross-language CLI vector")
+        );
+        assert_eq!(
+            verified
+                .app
+                .artifacts
+                .get("linux-x86_64-appimage")
+                .expect("artifact present")
+                .bytes,
+            123_456
+        );
         assert_eq!(verified.sync.latest_version, "0.1.6");
+
+        // Corrupt 1 hex nibble of sig -> must fail signature verification
+        let mut tampered_env: ReleaseManifestEnvelope = serde_json::from_str(cli_envelope).unwrap();
+        let last_ch = if tampered_env.sig.ends_with('0') {
+            '1'
+        } else {
+            '0'
+        };
+        tampered_env.sig.pop();
+        tampered_env.sig.push(last_ch);
+        let err = parse_and_verify_manifest_envelope(
+            &serde_json::to_vec(&tampered_env).unwrap(),
+            ACTIVE_RELEASE_PUBKEY_HEX,
+            BACKUP_RELEASE_PUBKEY_HEX,
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "error.update.invalidSignature");
+    }
+
+    #[test]
+    fn should_skip_auto_check_enforces_opt_in_and_weekly_boundary() {
+        let now = 1_700_000_000u64;
+        let opt_out = UpdateState {
+            auto_check_opt_in: false,
+            last_checked_at: None,
+            ..Default::default()
+        };
+        assert!(should_skip_auto_check(&opt_out, false, now));
+        assert!(!should_skip_auto_check(&opt_out, true, now));
+
+        let just_under_7d = UpdateState {
+            auto_check_opt_in: true,
+            last_checked_at: Some(now - (AUTO_CHECK_INTERVAL_SECS - 1)),
+            ..Default::default()
+        };
+        assert!(should_skip_auto_check(&just_under_7d, false, now));
+        assert!(!should_skip_auto_check(&just_under_7d, true, now));
+
+        let exact_7d = UpdateState {
+            auto_check_opt_in: true,
+            last_checked_at: Some(now - AUTO_CHECK_INTERVAL_SECS),
+            ..Default::default()
+        };
+        assert!(!should_skip_auto_check(&exact_7d, false, now));
+    }
+
+    #[test]
+    fn sanitize_artifact_filename_rejects_traversal_and_oversize_and_accepts_safe_names() {
+        assert_eq!(
+            sanitize_artifact_filename("Human-Money-App_1.0.0.apk").unwrap(),
+            "Human-Money-App_1.0.0.apk"
+        );
+        let over_len = "a".repeat(129);
+        for bad in [
+            "",
+            "../evil.apk",
+            "dir/file.exe",
+            r"dir\file.exe",
+            &over_len,
+        ] {
+            let err = sanitize_artifact_filename(bad).unwrap_err();
+            assert_eq!(
+                err.code, "error.update.invalidManifest",
+                "filename '{bad}' must be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn verify_manifest_rejects_unsupported_schema_versions_and_oversized_envelope() {
+        for bad_schema in [0u32, 2u32] {
+            let mut p = sample_payload(12);
+            p.schema_version = bad_schema;
+            let raw = sign_envelope_bytes(&p, ACTIVE_RELEASE_KEY_ID, 0x51);
+            let err = parse_and_verify_manifest_envelope(
+                &raw,
+                ACTIVE_RELEASE_PUBKEY_HEX,
+                BACKUP_RELEASE_PUBKEY_HEX,
+            )
+            .unwrap_err();
+            assert_eq!(err.code, "error.update.invalidManifest");
+            assert!(err.message.contains("schema_version"));
+        }
+
+        let oversized = vec![b' '; MAX_MANIFEST_BYTES + 1];
+        let err = parse_and_verify_manifest_envelope(
+            &oversized,
+            ACTIVE_RELEASE_PUBKEY_HEX,
+            BACKUP_RELEASE_PUBKEY_HEX,
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "error.update.invalidManifest");
+        assert!(err.message.contains("exceeds maximum size"));
     }
 }

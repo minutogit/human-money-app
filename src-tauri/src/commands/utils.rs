@@ -545,6 +545,8 @@ mod launch_queue_tests {
             .map(|line| {
                 if line.starts_with("issuer_id = ") {
                     format!("issuer_id = \"{}\"", def.immutable.identity.issuer_id)
+                } else if line.starts_with("unit = ") {
+                    format!("unit = \"{}\"", def.immutable.blueprint.unit)
                 } else if line.starts_with("revision = ") {
                     format!("revision = {}", def.mutable.revision)
                 } else if line.starts_with("signature = ") {
@@ -648,5 +650,27 @@ mod launch_queue_tests {
             human_money_core::models::voucher_standard_definition::VoucherStandardDefinition::from_toml(&after_downgrade_raw)
                 .unwrap();
         assert_eq!(after_downgrade_def.mutable.revision, 3);
+
+        // 5. Same UUID + higher revision but changed immutable rule (mismatched logic_hash) NEVER overwrites
+        let (def_conflict, hash_conflict) =
+            human_money_core::test_utils::create_custom_standard(&parsed_real, |s| {
+                s.mutable.revision = 5;
+                s.immutable.blueprint.unit = "HijackedUnit".to_string();
+            });
+        assert_ne!(hash_conflict, hash_rev1);
+        let toml_conflict = render_signed_standard_toml(real_entry.1, &def_conflict);
+        super::sync_bundled_standards_in_dir(
+            &standards_dir,
+            &[(real_entry.0, toml_conflict.as_str())],
+        )
+        .unwrap();
+        let after_conflict_raw =
+            std::fs::read_to_string(standards_dir.join(real_entry.0).join("standard.toml"))
+                .unwrap();
+        let (after_conflict_def, after_conflict_hash) =
+            human_money_core::models::voucher_standard_definition::VoucherStandardDefinition::from_toml(&after_conflict_raw)
+                .unwrap();
+        assert_eq!(after_conflict_def.mutable.revision, 3);
+        assert_eq!(after_conflict_hash, hash_rev1);
     }
 }

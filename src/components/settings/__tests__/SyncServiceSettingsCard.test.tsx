@@ -1198,4 +1198,52 @@ describe('SyncServiceSettingsCard Component', () => {
             expect(screen.getByTestId('sync-host-update-zip-feedback')).toBeInTheDocument();
         });
     });
+
+    it('hides outdated banner when host matches syncLatestVersion and hides PHP ZIP export on rust runtime', async () => {
+        const cfg = createDefaultConfig();
+        const rustStatus: FrontendSyncAdminStatus = {
+            descriptor: {
+                writeUrl: 'https://rust-host.example.org/sync.php',
+                readUrl: 'https://rust-host.example.org/data',
+                dropPub: 'e'.repeat(64),
+                status: 'active',
+                failCount: 0,
+            },
+            adminPubkey: 'f'.repeat(64),
+            dataDir: 'd-rust',
+            maxMembers: 50,
+            maxTotalStorageMb: 500,
+            maxUserStorageMb: 20,
+            usedBytes: 1024,
+            maxBytes: 500 * 1024 * 1024,
+            softWarning: false,
+            cardPolicy: { directMin: 2, hop2Enabled: true, bridgeMin: 2, hop2Min: 2 },
+            allow: [],
+            totalMemberCount: 1,
+            revocation: null,
+            protocolVersion: 1,
+            serverVersion: '0.1.6',
+            serverRuntime: 'rust',
+        };
+        vi.mocked(marketService.getSyncAdminStatus).mockResolvedValue(rustStatus);
+        vi.mocked(updateService.getUpdateSettings).mockResolvedValueOnce({
+            autoCheckOptIn: false,
+            lastCheckedAt: 1700000000,
+            distChannel: 'appimage',
+            canDownloadInstaller: true,
+            syncLatestVersion: '0.1.6',
+            syncReleaseUrl: 'https://github.com/minutogit/humoco-sync/releases/tag/v0.1.6',
+        });
+
+        render(<SyncServiceSettingsCard config={cfg} onConfigUpdated={vi.fn()} />);
+
+        fireEvent.click(screen.getByText(/Eigenen Dienst bereitstellen|Host Own Service/i));
+
+        await waitFor(() => {
+            expect(screen.getByTestId('sync-host-server-version')).toHaveTextContent('v0.1.6 (rust)');
+        });
+        expect(screen.queryByTestId('sync-host-outdated-banner')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('export-sync-update-zip-button')).not.toBeInTheDocument();
+        expect(screen.getByTestId('sync-host-rust-release-link')).toBeInTheDocument();
+    });
 });

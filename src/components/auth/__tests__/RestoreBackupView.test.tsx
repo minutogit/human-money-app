@@ -6,6 +6,7 @@ import { recoveryService } from '../../../services/recoveryService';
 import { profileService } from '../../../services/profileService';
 import { authService } from '../../../services/authService';
 import { open } from '@tauri-apps/plugin-dialog';
+import { readFile } from '@tauri-apps/plugin-fs';
 
 vi.mock('../../../services/backupService', () => ({
     backupService: {
@@ -755,5 +756,32 @@ describe('RestoreBackupView', () => {
         });
         expect(screen.queryByTestId('restore-submit-btn')).toBeNull();
         expect(onRestoreSuccess).not.toHaveBeenCalled();
+    });
+
+    it('stages Android content:// backup URIs via readFile instead of passing raw content:// paths to probeBackup', async () => {
+        const contentUri = 'content://com.android.externalstorage.documents/document/wallet.hmcbackup';
+        vi.mocked(open).mockResolvedValueOnce(contentUri);
+        vi.mocked(readFile).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
+        vi.mocked(backupService.stageDroppedBackupBytes).mockResolvedValueOnce('/tmp/staged-android.hmcbackup');
+        vi.mocked(backupService.probeBackup).mockResolvedValueOnce({
+            sourceKind: 'file',
+            protectionMode: 'custom_password',
+            supportsPasswordRestore: true,
+            supportsMnemonicRestore: true,
+            blobCount: 4,
+            customStandardCount: 0,
+        });
+
+        render(<RestoreBackupView onRestoreSuccess={onRestoreSuccess} onBack={onBack} />);
+
+        fireEvent.click(screen.getByTestId('choose-file-or-folder-btn'));
+        fireEvent.click(screen.getByTestId('select-backup-file-btn'));
+
+        await waitFor(() => {
+            expect(readFile).toHaveBeenCalledWith(contentUri);
+            expect(backupService.stageDroppedBackupBytes).toHaveBeenCalledWith([1, 2, 3]);
+            expect(backupService.probeBackup).toHaveBeenCalledWith('/tmp/staged-android.hmcbackup');
+        });
+        expect(backupService.probeBackup).not.toHaveBeenCalledWith(contentUri);
     });
 });

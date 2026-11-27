@@ -191,4 +191,42 @@ describe('UpdateSettingsCard & UpdateBanner', () => {
             );
         });
     });
+
+    it('falls back to English release notes when locale is absent and displays translated check/download errors', async () => {
+        vi.mocked(updateService.checkForUpdates).mockRejectedValueOnce({
+            code: 'error.update.networkFailed',
+            message: 'Network error',
+            details: {},
+        });
+
+        render(<UpdateSettingsCard appVersion="0.5.16" />);
+
+        fireEvent.click(screen.getByTestId('update-check-now-button'));
+        await waitFor(() => {
+            expect(screen.getByTestId('update-check-error')).toHaveTextContent(
+                /network error|Netzwerk/i,
+            );
+        });
+
+        vi.mocked(updateService.downloadVerifiedUpdate).mockRejectedValueOnce({
+            code: 'error.update.hashMismatch',
+            message: 'SHA-256 mismatch',
+            details: {},
+        });
+        const enOnlyStatus = makeStatus({
+            notesI18n: { en: 'Fallback English release note' },
+            security: false,
+            requiresBackupNotice: false,
+        });
+        render(<UpdateBanner status={enOnlyStatus} />);
+
+        expect(screen.getByText('Fallback English release note')).toBeInTheDocument();
+        expect(screen.queryByTestId('update-security-badge')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('update-backup-notice')).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByTestId('update-download-button'));
+        await waitFor(() => {
+            expect(screen.getByTestId('update-download-error')).toHaveTextContent(/SHA-256/i);
+        });
+    });
 });

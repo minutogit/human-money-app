@@ -190,15 +190,18 @@ jobs:
           NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
           HUMOCO_DIST_CHANNEL: apk
           RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=/"
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          HUMOCO_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          HUMOCO_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          HUMOCO_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
-            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "${{ runner.temp }}/release.keystore"
-            export HUMOCO_ANDROID_KEYSTORE_PATH="${{ runner.temp }}/release.keystore"
-            export HUMOCO_ANDROID_KEYSTORE_PASSWORD="${{ secrets.ANDROID_KEYSTORE_PASSWORD }}"
-            export HUMOCO_ANDROID_KEY_ALIAS="${{ secrets.ANDROID_KEY_ALIAS }}"
-            export HUMOCO_ANDROID_KEY_PASSWORD="${{ secrets.ANDROID_KEY_PASSWORD }}"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "${RUNNER_TEMP}/release.keystore"
+            export HUMOCO_ANDROID_KEYSTORE_PATH="${RUNNER_TEMP}/release.keystore"
           fi
-          npx tauri android init --ci
+          if [ ! -d src-tauri/gen/android ]; then
+            npx tauri android init --ci
+          fi
           npx tauri android build --apk -- --locked
 
       - name: Upload Android APK Artifact
