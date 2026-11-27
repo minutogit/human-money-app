@@ -36,6 +36,7 @@ export interface LoadedSendData {
         expiredDays: number;
         pastL2Retention: boolean;
         creatorId: string;
+        fullAmount: string;
     };
 }
 
@@ -95,6 +96,7 @@ export async function loadSendInitialData(initialVoucherId?: string): Promise<Lo
                         expiredDays: details.expiredDays ?? 0,
                         pastL2Retention: Boolean(details.pastL2Retention),
                         creatorId: details.voucher.creator.id,
+                        fullAmount: String(rawAmount),
                     };
                 }
             } catch (err) {

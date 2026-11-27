@@ -462,4 +462,33 @@ describe('ReceiveSuccessView payment evidence', () => {
     fireEvent.click(screen.getByRole('button', { name: /Back to Dashboard|Zurück zur Übersicht/i }));
     expect(onDone).toHaveBeenCalledTimes(1);
   });
+
+  it('renders expired-redeem courtesy notice with days and retention warning when hasExpiredRedeem is true', () => {
+    const { rerender } = render(
+      <ReceiveSuccessView
+        payload={{
+          ...payload,
+          hasExpiredRedeem: true,
+          maxExpiredDays: 7,
+          anyPastL2Retention: true,
+        }}
+        onDone={vi.fn()}
+      />,
+    );
+
+    const notice = screen.getByTestId('expired-redeem-courtesy-notice');
+    expect(notice).toHaveTextContent(/7\s+(?:Tage|days)/i);
+    expect(notice).toHaveTextContent(/Online-Prüffenster|online verification window/i);
+
+    rerender(
+      <ReceiveSuccessView
+        payload={{
+          ...payload,
+          hasExpiredRedeem: false,
+        }}
+        onDone={vi.fn()}
+      />,
+    );
+    expect(screen.queryByTestId('expired-redeem-courtesy-notice')).not.toBeInTheDocument();
+  });
 });

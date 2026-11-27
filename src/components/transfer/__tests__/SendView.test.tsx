@@ -1297,5 +1297,104 @@ amount_decimal_places = 4`,
       invalidateContactResolverCache();
     }
   });
+
+  it('forwards &geo= from payment request URI into prepare_transfer_plan', async () => {
+    render(
+      <UiModeProvider initialMode="simple">
+        <SendView initialPaymentUri="humoco://pay?to=did:key:z6MkuRecipient99999999999999999999&amount=10&unit=Taler&std=FreeTaler&geo=u0t8%2Cu33d" />
+      </UiModeProvider>,
+    );
+
+    await waitFor(
+      () => {
+        expect(invoke).toHaveBeenCalledWith(
+          'prepare_transfer_plan',
+          expect.objectContaining({
+            targetAmount: '10',
+            recipientId: 'did:key:z6MkuRecipient99999999999999999999',
+            recipientGeo: ['u0t8', 'u33d'],
+          }),
+        );
+      },
+      { timeout: 2500 },
+    );
+  });
+
+  it('locks post-expiry courtesy redeem to original creator and full remaining amount before confirm modal', async () => {
+    const expiredId = 'expired-v1';
+    const creatorDid = 'did:key:z6MkuCreator11111111111111111111';
+    const otherDid = 'did:key:z6MkuThirdParty2222222222222222';
+    const baseImpl = (invoke as Mock).getMockImplementation();
+    (invoke as Mock).mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'get_voucher_summaries') {
+        return Promise.resolve([
+          {
+            ...mockVouchers[0],
+            localInstanceId: expiredId,
+            status: 'expired',
+            currentAmount: '0',
+            creatorId: creatorDid,
+          },
+        ]);
+      }
+      if (cmd === 'get_voucher_details') {
+        return Promise.resolve({
+          localInstanceId: expiredId,
+          status: 'expired',
+          currentAmount: '0',
+          isExpired: true,
+          expiredDays: 10,
+          pastL2Retention: false,
+          displayCurrency: 'Taler',
+          displayStandardName: 'FreeTaler',
+          isTestVoucher: false,
+          voucher: {
+            voucherStandard: {
+              name: 'FreeTaler',
+              uuid: 'a1b2c3d4-e5f6-4789-8012-3456789abcde',
+              standardDefinitionHash: 'h',
+            },
+            voucherId: 'vid-exp-1',
+            voucherNonce: 'n-1',
+            creationDate: '2024-01-01T00:00:00Z',
+            validUntil: '2025-01-01T00:00:00Z',
+            nonRedeemableTestVoucher: false,
+            nominalValue: { amount: '50', unit: 'Taler' },
+            creator: { id: creatorDid, firstName: 'Alice' },
+            signatures: [],
+            transactions: [{ tId: 't1', tType: 'transfer', tTime: '2024-02-01T00:00:00Z', recipientId: 'did:key:z789', amount: '50' }],
+          },
+        });
+      }
+      return baseImpl ? baseImpl(cmd, args) : Promise.resolve(undefined);
+    });
+
+    render(
+      <UiModeProvider initialMode="simple">
+        <SendView initialRecipientId={creatorDid} initialVoucherId={expiredId} />
+      </UiModeProvider>,
+    );
+
+    expect(await screen.findByTestId('courtesy-redeem-banner')).toHaveTextContent(/10/);
+
+    // 1. Changing recipient to third party must be rejected before confirmation modal
+    const recipientInput = await screen.findByTestId('recipient-search-input');
+    fireEvent.change(recipientInput, { target: { value: otherDid } });
+    fireEvent.click(screen.getByRole('button', { name: /Send Vouchers|Gutscheine senden/i }));
+    expect(
+      await screen.findByText(/only be returned directly to its original creator|ausschließlich an den ursprünglichen Ersteller/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Execute|Ausführen/i })).not.toBeInTheDocument();
+
+    // 2. Restore creator, open Expert manual amount & reduce amount -> rejected for partial split
+    fireEvent.change(recipientInput, { target: { value: creatorDid } });
+    const partialAmountInput = await screen.findByPlaceholderText('0.00');
+    fireEvent.change(partialAmountInput, { target: { value: '25' } });
+    fireEvent.click(screen.getByRole('button', { name: /Send Vouchers|Gutscheine senden/i }));
+    expect(
+      await screen.findByText(/only be redeemed in full without splitting|nur vollständig und ohne Teilung/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Execute|Ausführen/i })).not.toBeInTheDocument();
+  });
 });
 

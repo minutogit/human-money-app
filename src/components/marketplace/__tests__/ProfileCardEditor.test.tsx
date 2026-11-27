@@ -781,8 +781,41 @@ describe('ProfileCardEditor Component', () => {
     ).toBeInTheDocument();
   });
 
-  it('supports 4-life-situation geo setup and clears geo when choosing none', async () => {
+  it('supports 4-life-situation geo setup, derives single/wide len-2 & len-3 from coords/city, and clears geo when choosing none', async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
+    const { unmount } = render(
+      <ProfileCardEditor
+        isOpen={true}
+        onClose={vi.fn()}
+        myProfile={{
+          ...mockMyProfile,
+          profile: {
+            ...mockMyProfile.profile,
+            coordinates: undefined,
+            geo: undefined,
+            address: { city: 'München', country: 'DE' },
+          },
+        }}
+        onSave={onSave}
+      />,
+    );
+
+    // Selecting single mode with city -> on save derives both ~1-km comfort coordinates and len-4 geo
+    fireEvent.click(screen.getByTestId('geo-mode-single'));
+    fireEvent.click(screen.getByTestId('save-profile-card-button'));
+    await waitFor(() => {
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          profile: expect.objectContaining({
+            coordinates: '48.14, 11.58',
+            geo: ['u281'],
+          }),
+        }),
+      );
+    });
+
+    unmount();
+    onSave.mockClear();
     render(
       <ProfileCardEditor
         isOpen={true}
@@ -803,6 +836,9 @@ describe('ProfileCardEditor Component', () => {
 
     fireEvent.click(screen.getByTestId('geo-mode-wide'));
     expect(screen.getByTestId('profile-geo-chips')).toHaveTextContent('u3');
+
+    fireEvent.click(screen.getByTestId('geo-wide-len-3'));
+    expect(screen.getByTestId('profile-geo-chips')).toHaveTextContent('u33');
 
     fireEvent.click(screen.getByTestId('geo-mode-none'));
     expect(screen.queryByTestId('profile-geo-chips')).not.toBeInTheDocument();

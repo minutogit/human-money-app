@@ -362,24 +362,35 @@ export function ReceivePaymentRequestCard({
                             </div>
 
                             {showIncludeWotOption && (
-                                <label
-                                    className="flex items-center gap-2 text-xs text-theme-secondary cursor-pointer select-none"
-                                    data-testid="payment-request-include-wot-label"
-                                >
-                                    <input
-                                        type="checkbox"
-                                        data-testid="payment-request-include-wot-checkbox"
-                                        checked={includeOwnWotList}
-                                        onChange={(e) => setIncludeOwnWotList(e.target.checked)}
-                                        className="rounded accent-theme-primary h-4 w-4"
-                                    />
-                                    <span>
+                                <div className="space-y-1">
+                                    <label
+                                        className="flex items-center gap-2 text-xs text-theme-secondary cursor-pointer select-none"
+                                        data-testid="payment-request-include-wot-label"
+                                    >
+                                        <input
+                                            type="checkbox"
+                                            data-testid="payment-request-include-wot-checkbox"
+                                            checked={includeOwnWotList}
+                                            onChange={(e) => setIncludeOwnWotList(e.target.checked)}
+                                            className="rounded accent-theme-primary h-4 w-4"
+                                        />
+                                        <span>
+                                            {t(
+                                                'transfer.requestPayment.includeOwnWotList',
+                                                'Meine Vertrauensliste beifügen (hilft bei unbekanntem Kontakt)',
+                                            )}
+                                        </span>
+                                    </label>
+                                    <p
+                                        data-testid="payment-request-include-wot-privacy-hint"
+                                        className="text-[11px] text-theme-light pl-6 leading-snug"
+                                    >
                                         {t(
-                                            'transfer.requestPayment.includeOwnWotList',
-                                            'Meine Vertrauensliste beifügen (hilft bei unbekanntem Kontakt)',
+                                            'transfer.requestPayment.includeOwnWotListPrivacyHint',
+                                            'Es wird ausschließlich deine eigene Vertrauensliste mitgeschickt — Listen von Freunden und Kontakten werden niemals weitergegeben.',
                                         )}
-                                    </span>
-                                </label>
+                                    </p>
+                                </div>
                             )}
 
                             {directSendMsg && (

@@ -15,6 +15,7 @@ export interface ProfileCardContactSectionProps {
     visibility: CardFieldVisibility;
     coordPrecision: CoordinatePrecision;
     geoMode?: GeoLifeMode;
+    wideGeoPrecision?: 2 | 3;
     isLocating: boolean;
     geoError: string | null;
     allowInquiries: boolean;
@@ -22,6 +23,7 @@ export interface ProfileCardContactSectionProps {
     onCycleVisibility: (key: keyof CardFieldVisibility) => void;
     onPrecisionChange: (precision: CoordinatePrecision) => void;
     onGeoModeChange?: (mode: GeoLifeMode) => void;
+    onWideGeoPrecisionChange?: (precision: 2 | 3) => void;
     onAddGeoFromCityOrInput?: (rawHash?: string) => void;
     onRemoveGeo?: (hash: string) => void;
     onFetchGps: () => void;
@@ -38,6 +40,7 @@ export const ProfileCardContactSection: React.FC<ProfileCardContactSectionProps>
     visibility,
     coordPrecision,
     geoMode = 'none',
+    wideGeoPrecision = 2,
     isLocating,
     geoError,
     allowInquiries,
@@ -45,6 +48,7 @@ export const ProfileCardContactSection: React.FC<ProfileCardContactSectionProps>
     onCycleVisibility,
     onPrecisionChange,
     onGeoModeChange,
+    onWideGeoPrecisionChange,
     onAddGeoFromCityOrInput,
     onRemoveGeo,
     onFetchGps,
@@ -179,6 +183,29 @@ export const ProfileCardContactSection: React.FC<ProfileCardContactSectionProps>
 
                     {geoMode !== 'none' && (
                         <div className="space-y-2 pt-1">
+                            {geoMode === 'wide' && onWideGeoPrecisionChange && (
+                                <div className="inline-flex items-center gap-1.5" data-testid="geo-wide-precision-toggle">
+                                    {([
+                                        [2, t('profile.geo.wideLen2', 'Großraum (~600 km)')],
+                                        [3, t('profile.geo.wideLen3', 'Region (~80 km)')],
+                                    ] as const).map(([prec, precLabel]) => (
+                                        <button
+                                            key={prec}
+                                            type="button"
+                                            data-testid={`geo-wide-len-${prec}`}
+                                            onClick={() => onWideGeoPrecisionChange(prec)}
+                                            className={`px-2 py-1 rounded-lg text-[10px] font-semibold border transition-colors cursor-pointer ${
+                                                wideGeoPrecision === prec
+                                                    ? 'bg-theme-primary/15 text-theme-primary border-theme-primary/40'
+                                                    : 'bg-white text-theme-light border-theme-subtle'
+                                            }`}
+                                        >
+                                            {precLabel}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+
                             {profile.geo && profile.geo.length > 0 && (
                                 <div className="flex flex-wrap gap-1.5" data-testid="profile-geo-chips">
                                     {profile.geo.map((hash) => (

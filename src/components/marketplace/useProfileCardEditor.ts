@@ -190,6 +190,9 @@ export function useProfileCardEditor({
     const [geoMode, setGeoMode] = useState<GeoLifeMode>(() =>
         inferGeoLifeMode(myProfile.profile.geo, myProfile.profile.coordinates),
     );
+    const [wideGeoPrecision, setWideGeoPrecision] = useState<2 | 3>(() =>
+        myProfile.profile.geo?.[0]?.length === 3 ? 3 : 2,
+    );
     const [isLocating, setIsLocating] = useState(false);
     const [geoError, setGeoError] = useState<string | null>(null);
     const wasOpenRef = useRef(false);
@@ -214,6 +217,7 @@ export function useProfileCardEditor({
         );
         setProfile(initialProfile);
         setGeoMode(inferGeoLifeMode(myProfile.profile.geo, myProfile.profile.coordinates));
+        setWideGeoPrecision(myProfile.profile.geo?.[0]?.length === 3 ? 3 : 2);
         setVisibility(clampedVis);
         setSkills(myProfile.skills || []);
         setAllowInquiries(myProfile.allowInquiries);
@@ -280,7 +284,7 @@ export function useProfileCardEditor({
             setProfile((prev) => {
                 let nextGeo = normalizeGeoList(prev.geo);
                 if (geoMode === 'single' || geoMode === 'wide') {
-                    const prec = geoMode === 'wide' ? 2 : 4;
+                    const prec = geoMode === 'wide' ? wideGeoPrecision : 4;
                     const derived = coordsStringToGeohash(rounded, prec);
                     if (derived) nextGeo = [derived];
                 } else if (geoMode === 'commuter') {
@@ -310,7 +314,10 @@ export function useProfileCardEditor({
             }
             const currentGeo = normalizeGeoList(prev.geo);
             if (mode === 'wide') {
-                const base = currentGeo[0]?.slice(0, 2) || (prev.coordinates ? coordsStringToGeohash(prev.coordinates, 2) : null);
+                const prec = wideGeoPrecision;
+                const base =
+                    (currentGeo[0] && currentGeo[0].length >= prec ? currentGeo[0].slice(0, prec) : null) ||
+                    (prev.coordinates ? coordsStringToGeohash(prev.coordinates, prec) : null);
                 return { ...prev, geo: base ? [base] : [] };
             }
             if (mode === 'single') {
@@ -322,6 +329,18 @@ export function useProfileCardEditor({
                 return { ...prev, geo: candidate ? [candidate] : [] };
             }
             return { ...prev, geo: currentGeo };
+        });
+    };
+
+    const handleWideGeoPrecisionChange = (prec: 2 | 3) => {
+        setWideGeoPrecision(prec);
+        setProfile((prev) => {
+            const currentGeo = normalizeGeoList(prev.geo);
+            const fromExisting =
+                currentGeo[0] && currentGeo[0].length >= prec ? currentGeo[0].slice(0, prec) : null;
+            const fromCoords = prev.coordinates ? coordsStringToGeohash(prev.coordinates, prec) : null;
+            const next = fromExisting || fromCoords || currentGeo[0] || null;
+            return { ...prev, geo: next ? [next] : [] };
         });
     };
 
@@ -341,7 +360,7 @@ export function useProfileCardEditor({
                 2,
                 { coarseOnly: true },
             );
-            const prec = geoMode === 'wide' ? 2 : 4;
+            const prec = geoMode === 'wide' ? wideGeoPrecision : 4;
             const hash = coordsStringToGeohash(rawCoords, prec);
             if (hash) {
                 setProfile((prev) => ({
@@ -478,9 +497,29 @@ export function useProfileCardEditor({
             }
 
             finalProfile = roundProfileCoordinatesIfPublic(finalProfile, finalVisibility.coordinates);
+            let finalGeo = geoMode === 'none' ? [] : normalizeGeoList(finalProfile.geo);
+            if (
+                geoMode === 'single' &&
+                finalGeo.length === 0 &&
+                finalProfile.coordinates?.trim()
+            ) {
+                const derivedSingle = coordsStringToGeohash(finalProfile.coordinates, 4);
+                if (derivedSingle) {
+                    finalGeo = [derivedSingle];
+                }
+            } else if (
+                geoMode === 'wide' &&
+                finalGeo.length === 0 &&
+                finalProfile.coordinates?.trim()
+            ) {
+                const derivedWide = coordsStringToGeohash(finalProfile.coordinates, wideGeoPrecision);
+                if (derivedWide) {
+                    finalGeo = [derivedWide];
+                }
+            }
             finalProfile = {
                 ...finalProfile,
-                geo: geoMode === 'none' ? [] : normalizeGeoList(finalProfile.geo),
+                geo: finalGeo,
             };
 
             await onSave({
@@ -520,12 +559,14 @@ export function useProfileCardEditor({
         error,
         coordPrecision,
         geoMode,
+        wideGeoPrecision,
         isLocating,
         geoError,
         applyPreset,
         cycleVisibility,
         handlePrecisionChange,
         handleGeoModeChange,
+        handleWideGeoPrecisionChange,
         handleAddGeoFromCityOrInput,
         handleRemoveGeo,
         handleFetchGps,

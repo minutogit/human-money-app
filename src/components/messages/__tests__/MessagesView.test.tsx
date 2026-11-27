@@ -43,6 +43,7 @@ vi.mock("../../../services/postService", () => ({
         sendThreadReplyViaPost: vi.fn(),
         markMessageThreadRead: vi.fn().mockResolvedValue(undefined),
         dismissMessageThread: vi.fn().mockResolvedValue(undefined),
+        dismissPendingPostItem: vi.fn().mockResolvedValue(undefined),
     },
 }));
 
@@ -200,6 +201,57 @@ describe("MessagesView", () => {
         fireEvent.click(screen.getByTestId("messages-sync-btn"));
         await waitFor(() => {
             expect(postService.syncPostChannels).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    it("renders pendingPaymentRequests with geo/WoT badges, routes pay click to send_vouchers, and dismisses cleanly", async () => {
+        const inboxWithPayReq = makeInbox([]);
+        inboxWithPayReq.pendingPaymentRequests = [
+            {
+                msgId: "req-msg-1",
+                requestId: "req-1",
+                senderDid: "did:key:z6MkRequester",
+                senderName: "Clara",
+                standardUuid: "minuto-v1",
+                standardName: "Minuto",
+                unit: "Min",
+                amount: "25",
+                note: "Bread",
+                isTest: false,
+                geo: ["u0t8", "u33d"],
+                ephemeralWotList: "signed.sd.jwt~disc",
+                createdAt: 3000,
+            },
+        ];
+        vi.mocked(postService.getPostInboxSummary).mockResolvedValue(inboxWithPayReq);
+
+        render(<MessagesView />);
+
+        const row = await screen.findByTestId("pending-payment-request-req-msg-1");
+        expect(row).toHaveTextContent("Clara");
+        expect(row).toHaveTextContent("25 Min");
+        expect(row).toHaveTextContent(/Mit Regionshinweis|With region hint/i);
+        expect(row).toHaveTextContent(/Mit Vertrauensnachweis|With trust endorsement/i);
+
+        fireEvent.click(screen.getByTestId("pay-request-req-msg-1"));
+        expect(mockNavigate).toHaveBeenCalledWith(
+            expect.objectContaining({
+                view: "send_vouchers",
+                initialRecipientId: "did:key:z6MkRequester",
+                initialNote: "Bread",
+                initialRecipientGeo: ["u0t8", "u33d"],
+                initialEphemeralWotList: "signed.sd.jwt~disc",
+                initialPaymentUri: expect.stringContaining("geo=u0t8%2Cu33d"),
+            }),
+        );
+
+        fireEvent.click(screen.getByTestId("dismiss-request-req-msg-1"));
+        await waitFor(() => {
+            expect(postService.dismissPendingPostItem).toHaveBeenCalledWith(
+                "payment_request",
+                "req-msg-1",
+                undefined,
+            );
         });
     });
 });

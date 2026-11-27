@@ -21,6 +21,7 @@ import {
 } from '../../utils/format';
 import { readFromClipboard } from '../../utils/clipboard';
 import { parseHumocoInput } from '../../utils/humocoUri';
+import { isExactSameUserId } from '../../utils/userIdHelper';
 import { buildStandardDefinitionsToml } from './receive/receiveImportService';
 import {
     buildSendDraftKey,
@@ -172,6 +173,7 @@ export function useSendTransfer({
         expiredDays: number;
         pastL2Retention: boolean;
         creatorId: string;
+        fullAmount: string;
     } | null>(null);
 
     const {
@@ -502,6 +504,16 @@ export function useSendTransfer({
     }, [setRecipient]);
 
     const handleTargetAmountChange = (valStr: string) => {
+        if (courtesyRedeemMeta) {
+            setConfirmedSnapshot(null);
+            dispatch({ type: 'SET_FEEDBACK', msg: '' });
+            dispatch({ type: 'SET_TARGET_AMOUNT', amount: valStr });
+            selectSingleVoucher(
+                courtesyRedeemMeta.localInstanceId,
+                valStr.trim().replace(',', '.') || '0',
+            );
+            return;
+        }
         preserveInitialVoucherRef.current = false;
         autoSelectSeqRef.current += 1;
         setSelectionMode('auto');
@@ -700,7 +712,7 @@ export function useSendTransfer({
             (document.getElementById('recipientId') || document.querySelector<HTMLElement>('[data-testid="recipient-search-input"]'))?.scrollIntoView({ behavior: 'smooth', block: 'center' });
             return;
         }
-        if (courtesyRedeemMeta && state.recipientId.trim() !== courtesyRedeemMeta.creatorId) {
+        if (courtesyRedeemMeta && !isExactSameUserId(state.recipientId, courtesyRedeemMeta.creatorId)) {
             dispatch({
                 type: 'SET_FEEDBACK',
                 msg: t(
@@ -709,6 +721,34 @@ export function useSendTransfer({
                 ),
             });
             return;
+        }
+        if (courtesyRedeemMeta) {
+            const selectedAmt =
+                selectedMap.get(courtesyRedeemMeta.localInstanceId) ?? state.targetAmountStr;
+            const expiredVoucher = availableVouchers.find(
+                (v) => v.localInstanceId === courtesyRedeemMeta.localInstanceId,
+            );
+            const precision = expiredVoucher
+                ? (uuidToPrecisionMap.get(expiredVoucher.voucherStandardUuid) ?? 4)
+                : 4;
+            const selectedScaled = parseDecimalToScaledBigInt(selectedAmt, precision);
+            const fullScaled = parseDecimalToScaledBigInt(courtesyRedeemMeta.fullAmount, precision);
+            if (
+                !selectedMap.has(courtesyRedeemMeta.localInstanceId) ||
+                selectedMap.size !== 1 ||
+                selectedScaled === null ||
+                fullScaled === null ||
+                selectedScaled !== fullScaled
+            ) {
+                dispatch({
+                    type: 'SET_FEEDBACK',
+                    msg: t(
+                        'voucher.courtesyRedeemFullAmountOnlyError',
+                        'Ein abgelaufener Gutschein kann aus Kulanz nur vollständig und ohne Teilung beim Ersteller eingelöst werden.',
+                    ),
+                });
+                return;
+            }
         }
         if (selectedMap.size === 0 || (selectionMode === 'auto' && !preserveInitialVoucherRef.current && !currentPlan)) {
             dispatch({ type: 'SET_FEEDBACK', msg: t('transfer.assetSelectionRequired') });

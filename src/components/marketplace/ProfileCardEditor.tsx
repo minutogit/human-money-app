@@ -53,12 +53,14 @@ export const ProfileCardEditor: React.FC<ProfileCardEditorProps> = ({
         error,
         coordPrecision,
         geoMode,
+        wideGeoPrecision,
         isLocating,
         geoError,
         applyPreset,
         cycleVisibility,
         handlePrecisionChange,
         handleGeoModeChange,
+        handleWideGeoPrecisionChange,
         handleAddGeoFromCityOrInput,
         handleRemoveGeo,
         handleFetchGps,
@@ -126,6 +128,7 @@ export const ProfileCardEditor: React.FC<ProfileCardEditorProps> = ({
                             visibility={visibility}
                             coordPrecision={coordPrecision}
                             geoMode={geoMode}
+                            wideGeoPrecision={wideGeoPrecision}
                             isLocating={isLocating}
                             geoError={geoError}
                             allowInquiries={allowInquiries}
@@ -133,6 +136,7 @@ export const ProfileCardEditor: React.FC<ProfileCardEditorProps> = ({
                             onCycleVisibility={cycleVisibility}
                             onPrecisionChange={handlePrecisionChange}
                             onGeoModeChange={handleGeoModeChange}
+                            onWideGeoPrecisionChange={handleWideGeoPrecisionChange}
                             onAddGeoFromCityOrInput={handleAddGeoFromCityOrInput}
                             onRemoveGeo={handleRemoveGeo}
                             onFetchGps={handleFetchGps}

@@ -162,10 +162,13 @@ allowed_t_types = ["init", "transfer"]
         // Level 1 contact -> zero WoT list checkbox clutter
         fireEvent.change(recipientSelect, { target: { value: 'did:key:zTrustedLevel1' } });
         expect(screen.queryByTestId('payment-request-include-wot-checkbox')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('payment-request-include-wot-privacy-hint')).not.toBeInTheDocument();
 
-        // Level 0 contact -> honest includeOwnWotList option appears
+        // Level 0 contact -> honest includeOwnWotList option + clear-text privacy hint appear
         fireEvent.change(recipientSelect, { target: { value: 'did:key:zUnknownLevel0' } });
         const wotCheckbox = screen.getByTestId('payment-request-include-wot-checkbox') as HTMLInputElement;
+        const privacyHint = screen.getByTestId('payment-request-include-wot-privacy-hint');
+        expect(privacyHint).toHaveTextContent(/never shared|niemals weitergegeben/i);
         expect(wotCheckbox.checked).toBe(false);
         fireEvent.click(wotCheckbox);
         expect(wotCheckbox.checked).toBe(true);

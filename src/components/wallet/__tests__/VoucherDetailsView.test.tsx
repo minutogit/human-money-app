@@ -7,6 +7,7 @@ import { settingsService } from '../../../services/settingsService';
 import { profileService } from '../../../services/profileService';
 import { standardsService } from '../../../services/standardsService';
 import { contactService } from '../../../services/contactService';
+import { marketService } from '../../../services/marketService';
 import type { VoucherDetails, VoucherL2StatusDto } from '../../../types';
 
 const { mockNavigate, mockGoBack } = vi.hoisted(() => ({
@@ -73,6 +74,12 @@ vi.mock('../../../services/contactService', () => ({
     },
 }));
 
+vi.mock('../../../services/marketService', () => ({
+    marketService: {
+        getMarketView: vi.fn(),
+    },
+}));
+
 const mockAnchoredDetails: VoucherDetails = {
     localInstanceId: 'local-v1',
     status: 'active',
@@ -118,6 +125,11 @@ describe('VoucherDetailsView L2 unreachable holder guidance (S04-Q2)', () => {
         vi.mocked(profileService.getUserId).mockResolvedValue('did:key:zHolder');
         vi.mocked(standardsService.getStandards).mockResolvedValue([]);
         vi.mocked(contactService.getContacts).mockResolvedValue([]);
+        vi.mocked(marketService.getMarketView).mockResolvedValue({
+            board: [],
+            people: [],
+            now: 1000,
+        });
     });
 
     it('renders actionable 3-step guidance, recheck button, and issuer return CTA on offline L2 status', async () => {
@@ -388,5 +400,72 @@ describe('VoucherDetailsView L2 unreachable holder guidance (S04-Q2)', () => {
         expect(
             await screen.findByText(/Maria Brücke → did:key:z6MkuHiddenBridge99999999999 → Alice Issuer/),
         ).toBeInTheDocument();
+    });
+
+    it('keeps redeem-at-issuer visible on expired vouchers, hides guarantor claim, shows courtesy banner and creator marketplace link', async () => {
+        vi.mocked(voucherService.getDetails).mockResolvedValue({
+            ...mockAnchoredDetails,
+            status: 'expired',
+            currentAmount: '0',
+            isExpired: true,
+            expiredDays: 12,
+            pastL2Retention: true,
+            voucher: {
+                ...mockAnchoredDetails.voucher,
+                validUntil: '2025-01-01T00:00:00Z',
+                signatures: [
+                    {
+                        voucherId: 'v-12345678-abcd',
+                        signatureId: 'sig-g1',
+                        signerId: 'did:key:zGuarantor1',
+                        signature: 'sig-val',
+                        signatureTime: '2025-01-01T00:00:00Z',
+                        role: 'guarantor',
+                    },
+                ],
+            },
+        });
+        vi.mocked(marketService.getMarketView).mockResolvedValue({
+            people: [
+                {
+                    did: 'did:key:zIssuer',
+                    recipientDid: 'did:key:zIssuer',
+                    profile: { id: 'did:key:zIssuer', firstName: 'Alice', lastName: 'Issuer' },
+                    skills: [],
+                    activeAds: [{ id: 'ad-1', kind: 'offer', title: 'Bread', publishedAt: 1000, expiresAt: 9999999999, allowInquiries: true }],
+                    adsPending: 0,
+                    sources: [],
+                    asOf: 1000,
+                    standards: [],
+                    canForward: false,
+                    allowInquiries: true,
+                    trust: 'trusted',
+                    isInAddressBook: true,
+                    cardSyncs: [],
+                },
+            ],
+            board: [],
+            now: 1000,
+        });
+
+        render(
+            <UiModeProvider initialMode="simple">
+                <VoucherDetailsView />
+            </UiModeProvider>,
+        );
+
+        const banner = await screen.findByTestId('voucher-expired-courtesy-banner');
+        expect(banner).toHaveTextContent(/12/);
+        expect(banner).toHaveTextContent(/Online-Prüffenster|online verification window/i);
+
+        expect(screen.getByRole('button', { name: /Redeem at Issuer|Beim Aussteller einlösen/i })).toBeInTheDocument();
+        expect(screen.queryByTestId('claim-at-guarantor-btn')).not.toBeInTheDocument();
+
+        const marketLink = await screen.findByTestId('voucher-creator-market-link');
+        fireEvent.click(marketLink);
+        expect(mockNavigate).toHaveBeenCalledWith({
+            view: 'marketplace',
+            selectedDid: 'did:key:zIssuer',
+        });
     });
 });
