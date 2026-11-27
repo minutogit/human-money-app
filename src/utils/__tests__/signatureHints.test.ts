@@ -306,5 +306,59 @@ describe('signatureHints', () => {
             expect(res.summary).toBe('both-missing');
             expect(res.allSatisfied).toBe(false);
         });
+
+        it('tracks _total progress item when standard minRequired exceeds sum of requiredSignatures', () => {
+            const std = baseStandard(3, 5);
+            const sig = (id: string, role: string) => ({
+                voucherId: 'v',
+                signatureId: id,
+                signerId: `did:${id}`,
+                signature: 's',
+                signatureTime: '2026-01-01T00:00:00Z',
+                role,
+            });
+            const partial = getRequiredSignatureProgress(
+                {
+                    requiredSignatures: { guarantor: 1 },
+                    signatures: [sig('g1', 'guarantor')],
+                },
+                std,
+                mockT,
+            );
+            expect(partial.allSatisfied).toBe(false);
+            expect(partial.items).toEqual([
+                {
+                    role: 'guarantor',
+                    label: 'Bürge',
+                    current: 1,
+                    required: 1,
+                    satisfied: true,
+                },
+                {
+                    role: '_total',
+                    label: 'Additional signatures (total)',
+                    current: 1,
+                    required: 3,
+                    satisfied: false,
+                },
+            ]);
+
+            const complete = getRequiredSignatureProgress(
+                {
+                    requiredSignatures: { guarantor: 1 },
+                    signatures: [sig('g1', 'guarantor'), sig('n1', 'notary'), sig('n2', 'notary')],
+                },
+                std,
+                mockT,
+            );
+            expect(complete.allSatisfied).toBe(true);
+            expect(complete.items.find((i) => i.role === '_total')).toEqual({
+                role: '_total',
+                label: 'Additional signatures (total)',
+                current: 3,
+                required: 3,
+                satisfied: true,
+            });
+        });
     });
 });

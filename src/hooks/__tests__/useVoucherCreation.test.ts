@@ -362,4 +362,73 @@ describe('useVoucherCreation', () => {
         });
         expect(result.current.isTestOnlyLocked).toBe(false);
     });
+
+    it('manages requiredSignatures omission, multi-role preservation, validation, and reset on standard change', async () => {
+        const singleRoleDef = makeDefinition('uuid-single', 'SingleRole', 'P2Y');
+        singleRoleDef.immutable.issuance.additionalSignaturesRange = [2, 5];
+        singleRoleDef.immutable.issuance.allowedSignatureRoles = ['guarantor'];
+
+        const multiRoleDef = makeDefinition('uuid-multi', 'MultiRole', 'P2Y');
+        multiRoleDef.immutable.issuance.additionalSignaturesRange = [2, 5];
+        multiRoleDef.immutable.issuance.allowedSignatureRoles = ['guarantor', 'witness'];
+
+        vi.mocked(standardsService.parseStandard).mockImplementation(async (content) =>
+            content === 'toml-a' ? singleRoleDef : multiRoleDef,
+        );
+
+        const { result } = renderHook(() => useVoucherCreation());
+        await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+        // 1. Single-role [2, 5]: count <= minSigs (2) omits requiredSignatures from NewVoucherData
+        await act(async () => {
+            await result.current.handleStandardChange('std-a');
+        });
+        act(() => {
+            result.current.setRequiredSignatures({ guarantor: 2 });
+        });
+        expect(result.current.prepareVoucherData().requiredSignatures).toBeUndefined();
+
+        // Single-role count > minSigs (3 > 2) includes requiredSignatures
+        act(() => {
+            result.current.setRequiredSignatures({ guarantor: 3 });
+        });
+        expect(result.current.prepareVoucherData().requiredSignatures).toEqual({ guarantor: 3 });
+
+        // Overflow (> maxSigs=5) flags errors.requiredSignatures = true
+        act(() => {
+            result.current.setRequiredSignatures({ guarantor: 6 });
+        });
+        let validationErrors: Record<string, boolean> = {};
+        act(() => {
+            validationErrors = result.current.validate();
+        });
+        expect(validationErrors.requiredSignatures).toBe(true);
+
+        // Disallowed role also flags errors.requiredSignatures = true and is stripped by prepareVoucherData
+        act(() => {
+            result.current.setRequiredSignatures({ notary: 2 });
+        });
+        act(() => {
+            validationErrors = result.current.validate();
+        });
+        expect(validationErrors.requiredSignatures).toBe(true);
+        expect(result.current.prepareVoucherData().requiredSignatures).toBeUndefined();
+
+        // 2. Switching standards resets requiredSignatures and clears errors.requiredSignatures
+        await act(async () => {
+            await result.current.handleStandardChange('std-b');
+        });
+        expect(result.current.requiredSignatures).toEqual({});
+        expect(result.current.errors.requiredSignatures).toBeFalsy();
+
+        // Multi-role [2, 5]: preserves explicit single-role choice even when count == minSigs (2)
+        act(() => {
+            result.current.setRequiredSignatures({ guarantor: 2 });
+        });
+        expect(result.current.prepareVoucherData().requiredSignatures).toEqual({ guarantor: 2 });
+        act(() => {
+            validationErrors = result.current.validate();
+        });
+        expect(validationErrors.requiredSignatures).toBeUndefined();
+    });
 });

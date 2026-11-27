@@ -812,10 +812,8 @@ pub(crate) fn evaluate_guarantor_anchor_check_with_service(
         .any(|r| r.eq_ignore_ascii_case("guarantor"));
     let has_voucher_guarantor_req = core_voucher
         .required_signatures
-        .get("guarantor")
-        .copied()
-        .unwrap_or(0)
-        > 0;
+        .iter()
+        .any(|(role, &count)| role.eq_ignore_ascii_case("guarantor") && count > 0);
     let requires_check = (min_sigs > 0 || has_voucher_guarantor_req) && allows_guarantor;
 
     if !requires_check {
@@ -2578,10 +2576,25 @@ mod tests {
         assert!(with_req.required);
         assert!(!with_req.passed);
 
+        // Case-insensitive guarantor role key triggers guarantor anchor check just as allowed_signature_roles does
+        let mut case_variant = anchored.clone();
+        case_variant.required_signatures = std::collections::BTreeMap::from([("Guarantor".into(), 2)]);
+        let with_case_variant = evaluate_guarantor_anchor_check_impl(
+            case_variant,
+            ft_toml.clone(),
+            None,
+            None,
+            Some(pw),
+            &state,
+        )
+        .expect("check with case-variant Guarantor key must evaluate");
+        assert!(with_case_variant.required);
+        assert!(!with_case_variant.passed);
+
         anchored.required_signatures.clear();
         let without_req = evaluate_guarantor_anchor_check_impl(
             anchored,
-            ft_toml,
+            ft_toml.clone(),
             None,
             None,
             Some(pw),
@@ -2590,5 +2603,17 @@ mod tests {
         .expect("baseline check without required_signatures must evaluate");
         assert!(!without_req.required);
         assert!(without_req.passed);
+
+        // 3. Out-of-bounds required_signatures on Tauri creation fails closed before persisting
+        let mut oob_data = make_freetaler_voucher_data(&profile, "25.00", true, true);
+        oob_data.required_signatures = std::collections::BTreeMap::from([("guarantor".into(), 4)]);
+        let oob_err = create_new_voucher_impl(ft_toml, oob_data, Some(pw.into()), &state)
+            .await
+            .expect_err("required_signatures exceeding FreeTaler max=3 must fail");
+        assert!(
+            oob_err.message.contains("Invalid required_signatures configuration"),
+            "Expected Invalid required_signatures configuration error, got: {:?}",
+            oob_err
+        );
     }
 }

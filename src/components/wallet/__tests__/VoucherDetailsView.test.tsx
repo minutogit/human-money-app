@@ -468,4 +468,56 @@ describe('VoucherDetailsView L2 unreachable holder guidance (S04-Q2)', () => {
             selectedDid: 'did:key:zIssuer',
         });
     });
+
+    it('renders requiredSignatures progress row when present and omits it when absent', async () => {
+        const incompleteDetails: VoucherDetails = {
+            ...mockAnchoredDetails,
+            status: 'incomplete',
+            voucher: {
+                ...mockAnchoredDetails.voucher,
+                requiredSignatures: { guarantor: 5 },
+                signatures: [
+                    {
+                        voucherId: mockAnchoredDetails.voucher.voucherId,
+                        signatureId: 'sig-1',
+                        signerId: 'did:key:g1',
+                        signature: 's1',
+                        signatureTime: '2026-01-01T00:01:00Z',
+                        role: 'guarantor',
+                    },
+                    {
+                        voucherId: mockAnchoredDetails.voucher.voucherId,
+                        signatureId: 'sig-2',
+                        signerId: 'did:key:g2',
+                        signature: 's2',
+                        signatureTime: '2026-01-01T00:02:00Z',
+                        role: 'guarantor',
+                    },
+                ],
+            },
+        };
+        vi.mocked(voucherService.getDetails).mockResolvedValue(incompleteDetails);
+
+        const { unmount } = render(
+            <UiModeProvider initialMode="simple">
+                <VoucherDetailsView />
+            </UiModeProvider>,
+        );
+
+        const reqRow = await screen.findByTestId('voucher-details-required-signatures');
+        expect(reqRow).toHaveTextContent(/2\s*(of|von)\s*5/i);
+        unmount();
+
+        // Baseline: voucher without requiredSignatures does not render the InfoRow
+        vi.mocked(voucherService.getDetails).mockResolvedValue(mockAnchoredDetails);
+        render(
+            <UiModeProvider initialMode="simple">
+                <VoucherDetailsView />
+            </UiModeProvider>,
+        );
+
+        const matches = await screen.findAllByText(/FreeTaler/);
+        expect(matches.length).toBeGreaterThan(0);
+        expect(screen.queryByTestId('voucher-details-required-signatures')).not.toBeInTheDocument();
+    });
 });

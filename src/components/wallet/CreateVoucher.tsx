@@ -95,6 +95,7 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
         lastName: t('voucher.create.lastName'),
         gender: t('profile.gender'),
         offlineOnlyConfirm: t('voucher.basics.l2ConfirmOfflineOnlyShort'),
+        requiredSignatures: t('voucher.details.requiredSignaturesLabel'),
     };
 
     // Helper to generate missing field names string

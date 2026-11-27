@@ -752,4 +752,56 @@ uuid = "minuto-uuid-123"`,
     const box = await screen.findByTestId('sign-request-required-signatures');
     expect(box).toHaveTextContent(/2\s*(of|von)\s*5/i);
   });
+
+  it('omits requiredSignatures progress notice when requiredSignatures is absent or empty', async () => {
+    const { unmount } = render(<SignRequestView voucherData={mockVoucherDetails} onBack={mockOnBack} />);
+    await screen.findByText(/Signature Request/i);
+    expect(screen.queryByTestId('sign-request-required-signatures')).not.toBeInTheDocument();
+    unmount();
+
+    const emptyReqVoucher: VoucherDetails = {
+      ...mockVoucherDetails,
+      voucher: {
+        ...mockVoucherDetails.voucher,
+        requiredSignatures: {},
+      },
+    };
+    render(<SignRequestView voucherData={emptyReqVoucher} onBack={mockOnBack} />);
+    await screen.findByText(/Signature Request/i);
+    expect(screen.queryByTestId('sign-request-required-signatures')).not.toBeInTheDocument();
+  });
+
+  it('displays multi-role requiredSignatures progress before signing', async () => {
+    const multiRoleVoucher: VoucherDetails = {
+      ...mockVoucherDetails,
+      voucher: {
+        ...mockVoucherDetails.voucher,
+        signatures: [
+          {
+            voucherId: 'voucher-id-123',
+            signatureId: 'sig-g1',
+            signerId: 'did:key:g1',
+            signature: 'sig',
+            signatureTime: '2024-01-02T00:00:00Z',
+            role: 'guarantor',
+          },
+          {
+            voucherId: 'voucher-id-123',
+            signatureId: 'sig-n1',
+            signerId: 'did:key:n1',
+            signature: 'sig',
+            signatureTime: '2024-01-02T00:01:00Z',
+            role: 'notary',
+          },
+        ],
+        requiredSignatures: { guarantor: 3, notary: 1 },
+      },
+    };
+
+    render(<SignRequestView voucherData={multiRoleVoucher} onBack={mockOnBack} />);
+
+    const box = await screen.findByTestId('sign-request-required-signatures');
+    expect(box).toHaveTextContent(/1\s*\/\s*3/);
+    expect(box).toHaveTextContent(/1\s*\/\s*1/);
+  });
 });
