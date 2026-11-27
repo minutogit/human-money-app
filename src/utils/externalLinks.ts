@@ -2,18 +2,25 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { logger } from './log';
 import { stringifyError } from './errorHelper';
 
+const PRINTABLE_ASCII_NO_WS_REGEX = /^[\x21-\x7E]+$/;
+const DNS_LABEL_REGEX = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?$/;
+
 /**
- * Checks whether a URL string is a strict, credential-free HTTPS URL with a valid domain host.
+ * Checks whether a URL string is a strict, credential-free ASCII HTTPS URL with a valid domain host.
  */
 export function isStrictHttpsUrl(url?: string | null): boolean {
     if (!url) return false;
     const trimmed = url.trim();
-    if (!trimmed || trimmed.length > 2048 || /\s/.test(trimmed)) return false;
+    if (!trimmed || trimmed.length > 2048 || !PRINTABLE_ASCII_NO_WS_REGEX.test(trimmed)) {
+        return false;
+    }
     try {
         const parsed = new URL(trimmed);
         if (parsed.protocol !== 'https:') return false;
         if (parsed.username || parsed.password) return false;
-        if (!parsed.hostname || !parsed.hostname.includes('.') || parsed.hostname.includes('..')) {
+        if (!parsed.hostname || !parsed.hostname.includes('.')) return false;
+        const labels = parsed.hostname.split('.');
+        if (labels.some((lbl) => !DNS_LABEL_REGEX.test(lbl))) {
             return false;
         }
         return true;

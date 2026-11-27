@@ -3470,32 +3470,36 @@ fn evaluate_voucher_trust_distinguishes_seal_bridges_from_contacts_and_direct_se
     let mut s = state.lock_service().unwrap();
     state.save_wot_register(&mut s, &reg, Some(pw)).unwrap();
 
-    // Case 1: Direct personal contact -> false
+    // Case 1: Direct personal contact (Level 2 = 60%) -> false
     let dto_direct = s
         .with_wallet(|w| state.evaluate_voucher_trust_internal(w, &bob_did, &[]))
         .unwrap();
     assert_eq!(dto_direct.shortest_hops, Some(1));
+    assert_eq!(dto_direct.trust_percent, 60);
     assert!(!dto_direct.primary_bridge_is_provider);
 
-    // Case 2: Contact bridge (Alice -> Bob -> Carol) -> false
+    // Case 2: Contact bridge (Alice 60% -> Bob 60% -> Carol = 36%) -> false
     let dto_contact_bridge = s
         .with_wallet(|w| state.evaluate_voucher_trust_internal(w, &carol_did, &[]))
         .unwrap();
     assert_eq!(dto_contact_bridge.shortest_hops, Some(2));
+    assert_eq!(dto_contact_bridge.trust_percent, 36);
     assert!(!dto_contact_bridge.primary_bridge_is_provider);
 
-    // Case 3: Direct voucher issued by the Seal DID itself (Alice -> Seal, hops.len() == 2) -> false
+    // Case 3: Direct voucher issued by the Seal DID itself (Alice 60% -> Seal, hops.len() == 2) -> false
     let dto_direct_seal = s
         .with_wallet(|w| state.evaluate_voucher_trust_internal(w, &seal_did, &[]))
         .unwrap();
     assert_eq!(dto_direct_seal.shortest_hops, Some(1));
+    assert_eq!(dto_direct_seal.trust_percent, 60);
     assert!(!dto_direct_seal.primary_bridge_is_provider);
 
-    // Case 4: Seal bridge (Alice -> Seal -> Dave) -> true, via_guarantor = false
+    // Case 4: Seal bridge (Alice 60% -> Seal 85% -> Dave = 51%) -> true, via_guarantor = false
     let dto_seal_creator = s
         .with_wallet(|w| state.evaluate_voucher_trust_internal(w, &dave_did, &[]))
         .unwrap();
     assert_eq!(dto_seal_creator.shortest_hops, Some(2));
+    assert_eq!(dto_seal_creator.trust_percent, 51);
     assert!(dto_seal_creator.primary_bridge_is_provider);
     assert!(!dto_seal_creator.via_guarantor);
     assert_eq!(
@@ -3503,7 +3507,7 @@ fn evaluate_voucher_trust_distinguishes_seal_bridges_from_contacts_and_direct_se
         Some("Bio-Verband Süd")
     );
 
-    // Case 5: Seal + Guarantor (Alice -> Seal -> Guarantor -> UnknownCreator) -> true, via_guarantor = true
+    // Case 5: Seal + Guarantor (Alice 60% -> Seal 60% -> Guarantor 85% -> UnknownCreator = 30.6% ~ 31%) -> true, via_guarantor = true
     let dto_seal_guarantor = s
         .with_wallet(|w| {
             state.evaluate_voucher_trust_internal(
@@ -3514,6 +3518,7 @@ fn evaluate_voucher_trust_distinguishes_seal_bridges_from_contacts_and_direct_se
         })
         .unwrap();
     assert_eq!(dto_seal_guarantor.shortest_hops, Some(3));
+    assert_eq!(dto_seal_guarantor.trust_percent, 31);
     assert!(dto_seal_guarantor.primary_bridge_is_provider);
     assert!(dto_seal_guarantor.via_guarantor);
     assert_eq!(

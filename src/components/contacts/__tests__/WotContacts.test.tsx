@@ -707,10 +707,18 @@ describe('WoT Contacts & Trust Ratings', () => {
       unmount();
 
       // Test 2: Provider present -> Tab switcher is rendered, switch tab, update trust
+      const badProvider: WotProviderDto = {
+        ...mockProvider,
+        issuerDid: 'did:key:zBadProvider999',
+        name: 'Insecure Seal',
+        memberCount: 7,
+        description: 'Insecure description.',
+        infoUrl: 'http://evil.example/phish',
+      };
       (invoke as unknown as Mock).mockImplementation((cmd: string) => {
         if (cmd === 'get_contacts') return Promise.resolve(mockContacts);
         if (cmd === 'get_wot_summary') return Promise.resolve(mockSummary);
-        if (cmd === 'get_wot_providers') return Promise.resolve([mockProvider]);
+        if (cmd === 'get_wot_providers') return Promise.resolve([mockProvider, badProvider]);
         if (cmd === 'set_wot_provider_trust') return Promise.resolve([{ ...mockProvider, trustLevel: 2 }]);
         return Promise.resolve();
       });
@@ -727,21 +735,23 @@ describe('WoT Contacts & Trust Ratings', () => {
 
       await waitFor(() => {
         expect(screen.getByText('Regional Alliance')).toBeInTheDocument();
-        expect(screen.getByText(/contacts\.providerMembers|42 Members/i)).toBeInTheDocument();
+        expect(screen.getByText('Insecure Seal')).toBeInTheDocument();
+        expect(screen.getAllByText(/contacts\.providerMembers|Members/i)).toHaveLength(2);
         expect(screen.getByText(/contacts\.sealsExplanation|effective only when you trust the seal itself/i)).toBeInTheDocument();
         expect(screen.getByText('Regional community solidarity fund up to 300 Minuto.')).toBeInTheDocument();
       });
 
-      // Click infoUrl button and verify openUrl is called with strict https URL
-      const infoBtn = screen.getByRole('button', { name: /contacts\.sealInfoLink|Open info & terms/i });
-      fireEvent.click(infoBtn);
+      // Only the valid strict https infoUrl renders an info link button (http:// is suppressed)
+      const infoBtns = screen.getAllByRole('button', { name: /contacts\.sealInfoLink|Open info & terms/i });
+      expect(infoBtns).toHaveLength(1);
+      fireEvent.click(infoBtns[0]);
       await waitFor(() => {
         expect(openUrl).toHaveBeenCalledWith('https://alliance.example/terms');
       });
 
-      // Click trust level 2 button for provider
-      const trustLevel2Btn = screen.getByRole('button', { name: /contacts\.trustLevel2|Good Contact|Friend|Freund/i });
-      fireEvent.click(trustLevel2Btn);
+      // Click trust level 2 button for the first provider (Regional Alliance)
+      const trustLevel2Btns = screen.getAllByRole('button', { name: /contacts\.trustLevel2|Good Contact|Friend|Freund/i });
+      fireEvent.click(trustLevel2Btns[0]);
 
       await waitFor(() => {
         expect(invoke).toHaveBeenCalledWith('set_wot_provider_trust', {
@@ -896,6 +906,7 @@ describe('WoT Contacts & Trust Ratings', () => {
           });
         }
         if (cmd === 'import_wot_package') return Promise.resolve(mockSealImport);
+        if (cmd === 'set_wot_provider_trust') return Promise.resolve([]);
         return Promise.resolve();
       });
 
@@ -913,9 +924,6 @@ describe('WoT Contacts & Trust Ratings', () => {
       });
 
       expect(screen.getByText('Hilfe bei Ausfall bis 300 Minuto pro Fall.')).toBeInTheDocument();
-      expect(
-        screen.getByRole('button', { name: /transfer\.wotImport\.saveSealAction|Save Community Seal/i }),
-      ).toBeInTheDocument();
 
       fireEvent.click(
         screen.getByRole('button', { name: /contacts\.sealInfoLink|Open info & terms/i }),
@@ -923,6 +931,73 @@ describe('WoT Contacts & Trust Ratings', () => {
       await waitFor(() => {
         expect(openUrl).toHaveBeenCalledWith('https://solidarfonds.example/bedingungen');
       });
+
+      fireEvent.click(
+        screen.getByRole('button', { name: /contacts\.trustLevel2|Good Contact|Friend|Freund/i }),
+      );
+      const saveBtn = screen.getByRole('button', {
+        name: /transfer\.wotImport\.saveSealAction|Save Community Seal/i,
+      });
+      expect(saveBtn).toBeInTheDocument();
+      fireEvent.click(saveBtn);
+
+      await waitFor(() => {
+        expect(invoke).toHaveBeenCalledWith('set_wot_provider_trust', {
+          issuerDid: 'did:key:zSealIssuer',
+          level: 2,
+          password: null,
+        });
+      });
+    });
+
+    it('suppresses info link button in seal import preview when providerInfoUrl is insecure', async () => {
+      const insecureSealImport: WotImportResultDto = {
+        senderDid: 'did:key:zInsecureSeal',
+        senderProfile: null,
+        imported: 1,
+        updated: 0,
+        merged: 0,
+        skippedUnchanged: 0,
+        rejectedSpam: 0,
+        isKnownContact: false,
+        existingTrustLevel: 0,
+        isProviderFilter: true,
+        providerName: 'Unverified Seal',
+        providerMemberCount: 5,
+        providerDescription: 'Test description',
+        providerInfoUrl: 'http://evil.example/phish',
+      };
+
+      (invoke as unknown as Mock).mockImplementation((cmd: string) => {
+        if (cmd === 'get_voucher_standards') return Promise.resolve([]);
+        if (cmd === 'get_app_config') {
+          return Promise.resolve({
+            uiPreferences: {},
+            securityPolicy: {},
+            lifecycle: {},
+          });
+        }
+        if (cmd === 'import_wot_package') return Promise.resolve(insecureSealImport);
+        return Promise.resolve();
+      });
+
+      (open as unknown as Mock).mockResolvedValue('/tmp/insecure-seal.wot');
+      (readFile as unknown as Mock).mockResolvedValue(new Uint8Array([1, 2, 3]));
+
+      render(<ReceiveView onBack={vi.fn()} onReceiveSuccess={vi.fn()} />);
+
+      fireEvent.click(screen.getByText(/transfer\.importFile\.selectFile|Select File/i));
+
+      await waitFor(() => {
+        expect(
+          screen.getByText(/transfer\.wotImport\.providerTitle|Import Community Seal/i),
+        ).toBeInTheDocument();
+      });
+
+      expect(screen.getByText('Test description')).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: /contacts\.sealInfoLink|Open info & terms/i }),
+      ).toBeNull();
     });
   });
 });

@@ -174,6 +174,7 @@ describe('TrustBadge', () => {
     fireEvent.click(badge);
     expect(screen.getByTestId('trust-badge-popover')).toBeInTheDocument();
     expect(screen.getByText('voucher.trustBadgeExplanation')).toBeInTheDocument();
+    expect(screen.queryByText('voucher.trustBadgeSealNote')).toBeNull();
     expect(parentClickHandler).not.toHaveBeenCalled();
 
     fireEvent.click(badge);
