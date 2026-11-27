@@ -196,6 +196,7 @@ export interface NewVoucherData {
     expectedCommittee?: ExpectedL2Committee | null;
     forceReprobe?: boolean;
     explicitOfflineOnly?: boolean;
+    requiredSignatures?: Record<string, number>;
 }
 
 export interface TransactionHistoryEntry {
@@ -220,6 +221,7 @@ export interface Voucher {
     signatures: VoucherSignature[];
     transactions: TransactionHistoryEntry[];
     layer2Anchor?: string | null;
+    requiredSignatures?: Record<string, number>;
 }
 
 export interface VoucherDetails {

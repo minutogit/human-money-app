@@ -109,6 +109,7 @@ export function useVoucherCreation() {
     const [validityUnit, setValidityUnit] = useState<"Y" | "M" | "D">("Y");
     const [nonRedeemable, setNonRedeemable] = useState(true);
     const [allowOfflineOnly, setAllowOfflineOnly] = useState(false);
+    const [requiredSignatures, setRequiredSignatures] = useState<Record<string, number>>({});
 
     const [identity, setIdentity] = useState<CreatorData>({
         firstName: "",
@@ -182,7 +183,8 @@ export function useVoucherCreation() {
         const seq = ++standardParseSeqRef.current;
         setSelectedStandardId(newId);
         setParsedStandard(null);
-        setErrors(prev => ({ ...prev, standard: false }));
+        setRequiredSignatures({});
+        setErrors(prev => ({ ...prev, standard: false, requiredSignatures: false }));
 
         const selectedStd = standards.find(s => s.id === newId);
         if (selectedStd) {
@@ -317,10 +319,22 @@ export function useVoucherCreation() {
         if (requiresOfflineOnlyConfirm && !allowOfflineOnly) {
             newErrors.offlineOnlyConfirm = true;
         }
-        
+        const sigRange = parsedStandard?.immutable?.issuance?.additionalSignaturesRange;
+        const maxSigs = sigRange?.[1] ?? 0;
+        const allowedRoles = parsedStandard?.immutable?.issuance?.allowedSignatureRoles ?? [];
+        const sigEntries = Object.entries(requiredSignatures).filter(([, v]) => v !== undefined);
+        const hasInvalidSigEntry = sigEntries.some(
+            ([role, count]) =>
+                !allowedRoles.includes(role) || !Number.isInteger(count) || count < 0,
+        );
+        const totalReqSigs = sigEntries.reduce((acc, [, count]) => acc + (count > 0 ? count : 0), 0);
+        if (hasInvalidSigEntry || (totalReqSigs > 0 && totalReqSigs > maxSigs)) {
+            newErrors.requiredSignatures = true;
+        }
+
         setErrors(newErrors);
         return newErrors;
-    }, [selectedStandardId, amount, identity, parsedStandard, requiresOfflineOnlyConfirm, allowOfflineOnly]);
+    }, [selectedStandardId, amount, identity, parsedStandard, requiresOfflineOnlyConfirm, allowOfflineOnly, requiredSignatures]);
 
     const prepareVoucherData = useCallback((
         allowOfflineOnlyOverride?: boolean,
@@ -364,6 +378,24 @@ export function useVoucherCreation() {
                 ? options.expectedCommitteeOverride
                 : derivedExpectedCommittee;
 
+        const sigRange = parsedStandard?.immutable?.issuance?.additionalSignaturesRange;
+        const minSigs = sigRange?.[0] ?? 0;
+        const allowedRoles = parsedStandard?.immutable?.issuance?.allowedSignatureRoles ?? [];
+        const cleanedRequiredSignatures: Record<string, number> = {};
+        for (const [role, count] of Object.entries(requiredSignatures)) {
+            if (allowedRoles.includes(role) && Number.isInteger(count) && count > 0) {
+                cleanedRequiredSignatures[role] = count;
+            }
+        }
+        const cleanedEntries = Object.entries(cleanedRequiredSignatures);
+        const shouldSendRequiredSignatures =
+            cleanedEntries.length > 0 &&
+            !(
+                allowedRoles.length === 1 &&
+                cleanedEntries.length === 1 &&
+                cleanedEntries[0][1] <= minSigs
+            );
+
         return {
             validityDuration,
             nonRedeemableTestVoucher: effectiveNonRedeemable,
@@ -379,8 +411,11 @@ export function useVoucherCreation() {
             expectedCommittee,
             forceReprobe: Boolean(options?.forceReprobe),
             explicitOfflineOnly: Boolean(options?.explicitOfflineOnly ?? effectiveOfflineOnly),
+            ...(shouldSendRequiredSignatures
+                ? { requiredSignatures: cleanedRequiredSignatures }
+                : {}),
         };
-    }, [identity, collateral, amount, effectiveNonRedeemable, parsedStandard, validityValue, validityUnit, allowOfflineOnly, lockOverview]);
+    }, [identity, collateral, amount, effectiveNonRedeemable, parsedStandard, validityValue, validityUnit, allowOfflineOnly, lockOverview, requiredSignatures]);
 
     return {
         standards,
@@ -394,6 +429,7 @@ export function useVoucherCreation() {
         nonRedeemable: effectiveNonRedeemable,
         allowOfflineOnly,
         requiresOfflineOnlyConfirm,
+        requiredSignatures,
         identity,
         collateral,
         isLoading,
@@ -405,6 +441,7 @@ export function useVoucherCreation() {
         setValidityUnit,
         setNonRedeemable,
         setAllowOfflineOnly,
+        setRequiredSignatures,
         setIdentity,
         setCollateral,
         setErrors,

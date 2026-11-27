@@ -100,6 +100,8 @@ pub struct FrontendNewVoucherData {
     pub force_reprobe: bool,
     #[serde(default)]
     pub explicit_offline_only: bool,
+    #[serde(default)]
+    pub required_signatures: std::collections::BTreeMap<String, u32>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -282,6 +284,8 @@ pub struct FrontendVoucher {
     pub layer2_anchor: Option<String>,
     pub transactions: Vec<FrontendTransaction>,
     pub signatures: Vec<FrontendVoucherSignature>,
+    #[serde(default)]
+    pub required_signatures: std::collections::BTreeMap<String, u32>,
 }
 
 impl From<human_money_core::models::voucher::Voucher> for FrontendVoucher {
@@ -299,6 +303,7 @@ impl From<human_money_core::models::voucher::Voucher> for FrontendVoucher {
             layer2_anchor: v.layer2_anchor.map(hex::encode),
             transactions: v.transactions.into_iter().map(|t| t.into()).collect(),
             signatures: v.signatures.into_iter().map(|s| s.into()).collect(),
+            required_signatures: v.required_signatures,
         }
     }
 }
@@ -618,6 +623,7 @@ impl TryFrom<FrontendVoucher> for human_money_core::models::voucher::Voucher {
             transactions: v.transactions.into_iter().map(|t| t.into()).collect(),
             signatures: v.signatures.into_iter().map(|s| s.into()).collect(),
             layer2_anchor,
+            required_signatures: v.required_signatures,
         })
     }
 }
@@ -671,6 +677,7 @@ mod tests {
             layer2_anchor: Some("not-valid-hex".into()),
             transactions: vec![],
             signatures: vec![],
+            required_signatures: std::collections::BTreeMap::new(),
         };
         let err =
             human_money_core::models::voucher::Voucher::try_from(bad_voucher.clone()).unwrap_err();
@@ -818,6 +825,7 @@ mod tests {
                     role: "guarantor".into(),
                     details: Some(Default::default()),
                 }],
+                required_signatures: std::collections::BTreeMap::from([("guarantor".into(), 2)]),
             };
 
             let details = VoucherDetails {

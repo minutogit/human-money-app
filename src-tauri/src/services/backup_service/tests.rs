@@ -2011,6 +2011,7 @@ async fn k3_reconcile_restored_wallet_honors_fork_alert_vs_honest_offline() {
             collateral: None,
             creator_profile: creator,
             layer2_anchor: None,
+            required_signatures: std::collections::BTreeMap::new(),
         };
         s.create_new_voucher(&ft_toml, v_data, Some(password))
             .unwrap();
@@ -2552,6 +2553,7 @@ async fn s07_f1_reconcile_restored_wallet_blocks_clear_when_fork_alert_with_offl
                 collateral: None,
                 creator_profile: creator.clone(),
                 layer2_anchor: None,
+                required_signatures: std::collections::BTreeMap::new(),
             },
             Some(password),
         )
@@ -2573,6 +2575,7 @@ async fn s07_f1_reconcile_restored_wallet_blocks_clear_when_fork_alert_with_offl
                 collateral: None,
                 creator_profile: creator,
                 layer2_anchor: Some(anchor_id),
+                required_signatures: std::collections::BTreeMap::new(),
             },
             Some(password),
         )

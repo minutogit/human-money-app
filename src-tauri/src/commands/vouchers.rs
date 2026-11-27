@@ -74,6 +74,7 @@ pub(crate) async fn create_new_voucher_impl(
             validity_duration: data.validity_duration,
             non_redeemable_test_voucher: data.non_redeemable_test_voucher,
             layer2_anchor: explicit_anchor_bytes,
+            required_signatures: data.required_signatures,
         };
 
         let deletable_ms_opt = if explicit_anchor_bytes.is_none()
@@ -809,7 +810,13 @@ pub(crate) fn evaluate_guarantor_anchor_check_with_service(
         .allowed_signature_roles
         .iter()
         .any(|r| r.eq_ignore_ascii_case("guarantor"));
-    let requires_check = min_sigs > 0 && allows_guarantor;
+    let has_voucher_guarantor_req = core_voucher
+        .required_signatures
+        .get("guarantor")
+        .copied()
+        .unwrap_or(0)
+        > 0;
+    let requires_check = (min_sigs > 0 || has_voucher_guarantor_req) && allows_guarantor;
 
     if !requires_check {
         return Ok(FrontendGuarantorAnchorCheckDto {
@@ -1257,6 +1264,7 @@ mod tests {
             expected_committee: None,
             force_reprobe: false,
             explicit_offline_only,
+            required_signatures: std::collections::BTreeMap::new(),
         }
     }
 
@@ -2527,5 +2535,60 @@ mod tests {
             "corrupt offender store must fail closed with parse error, got: {:?}",
             corrupt_err
         );
+    }
+
+    #[tokio::test]
+    async fn create_new_voucher_roundtrips_required_signatures_and_triggers_guarantor_anchor_check() {
+        let dir_guard = TempDirGuard(crate::test_support::temp_test_dir("hm_req_sigs_tauri"));
+        let pw = "StrongPassword123!";
+        let svc = crate::test_support::setup_test_app(
+            &dir_guard.0,
+            "Alice",
+            crate::test_support::ALICE_PHRASE,
+            pw,
+        );
+        let profile = svc.with_wallet(|w| w.profile.to_public_profile()).unwrap();
+        let state = crate::test_support::create_test_state(svc);
+        let ft_toml = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
+
+        // 1. Roundtrip: FreeTaler [0, 3] with required_signatures = {"guarantor": 3} -> Incomplete
+        let mut data = make_freetaler_voucher_data(&profile, "25.00", true, true);
+        data.required_signatures = std::collections::BTreeMap::from([("guarantor".into(), 3)]);
+        let created = create_new_voucher_impl(ft_toml.clone(), data, Some(pw.into()), &state)
+            .await
+            .expect("create_new_voucher_impl with valid required_signatures must succeed");
+        assert_eq!(
+            created.voucher.required_signatures,
+            std::collections::BTreeMap::from([("guarantor".into(), 3)])
+        );
+        assert_eq!(created.status, "incomplete");
+
+        // 2. Anchor check baseline vs voucher-level guarantor requirement on anchored FreeTaler [0, 3]
+        let mut anchored = created.voucher.clone();
+        anchored.layer2_anchor = Some(hex::encode([0x11u8; 32]));
+        let with_req = evaluate_guarantor_anchor_check_impl(
+            anchored.clone(),
+            ft_toml.clone(),
+            None,
+            None,
+            Some(pw),
+            &state,
+        )
+        .expect("check with required_signatures must evaluate");
+        assert!(with_req.required);
+        assert!(!with_req.passed);
+
+        anchored.required_signatures.clear();
+        let without_req = evaluate_guarantor_anchor_check_impl(
+            anchored,
+            ft_toml,
+            None,
+            None,
+            Some(pw),
+            &state,
+        )
+        .expect("baseline check without required_signatures must evaluate");
+        assert!(!without_req.required);
+        assert!(without_req.passed);
     }
 }

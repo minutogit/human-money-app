@@ -9,7 +9,7 @@ import { wotService } from '../../services/wotService';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { logger } from '../../utils/log';
 import { translateError, stringifyError } from '../../utils/errorHelper';
-import { translateRuleMessage, translateGentleHint } from '../../utils/signatureHints';
+import { translateRuleMessage, translateGentleHint, getRequiredSignatureProgress } from '../../utils/signatureHints';
 import { VoucherDetails, VoucherStandardInfo, AppConfigDto, SignatureImpact, VoucherTrustDto, PublicProfile, VoucherStandardDefinition, GuarantorAnchorCheckDto } from '../../types';
 import { saveBytesToFile } from '../../utils/fileIo';
 import { Button } from '../ui/Button';
@@ -158,6 +158,11 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
         const customRules = parsedStandard.immutable?.customRules || {};
         return Object.values(customRules).some(r => r.expression?.includes('details.gender'));
     }, [parsedStandard]);
+
+    const requiredSignatureProgress = useMemo(
+        () => getRequiredSignatureProgress(voucherData.voucher, parsedStandard, t),
+        [voucherData.voucher, parsedStandard, t],
+    );
 
     const hasValidGender = userProfile?.gender === '1' || userProfile?.gender === '2';
 
@@ -639,6 +644,26 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                                     </div>
                                 </div>
                             )}
+
+                            {voucherData.voucher.requiredSignatures &&
+                                Object.keys(voucherData.voucher.requiredSignatures).length > 0 &&
+                                requiredSignatureProgress.summary && (
+                                    <div
+                                        data-testid="sign-request-required-signatures"
+                                        className="p-4 bg-sky-50 border border-sky-200 rounded-2xl flex items-start gap-3"
+                                    >
+                                        <Info size={18} className="text-sky-700 shrink-0 mt-0.5" />
+                                        <div className="text-xs text-sky-900 leading-relaxed space-y-1">
+                                            <p className="font-bold">
+                                                {t(
+                                                    'voucher.signRequest.requiredSignaturesTitle',
+                                                    'Required signatures for activation',
+                                                )}
+                                            </p>
+                                            <p>{requiredSignatureProgress.summary}</p>
+                                        </div>
+                                    </div>
+                                )}
 
                             {selectedRole.toLowerCase() === 'guarantor' && (
                                 <div className="p-4 bg-amber-50/70 border border-amber-200 rounded-2xl flex items-start gap-3">

@@ -9,6 +9,7 @@ import { Advanced } from "../ui/Advanced";
 import { Disclosure } from "../ui/Disclosure";
 import { VoucherStandardInfo, VoucherStandardDefinition, LockProtectionOverviewDto } from "../../types";
 import { getStandardShortSummary } from "../../hooks/useVoucherCreation";
+import { translateSignatureRole } from "../../utils/signatureHints";
 
 interface VoucherBasicsFormProps {
     standards: VoucherStandardInfo[];
@@ -33,6 +34,8 @@ interface VoucherBasicsFormProps {
     parsedStandard?: VoucherStandardDefinition | null;
     onManageStandards?: () => void;
     lockOverview?: LockProtectionOverviewDto | null;
+    requiredSignatures?: Record<string, number>;
+    onRequiredSignaturesChange?: (val: Record<string, number>) => void;
 }
 
 export function VoucherBasicsForm({
@@ -58,11 +61,15 @@ export function VoucherBasicsForm({
     parsedStandard,
     onManageStandards,
     lockOverview = null,
+    requiredSignatures = {},
+    onRequiredSignaturesChange,
 }: VoucherBasicsFormProps) {
     const { t, i18n } = useTranslation();
 
     const additionalSignaturesRange = parsedStandard?.immutable?.issuance?.additionalSignaturesRange;
     const minGuarantors = additionalSignaturesRange && additionalSignaturesRange[0] !== undefined ? additionalSignaturesRange[0] : 0;
+    const maxGuarantors = additionalSignaturesRange && additionalSignaturesRange[1] !== undefined ? additionalSignaturesRange[1] : 0;
+    const allowedSignatureRoles = parsedStandard?.immutable?.issuance?.allowedSignatureRoles ?? [];
     const customRules = parsedStandard?.immutable?.customRules || {};
     const hasGenderMale = Object.values(customRules).some(r => r.expression?.includes("gender == '1'"));
     const hasGenderFemale = Object.values(customRules).some(r => r.expression?.includes("gender == '2'"));
@@ -239,21 +246,146 @@ export function VoucherBasicsForm({
                             )}
                         </div>
 
-                        {minGuarantors > 0 && (
-                            <div className="p-3.5 bg-amber-500/[0.08] border border-amber-500/20 rounded-2xl flex items-start gap-3 text-amber-900 animate-in fade-in duration-300">
-                                <FileSignature size={18} className="text-amber-600 shrink-0 mt-0.5" />
-                                <div className="text-xs leading-relaxed">
-                                    <p className="font-bold text-amber-950">
-                                        {t('voucher.basics.guarantorRequiredTitle')}
+                        {maxGuarantors > 0 && allowedSignatureRoles.length > 0 && (() => {
+                            const isFixedSingleRole =
+                                minGuarantors === maxGuarantors && allowedSignatureRoles.length === 1;
+                            if (isFixedSingleRole) {
+                                return (
+                                    <div
+                                        data-testid="required-signatures-readonly"
+                                        className="p-3.5 bg-amber-500/[0.08] border border-amber-500/20 rounded-2xl flex items-start gap-3 text-amber-900 animate-in fade-in duration-300"
+                                    >
+                                        <FileSignature size={18} className="text-amber-600 shrink-0 mt-0.5" />
+                                        <div className="text-xs leading-relaxed">
+                                            <p className="font-bold text-amber-950">
+                                                {t('voucher.basics.guarantorRequiredTitle')}
+                                            </p>
+                                            <p className="text-amber-800/90 text-[11px] mt-0.5">
+                                                {hasGenderMale && hasGenderFemale && minGuarantors === 2
+                                                    ? t('voucher.basics.guarantorRequirementMinuto')
+                                                    : t('voucher.basics.guarantorRequirementGeneric', { count: minGuarantors })}
+                                            </p>
+                                        </div>
+                                    </div>
+                                );
+                            }
+
+                            const isSingleRole = allowedSignatureRoles.length === 1;
+                            const totalSelected = allowedSignatureRoles.reduce((acc, role) => {
+                                const fallback = isSingleRole ? minGuarantors : 0;
+                                return acc + (requiredSignatures[role] ?? fallback);
+                            }, 0);
+
+                            const stepperContent = (
+                                <div className="space-y-3">
+                                    <p className="text-amber-800/90 text-[11px] leading-relaxed">
+                                        {t('voucher.basics.requiredSignaturesRangeHint', {
+                                            min: minGuarantors,
+                                            max: maxGuarantors,
+                                            defaultValue:
+                                                'Standard allows {{min}}–{{max}} additional signatures. The voucher becomes active only once these requirements are met.',
+                                        })}
                                     </p>
-                                    <p className="text-amber-800/90 text-[11px] mt-0.5">
-                                        {hasGenderMale && hasGenderFemale && minGuarantors === 2
-                                            ? t('voucher.basics.guarantorRequirementMinuto')
-                                            : t('voucher.basics.guarantorRequirementGeneric', { count: minGuarantors })}
-                                    </p>
+                                    <div className="space-y-2">
+                                        {allowedSignatureRoles.map((role) => {
+                                            const roleMin = isSingleRole ? minGuarantors : 0;
+                                            const currentVal = requiredSignatures[role] ?? roleMin;
+                                            const otherSum = totalSelected - currentVal;
+                                            const roleMax = Math.max(roleMin, maxGuarantors - otherSum);
+                                            const updateCount = (next: number) => {
+                                                const clamped = Math.max(roleMin, Math.min(roleMax, next));
+                                                onRequiredSignaturesChange?.({
+                                                    ...requiredSignatures,
+                                                    [role]: clamped,
+                                                });
+                                            };
+                                            return (
+                                                <div
+                                                    key={role}
+                                                    className="flex items-center justify-between gap-3 bg-white/80 border border-amber-200/70 rounded-xl px-3 py-2"
+                                                >
+                                                    <span className="text-xs font-bold text-amber-950">
+                                                        {translateSignatureRole(role, t)}
+                                                    </span>
+                                                    <div className="flex items-center gap-2">
+                                                        <button
+                                                            type="button"
+                                                            data-testid={`required-sig-dec-${role}`}
+                                                            disabled={isLoading || currentVal <= roleMin}
+                                                            onClick={() => updateCount(currentVal - 1)}
+                                                            className="w-7 h-7 rounded-lg border border-amber-300 bg-white text-amber-900 font-bold text-sm disabled:opacity-40 cursor-pointer"
+                                                        >
+                                                            -
+                                                        </button>
+                                                        <span
+                                                            data-testid={`required-sig-count-${role}`}
+                                                            className="w-8 text-center text-sm font-black text-amber-950"
+                                                        >
+                                                            {currentVal}
+                                                        </span>
+                                                        <button
+                                                            type="button"
+                                                            data-testid={`required-sig-inc-${role}`}
+                                                            disabled={isLoading || currentVal >= roleMax}
+                                                            onClick={() => updateCount(currentVal + 1)}
+                                                            className="w-7 h-7 rounded-lg border border-amber-300 bg-white text-amber-900 font-bold text-sm disabled:opacity-40 cursor-pointer"
+                                                        >
+                                                            +
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                    {errors.requiredSignatures && (
+                                        <p className="text-[11px] font-bold text-rose-600">
+                                            {t('voucher.basics.requiredSignaturesOverflowError', {
+                                                max: maxGuarantors,
+                                                defaultValue: 'Total required signatures cannot exceed {{max}}.',
+                                            })}
+                                        </p>
+                                    )}
                                 </div>
-                            </div>
-                        )}
+                            );
+
+                            if (minGuarantors > 0) {
+                                return (
+                                    <div
+                                        data-testid="required-signatures-card"
+                                        className="p-3.5 bg-amber-500/[0.08] border border-amber-500/20 rounded-2xl flex items-start gap-3 text-amber-900 animate-in fade-in duration-300"
+                                    >
+                                        <FileSignature size={18} className="text-amber-600 shrink-0 mt-0.5" />
+                                        <div className="flex-1 text-xs leading-relaxed space-y-2">
+                                            <p className="font-bold text-amber-950">
+                                                {t('voucher.basics.guarantorRequiredTitle')}
+                                            </p>
+                                            {stepperContent}
+                                        </div>
+                                    </div>
+                                );
+                            }
+
+                            return (
+                                <Advanced>
+                                    <Disclosure
+                                        title={
+                                            <span className="text-xs font-bold text-theme-secondary">
+                                                {t('voucher.basics.optionalSignaturesTitle', 'Require additional signatures')}
+                                            </span>
+                                        }
+                                        subtitle={`${totalSelected} / ${maxGuarantors}`}
+                                        icon={<FileSignature size={14} className="text-theme-primary" />}
+                                        toggleTestId="required-signatures-advanced-toggle"
+                                        contentTestId="required-signatures-advanced-content"
+                                        className="border border-theme-subtle rounded-2xl overflow-hidden bg-white/50 dark:bg-slate-900/50"
+                                        buttonClassName="w-full flex items-center justify-between gap-3 p-3.5 bg-slate-50/70 dark:bg-slate-800/40 hover:bg-slate-100/70 transition-colors text-left cursor-pointer"
+                                        contentClassName="p-3.5 border-t border-theme-subtle bg-white dark:bg-slate-900"
+                                    >
+                                        {stepperContent}
+                                    </Disclosure>
+                                </Advanced>
+                            );
+                        })()}
                     </div>
 
                     <div className="space-y-4">

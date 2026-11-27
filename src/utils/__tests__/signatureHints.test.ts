@@ -5,6 +5,7 @@ import {
     formatFieldName,
     translateRuleMessage,
     translateGentleHint,
+    getRequiredSignatureProgress,
 } from '../signatureHints';
 import { VoucherStandardDefinition, PublicProfile } from '../../types';
 
@@ -218,6 +219,92 @@ describe('signatureHints', () => {
                 'Some other info message'
             );
             expect(tSpy).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('getRequiredSignatureProgress', () => {
+        const mockT = ((key: string, opts?: Record<string, unknown>) => {
+            if (key === 'voucher.role.guarantor') return 'Bürge';
+            if (key === 'voucher.role.notary') return 'Notar';
+            if (key === 'voucher.guarantorStatusCount') {
+                return `${opts?.current} von ${opts?.required} Bürgen vorhanden`;
+            }
+            if (key === 'voucher.guarantorStatusBothMissing') return 'both-missing';
+            return (opts?.defaultValue as string) ?? key;
+        }) as unknown as TFunction;
+
+        const baseStandard = (min = 0, max = 5, customRules = {}): VoucherStandardDefinition => ({
+            immutable: {
+                identity: { uuid: 'u', name: 'Test', issuerId: '0:i@did:key:z' },
+                blueprint: { unit: 'T' },
+                features: {
+                    allowPartialTransfers: true,
+                    balancesAreSummable: true,
+                    testOnly: false,
+                    amountDecimalPlaces: 2,
+                    privacyMode: 'flexible',
+                    allowedTTypes: ['init'],
+                },
+                issuance: {
+                    validityDurationRange: ['P1Y', 'P5Y'],
+                    issuanceMinimumValidityDuration: 'P1Y',
+                    additionalSignaturesRange: [min, max],
+                    allowedSignatureRoles: ['guarantor', 'notary'],
+                },
+                customRules,
+            },
+            mutable: {
+                revision: 1,
+                metadata: { issuerName: 'Test', keywords: [] },
+                appConfig: {},
+                i18n: {},
+            },
+        });
+
+        it('computes single-role and multi-role per-voucher requiredSignatures progress', () => {
+            const single = getRequiredSignatureProgress(
+                {
+                    signatures: [
+                        { voucherId: 'v', signatureId: 'c', signerId: 'did:c', signature: 's', signatureTime: '2026-01-01T00:00:00Z', role: 'creator' },
+                        { voucherId: 'v', signatureId: 'g1', signerId: 'did:g1', signature: 's', signatureTime: '2026-01-01T00:00:00Z', role: 'guarantor' },
+                        { voucherId: 'v', signatureId: 'w1', signerId: 'did:w1', signature: 's', signatureTime: '2026-01-01T00:00:00Z', role: 'witness' },
+                    ],
+                    requiredSignatures: { guarantor: 5 },
+                },
+                baseStandard(1, 10),
+                mockT,
+            );
+            expect(single.allSatisfied).toBe(false);
+            expect(single.summary).toBe('1 von 5 Bürgen vorhanden');
+            expect(single.items).toEqual([
+                { role: 'guarantor', label: 'Bürge', current: 1, required: 5, satisfied: false },
+            ]);
+
+            const multi = getRequiredSignatureProgress(
+                {
+                    signatures: [
+                        { voucherId: 'v', signatureId: 'g1', signerId: 'did:g1', signature: 's', signatureTime: '2026-01-01T00:00:00Z', role: 'guarantor' },
+                        { voucherId: 'v', signatureId: 'g2', signerId: 'did:g2', signature: 's', signatureTime: '2026-01-01T00:00:00Z', role: 'guarantor' },
+                        { voucherId: 'v', signatureId: 'n1', signerId: 'did:n1', signature: 's', signatureTime: '2026-01-01T00:00:00Z', role: 'notary' },
+                    ],
+                    requiredSignatures: { guarantor: 3, notary: 1 },
+                },
+                baseStandard(0, 10),
+                mockT,
+            );
+            expect(multi.allSatisfied).toBe(false);
+            expect(multi.summary).toBe('Bürge: 2 / 3, Notar: 1 / 1');
+            expect(multi.items[1].satisfied).toBe(true);
+        });
+
+        it('falls back to Minuto gender-parity and standard minimum when requiredSignatures is empty', () => {
+            const minuto = baseStandard(2, 2, {
+                m: { expression: "s.details.gender == '1'", message: '' },
+                f: { expression: "s.details.gender == '2'", message: '' },
+            });
+            const res = getRequiredSignatureProgress({ signatures: [] }, minuto, mockT);
+            expect(res.summary).toBe('both-missing');
+            expect(res.allSatisfied).toBe(false);
         });
     });
 });

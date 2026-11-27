@@ -135,6 +135,7 @@ fn create_freetaler_voucher(
                 non_redeemable_test_voucher: false,
                 collateral: None,
                 layer2_anchor,
+                required_signatures: std::collections::BTreeMap::new(),
             },
             Some(password),
         )

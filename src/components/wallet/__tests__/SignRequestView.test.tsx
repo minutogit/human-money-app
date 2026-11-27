@@ -719,4 +719,37 @@ uuid = "minuto-uuid-123"`,
       expect.anything()
     );
   });
+
+  it('displays per-voucher requiredSignatures progress notice before signing', async () => {
+    const voucherWithReq: VoucherDetails = {
+      ...mockVoucherDetails,
+      voucher: {
+        ...mockVoucherDetails.voucher,
+        signatures: [
+          {
+            voucherId: 'voucher-id-123',
+            signatureId: 'sig-g1',
+            signerId: 'did:key:g1',
+            signature: 'sig',
+            signatureTime: '2024-01-02T00:00:00Z',
+            role: 'guarantor',
+          },
+          {
+            voucherId: 'voucher-id-123',
+            signatureId: 'sig-g2',
+            signerId: 'did:key:g2',
+            signature: 'sig',
+            signatureTime: '2024-01-02T00:01:00Z',
+            role: 'guarantor',
+          },
+        ],
+        requiredSignatures: { guarantor: 5 },
+      },
+    };
+
+    render(<SignRequestView voucherData={voucherWithReq} onBack={mockOnBack} />);
+
+    const box = await screen.findByTestId('sign-request-required-signatures');
+    expect(box).toHaveTextContent(/2\s*(of|von)\s*5/i);
+  });
 });

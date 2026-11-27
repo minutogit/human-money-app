@@ -16,7 +16,7 @@ import {
 import type { VoucherStatus } from '../../types';
 import { useNavigation } from '../../context/NavigationContext';
 import { marketService } from '../../services/marketService';
-import { getMissingProfileHint } from '../../utils/signatureHints';
+import { getMissingProfileHint, getRequiredSignatureProgress } from '../../utils/signatureHints';
 import { findContactByDid, isExactSameUserId, isSameRootIdentity } from '../../utils/userIdHelper';
 import { resolveStandardLocale } from '../../utils/standardI18n';
 import { Card } from '../ui/Card';
@@ -141,25 +141,8 @@ export function VoucherDetailsView() {
             ? getMissingProfileHint(matchedStandard, state.userProfile, t)
             : null;
 
-    const guarantorProgress = (() => {
-        if (statusInfo.id !== 'incomplete') return null;
-        const minRequired = matchedStandard?.immutable?.issuance?.additionalSignaturesRange?.[0] ?? 0;
-        const customRules = matchedStandard?.immutable?.customRules || {};
-        const hasMale = Object.values(customRules).some((r) => r.expression?.includes("gender == '1'"));
-        const hasFemale = Object.values(customRules).some((r) => r.expression?.includes("gender == '2'"));
-        const nonCreatorSigs = (voucher.signatures || []).filter((s) => s.role !== 'creator');
-        if (hasMale && hasFemale && minRequired === 2) {
-            const m = nonCreatorSigs.filter((s) => s.details?.gender === '1').length;
-            const f = nonCreatorSigs.filter((s) => s.details?.gender === '2').length;
-            if (m >= 1 && f >= 1) return t('voucher.guarantorStatusBothPresent');
-            if (m >= 1) return t('voucher.guarantorStatusMaleDoneFemaleMissing');
-            if (f >= 1) return t('voucher.guarantorStatusFemaleDoneMaleMissing');
-            return t('voucher.guarantorStatusBothMissing');
-        }
-        return minRequired > 0
-            ? t('voucher.guarantorStatusCount', { current: nonCreatorSigs.length, required: minRequired })
-            : null;
-    })();
+    const signatureProgress = getRequiredSignatureProgress(voucher, matchedStandard, t);
+    const guarantorProgress = statusInfo.id === 'incomplete' ? signatureProgress.summary : null;
 
     const isOwnVoucher = Boolean(
         voucher.creator.id && state.ownUserId && voucher.creator.id === state.ownUserId,
@@ -436,6 +419,21 @@ export function VoucherDetailsView() {
                                 <InfoRow label={t('voucher.validUntilLabel')} icon={AlertCircle}>
                                     {formatDateTime(voucher.validUntil || undefined)}
                                 </InfoRow>
+                                {voucher.requiredSignatures &&
+                                    Object.keys(voucher.requiredSignatures).length > 0 &&
+                                    signatureProgress.summary && (
+                                        <InfoRow
+                                            label={t(
+                                                'voucher.details.requiredSignaturesLabel',
+                                                'Required signatures',
+                                            )}
+                                            icon={FileSignature}
+                                        >
+                                            <span data-testid="voucher-details-required-signatures">
+                                                {signatureProgress.summary}
+                                            </span>
+                                        </InfoRow>
+                                    )}
                                 <div className="pt-4 border-t border-theme-subtle/30 grid grid-cols-2 gap-4">
                                     <div className="text-center p-3 bg-theme-subtle/10 rounded-2xl">
                                         <p className="text-[9px] font-black uppercase text-theme-light mb-1">

@@ -1,5 +1,5 @@
 import { TFunction } from "i18next";
-import { PublicProfile, VoucherStandardDefinition } from "../types";
+import { PublicProfile, Voucher, VoucherStandardDefinition } from "../types";
 
 /**
  * Mapping of CEL field references to human-readable display names
@@ -225,5 +225,112 @@ export function translateGentleHint(hint: string, t: TFunction): string {
         });
     }
     return hint;
+}
+
+export interface RoleSignatureProgressItem {
+    role: string;
+    label: string;
+    current: number;
+    required: number;
+    satisfied: boolean;
+}
+
+export interface RequiredSignatureProgress {
+    items: RoleSignatureProgressItem[];
+    summary: string | null;
+    allSatisfied: boolean;
+}
+
+/**
+ * Translates a signature role identifier (e.g. `guarantor`, `witness`, `notary`).
+ */
+export function translateSignatureRole(role: string, t: TFunction): string {
+    return t(`voucher.role.${role}`, { defaultValue: formatFieldName(role) });
+}
+
+/**
+ * Computes per-role signature progress for a voucher against its optional per-voucher
+ * `requiredSignatures` map and standard issuance bounds.
+ */
+export function getRequiredSignatureProgress(
+    voucher: Pick<Voucher, "signatures" | "requiredSignatures">,
+    standard: VoucherStandardDefinition | null | undefined,
+    t: TFunction,
+): RequiredSignatureProgress {
+    const nonCreatorSigs = (voucher.signatures || []).filter((s) => s.role !== "creator");
+    const minRequired = standard?.immutable?.issuance?.additionalSignaturesRange?.[0] ?? 0;
+    const reqEntries = Object.entries(voucher.requiredSignatures || {})
+        .filter(([, count]) => typeof count === "number" && Number.isFinite(count) && count > 0)
+        .sort(([a], [b]) => a.localeCompare(b));
+
+    if (reqEntries.length > 0) {
+        const items: RoleSignatureProgressItem[] = reqEntries.map(([role, required]) => {
+            const current = nonCreatorSigs.filter((s) => s.role === role).length;
+            return {
+                role,
+                label: translateSignatureRole(role, t),
+                current,
+                required,
+                satisfied: current >= required,
+            };
+        });
+        const totalRoleRequired = reqEntries.reduce((acc, [, c]) => acc + c, 0);
+        if (minRequired > totalRoleRequired) {
+            items.push({
+                role: "_total",
+                label: t("voucher.signaturesTotalLabel", {
+                    defaultValue: "Additional signatures (total)",
+                }),
+                current: nonCreatorSigs.length,
+                required: minRequired,
+                satisfied: nonCreatorSigs.length >= minRequired,
+            });
+        }
+        const allSatisfied = items.every((i) => i.satisfied);
+        const summary =
+            items.length === 1 && items[0].role === "guarantor"
+                ? t("voucher.guarantorStatusCount", {
+                      current: items[0].current,
+                      required: items[0].required,
+                  })
+                : items.map((i) => `${i.label}: ${i.current} / ${i.required}`).join(", ");
+        return { items, summary, allSatisfied };
+    }
+
+    const customRules = standard?.immutable?.customRules || {};
+    const hasMale = Object.values(customRules).some((r) => r.expression?.includes("gender == '1'"));
+    const hasFemale = Object.values(customRules).some((r) => r.expression?.includes("gender == '2'"));
+    if (hasMale && hasFemale && minRequired === 2) {
+        const m = nonCreatorSigs.filter((s) => s.details?.gender === "1").length;
+        const f = nonCreatorSigs.filter((s) => s.details?.gender === "2").length;
+        let summary: string;
+        if (m >= 1 && f >= 1) summary = t("voucher.guarantorStatusBothPresent");
+        else if (m >= 1) summary = t("voucher.guarantorStatusMaleDoneFemaleMissing");
+        else if (f >= 1) summary = t("voucher.guarantorStatusFemaleDoneMaleMissing");
+        else summary = t("voucher.guarantorStatusBothMissing");
+        return { items: [], summary, allSatisfied: m >= 1 && f >= 1 };
+    }
+
+    if (minRequired > 0) {
+        const allowedRoles = standard?.immutable?.issuance?.allowedSignatureRoles || [];
+        const singleRole = allowedRoles.length === 1 ? allowedRoles[0] : "guarantor";
+        const current = nonCreatorSigs.length;
+        const satisfied = current >= minRequired;
+        return {
+            items: [
+                {
+                    role: singleRole,
+                    label: translateSignatureRole(singleRole, t),
+                    current,
+                    required: minRequired,
+                    satisfied,
+                },
+            ],
+            summary: t("voucher.guarantorStatusCount", { current, required: minRequired }),
+            allSatisfied: satisfied,
+        };
+    }
+
+    return { items: [], summary: null, allSatisfied: true };
 }
 

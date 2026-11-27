@@ -22,6 +22,7 @@ import {
 
 import type { VoucherDetails, ExpectedL2Committee } from "../../types";
 import { useVoucherCreation, standardRequiresCreatorGender } from "../../hooks/useVoucherCreation";
+import { translateSignatureRole } from "../../utils/signatureHints";
 import { VoucherBasicsForm } from "../voucher/VoucherBasicsForm";
 import { CreatorIdentityForm } from "../voucher/CreatorIdentityForm";
 
@@ -45,6 +46,7 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
         validityUnit,
         nonRedeemable,
         allowOfflineOnly,
+        requiredSignatures,
         identity,
         isLoading,
         errors,
@@ -55,6 +57,7 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
         setValidityUnit,
         setNonRedeemable,
         setAllowOfflineOnly,
+        setRequiredSignatures,
         setIdentity,
         handleStandardChange,
         handleLoadProfile,
@@ -256,6 +259,8 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
                         parsedStandard={parsedStandard}
                         onManageStandards={navigation ? () => navigation.navigateToSettingsSection('standards') : undefined}
                         lockOverview={lockOverview}
+                        requiredSignatures={requiredSignatures}
+                        onRequiredSignaturesChange={setRequiredSignatures}
                     />
 
                     <CreatorIdentityForm 
@@ -316,6 +321,25 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
                         <p className="text-sm font-medium text-theme-secondary leading-relaxed">
                             {t('voucher.create.confirmDescription')}
                         </p>
+                        {(() => {
+                            const preparedReqs = prepareVoucherData().requiredSignatures;
+                            const entries = preparedReqs ? Object.entries(preparedReqs) : [];
+                            if (entries.length === 0) return null;
+                            const summary = entries
+                                .map(([role, count]) => `${count} ${translateSignatureRole(role, t)}`)
+                                .join(", ");
+                            return (
+                                <p
+                                    data-testid="create-confirm-required-signatures"
+                                    className="text-xs font-bold text-amber-900 bg-amber-50 border border-amber-200 rounded-2xl px-3.5 py-2.5"
+                                >
+                                    {t('voucher.create.confirmRequiredSignatures', {
+                                        summary,
+                                        defaultValue: 'Requires before circulation: {{summary}}',
+                                    })}
+                                </p>
+                            );
+                        })()}
                     </div>
                 }
                 confirmText={t('voucher.create')}
