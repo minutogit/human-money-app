@@ -33,6 +33,7 @@ import { StandardsManager } from '../standards/StandardsManager';
 import { ViewAndLockCard } from './ViewAndLockCard';
 import { DangerZoneCard } from './DangerZoneCard';
 import { NetworkProtectionCard } from './NetworkProtectionCard';
+import { UpdateSettingsCard } from './UpdateSettingsCard';
 import { profileService } from '../../services/profileService';
 import { AppConfigDto, SecurityPolicyPatch, UiPreferencesPatch } from '../../types';
 
@@ -379,7 +380,10 @@ export function SettingsView({ onBack }: SettingsViewProps) {
                 </div>
             )}
 
-            {/* Block 6: Gefahrenzone */}
+            {/* Block 6: App-Updates */}
+            <UpdateSettingsCard appVersion={appVersion} />
+
+            {/* Block 7: Gefahrenzone */}
             <div id="settings-danger-section">
                 <DangerZoneCard />
             </div>

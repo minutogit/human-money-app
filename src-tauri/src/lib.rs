@@ -22,12 +22,17 @@ pub use state::AppState;
 use chrono::Local;
 use std::fs;
 use std::fs::File;
-use std::io::{BufRead, BufReader, Read, Write};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use std::io::Read;
+use std::io::{BufRead, BufReader, Write};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::time::Duration;
 
 use human_money_core::app_service::AppService;
 use log::info;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use rand::RngCore;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_fs::FsExt;
@@ -37,8 +42,8 @@ use tauri_plugin_log::{
 
 use crate::commands::{
     auth::*, backup::*, contacts::*, integrity::*, l2::*, market::*, post::*, profile::*,
-    queries::*, recovery::*, settings_cmd::*, standards::*, sync::*, transfers::*, utils::*,
-    vouchers::*, wot::*,
+    queries::*, recovery::*, settings_cmd::*, standards::*, sync::*, transfers::*, update::*,
+    utils::*, vouchers::*, wot::*,
 };
 
 const LOG_TARGET_NAME: &str = "human_money_app.log";
@@ -83,8 +88,11 @@ fn setup_log_rotation(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>>
     Ok(())
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 const INSTANCE_IPC_PREFIX: &str = "HUMOCO_IPC_V1 ";
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 const INSTANCE_IPC_ACK: &[u8] = b"HUMOCO_IPC_OK\n";
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 const MAX_INSTANCE_IPC_BYTES: usize = 65_536;
 const MAX_STARTUP_LAUNCH_ITEMS: usize = 64;
 const SUPPORTED_LAUNCH_FILE_EXTENSIONS: &[&str] = &[
@@ -206,6 +214,7 @@ fn push_and_emit_launch_items(app: &AppHandle, raw_items: Vec<String>) {
     }
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub(crate) fn write_ipc_addr_file(
     path: &std::path::Path,
     addr: SocketAddr,
@@ -242,6 +251,7 @@ pub(crate) fn write_ipc_addr_file(
     Ok(())
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub(crate) fn parse_ipc_addr_file(content: &str) -> Option<(SocketAddr, String)> {
     let mut parts = content.split_whitespace();
     let addr_str = parts.next()?;
@@ -259,6 +269,7 @@ pub(crate) fn parse_ipc_addr_file(content: &str) -> Option<(SocketAddr, String)>
     Some((addr, token.to_string()))
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
@@ -270,6 +281,7 @@ pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub(crate) fn parse_authenticated_ipc_frame(
     buf: &[u8],
     expected_token: &str,
@@ -287,6 +299,7 @@ pub(crate) fn parse_authenticated_ipc_frame(
     Some(items)
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub(crate) fn read_bounded_ipc_frame<R: Read>(
     stream: &mut R,
     max_bytes: usize,
@@ -318,6 +331,7 @@ pub(crate) fn read_bounded_ipc_frame<R: Read>(
     }
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn try_forward_to_running_instance(ipc_addr_path: &std::path::Path, items: &[String]) -> bool {
     let Ok(addr_str) = fs::read_to_string(ipc_addr_path) else {
         return false;
@@ -350,6 +364,7 @@ fn try_forward_to_running_instance(ipc_addr_path: &std::path::Path, items: &[Str
     n == INSTANCE_IPC_ACK.len() && &ack[..n] == INSTANCE_IPC_ACK
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn start_instance_ipc_listener(app_handle: AppHandle, ipc_addr_path: std::path::PathBuf) {
     let Ok(listener) = TcpListener::bind("127.0.0.1:0") else {
         return;
@@ -387,6 +402,7 @@ fn start_instance_ipc_listener(app_handle: AppHandle, ipc_addr_path: std::path::
     });
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
 pub(crate) fn format_linux_desktop_entry(exe_str: &str) -> Option<String> {
     if exe_str.is_empty() || exe_str.chars().any(|c| c.is_control()) {
@@ -409,6 +425,7 @@ pub(crate) fn format_linux_desktop_entry(exe_str: &str) -> Option<String> {
     ))
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn register_os_url_scheme_best_effort() {
     #[cfg(target_os = "linux")]
     {
@@ -510,9 +527,12 @@ pub fn run() {
                 .path()
                 .app_data_dir()
                 .expect("Failed to find app data directory");
+
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             let ipc_addr_path = data_dir.join("instance_ipc.addr");
 
             if !allow_multiple {
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 if try_forward_to_running_instance(&ipc_addr_path, &startup_items) {
                     std::process::exit(0);
                 }
@@ -544,6 +564,7 @@ pub fn run() {
                 *guard = startup_items;
             }
             app.manage(app_state);
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             if !allow_multiple {
                 start_instance_ipc_listener(app.handle().clone(), ipc_addr_path);
                 register_os_url_scheme_best_effort();
@@ -758,6 +779,11 @@ pub fn run() {
             inspect_emergency_kit_uri,
             verify_recovery_rehearsal,
             snooze_recovery_rehearsal,
+            export_sync_update_zip,
+            get_update_settings,
+            set_update_auto_check,
+            check_for_updates,
+            download_verified_update,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
@@ -773,10 +799,13 @@ pub fn run() {
 
 #[cfg(test)]
 mod launch_tests {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     use super::{
-        constant_time_eq, extract_launch_items_from_args, format_linux_desktop_entry,
-        has_allow_multiple_flag, parse_authenticated_ipc_frame, parse_ipc_addr_file,
-        read_bounded_ipc_frame, write_ipc_addr_file, MAX_LAUNCH_FILE_BYTES,
+        constant_time_eq, format_linux_desktop_entry, parse_authenticated_ipc_frame,
+        parse_ipc_addr_file, read_bounded_ipc_frame, write_ipc_addr_file,
+    };
+    use super::{
+        extract_launch_items_from_args, has_allow_multiple_flag, MAX_LAUNCH_FILE_BYTES,
         MAX_STARTUP_LAUNCH_ITEMS,
     };
 
@@ -865,6 +894,7 @@ mod launch_tests {
         assert_eq!(extracted[5], exact_max_path.to_string_lossy());
     }
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[test]
     fn test_constant_time_eq_semantics() {
         assert!(constant_time_eq(b"", b""));
@@ -875,6 +905,7 @@ mod launch_tests {
         assert!(!constant_time_eq(&[0x00; 4], &[0x00, 0x00, 0x01, 0x00]));
     }
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[test]
     fn test_ipc_addr_file_parse_and_atomic_write() {
         let valid_token = "0123456789abcdef0123456789abcdef";
@@ -907,6 +938,7 @@ mod launch_tests {
         assert_eq!(parsed_token, valid_token);
     }
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[test]
     fn test_parse_authenticated_ipc_frame_and_bounded_reader() {
         struct InterruptedOnceReader {
@@ -1041,6 +1073,7 @@ mod launch_tests {
         assert_eq!(timeout_err.kind(), std::io::ErrorKind::TimedOut);
     }
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[test]
     fn test_format_linux_desktop_entry_rejects_control_and_escapes() {
         assert!(format_linux_desktop_entry("/tmp/app\nExec=sh").is_none());

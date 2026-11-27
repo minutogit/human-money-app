@@ -236,6 +236,9 @@ export interface FrontendSyncAdminStatus {
     allow: string[];
     totalMemberCount: number;
     revocation?: SyncRevocationNotice | null;
+    protocolVersion?: number | null;
+    serverVersion?: string | null;
+    serverRuntime?: string | null;
 }
 
 export interface FrontendSyncAdminUpdateRequest {

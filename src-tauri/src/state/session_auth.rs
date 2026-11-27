@@ -683,11 +683,22 @@ impl AppState {
                 e
             );
         }
-        if let Err(e) = self.load_internal_lifecycle(service, Some(credential)) {
-            log::error!(
-                "Failed to load InternalLifecycleState during session init (leaving cache unpopulated): {}",
-                e
-            );
+        match self.load_internal_lifecycle(service, Some(credential)) {
+            Ok(lc) => {
+                if lc.storage_schema_version > crate::settings::CURRENT_STORAGE_SCHEMA_VERSION {
+                    return Err(AppFacadeError::UnsupportedFutureFormat {
+                        component: "storage_schema".to_string(),
+                        found: lc.storage_schema_version,
+                        max_supported: crate::settings::CURRENT_STORAGE_SCHEMA_VERSION,
+                    });
+                }
+            }
+            Err(e) => {
+                log::error!(
+                    "Failed to load InternalLifecycleState during session init (leaving cache unpopulated): {}",
+                    e
+                );
+            }
         }
 
         // 2. Start session timer if configured

@@ -5,10 +5,18 @@ import { UiPreferences } from "../types";
 import { logger } from "./log";
 import { stringifyError } from "./errorHelper";
 
+/** Returns true for Android SAF `content://` URIs that must never be persisted or joined as directories. */
+export function isContentUri(path: string | null | undefined): boolean {
+    return typeof path === 'string' && path.trim().toLowerCase().startsWith('content://');
+}
+
 /**
  * Extracts the directory from a full file path.
  */
 export function getDirectoryFromPath(path: string): string {
+    if (isContentUri(path)) {
+        return '';
+    }
     const parts = path.split(/[/\\]/);
     if (parts.length > 1) {
         parts.pop(); // Remove the filename
@@ -25,6 +33,7 @@ export async function updateLastUsedDirectory(
     currentUiPreferences: Pick<UiPreferences, 'lastUsedDirectory'> | null | undefined,
     protectAction: <T>(action: (password: string | null) => Promise<T>) => Promise<T | void>,
 ): Promise<UiPreferences | void> {
+    if (isContentUri(fullPath)) return;
     const newDir = getDirectoryFromPath(fullPath);
     if (!newDir) return;
 

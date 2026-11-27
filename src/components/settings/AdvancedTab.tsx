@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ShieldCheck, Copy, CheckCircle2 } from 'lucide-react';
 import { AppConfigDto } from '../../types';
 import { NetworkProtectionCard } from './NetworkProtectionCard';
+import { UpdateSettingsCard } from './UpdateSettingsCard';
 import { StandardsManager } from '../standards/StandardsManager';
 import { HelpIcon } from '../ui/HelpIcon';
 import { Disclosure } from '../ui/Disclosure';
@@ -65,6 +66,9 @@ export const AdvancedTab: React.FC<AdvancedTabProps> = ({
                     <StandardsManager />
                 </Disclosure>
             </div>
+
+            {/* App Updates */}
+            <UpdateSettingsCard appVersion={appVersion} />
 
             {/* Diagnostics & Dev Options Footer */}
             <div className="pt-4 border-t border-theme-subtle/40 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[11px] text-theme-light/70">

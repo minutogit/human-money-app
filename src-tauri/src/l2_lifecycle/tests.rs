@@ -1302,6 +1302,7 @@ fn make_probe_info(
         issued_at,
     );
     sync_client::SyncServerInfo {
+        protocol_version: Some(1),
         drop_pub: drop_pub_hex.to_string(),
         read_url: read_u.clone(),
         register_url: None,

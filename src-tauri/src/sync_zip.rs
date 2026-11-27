@@ -4,6 +4,7 @@ use crc32fast::Hasher;
 const SYNC_PHP: &[u8] = include_bytes!("../../../humoco-sync/php/sync.php");
 const LOCK_HANDLER_PHP: &[u8] = include_bytes!("../../../humoco-sync/php/lock_handler.php");
 const LOCK_ROTATION_PHP: &[u8] = include_bytes!("../../../humoco-sync/php/lock_rotation.php");
+const CONFIG_EXAMPLE_PHP: &[u8] = include_bytes!("../../../humoco-sync/php/config.example.php");
 const HTACCESS: &[u8] = include_bytes!("../../../humoco-sync/php/.htaccess");
 const ROBOTS_TXT: &[u8] = include_bytes!("../../../humoco-sync/php/robots.txt");
 const INDEX_HTML: &[u8] = include_bytes!("../../../humoco-sync/php/index.html");
@@ -375,6 +376,47 @@ pub fn build_sync_zip_bytes(
     build_pkzip_archive(&entries)
 }
 
+/// Builds an overwrite-safe PHP update archive without `config.php` or `.htaccess`
+/// so existing server configuration and `dataDir` state are never overwritten.
+pub fn build_sync_update_zip_bytes() -> Vec<u8> {
+    let entries = [
+        ZipEntry {
+            name: "sync.php",
+            data: SYNC_PHP,
+        },
+        ZipEntry {
+            name: "lock_handler.php",
+            data: LOCK_HANDLER_PHP,
+        },
+        ZipEntry {
+            name: "lock_rotation.php",
+            data: LOCK_ROTATION_PHP,
+        },
+        ZipEntry {
+            name: "config.example.php",
+            data: CONFIG_EXAMPLE_PHP,
+        },
+        ZipEntry {
+            name: ".htaccess.example",
+            data: HTACCESS,
+        },
+        ZipEntry {
+            name: "README.md",
+            data: README_MD,
+        },
+        ZipEntry {
+            name: "robots.txt",
+            data: ROBOTS_TXT,
+        },
+        ZipEntry {
+            name: "index.html",
+            data: INDEX_HTML,
+        },
+    ];
+
+    build_pkzip_archive(&entries)
+}
+
 fn build_pkzip_archive(entries: &[ZipEntry]) -> Vec<u8> {
     let mut zip_bytes = Vec::new();
     let mut central_dir = Vec::new();
@@ -732,5 +774,24 @@ mod tests {
         assert!(toml_cfg.contains("[profiles.free]"));
         assert!(toml_cfg.contains("[profiles.friends]"));
         assert!(toml_cfg.contains("[profiles.pro]"));
+    }
+
+    #[test]
+    fn test_build_sync_update_zip_excludes_live_config_and_htaccess() {
+        let zip_bytes = build_sync_update_zip_bytes();
+        let (extracted, _) = extract_local_zip_entries(&zip_bytes);
+
+        assert_eq!(extracted.len(), 8);
+        assert!(!extracted.contains_key("config.php"));
+        assert!(!extracted.contains_key(".htaccess"));
+
+        assert_eq!(extracted["sync.php"], SYNC_PHP);
+        assert_eq!(extracted["lock_handler.php"], LOCK_HANDLER_PHP);
+        assert_eq!(extracted["lock_rotation.php"], LOCK_ROTATION_PHP);
+        assert_eq!(extracted["config.example.php"], CONFIG_EXAMPLE_PHP);
+        assert_eq!(extracted[".htaccess.example"], HTACCESS);
+        assert_eq!(extracted["README.md"], README_MD);
+        assert_eq!(extracted["robots.txt"], ROBOTS_TXT);
+        assert_eq!(extracted["index.html"], INDEX_HTML);
     }
 }

@@ -10,6 +10,7 @@ export * from './types/wot';
 export * from './types/market';
 export * from './types/backup';
 export * from './types/recovery';
+export * from './types/update';
 
 /** Structured error DTO from the Tauri backend */
 export interface BackendError {

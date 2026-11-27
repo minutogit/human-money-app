@@ -173,25 +173,40 @@ fn build_admin_status_dto(
 ) -> FrontendSyncAdminStatus {
     let card_policy = admin.policies.get("card").cloned().unwrap_or_default();
     let admin_pubkey = admin.descriptor.drop_pub.clone();
-    let (used_bytes, max_bytes, soft_warning, eff_max_members, eff_total_mb, eff_user_mb) =
-        match remote_status {
-            Some(s) => (
-                Some(s.used_bytes),
-                Some(s.max_bytes),
-                s.soft_warning,
-                s.max_members,
-                (s.max_bytes / (1024 * 1024)) as usize,
-                (s.max_user_bytes / (1024 * 1024)) as usize,
-            ),
-            None => (
-                None,
-                Some((admin.max_total_storage_mb as u64) * 1024 * 1024),
-                false,
-                admin.max_members,
-                admin.max_total_storage_mb,
-                admin.max_user_storage_mb,
-            ),
-        };
+    let (
+        used_bytes,
+        max_bytes,
+        soft_warning,
+        eff_max_members,
+        eff_total_mb,
+        eff_user_mb,
+        server_version,
+        protocol_version,
+        server_runtime,
+    ) = match remote_status {
+        Some(s) => (
+            Some(s.used_bytes),
+            Some(s.max_bytes),
+            s.soft_warning,
+            s.max_members,
+            (s.max_bytes / (1024 * 1024)) as usize,
+            (s.max_user_bytes / (1024 * 1024)) as usize,
+            s.server_version,
+            s.protocol_version,
+            s.runtime,
+        ),
+        None => (
+            None,
+            Some((admin.max_total_storage_mb as u64) * 1024 * 1024),
+            false,
+            admin.max_members,
+            admin.max_total_storage_mb,
+            admin.max_user_storage_mb,
+            None,
+            None,
+            None,
+        ),
+    };
 
     FrontendSyncAdminStatus {
         descriptor: admin.descriptor.into(),
@@ -207,6 +222,9 @@ fn build_admin_status_dto(
         allow: admin.allow,
         total_member_count: stats.total_count,
         revocation: admin.revocation.map(Into::into),
+        server_version,
+        protocol_version,
+        server_runtime,
     }
 }
 
@@ -1464,6 +1482,9 @@ mod tests {
             admin_pubkey: "aa".repeat(32),
             max_members: 42,
             max_user_bytes: 16 * 1024 * 1024,
+            protocol_version: Some(1),
+            server_version: Some("0.1.5".to_string()),
+            runtime: Some("php".to_string()),
         };
 
         let dto_remote = build_admin_status_dto(admin.clone(), stats.clone(), Some(remote));

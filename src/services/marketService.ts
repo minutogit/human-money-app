@@ -343,4 +343,8 @@ export const marketService = {
             password: password || undefined,
         });
     },
+
+    exportSyncUpdateZip: async (): Promise<number[]> => {
+        return await invoke<number[]>("export_sync_update_zip");
+    },
 };

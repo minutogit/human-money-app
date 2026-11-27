@@ -1,5 +1,5 @@
 // src/components/settings/sync/HostSyncAdminPanel.tsx
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
     CheckCircle2,
@@ -12,13 +12,43 @@ import {
     FileCode,
     AlertTriangle,
     Trash2,
+    Download,
+    ExternalLink,
 } from 'lucide-react';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import { FrontendMemberPolicyDto, FrontendSyncAdminStatus } from '../../../types';
+import { marketService } from '../../../services/marketService';
+import { updateService } from '../../../services/updateService';
 import { copyToClipboard } from '../../../utils/clipboard';
+import { translateError } from '../../../utils/errorHelper';
+import { saveBytesToFile } from '../../../utils/fileIo';
 import { Button } from '../../ui/Button';
 import { ConfirmationModal } from '../../ui/ConfirmationModal';
 import { PolicyEditor, QuotaEditor } from './QuotaPolicyEditors';
 import { HostQuotasState } from './syncHelpers';
+
+const DEFAULT_SYNC_RELEASES_URL = 'https://github.com/minutogit/humoco-sync/releases';
+
+function parseSemver3(raw?: string | null): [number, number, number] | null {
+    if (!raw) return null;
+    const cleaned = raw.trim().replace(/^v/i, '').split(/[+-]/)[0];
+    const parts = cleaned.split('.').map((p) => Number.parseInt(p, 10));
+    if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n) || n < 0)) {
+        return null;
+    }
+    return [parts[0], parts[1], parts[2]];
+}
+
+function isServerVersionOlder(current?: string | null, latest?: string | null): boolean {
+    const cur = parseSemver3(current);
+    const lat = parseSemver3(latest);
+    if (!cur || !lat) return false;
+    for (let i = 0; i < 3; i++) {
+        if (lat[i] > cur[i]) return true;
+        if (lat[i] < cur[i]) return false;
+    }
+    return false;
+}
 
 export interface HostSyncAdminPanelProps {
     adminStatus: FrontendSyncAdminStatus;
@@ -39,6 +69,8 @@ export interface HostSyncAdminPanelProps {
         replacementUrl?: string;
     }) => Promise<boolean>;
     onDeleteHost: () => Promise<boolean>;
+    syncLatestVersion?: string | null;
+    syncReleaseUrl?: string | null;
 }
 
 /**
@@ -58,6 +90,8 @@ export const HostSyncAdminPanel: React.FC<HostSyncAdminPanelProps> = ({
     onCopyRustConfig,
     onRevokeServer,
     onDeleteHost,
+    syncLatestVersion: propSyncLatestVersion,
+    syncReleaseUrl: propSyncReleaseUrl,
 }) => {
     const { t } = useTranslation();
     const [copiedLink, setCopiedLink] = useState(false);
@@ -66,6 +100,84 @@ export const HostSyncAdminPanel: React.FC<HostSyncAdminPanelProps> = ({
     const [revokeGraceDays, setRevokeGraceDays] = useState<'30' | '14' | '0'>('30');
     const [revokeReplacementUrl, setRevokeReplacementUrl] = useState('');
     const [revokeReason, setRevokeReason] = useState('');
+    const [manifestSyncInfo, setManifestSyncInfo] = useState<{
+        syncLatestVersion: string | null;
+        syncReleaseUrl: string | null;
+    } | null>(null);
+    const [isExportingUpdateZip, setIsExportingUpdateZip] = useState(false);
+    const [updateZipFeedback, setUpdateZipFeedback] = useState<{
+        type: 'success' | 'error';
+        message: string;
+    } | null>(null);
+
+    useEffect(() => {
+        if (propSyncLatestVersion !== undefined) return;
+        let mounted = true;
+        updateService
+            .getUpdateSettings()
+            .then((res) => {
+                if (mounted) {
+                    setManifestSyncInfo({
+                        syncLatestVersion: res.syncLatestVersion,
+                        syncReleaseUrl: res.syncReleaseUrl,
+                    });
+                }
+            })
+            .catch(() => {
+                // Non-fatal in offline/mocked environments
+            });
+        return () => {
+            mounted = false;
+        };
+    }, [propSyncLatestVersion]);
+
+    const effectiveSyncLatestVersion =
+        propSyncLatestVersion !== undefined
+            ? propSyncLatestVersion
+            : manifestSyncInfo?.syncLatestVersion ?? null;
+    const effectiveSyncReleaseUrl =
+        propSyncReleaseUrl ?? manifestSyncInfo?.syncReleaseUrl ?? DEFAULT_SYNC_RELEASES_URL;
+    const showOutdatedSyncNotice = isServerVersionOlder(
+        adminStatus.serverVersion,
+        effectiveSyncLatestVersion,
+    );
+    const showPhpUpdateAction = adminStatus.serverRuntime !== 'rust';
+
+    const handleExportSyncUpdateZip = async () => {
+        setUpdateZipFeedback(null);
+        setIsExportingUpdateZip(true);
+        try {
+            const bytes = await marketService.exportSyncUpdateZip();
+            const res = await saveBytesToFile(bytes, {
+                defaultFilename: 'humoco-sync-update.zip',
+                filters: [{ name: 'ZIP Archive', extensions: ['zip'] }],
+            });
+            if (res) {
+                setUpdateZipFeedback({
+                    type: 'success',
+                    message: t('settings.syncHostUpdateZipSaved', {
+                        defaultValue:
+                            'humoco-sync-update.zip saved (without config.php/.htaccess — safe to unpack over existing webspace files).',
+                    }),
+                });
+            }
+        } catch (err) {
+            setUpdateZipFeedback({
+                type: 'error',
+                message: translateError(err, t),
+            });
+        } finally {
+            setIsExportingUpdateZip(false);
+        }
+    };
+
+    const handleOpenRustSyncRelease = async () => {
+        try {
+            await openUrl(effectiveSyncReleaseUrl);
+        } catch {
+            // Silent fallback if opener unavailable
+        }
+    };
 
     const usedMb = Math.round(((adminStatus.usedBytes || 0) / 1024 / 1024) * 10) / 10;
     const storageRatio = (adminStatus.usedBytes || 0) / (adminStatus.maxTotalStorageMb * 1024 * 1024);
@@ -123,6 +235,18 @@ export const HostSyncAdminPanel: React.FC<HostSyncAdminPanelProps> = ({
                                     {t('settings.syncHostWriteUrlLabel')}: {adminStatus.descriptor.writeUrl}
                                 </p>
                             )}
+                        {adminStatus.serverVersion && (
+                            <p
+                                data-testid="sync-host-server-version"
+                                className="font-mono text-[10px] text-emerald-800/80"
+                            >
+                                {t('settings.syncHostServerVersionLabel', {
+                                    version: adminStatus.serverVersion,
+                                    runtime: adminStatus.serverRuntime || 'php',
+                                    defaultValue: 'Sync Service: v{{version}} ({{runtime}})',
+                                })}
+                            </p>
+                        )}
                     </div>
                 </div>
 
@@ -208,6 +332,38 @@ export const HostSyncAdminPanel: React.FC<HostSyncAdminPanelProps> = ({
                 </div>
             </div>
 
+            {showOutdatedSyncNotice && (
+                <div
+                    data-testid="sync-host-outdated-banner"
+                    className="p-3.5 bg-amber-50 border border-amber-300 rounded-2xl text-xs text-amber-900 space-y-2"
+                >
+                    <div className="flex items-start gap-2.5">
+                        <AlertTriangle size={16} className="text-amber-600 shrink-0 mt-0.5" />
+                        <span>
+                            {t('settings.syncHostOutdatedNotice', {
+                                current: adminStatus.serverVersion,
+                                latest: effectiveSyncLatestVersion,
+                                defaultValue:
+                                    'A newer Sync Server version ({{latest}}) is available (installed: {{current}}).',
+                            })}
+                        </span>
+                    </div>
+                </div>
+            )}
+
+            {updateZipFeedback && (
+                <div
+                    data-testid="sync-host-update-zip-feedback"
+                    className={`p-3 rounded-2xl border text-xs ${
+                        updateZipFeedback.type === 'success'
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                            : 'bg-rose-50 border-rose-200 text-rose-800'
+                    }`}
+                >
+                    {updateZipFeedback.message}
+                </div>
+            )}
+
             {adminStatus.revocation && (
                 <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-2xl text-xs text-amber-900 space-y-2">
                     <div className="font-semibold flex items-center justify-between gap-2">
@@ -249,6 +405,36 @@ export const HostSyncAdminPanel: React.FC<HostSyncAdminPanelProps> = ({
                 >
                     <FileCode size={13} />
                     <span>{t('settings.syncHostCopyRustConfig')}</span>
+                </Button>
+                {showPhpUpdateAction && (
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void handleExportSyncUpdateZip()}
+                        disabled={isExportingUpdateZip}
+                        data-testid="export-sync-update-zip-button"
+                        className="gap-1.5 text-xs"
+                    >
+                        <Download size={13} />
+                        <span>
+                            {t(
+                                'settings.syncHostExportUpdateZipButton',
+                                'PHP-Update-ZIP erzeugen (humoco-sync-update.zip)',
+                            )}
+                        </span>
+                    </Button>
+                )}
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void handleOpenRustSyncRelease()}
+                    data-testid="sync-host-rust-release-link"
+                    className="gap-1.5 text-xs"
+                >
+                    <ExternalLink size={13} />
+                    <span>{t('settings.syncHostRustReleaseButton', 'Rust-Sync-Release')}</span>
                 </Button>
                 <Button
                     type="button"

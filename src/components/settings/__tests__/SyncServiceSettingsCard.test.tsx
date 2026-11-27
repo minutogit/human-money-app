@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { SyncServiceSettingsCard, normalizeSyncUrlInput } from '../SyncServiceSettingsCard';
 import { marketService } from '../../../services/marketService';
 import { settingsService } from '../../../services/settingsService';
+import { updateService } from '../../../services/updateService';
 import { save } from '@tauri-apps/plugin-dialog';
 import { writeFile } from '@tauri-apps/plugin-fs';
 import { openUrl } from '@tauri-apps/plugin-opener';
@@ -77,6 +78,20 @@ vi.mock('../../../services/marketService', () => ({
         getSyncOverviewStatus: vi.fn(),
         probeContactSyncs: vi.fn().mockResolvedValue([]),
         setSelectedUploadSyncs: vi.fn().mockResolvedValue([]),
+        exportSyncUpdateZip: vi.fn().mockResolvedValue([80, 75, 5, 6]),
+    },
+}));
+
+vi.mock('../../../services/updateService', () => ({
+    updateService: {
+        getUpdateSettings: vi.fn().mockResolvedValue({
+            autoCheckOptIn: false,
+            lastCheckedAt: null,
+            distChannel: 'dev',
+            canDownloadInstaller: false,
+            syncLatestVersion: null,
+            syncReleaseUrl: null,
+        }),
     },
 }));
 
@@ -1123,6 +1138,64 @@ describe('SyncServiceSettingsCard Component', () => {
                     disabledUrls: ['https://own.example.org/HuMoCo/sync.php'],
                 }),
             );
+        });
+    });
+
+    it('displays host server version, outdated notice when syncLatestVersion is newer, and exports humoco-sync-update.zip', async () => {
+        const cfg = createDefaultConfig();
+        const adminStatus: FrontendSyncAdminStatus = {
+            descriptor: {
+                writeUrl: 'https://host.example.org/sync.php',
+                readUrl: 'https://host.example.org/data',
+                dropPub: 'c'.repeat(64),
+                status: 'active',
+                failCount: 0,
+            },
+            adminPubkey: 'd'.repeat(64),
+            dataDir: 'd-1234',
+            maxMembers: 50,
+            maxTotalStorageMb: 500,
+            maxUserStorageMb: 20,
+            usedBytes: 1024,
+            maxBytes: 500 * 1024 * 1024,
+            softWarning: false,
+            cardPolicy: { directMin: 2, hop2Enabled: true, bridgeMin: 2, hop2Min: 2 },
+            allow: [],
+            totalMemberCount: 1,
+            revocation: null,
+            protocolVersion: 1,
+            serverVersion: '0.1.5',
+            serverRuntime: 'php',
+        };
+        vi.mocked(marketService.getSyncAdminStatus).mockResolvedValue(adminStatus);
+        vi.mocked(updateService.getUpdateSettings).mockResolvedValueOnce({
+            autoCheckOptIn: false,
+            lastCheckedAt: 1700000000,
+            distChannel: 'appimage',
+            canDownloadInstaller: true,
+            syncLatestVersion: '0.1.6',
+            syncReleaseUrl: 'https://github.com/minutogit/humoco-sync/releases/tag/v0.1.6',
+        });
+        vi.mocked(save).mockResolvedValueOnce('/tmp/humoco-sync-update.zip');
+
+        render(<SyncServiceSettingsCard config={cfg} onConfigUpdated={vi.fn()} />);
+
+        fireEvent.click(screen.getByText(/Eigenen Dienst bereitstellen|Host Own Service/i));
+
+        await waitFor(() => {
+            expect(screen.getByTestId('sync-host-server-version')).toHaveTextContent('v0.1.5 (php)');
+            expect(screen.getByTestId('sync-host-outdated-banner')).toHaveTextContent('0.1.6');
+        });
+
+        fireEvent.click(screen.getByTestId('export-sync-update-zip-button'));
+
+        await waitFor(() => {
+            expect(marketService.exportSyncUpdateZip).toHaveBeenCalledTimes(1);
+            expect(writeFile).toHaveBeenCalledWith(
+                '/tmp/humoco-sync-update.zip',
+                new Uint8Array([80, 75, 5, 6]),
+            );
+            expect(screen.getByTestId('sync-host-update-zip-feedback')).toBeInTheDocument();
         });
     });
 });

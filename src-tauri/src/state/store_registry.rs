@@ -125,16 +125,33 @@ pub fn save_blob_bytes(
 }
 
 /// Loads and deserializes a typed store from its registered [`StorageTier`],
-/// returning `Ok(None)` only on `StorageError::NotFound`.
+/// returning `Ok(None)` on `StorageError::NotFound`.
+///
+/// For `StorageTier::Cache` only, an incompatible/corrupt JSON payload (e.g. after an app
+/// schema upgrade) is logged, safely deleted, and treated as `Ok(None)` so the cache can
+/// rebuild cleanly; `Sealed` and `DeviceState` stores remain strictly fail-closed.
 pub fn load_store_opt<T: serde::de::DeserializeOwned>(
     service: &mut AppService,
     spec: StoreSpec<T>,
     password: Option<&str>,
 ) -> Result<Option<T>, AppFacadeError> {
     match load_blob_opt(service, spec.tier, spec.key, password)? {
-        Some(bytes) => serde_json::from_slice(&bytes)
-            .map(Some)
-            .map_err(|e| AppFacadeError::Json(format!("Failed to parse {}: {}", spec.key, e))),
+        Some(bytes) => match serde_json::from_slice(&bytes) {
+            Ok(parsed) => Ok(Some(parsed)),
+            Err(e) if spec.tier == StorageTier::Cache => {
+                log::info!(
+                    "Resetting incompatible Cache store '{}' after JSON parse mismatch: {}",
+                    spec.key,
+                    e
+                );
+                let _ = service.delete_blob(StorageTier::Cache, spec.key, password);
+                Ok(None)
+            }
+            Err(e) => Err(AppFacadeError::Json(format!(
+                "Failed to parse {}: {}",
+                spec.key, e
+            ))),
+        },
         None => Ok(None),
     }
 }

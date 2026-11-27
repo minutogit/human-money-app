@@ -204,8 +204,22 @@ pub fn validate_sync_url_strict(url: &str, allow_loopback: bool) -> Result<(), S
     }
 }
 
+#[cfg(target_os = "android")]
+pub(crate) fn apply_platform_tls(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+    let roots: Vec<reqwest::Certificate> = webpki_root_certs::TLS_SERVER_ROOT_CERTS
+        .iter()
+        .filter_map(|c| reqwest::Certificate::from_der(c.as_ref()).ok())
+        .collect();
+    builder.tls_certs_only(roots)
+}
+
+#[cfg(not(target_os = "android"))]
+pub(crate) fn apply_platform_tls(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+    builder
+}
+
 pub fn create_sync_http_client() -> reqwest::Client {
-    reqwest::Client::builder()
+    apply_platform_tls(reqwest::Client::builder())
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .dns_resolver(std::sync::Arc::new(SsrfSafeDnsResolver::new(
@@ -218,7 +232,7 @@ pub fn create_sync_http_client() -> reqwest::Client {
 }
 
 pub fn create_sync_probe_client() -> reqwest::Client {
-    reqwest::Client::builder()
+    apply_platform_tls(reqwest::Client::builder())
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .dns_resolver(std::sync::Arc::new(SsrfSafeDnsResolver::new(

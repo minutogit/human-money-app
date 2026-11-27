@@ -3526,3 +3526,151 @@ fn evaluate_voucher_trust_distinguishes_seal_bridges_from_contacts_and_direct_se
         Some("Bio-Verband Süd")
     );
 }
+
+#[test]
+fn test_initialize_profile_session_rejects_future_storage_schema_version() {
+    let temp_dir = TempDirGuard(
+        std::env::temp_dir().join(format!("humoco_schema_ver_{}", uuid::Uuid::new_v4())),
+    );
+    let pw = "test-password-123";
+    let service = crate::test_support::setup_test_app(
+        &temp_dir.0.join("alice"),
+        "Schema Test",
+        crate::test_support::ALICE_PHRASE,
+        pw,
+    );
+    let state = crate::test_support::create_test_state(service);
+    let mut s = state.lock_service().unwrap();
+
+    let lc = crate::settings::InternalLifecycleState {
+        storage_schema_version: crate::settings::CURRENT_STORAGE_SCHEMA_VERSION + 1,
+        ..Default::default()
+    };
+    state.save_internal_lifecycle(&mut s, lc, Some(pw)).unwrap();
+    state.clear_all_caches();
+
+    let err = state
+        .initialize_profile_session(&mut s, pw)
+        .expect_err("future storage_schema_version must fail session init");
+    match err {
+        human_money_core::app_service::AppFacadeError::UnsupportedFutureFormat {
+            component,
+            found,
+            max_supported,
+        } => {
+            assert_eq!(component, "storage_schema");
+            assert_eq!(found, crate::settings::CURRENT_STORAGE_SCHEMA_VERSION + 1);
+            assert_eq!(
+                max_supported,
+                crate::settings::CURRENT_STORAGE_SCHEMA_VERSION
+            );
+        }
+        other => panic!("expected UnsupportedFutureFormat, got: {other:?}"),
+    }
+}
+
+#[test]
+fn test_load_store_opt_resets_cache_only_and_keeps_sealed_and_devicestate_fail_closed() {
+    let temp_dir = TempDirGuard(
+        std::env::temp_dir().join(format!("humoco_cache_reset_{}", uuid::Uuid::new_v4())),
+    );
+    let pw = "test-password-123";
+    let mut service = crate::test_support::setup_test_app(
+        &temp_dir.0.join("alice"),
+        "Cache Reset Test",
+        crate::test_support::ALICE_PHRASE,
+        pw,
+    );
+
+    let corrupt_json = b"{not-valid-json";
+
+    // 1. StorageTier::Cache -> logs, deletes corrupt blob, and returns Ok(None)
+    crate::state::store_registry::save_blob_bytes(
+        &mut service,
+        crate::state::store_registry::StorageTier::Cache,
+        crate::state::store_registry::STORE_APP_NOTICES.key,
+        corrupt_json,
+        Some(pw),
+    )
+    .unwrap();
+    let cache_res = crate::state::store_registry::load_store_opt(
+        &mut service,
+        crate::state::store_registry::STORE_APP_NOTICES,
+        Some(pw),
+    )
+    .expect("corrupt Cache store must reset cleanly to Ok(None)");
+    assert!(cache_res.is_none());
+    let cache_blob_after = crate::state::store_registry::load_blob_opt(
+        &mut service,
+        crate::state::store_registry::StorageTier::Cache,
+        crate::state::store_registry::STORE_APP_NOTICES.key,
+        Some(pw),
+    )
+    .unwrap();
+    assert!(
+        cache_blob_after.is_none(),
+        "corrupt Cache blob must be deleted after reset"
+    );
+
+    // 2. StorageTier::Sealed -> fail-closed & blob preserved
+    crate::state::store_registry::save_blob_bytes(
+        &mut service,
+        crate::state::store_registry::StorageTier::Sealed,
+        crate::state::store_registry::STORE_UI_PREFERENCES.key,
+        corrupt_json,
+        Some(pw),
+    )
+    .unwrap();
+    let sealed_err = crate::state::store_registry::load_store_opt(
+        &mut service,
+        crate::state::store_registry::STORE_UI_PREFERENCES,
+        Some(pw),
+    )
+    .expect_err("corrupt Sealed store must fail closed");
+    assert!(matches!(
+        sealed_err,
+        human_money_core::app_service::AppFacadeError::Json(_)
+    ));
+    assert!(
+        crate::state::store_registry::load_blob_opt(
+            &mut service,
+            crate::state::store_registry::StorageTier::Sealed,
+            crate::state::store_registry::STORE_UI_PREFERENCES.key,
+            Some(pw),
+        )
+        .unwrap()
+        .is_some(),
+        "Sealed blob must never be auto-deleted on parse error"
+    );
+
+    // 3. StorageTier::DeviceState -> fail-closed & blob preserved
+    crate::state::store_registry::save_blob_bytes(
+        &mut service,
+        crate::state::store_registry::StorageTier::DeviceState,
+        crate::state::store_registry::STORE_INTERNAL_LIFECYCLE.key,
+        corrupt_json,
+        Some(pw),
+    )
+    .unwrap();
+    let device_err = crate::state::store_registry::load_store_opt(
+        &mut service,
+        crate::state::store_registry::STORE_INTERNAL_LIFECYCLE,
+        Some(pw),
+    )
+    .expect_err("corrupt DeviceState store must fail closed");
+    assert!(matches!(
+        device_err,
+        human_money_core::app_service::AppFacadeError::Json(_)
+    ));
+    assert!(
+        crate::state::store_registry::load_blob_opt(
+            &mut service,
+            crate::state::store_registry::StorageTier::DeviceState,
+            crate::state::store_registry::STORE_INTERNAL_LIFECYCLE.key,
+            Some(pw),
+        )
+        .unwrap()
+        .is_some(),
+        "DeviceState blob must never be auto-deleted on parse error"
+    );
+}

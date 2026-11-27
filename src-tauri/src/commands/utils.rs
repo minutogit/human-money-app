@@ -1,11 +1,13 @@
 use crate::models::{FrontendError, MnemonicLanguage, VoucherStandardInfo};
+use crate::services::common::BUNDLED_VOUCHER_STANDARD_ENTRIES;
 use crate::services::fs_helpers::{is_safe_filename_component, read_regular_file_bounded};
 use crate::state::AppState;
-use fs_extra::dir::{copy as copy_dir, CopyOptions};
 use human_money_core::app_service::AppService;
+use human_money_core::models::voucher_standard_definition::VoucherStandardDefinition;
 use log::{debug, error, info, warn};
+use std::collections::HashMap;
 use std::fs;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use tauri::Manager;
 
@@ -36,13 +38,113 @@ pub fn validate_mnemonic(
     AppService::validate_mnemonic(&mnemonic, core_language).map_err(FrontendError::from)
 }
 
+fn write_atomic_standard_toml(target_path: &Path, content: &str) -> Result<(), String> {
+    if let Some(parent) = target_path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed to create standard directory: {}", e))?;
+    }
+    let tmp_path = target_path.with_extension(format!("toml.tmp.{}", uuid::Uuid::new_v4()));
+    let write_res = (|| -> std::io::Result<()> {
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp_path)?;
+        f.write_all(content.as_bytes())?;
+        f.sync_all()?;
+        Ok(())
+    })();
+    if let Err(e) = write_res {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("Failed to write standard file: {}", e));
+    }
+    if let Err(e) = fs::rename(&tmp_path, target_path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("Failed to install standard file: {}", e));
+    }
+    Ok(())
+}
+
+/// Seeds bundled standards on first run (`standards_dir` missing/empty) and safely updates
+/// **only already-installed** bundled standards in-place when `logic_hash` matches and
+/// `bundled.mutable.revision > installed.mutable.revision`. Explicitly deleted standards are
+/// never recreated, and higher local revisions are never downgraded.
+pub(crate) fn sync_bundled_standards_in_dir(
+    standards_dir: &Path,
+    bundled: &[(&str, &str)],
+) -> Result<(), String> {
+    let dir_exists = standards_dir.exists();
+    let mut installed_by_uuid: HashMap<String, (std::path::PathBuf, String, u64)> = HashMap::new();
+    let mut has_any_standard = false;
+
+    if dir_exists {
+        let entries = fs::read_dir(standards_dir).map_err(|e| {
+            format!(
+                "Could not read existing standards directory '{}': {}",
+                standards_dir.display(),
+                e
+            )
+        })?;
+        for entry in entries.flatten() {
+            let sub_path = entry.path();
+            if !fs::symlink_metadata(&sub_path).is_ok_and(|m| m.file_type().is_dir()) {
+                continue;
+            }
+            let toml_path = sub_path.join("standard.toml");
+            if !toml_path.is_file() {
+                continue;
+            }
+            has_any_standard = true;
+            if let Ok(bytes) = read_regular_file_bounded(&toml_path, MAX_STANDARD_TOML_BYTES) {
+                if let Ok(raw) = String::from_utf8(bytes) {
+                    if let Ok((def, logic_hash)) = VoucherStandardDefinition::from_toml(&raw) {
+                        installed_by_uuid.insert(
+                            def.immutable.identity.uuid.clone(),
+                            (toml_path, logic_hash, def.mutable.revision),
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    if !dir_exists || !has_any_standard {
+        fs::create_dir_all(standards_dir)
+            .map_err(|e| format!("Failed to create standards directory in app data: {}", e))?;
+        for &(slug, raw_toml) in bundled {
+            if !is_safe_filename_component(slug) {
+                continue;
+            }
+            write_atomic_standard_toml(&standards_dir.join(slug).join("standard.toml"), raw_toml)?;
+        }
+        return Ok(());
+    }
+
+    for &(_slug, raw_toml) in bundled {
+        let Ok((bundled_def, bundled_logic_hash)) = VoucherStandardDefinition::from_toml(raw_toml)
+        else {
+            continue;
+        };
+        let uuid = &bundled_def.immutable.identity.uuid;
+        if let Some((installed_path, installed_logic_hash, installed_rev)) =
+            installed_by_uuid.get(uuid)
+        {
+            if *installed_logic_hash == bundled_logic_hash
+                && bundled_def.mutable.revision > *installed_rev
+            {
+                write_atomic_standard_toml(installed_path, raw_toml)?;
+            }
+        }
+    }
+
+    Ok(())
+}
+
 #[tauri::command]
 pub fn get_voucher_standards(
     app: tauri::AppHandle,
 ) -> Result<Vec<VoucherStandardInfo>, FrontendError> {
     info!("Ensuring voucher standards are available in app data directory...");
 
-    // 1. Define paths.
     let app_data_dir = app
         .path()
         .app_data_dir()
@@ -53,85 +155,10 @@ pub fn get_voucher_standards(
         standards_dir_in_data.display()
     );
 
-    // 2. "First Run" Logic: If the standards directory doesn't exist, copy it from the app bundle.
-    let needs_copy = if !standards_dir_in_data.exists() {
-        info!("Standards directory does not exist. Will copy.");
-        true
-    } else {
-        // Directory exists, check if it is empty.
-        match fs::read_dir(&standards_dir_in_data) {
-            Ok(mut dir) => match dir.next().is_none() {
-                true => {
-                    info!("Standards directory exists but is empty. Will copy.");
-                    true
-                }
-                false => {
-                    info!("Standards directory exists and is not empty. No copy needed.");
-                    false
-                }
-            },
-            Err(e) => {
-                error!(
-                    "Could not read existing standards directory, will attempt to overwrite: {}",
-                    e
-                );
-                true // If we can't even read it, better to try a fresh copy.
-            }
-        }
-    };
-    if needs_copy {
-        fs::create_dir_all(&standards_dir_in_data).map_err(|e| {
-            FrontendError::from(format!(
-                "Failed to create standards directory in app data: {}",
-                e
-            ))
-        })?;
+    sync_bundled_standards_in_dir(&standards_dir_in_data, BUNDLED_VOUCHER_STANDARD_ENTRIES)
+        .map_err(FrontendError::from)?;
 
-        #[cfg(debug_assertions)]
-        {
-            let standards_source_path =
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../voucher_standards");
-            info!(
-                "Attempting to copy standards from DEV source: {}",
-                standards_source_path.display()
-            );
-            let options = CopyOptions {
-                overwrite: true,
-                content_only: true,
-                ..Default::default()
-            };
-            copy_dir(&standards_source_path, &standards_dir_in_data, &options).map_err(|e| {
-                FrontendError::from(format!("Failed to copy standards from DEV source: {}", e))
-            })?;
-        }
-        #[cfg(not(debug_assertions))]
-        {
-            let resource_dir = app.path().resource_dir().map_err(|e| {
-                FrontendError::from(format!("Failed to get resource directory: {}", e))
-            })?;
-            // The tauri bundler can create a nested `_up_/voucher_standards` dir from `../` paths.
-            // We need to specifically target this path as our source.
-            let standards_source_path = resource_dir.join("_up_").join("voucher_standards");
-            info!(
-                "Attempting to copy standards from AppImage resource path: {}",
-                standards_source_path.display()
-            );
-            let options = CopyOptions {
-                overwrite: true,
-                content_only: true,
-                ..Default::default()
-            };
-            copy_dir(&standards_source_path, &standards_dir_in_data, &options).map_err(|e| {
-                FrontendError::from(format!(
-                    "Failed to copy standards from resources to app data: {}",
-                    e
-                ))
-            })?;
-        }
-        info!("Default standards copied successfully.");
-    }
-
-    // 3. Read standards from the user's app data directory.
+    // Read standards from the user's app data directory.
     info!(
         "Reading voucher standards from: {}",
         standards_dir_in_data.display()
@@ -506,5 +533,120 @@ mod launch_queue_tests {
         std::fs::write(&no_nl_path, "ä".repeat(5).as_bytes()).unwrap();
         let no_nl_cropped = super::read_log_tail_bounded(&no_nl_path, 5).unwrap();
         assert_eq!(no_nl_cropped, "ää");
+    }
+
+    fn render_signed_standard_toml(
+        base_toml: &str,
+        def: &human_money_core::models::voucher_standard_definition::VoucherStandardDefinition,
+    ) -> String {
+        let sig = &def.signature.as_ref().expect("signed standard").signature;
+        base_toml
+            .lines()
+            .map(|line| {
+                if line.starts_with("issuer_id = ") {
+                    format!("issuer_id = \"{}\"", def.immutable.identity.issuer_id)
+                } else if line.starts_with("revision = ") {
+                    format!("revision = {}", def.mutable.revision)
+                } else if line.starts_with("signature = ") {
+                    format!("signature = \"{}\"", sig)
+                } else {
+                    line.to_string()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn test_sync_bundled_standards_in_dir_lifecycle_invariants() {
+        let dir_guard = TempDirGuard(temp_test_dir("utils_sync_bundled_standards"));
+        let standards_dir = dir_guard.0.join("voucher_standards");
+
+        let real_entry = super::BUNDLED_VOUCHER_STANDARD_ENTRIES[0];
+        let (parsed_real, _) =
+            human_money_core::models::voucher_standard_definition::VoucherStandardDefinition::from_toml(real_entry.1)
+                .expect("bundled standard must parse");
+
+        // Sign valid rev-1, rev-3, and rev-2 variants sharing the same UUID and immutable rules
+        let (def_rev1, hash_rev1) =
+            human_money_core::test_utils::create_custom_standard(&parsed_real, |s| {
+                s.mutable.revision = 1;
+            });
+        let (def_rev3, hash_rev3) =
+            human_money_core::test_utils::create_custom_standard(&parsed_real, |s| {
+                s.mutable.revision = 3;
+            });
+        let (def_rev2, _hash_rev2) =
+            human_money_core::test_utils::create_custom_standard(&parsed_real, |s| {
+                s.mutable.revision = 2;
+            });
+        let toml_rev1 = render_signed_standard_toml(real_entry.1, &def_rev1);
+        let toml_rev3 = render_signed_standard_toml(real_entry.1, &def_rev3);
+        let toml_rev2 = render_signed_standard_toml(real_entry.1, &def_rev2);
+        assert_eq!(
+            def_rev1.immutable.identity.uuid,
+            def_rev3.immutable.identity.uuid
+        );
+        assert_eq!(hash_rev1, hash_rev3);
+
+        // 1. Fresh dir -> seeds bundled entries cleanly
+        let second_entry = super::BUNDLED_VOUCHER_STANDARD_ENTRIES[1];
+        let (parsed_second, _) =
+            human_money_core::models::voucher_standard_definition::VoucherStandardDefinition::from_toml(second_entry.1)
+                .unwrap();
+        super::sync_bundled_standards_in_dir(
+            &standards_dir,
+            &[(real_entry.0, toml_rev1.as_str()), second_entry],
+        )
+        .unwrap();
+        assert!(standards_dir
+            .join(real_entry.0)
+            .join("standard.toml")
+            .is_file());
+        assert!(standards_dir
+            .join(second_entry.0)
+            .join("standard.toml")
+            .is_file());
+
+        // 2. Delete second standard deliberately; keep first -> deleted standard stays deleted
+        std::fs::remove_dir_all(standards_dir.join(second_entry.0)).unwrap();
+        super::sync_bundled_standards_in_dir(
+            &standards_dir,
+            &[(real_entry.0, toml_rev1.as_str()), second_entry],
+        )
+        .unwrap();
+        assert!(
+            !standards_dir.join(second_entry.0).exists(),
+            "explicitly deleted bundled standard '{}' ({}) must stay deleted",
+            second_entry.0,
+            parsed_second.immutable.identity.uuid
+        );
+
+        // 3. Matching logic_hash with newer bundled revision -> upgrades installed file in place
+        super::sync_bundled_standards_in_dir(&standards_dir, &[(real_entry.0, toml_rev3.as_str())])
+            .unwrap();
+        let upgraded_raw =
+            std::fs::read_to_string(standards_dir.join(real_entry.0).join("standard.toml"))
+                .unwrap();
+        let (upgraded_def, upgraded_hash) =
+            human_money_core::models::voucher_standard_definition::VoucherStandardDefinition::from_toml(&upgraded_raw)
+                .unwrap();
+        assert_eq!(
+            upgraded_def.immutable.identity.uuid,
+            def_rev1.immutable.identity.uuid
+        );
+        assert_eq!(upgraded_hash, hash_rev1);
+        assert_eq!(upgraded_def.mutable.revision, 3);
+
+        // 4. Older bundled revision never downgrades installed higher revision
+        super::sync_bundled_standards_in_dir(&standards_dir, &[(real_entry.0, toml_rev2.as_str())])
+            .unwrap();
+        let after_downgrade_raw =
+            std::fs::read_to_string(standards_dir.join(real_entry.0).join("standard.toml"))
+                .unwrap();
+        let (after_downgrade_def, _) =
+            human_money_core::models::voucher_standard_definition::VoucherStandardDefinition::from_toml(&after_downgrade_raw)
+                .unwrap();
+        assert_eq!(after_downgrade_def.mutable.revision, 3);
     }
 }

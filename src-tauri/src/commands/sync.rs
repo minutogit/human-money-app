@@ -248,3 +248,9 @@ pub fn wake_sync_coordinator(
     state.wake_sync_coordinator(scopes);
     Ok(())
 }
+
+#[tauri::command]
+pub fn export_sync_update_zip(state: State<'_, AppState>) -> Result<Vec<u8>, FrontendError> {
+    state.authorize(crate::state::RequiredAccess::Unlocked, None)?;
+    Ok(crate::sync_zip::build_sync_update_zip_bytes())
+}

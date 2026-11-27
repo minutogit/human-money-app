@@ -12,6 +12,7 @@ pub mod settings_cmd;
 pub mod standards;
 pub mod sync;
 pub mod transfers;
+pub mod update;
 pub mod utils;
 pub mod vouchers;
 pub mod wot;

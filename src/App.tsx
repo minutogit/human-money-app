@@ -4,6 +4,7 @@ import "./App.css";
 import { ForkLockOverlay } from './components/auth/ForkLockOverlay';
 import { Button } from './components/ui/Button';
 import { AlertBanner } from './components/ui/AlertBanner';
+import { UpdateBanner } from './components/ui/UpdateBanner';
 import { logger } from "./utils/log";
 
 // Contexts
@@ -24,11 +25,12 @@ import { classifyExtension, classifyHumocoFile, extractHumocoDeepLink, formatCar
 import { marketService } from "./services/marketService";
 import { recoveryService } from "./services/recoveryService";
 import { backupService } from "./services/backupService";
+import { updateService } from "./services/updateService";
 import { translateError } from "./utils/errorHelper";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { readFile } from "@tauri-apps/plugin-fs";
-import { isPublicView } from "./types";
+import { isPublicView, type FrontendUpdateStatusDto } from "./types";
 import type { HelpTopicId } from "./help/helpTopics";
 
 function isPreLoginDeepLink(uri: string): boolean {
@@ -90,6 +92,25 @@ function AppContent() {
     const [hasDeferredLink, setHasDeferredLink] = useState(false);
     const [hasDeferredFile, setHasDeferredFile] = useState(false);
     const [deepLinkFeedback, setDeepLinkFeedback] = useState<string | null>(null);
+    const [autoUpdateStatus, setAutoUpdateStatus] = useState<FrontendUpdateStatusDto | null>(null);
+    const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
+
+    useEffect(() => {
+        let mounted = true;
+        updateService
+            .checkForUpdates(false)
+            .then((res) => {
+                if (mounted && res?.updateAvailable) {
+                    setAutoUpdateStatus(res);
+                }
+            })
+            .catch(() => {
+                // Silent best-effort only when opted in; never interrupt startup
+            });
+        return () => {
+            mounted = false;
+        };
+    }, []);
 
     const enqueueLaunchItems = useCallback((items: string[]) => {
         if (!Array.isArray(items) || items.length === 0) return;
@@ -526,6 +547,15 @@ function AppContent() {
                                         <AlertBanner variant="warning" onDismiss={() => setDeepLinkFeedback(null)}>
                                             {deepLinkFeedback}
                                         </AlertBanner>
+                                    </div>
+                                )}
+                                {autoUpdateStatus?.updateAvailable && !updateBannerDismissed && (
+                                    <div className="max-w-xl mx-auto mt-3 mb-2">
+                                        <UpdateBanner
+                                            status={autoUpdateStatus}
+                                            onDismiss={() => setUpdateBannerDismissed(true)}
+                                            compact
+                                        />
                                     </div>
                                 )}
                                 <AppRouter onFinishLaunchItem={(item) => void finishLaunchItem(item)} />

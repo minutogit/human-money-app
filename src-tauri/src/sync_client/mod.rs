@@ -14,7 +14,7 @@ mod http;
 mod lock_api;
 mod revocation;
 mod slots;
-mod ssrf;
+pub(crate) mod ssrf;
 mod types;
 
 #[cfg(test)]

@@ -207,6 +207,16 @@ impl From<human_money_core::app_service::AppFacadeError> for FrontendError {
             human_money_core::app_service::AppFacadeError::InvalidPayloadType => {
                 "error.validation.unsupportedPayloadType".to_string()
             }
+            human_money_core::app_service::AppFacadeError::UnsupportedFutureFormat {
+                component,
+                found,
+                max_supported,
+            } => {
+                details.insert("component".to_string(), component.clone());
+                details.insert("found".to_string(), found.to_string());
+                details.insert("maxSupported".to_string(), max_supported.to_string());
+                "error.storage.unsupportedFutureFormat".to_string()
+            }
             human_money_core::app_service::AppFacadeError::Validation(val_err) => {
                 let msg = val_err.to_string();
                 if let Some((c, d)) = classify_validation_message(&msg) {

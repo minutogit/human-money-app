@@ -48,6 +48,10 @@ export const COMMAND_ACCESS_POLICY = {
     logout: "public",
     get_profile_pin_status: "public",
     get_session_status: "public",
+    get_update_settings: "public",
+    set_update_auto_check: "public",
+    check_for_updates: "public",
+    download_verified_update: "public",
 
     // Unlocked (session unlocked, read-only or session-lifecycle operations)
     unlock_session: "unlocked",
@@ -105,6 +109,7 @@ export const COMMAND_ACCESS_POLICY = {
     sync_post_channels: "unlocked",
     get_recovery_protection_status: "unlocked",
     inspect_guardian_recovery_request: "unlocked",
+    export_sync_update_zip: "unlocked",
 
     // DailyPay (allowed with DailyPay secondary secret or active DailyPay+ session)
     create_transfer_bundle: "dailyPay",

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { open } from '@tauri-apps/plugin-dialog';
+import { readFile } from '@tauri-apps/plugin-fs';
 import { SeedPhraseValue } from '../SeedPhraseInput';
 import { backupService } from '../../../services/backupService';
 import { recoveryService } from '../../../services/recoveryService';
@@ -415,7 +416,15 @@ export function useRestoreBackupFlow({
             });
             if (!selected) return;
             const path = typeof selected === 'string' ? selected : selected[0];
-            if (path) await probeAndAdvanceFile(path);
+            if (path) {
+                if (!directory && path.trim().toLowerCase().startsWith('content://')) {
+                    const bytes = await readFile(path);
+                    const staged = await backupService.stageDroppedBackupBytes(Array.from(bytes));
+                    await probeAndAdvanceFile(staged);
+                } else {
+                    await probeAndAdvanceFile(path);
+                }
+            }
         } catch (err) {
             logger.error(
                 `Failed to open backup ${directory ? 'folder' : 'file'}: ${stringifyError(err)}`

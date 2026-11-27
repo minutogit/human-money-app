@@ -1313,8 +1313,50 @@ export function getTauriMockInitScript(initialScenario = 'normal') {
             },
             allow: [],
             totalMemberCount: 3,
-            revocation: null
+            revocation: null,
+            protocolVersion: 1,
+            serverVersion: "0.1.5",
+            serverRuntime: "php"
         }),
+        "export_sync_update_zip": () => [80, 75, 5, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        "get_update_settings": () => ({
+            autoCheckOptIn: false,
+            lastCheckedAt: null,
+            distChannel: "dev",
+            canDownloadInstaller: false,
+            syncLatestVersion: null,
+            syncReleaseUrl: null
+        }),
+        "set_update_auto_check": ({ enabled } = {}) => ({
+            autoCheckOptIn: Boolean(enabled),
+            lastCheckedAt: null,
+            distChannel: "dev",
+            canDownloadInstaller: false,
+            syncLatestVersion: null,
+            syncReleaseUrl: null
+        }),
+        "check_for_updates": ({ forceManual } = {}) => ({
+            checked: Boolean(forceManual),
+            currentVersion: "0.5.16",
+            updateAvailable: false,
+            latestVersion: null,
+            security: false,
+            requiresBackupNotice: false,
+            notesI18n: {},
+            distChannel: "dev",
+            canDownloadInstaller: false,
+            hasMatchingArtifact: false,
+            artifactFilename: null,
+            artifactBytes: null,
+            releaseUrl: null,
+            syncLatestVersion: null,
+            syncReleaseUrl: null,
+            lastCheckedAt: null,
+            autoCheckOptIn: false
+        }),
+        "download_verified_update": () => {
+            throw new Error("Mock: installer downloads are disabled in dev tour");
+        },
         "prepare_sync_setup": () => ({ token: "setup_token_demo" }),
         "finalize_sync_setup": () => handlers["get_sync_admin_status"](),
         "test_sync_connection": () => ({ success: true, message: "Sync Relay OK", writeOk: true, readOk: true }),

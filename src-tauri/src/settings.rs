@@ -207,10 +207,18 @@ pub struct WalletSyncAlert {
     pub has_signed_ack_proof: bool,
 }
 
+pub const CURRENT_STORAGE_SCHEMA_VERSION: u32 = 1;
+
+fn default_storage_schema_version() -> u32 {
+    CURRENT_STORAGE_SCHEMA_VERSION
+}
+
 /// Backend-managed lifecycle flags and L2 probe/template metadata; never writable via patch commands.
-#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct InternalLifecycleState {
+    #[serde(default = "default_storage_schema_version")]
+    pub storage_schema_version: u32,
     #[serde(default)]
     pub pending_restore_l2_reconciliation: bool,
     #[serde(default)]
@@ -227,6 +235,22 @@ pub struct InternalLifecycleState {
     pub l2_anchor_last_checked_secs: BTreeMap<String, u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wallet_sync_alert: Option<WalletSyncAlert>,
+}
+
+impl Default for InternalLifecycleState {
+    fn default() -> Self {
+        Self {
+            storage_schema_version: CURRENT_STORAGE_SCHEMA_VERSION,
+            pending_restore_l2_reconciliation: false,
+            backup_dirty: false,
+            last_backup_at: None,
+            last_sync_backup_at: None,
+            l2_probe_cache: BTreeMap::new(),
+            l2_last_tick_secs: 0,
+            l2_anchor_last_checked_secs: BTreeMap::new(),
+            wallet_sync_alert: None,
+        }
+    }
 }
 
 /// Public subset of `InternalLifecycleState` exposed to the React frontend via `AppConfigDto`.
@@ -641,6 +665,7 @@ mod tests {
             has_signed_ack_proof: true,
         };
         let lifecycle = InternalLifecycleState {
+            storage_schema_version: CURRENT_STORAGE_SCHEMA_VERSION,
             pending_restore_l2_reconciliation: true,
             backup_dirty: true,
             last_backup_at: Some("2026-11-25T09:00:00Z".to_string()),

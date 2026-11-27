@@ -127,9 +127,14 @@ export function ExportSigningRequestModal({
             });
             if (!bundleBytes) return;
 
+            const safeLastDir =
+                config?.uiPreferences.lastUsedDirectory &&
+                !config.uiPreferences.lastUsedDirectory.trim().toLowerCase().startsWith('content://')
+                    ? config.uiPreferences.lastUsedDirectory
+                    : null;
             const filePath = await save({
-                defaultPath: config?.uiPreferences.lastUsedDirectory
-                    ? `${config.uiPreferences.lastUsedDirectory}/signature-request-${voucherId.slice(0, 8)}.ask`
+                defaultPath: safeLastDir
+                    ? `${safeLastDir}/signature-request-${voucherId.slice(0, 8)}.ask`
                     : `signature-request-${voucherId.slice(0, 8)}.ask`,
                 filters: [
                     { name: t('voucher.export.fileFilter'), extensions: ['ask'] },

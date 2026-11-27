@@ -129,6 +129,18 @@ pub(crate) fn are_dids_equal(a: &str, b: &str) -> bool {
     }
 }
 
+/// Built-in voucher standard TOMLs embedded directly in the binary (works identically on Desktop & Android).
+pub(crate) const BUNDLED_VOUCHER_STANDARD_ENTRIES: &[(&str, &str)] = &[
+    (
+        "minuto_v1",
+        include_str!("../../../voucher_standards/minuto_v1/standard.toml"),
+    ),
+    (
+        "freetaler_v1",
+        include_str!("../../../voucher_standards/freetaler_v1/standard.toml"),
+    ),
+];
+
 /// Loads built-in (`minuto_v1`, `freetaler_v1`), caller-supplied, and custom voucher standard TOMLs.
 pub(crate) fn load_all_standard_tomls(
     app: Option<&tauri::AppHandle>,
@@ -136,17 +148,11 @@ pub(crate) fn load_all_standard_tomls(
 ) -> HashMap<String, String> {
     let mut map = HashMap::new();
     let mut built_in_uuids = std::collections::HashSet::new();
-    let minuto_toml =
-        include_str!("../../../voucher_standards/minuto_v1/standard.toml").to_string();
-    if let Ok((std, _)) = VoucherStandardDefinition::from_toml(&minuto_toml) {
-        built_in_uuids.insert(std.immutable.identity.uuid.clone());
-        map.insert(std.immutable.identity.uuid, minuto_toml);
-    }
-    let freetaler_toml =
-        include_str!("../../../voucher_standards/freetaler_v1/standard.toml").to_string();
-    if let Ok((std, _)) = VoucherStandardDefinition::from_toml(&freetaler_toml) {
-        built_in_uuids.insert(std.immutable.identity.uuid.clone());
-        map.insert(std.immutable.identity.uuid, freetaler_toml);
+    for &(_slug, raw_toml) in BUNDLED_VOUCHER_STANDARD_ENTRIES {
+        if let Ok((std, _)) = VoucherStandardDefinition::from_toml(raw_toml) {
+            built_in_uuids.insert(std.immutable.identity.uuid.clone());
+            map.insert(std.immutable.identity.uuid, raw_toml.to_string());
+        }
     }
     #[cfg(test)]
     {

@@ -694,6 +694,12 @@ pub struct FrontendSyncAdminStatus {
     pub total_member_count: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revocation: Option<FrontendSyncRevocationNotice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protocol_version: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_runtime: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
@@ -964,6 +970,9 @@ mod s11_tests {
             allow: vec![],
             total_member_count: 0,
             revocation: Some(notice.into()),
+            server_version: Some("0.1.5".to_string()),
+            protocol_version: Some(1),
+            server_runtime: Some("php".to_string()),
         };
         let v = serde_json::to_value(&status).unwrap();
         let rev = v.get("revocation").expect("revocation serialized");

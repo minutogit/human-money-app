@@ -2,51 +2,97 @@ name: Release Tauri App
 
 on:
   push:
-    branches:
-      - action-workflow
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      core_ref:
+        description: 'Pinned git ref/tag for human-money-core'
+        required: false
+        default: 'master'
+        type: string
+      wot_ref:
+        description: 'Pinned git ref/tag for humoco-web-of-trust'
+        required: false
+        default: 'master'
+        type: string
+      sync_ref:
+        description: 'Pinned git ref/tag for humoco-sync'
+        required: false
+        default: 'master'
+        type: string
 
 jobs:
-  # ---------------------------------------------------
-  # JOB 1: BAUEN (BUILD)
-  # ---------------------------------------------------
-  build:
-    name: Build on ${{ matrix.platform }}
+  desktop-build:
+    name: Build ${{ matrix.label }} (${{ matrix.dist_channel }})
     runs-on: ${{ matrix.platform }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - platform: ubuntu-22.04
+          - label: Linux AppImage
+            platform: ubuntu-22.04
+            dist_channel: appimage
+            bundles: appimage
             args: ""
-            # Wir suchen rekursiv im bundle Ordner, das ist sicherer
-            bundle_path: "src-tauri/target/release/bundle"
-            include_files: "deb,AppImage"
-
-          - platform: macos-latest
-            args: "-- --target universal-apple-darwin"
-            bundle_path: "src-tauri/target/universal-apple-darwin/release/bundle"
-            include_files: "dmg"
-
-          - platform: windows-latest
+            bundle_path: "human-money-app/src-tauri/target/release/bundle"
+          - label: Linux Deb
+            platform: ubuntu-22.04
+            dist_channel: deb
+            bundles: deb
             args: ""
-            bundle_path: "src-tauri/target/release/bundle"
-            include_files: "exe"
+            bundle_path: "human-money-app/src-tauri/target/release/bundle"
+          - label: macOS Universal DMG
+            platform: macos-latest
+            dist_channel: dmg
+            bundles: dmg
+            args: "--target universal-apple-darwin"
+            bundle_path: "human-money-app/src-tauri/target/universal-apple-darwin/release/bundle"
+          - label: Windows NSIS
+            platform: windows-latest
+            dist_channel: nsis
+            bundles: nsis
+            args: ""
+            bundle_path: "human-money-app/src-tauri/target/release/bundle"
 
     steps:
-      - name: Checkout repository
+      - name: Checkout human-money-app
         uses: actions/checkout@v4
+        with:
+          path: human-money-app
+
+      - name: Checkout sibling human-money-core
+        uses: actions/checkout@v4
+        with:
+          repository: minutogit/human-money-core
+          ref: ${{ inputs.core_ref || 'master' }}
+          path: human-money-core
+
+      - name: Checkout sibling humoco-web-of-trust
+        uses: actions/checkout@v4
+        with:
+          repository: minutogit/humoco-web-of-trust
+          ref: ${{ inputs.wot_ref || 'master' }}
+          path: humoco-web-of-trust
+
+      - name: Checkout sibling humoco-sync (for bundled PHP archive)
+        uses: actions/checkout@v4
+        with:
+          repository: minutogit/humoco-sync
+          ref: ${{ inputs.sync_ref || 'master' }}
+          path: humoco-sync
 
       - name: Install Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
+          cache-dependency-path: human-money-app/package-lock.json
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.94.1
           targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Install Linux dependencies
@@ -55,114 +101,153 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libssl-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
 
-      - name: Install frontend dependencies
-        run: npm install
+      - name: Install frontend dependencies (locked)
+        working-directory: human-money-app
+        run: npm ci
 
-      - name: Sync Rust dependencies
-        run: |
-          cd src-tauri
-          cargo update
-
-      - name: Build Application
+      - name: Build Tauri Desktop Installer (--locked)
+        working-directory: human-money-app
         env:
           MACOSX_DEPLOYMENT_TARGET: "10.15"
-        run: npm run tauri build ${{ matrix.args }}
+          HUMOCO_DIST_CHANNEL: ${{ matrix.dist_channel }}
+          RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=/"
+        run: npx tauri build --bundles ${{ matrix.bundles }} ${{ matrix.args }} -- --locked
 
-      # Hier sammeln wir die fertigen Dateien ein und laden sie in den Temp-Speicher von GitHub
-      - name: Upload Artifacts (Temp Storage)
+      - name: Upload Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: artifacts-${{ matrix.platform }}
-          # Sucht nach den passenden Endungen im Bundle-Ordner
+          name: artifacts-${{ matrix.dist_channel }}
           path: |
             ${{ matrix.bundle_path }}/**/*.deb
             ${{ matrix.bundle_path }}/**/*.AppImage
             ${{ matrix.bundle_path }}/**/*.dmg
             ${{ matrix.bundle_path }}/**/*.exe
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 3
 
-  # ---------------------------------------------------
-  # JOB 2: VERÖFFENTLICHEN (RELEASE)
-  # ---------------------------------------------------
+  android-build:
+    name: Build Android APK (apk)
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout human-money-app
+        uses: actions/checkout@v4
+        with:
+          path: human-money-app
+
+      - name: Checkout sibling human-money-core
+        uses: actions/checkout@v4
+        with:
+          repository: minutogit/human-money-core
+          ref: ${{ inputs.core_ref || 'master' }}
+          path: human-money-core
+
+      - name: Checkout sibling humoco-web-of-trust
+        uses: actions/checkout@v4
+        with:
+          repository: minutogit/humoco-web-of-trust
+          ref: ${{ inputs.wot_ref || 'master' }}
+          path: humoco-web-of-trust
+
+      - name: Checkout sibling humoco-sync
+        uses: actions/checkout@v4
+        with:
+          repository: minutogit/humoco-sync
+          ref: ${{ inputs.sync_ref || 'master' }}
+          path: humoco-sync
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: human-money-app/package-lock.json
+
+      - name: Install Java 17 & Android SDK/NDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK 27
+        run: sdkmanager --install "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Install pinned Rust toolchain + Android targets
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.94.1
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Install frontend dependencies (locked)
+        working-directory: human-money-app
+        run: npm ci
+
+      - name: Initialize Tauri Android project & Build APK (--locked)
+        working-directory: human-money-app
+        env:
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
+          HUMOCO_DIST_CHANNEL: apk
+          RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=/"
+        run: |
+          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "${{ runner.temp }}/release.keystore"
+            export HUMOCO_ANDROID_KEYSTORE_PATH="${{ runner.temp }}/release.keystore"
+            export HUMOCO_ANDROID_KEYSTORE_PASSWORD="${{ secrets.ANDROID_KEYSTORE_PASSWORD }}"
+            export HUMOCO_ANDROID_KEY_ALIAS="${{ secrets.ANDROID_KEY_ALIAS }}"
+            export HUMOCO_ANDROID_KEY_PASSWORD="${{ secrets.ANDROID_KEY_PASSWORD }}"
+          fi
+          npx tauri android init --ci
+          npx tauri android build --apk -- --locked
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: artifacts-apk
+          path: human-money-app/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 3
+
   release:
-    name: Create Release
-    needs: build # Wartet zwingend, bis ALLE Builds fertig sind
+    name: Create Draft Release
+    needs: [desktop-build, android-build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
 
     steps:
-      - name: Checkout repository
+      - name: Checkout human-money-app
         uses: actions/checkout@v4
-        # Wir checken aus, nur um die Version aus der Cargo.toml zu lesen
+        with:
+          path: human-money-app
 
       - name: Get Version and Date
         id: get_version
         shell: bash
         run: |
-          # Version sicher auslesen
-          VERSION=$(grep "^version" src-tauri/Cargo.toml | head -n 1 | cut -d '"' -f 2)
-          DATE=$(date +'%Y-%m-%d %H:%M')
-          echo "APP_VERSION=$VERSION" >> $GITHUB_ENV
-          echo "date=$DATE" >> $GITHUB_OUTPUT
-          echo "Version detected: $VERSION, Date: $DATE"
+          VERSION=$(grep "^version" human-money-app/src-tauri/Cargo.toml | head -n 1 | cut -d '"' -f 2)
+          DATE=$(date -u +'%Y-%m-%d %H:%M UTC')
+          echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "date=$DATE" >> "$GITHUB_OUTPUT"
 
-      - name: Determine Release Metadata
-        id: meta
-        shell: bash
-        run: |
-          if [[ "${{ github.ref }}" != refs/tags/* ]]; then
-            echo "is_prerelease=true" >> $GITHUB_OUTPUT
-            echo "title=## 🚧 Nightly Development Build" >> $GITHUB_OUTPUT
-            echo "desc=This is an automated snapshot from the current development branch. **Use with caution.**" >> $GITHUB_OUTPUT
-          elif [[ "${{ github.ref_name }}" == *-* ]]; then
-            echo "is_prerelease=true" >> $GITHUB_OUTPUT
-            echo "title=## 🧪 Beta / Prerelease" >> $GITHUB_OUTPUT
-            echo "desc=This is a pre-release version for testing and feedback." >> $GITHUB_OUTPUT
-          else
-            echo "is_prerelease=false" >> $GITHUB_OUTPUT
-            echo "title=## 🎉 Official Stable Release" >> $GITHUB_OUTPUT
-            echo "desc=This is a stable release of the Human Money App." >> $GITHUB_OUTPUT
-          fi
-
-      # Lädt ALLE Dateien von Linux, Mac und Windows herunter
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
           path: release-assets
-          merge-multiple: true # Wirft alle Dateien in einen Ordner (flach)
+          merge-multiple: true
 
-      - name: List files (Debug)
-        run: ls -R release-assets
-
-      # NEU: Robustes Löschen mit offiziellem GitHub CLI
-      - name: Cleanup existing Nightly
-        if: "!startsWith(github.ref, 'refs/tags/')"
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          # Versucht Release und Tag zu löschen. '|| true' verhindert Fehler, falls es noch nicht existiert.
-          gh release delete nightly --cleanup-tag --yes || true
-
-      - name: Publish Release
+      - name: Create Draft GitHub Release (never live without offline signature)
         uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/action-workflow'
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'nightly' }}
-          name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('Nightly Build v{0}', env.APP_VERSION) }}
-          draft: false
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('draft-v{0}', env.APP_VERSION) }}
+          name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('Draft v{0}', env.APP_VERSION) }}
+          draft: true
           target_commitish: ${{ github.sha }}
           fail_on_unmatched_files: true
-          prerelease: ${{ steps.meta.outputs.is_prerelease == 'true' }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: ${{ startsWith(github.ref, 'refs/tags/') }}
           files: release-assets/**/*
           body: |
-            ${{ steps.meta.outputs.title }}
-            
-            ${{ steps.meta.outputs.desc }}
-            
-            **Build Details:**
-            - ℹ️ Version: `${{ env.APP_VERSION }}`
-            - 📅 Built on: ${{ steps.get_version.outputs.date }}
-            - 🔨 Commit: `${{ github.sha }}`
+            Draft build artifacts for Human Money App `${{ env.APP_VERSION }}` (${{ steps.get_version.outputs.date }}).
+            Run `node scripts/release-manifest.mjs sign-manifest` offline to attach `humoco-release-manifest.json` and `SHA256SUMS.txt` before publishing.

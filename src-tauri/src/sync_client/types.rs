@@ -255,6 +255,8 @@ pub struct SyncLockInfoDto {
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct SyncServerInfo {
+    #[serde(default)]
+    pub protocol_version: Option<u32>,
     pub drop_pub: String,
     pub read_url: String,
     #[serde(default)]
@@ -388,6 +390,12 @@ pub struct SyncServerAdminStatus {
     pub admin_pubkey: String,
     pub max_members: usize,
     pub max_user_bytes: u64,
+    #[serde(default)]
+    pub protocol_version: Option<u32>,
+    #[serde(default)]
+    pub server_version: Option<String>,
+    #[serde(default)]
+    pub runtime: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]

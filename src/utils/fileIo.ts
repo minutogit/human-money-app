@@ -6,6 +6,9 @@ import { stringifyError } from './errorHelper';
 import { logger } from './log';
 import { updateLastUsedDirectory } from './settingsUtils';
 
+const isContentUri = (path: string | null | undefined): boolean =>
+    typeof path === 'string' && path.trim().toLowerCase().startsWith('content://');
+
 export interface FileDialogFilter {
     name: string;
     extensions: string[];
@@ -44,9 +47,11 @@ function buildDefaultPath(
     defaultFilename: string,
     uiPreferences?: Pick<UiPreferences, 'lastUsedDirectory'> | null,
 ): string {
-    return uiPreferences?.lastUsedDirectory
-        ? `${uiPreferences.lastUsedDirectory}/${defaultFilename}`
-        : defaultFilename;
+    const lastDir = uiPreferences?.lastUsedDirectory;
+    if (!lastDir || isContentUri(lastDir)) {
+        return defaultFilename;
+    }
+    return `${lastDir}/${defaultFilename}`;
 }
 
 function triggerBrowserDownload(
@@ -79,7 +84,7 @@ async function persistLastUsedDirectory(
     uiPreferences?: Pick<UiPreferences, 'lastUsedDirectory'> | null,
     protectAction?: ProtectActionFn,
 ): Promise<void> {
-    if (!uiPreferences || !protectAction) {
+    if (!uiPreferences || !protectAction || isContentUri(filePath)) {
         return;
     }
     await Promise.resolve(updateLastUsedDirectory(filePath, uiPreferences, protectAction)).catch(
@@ -162,9 +167,11 @@ export async function saveBytesToFile(
  * Returns `null` when cancelled.
  */
 export async function openFileAsBytes(options: OpenFileOptions = {}): Promise<OpenFileResult | null> {
+    const lastDir = options.uiPreferences?.lastUsedDirectory;
+    const defaultPath = lastDir && !isContentUri(lastDir) ? lastDir : undefined;
     const selectedPath = await open({
         multiple: false,
-        defaultPath: options.uiPreferences?.lastUsedDirectory ?? undefined,
+        defaultPath,
         filters: options.filters,
     });
     if (typeof selectedPath !== 'string' || selectedPath.length === 0) {
