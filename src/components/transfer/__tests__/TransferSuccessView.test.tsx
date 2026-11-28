@@ -350,9 +350,8 @@ describe('TransferSuccessView Component (Dual-Delivery & SST-V4 Retry)', () => {
     );
 
     fireEvent.click(screen.getByTestId('save-transfer-file-button'));
-    await waitFor(() => {
-      expect(writeFile).toHaveBeenCalledWith(contentUri, new Uint8Array(dummyBundleData));
-    });
+    await screen.findByText(/Payment file saved locally/i);
+    expect(writeFile).toHaveBeenCalledWith(contentUri, new Uint8Array(dummyBundleData));
     expect(screen.queryByRole('button', { name: /Show in File Manager|Im Dateimanager zeigen/i })).not.toBeInTheDocument();
 
     unmount();

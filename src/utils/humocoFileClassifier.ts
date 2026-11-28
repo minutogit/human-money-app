@@ -87,7 +87,14 @@ const CONTAINER_TYPE_MAP: Record<string, HumocoFileKind> = {
     VoucherStandardDefinition: 'standard',
 };
 
-function decodeUtf8Text(bytes?: Uint8Array | number[], maxBytes: number = 8 * 1024 * 1024): string | null {
+const MAX_FULL_CLASSIFY_TEXT_BYTES = 8 * 1024 * 1024;
+const MAX_LARGE_BACKUP_CLASSIFY_BYTES = 64 * 1024 * 1024;
+const LARGE_BACKUP_HEADER_SNIFF_BYTES = 512;
+
+function decodeUtf8Text(
+    bytes?: Uint8Array | number[],
+    maxBytes: number = MAX_FULL_CLASSIFY_TEXT_BYTES,
+): string | null {
     if (!bytes) return null;
     const len = bytes instanceof Uint8Array ? bytes.byteLength : bytes.length;
     if (len === 0 || len > maxBytes) return null;
@@ -97,6 +104,34 @@ function decodeUtf8Text(bytes?: Uint8Array | number[], maxBytes: number = 8 * 10
     } catch {
         return null;
     }
+}
+
+/**
+ * Prefix-sniffs oversized (> 8 MiB, <= 64 MiB) extensionless backup payloads
+ * without decoding or JSON-parsing the full multi-megabyte body.
+ */
+function classifyLargeBackupHeader(bytes?: Uint8Array | number[]): HumocoFileClassification | null {
+    if (!bytes) return null;
+    const len = bytes instanceof Uint8Array ? bytes.byteLength : bytes.length;
+    if (len <= MAX_FULL_CLASSIFY_TEXT_BYTES || len > MAX_LARGE_BACKUP_CLASSIFY_BYTES) {
+        return null;
+    }
+    try {
+        const head =
+            bytes instanceof Uint8Array
+                ? bytes.subarray(0, LARGE_BACKUP_HEADER_SNIFF_BYTES)
+                : new Uint8Array(bytes.slice(0, LARGE_BACKUP_HEADER_SNIFF_BYTES));
+        const prefix = new TextDecoder('utf-8', { fatal: false }).decode(head).trimStart();
+        if (/^\{\s*"container_format"\s*:\s*"humoco-app-backup-v1"\s*[,}]/.test(prefix)) {
+            return { kind: 'backup', source: 'magic', containerType: 'humoco-app-backup-v1' };
+        }
+        if (/^\{\s*"format"\s*:\s*"hmc-backup-manifest-v1"\s*[,}]/.test(prefix)) {
+            return { kind: 'backup', source: 'magic', containerType: 'hmc-backup-manifest-v1' };
+        }
+    } catch {
+        return null;
+    }
+    return null;
 }
 
 /**
@@ -219,6 +254,11 @@ export function classifyHumocoFile(input: ClassifyHumocoFileInput): HumocoFileCl
             if (deepLink) {
                 return { kind: 'deeplink', source: 'magic', deepLink };
             }
+        }
+    } else if (input.bytes) {
+        const largeBackup = classifyLargeBackupHeader(input.bytes);
+        if (largeBackup) {
+            return largeBackup;
         }
     }
 

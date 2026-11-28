@@ -224,6 +224,11 @@ describe('humocoFileClassifier', () => {
                 expectedKind: 'standard',
                 expectedContainer: 'VoucherStandardToml',
             },
+            {
+                payload: JSON.stringify({ c: 'VoucherStandardDefinition' }),
+                expectedKind: 'standard',
+                expectedContainer: 'VoucherStandardDefinition',
+            },
         ];
 
         for (const c of cases) {
@@ -233,5 +238,36 @@ describe('humocoFileClassifier', () => {
                 containerType: c.expectedContainer,
             });
         }
+
+        expect(
+            classifyHumocoFile({
+                fileName: '42',
+                bytes: toBytes(JSON.stringify({ container_format: 'humoco-app-backup-delta-v1' })),
+            }),
+        ).toEqual({ kind: 'unknown', source: 'unknown' });
+    });
+
+    it('classifies extensionless >8 MiB portable backups via bounded prefix sniff while rejecting >8 MiB non-backups', () => {
+        const size = 8 * 1024 * 1024 + 64;
+        const backupBuf = new Uint8Array(size);
+        const backupPrefix = new TextEncoder().encode(
+            '{"container_format":"humoco-app-backup-v1","manifest_hex":"',
+        );
+        backupBuf.set(backupPrefix, 0);
+        backupBuf.fill(0x61, backupPrefix.length);
+
+        expect(classifyHumocoFile({ fileName: '42', bytes: backupBuf })).toEqual({
+            kind: 'backup',
+            source: 'magic',
+            containerType: 'humoco-app-backup-v1',
+        });
+
+        const nonBackupBuf = new Uint8Array(size);
+        const otherPrefix = new TextEncoder().encode('{"container_format":"humoco-app-backup-delta-v1"}');
+        nonBackupBuf.set(otherPrefix, 0);
+        expect(classifyHumocoFile({ fileName: '42', bytes: nonBackupBuf })).toEqual({
+            kind: 'unknown',
+            source: 'unknown',
+        });
     });
 });

@@ -6,8 +6,13 @@ import { stringifyError } from './errorHelper';
 import { logger } from './log';
 import { updateLastUsedDirectory } from './settingsUtils';
 
+// Kept local because test setups mock `./settingsUtils` with `updateLastUsedDirectory` only.
 const isContentUri = (path: string | null | undefined): boolean =>
     typeof path === 'string' && path.trim().toLowerCase().startsWith('content://');
+
+function isTauriRuntime(): boolean {
+    return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
 
 /**
  * Returns true when `path` is a non-empty local filesystem path that can be
@@ -121,10 +126,11 @@ export async function pickSaveFilePath(options: {
  * Returns `null` when cancelled.
  */
 export async function pickDirectoryPath(defaultPath?: string): Promise<string | null> {
+    const safeDefaultPath = defaultPath && !isContentUri(defaultPath) ? defaultPath : undefined;
     const selected = await open({
         directory: true,
         multiple: false,
-        defaultPath: defaultPath || undefined,
+        defaultPath: safeDefaultPath,
     });
     return typeof selected === 'string' && selected.length > 0 ? selected : null;
 }
@@ -141,6 +147,7 @@ export async function saveBytesToFile(
     const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
     let filePath: string | null = null;
     let dialogUnavailable = false;
+    let saveError: unknown = null;
 
     try {
         const selected = await save({
@@ -149,7 +156,11 @@ export async function saveBytesToFile(
         });
         filePath = typeof selected === 'string' && selected.length > 0 ? selected : null;
     } catch (err) {
+        if (isTauriRuntime()) {
+            throw err;
+        }
         dialogUnavailable = true;
+        saveError = err;
         logger.info(`Tauri save dialog not available, trying browser download: ${stringifyError(err)}`);
     }
 
@@ -164,6 +175,7 @@ export async function saveBytesToFile(
         if (downloaded) {
             return { path: null, downloaded: true };
         }
+        throw saveError;
     }
 
     return null;

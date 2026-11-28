@@ -4,7 +4,7 @@ import { readFile, writeFile } from '@tauri-apps/plugin-fs';
 
 vi.unmock('../settingsUtils');
 
-import { canRevealInDir, openFileAsBytes, saveBytesToFile } from '../fileIo';
+import { canRevealInDir, openFileAsBytes, pickDirectoryPath, saveBytesToFile } from '../fileIo';
 import { getDirectoryFromPath, isContentUri, updateLastUsedDirectory } from '../settingsUtils';
 import { authService } from '../../services/authService';
 import { settingsService } from '../../services/settingsService';
@@ -116,5 +116,73 @@ describe('fileIo & settingsUtils Android content:// safety', () => {
         expect(canRevealInDir('   ')).toBe(false);
         expect(canRevealInDir(null)).toBe(false);
         expect(canRevealInDir(undefined)).toBe(false);
+    });
+
+    it('rethrows Tauri save() errors instead of faking browser download or returning null', async () => {
+        const win = window as unknown as Record<string, unknown>;
+        const hadTauriInternals = '__TAURI_INTERNALS__' in win;
+        const prevTauriInternals = win.__TAURI_INTERNALS__;
+        const prevCreateObjectURL = URL.createObjectURL;
+        const prevRevokeObjectURL = URL.revokeObjectURL;
+        win.__TAURI_INTERNALS__ = {};
+        Object.defineProperty(URL, 'createObjectURL', {
+            value: vi.fn(() => 'blob:mock-url'),
+            configurable: true,
+        });
+        Object.defineProperty(URL, 'revokeObjectURL', {
+            value: vi.fn(),
+            configurable: true,
+        });
+        try {
+            vi.mocked(save).mockRejectedValueOnce(new Error('SAF permission denied'));
+            await expect(
+                saveBytesToFile([1, 2, 3], { defaultFilename: 'payment.transfer' }),
+            ).rejects.toThrow('SAF permission denied');
+            expect(URL.createObjectURL).not.toHaveBeenCalled();
+        } finally {
+            Object.defineProperty(URL, 'createObjectURL', {
+                value: prevCreateObjectURL,
+                configurable: true,
+            });
+            Object.defineProperty(URL, 'revokeObjectURL', {
+                value: prevRevokeObjectURL,
+                configurable: true,
+            });
+            if (hadTauriInternals) {
+                win.__TAURI_INTERNALS__ = prevTauriInternals;
+            } else {
+                delete win.__TAURI_INTERNALS__;
+            }
+        }
+    });
+
+    it('rethrows save() error outside Tauri when browser Blob download is unavailable', async () => {
+        const prevCreateObjectURL = URL.createObjectURL;
+        Object.defineProperty(URL, 'createObjectURL', {
+            value: undefined,
+            configurable: true,
+        });
+        try {
+            vi.mocked(save).mockRejectedValueOnce(new Error('Dialog plugin missing'));
+            await expect(
+                saveBytesToFile([1, 2, 3], { defaultFilename: 'payment.transfer' }),
+            ).rejects.toThrow('Dialog plugin missing');
+        } finally {
+            Object.defineProperty(URL, 'createObjectURL', {
+                value: prevCreateObjectURL,
+                configurable: true,
+            });
+        }
+    });
+
+    it('omits polluted content:// defaultPath in pickDirectoryPath', async () => {
+        vi.mocked(open).mockResolvedValueOnce('/tmp/chosen');
+        const dir = await pickDirectoryPath('content://com.android.externalstorage/tree/1');
+        expect(open).toHaveBeenCalledWith({
+            directory: true,
+            multiple: false,
+            defaultPath: undefined,
+        });
+        expect(dir).toBe('/tmp/chosen');
     });
 });

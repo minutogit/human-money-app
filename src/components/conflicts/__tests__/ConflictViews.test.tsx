@@ -5,6 +5,7 @@ import { ConflictListView } from '../ConflictListView';
 import { invoke } from '@tauri-apps/api/core';
 import { save, open } from '@tauri-apps/plugin-dialog';
 import { readFile, writeFile } from '@tauri-apps/plugin-fs';
+import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { UiModeProvider } from '../../../context/UiModeContext';
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -101,6 +102,55 @@ describe('Conflict Views (.hmcproof export and import)', () => {
         expect(writeFile).toHaveBeenCalledWith('/tmp/proof.hmcproof', new Uint8Array([10, 20, 30, 40]));
         expect(screen.getByText('/tmp/proof.hmcproof')).toBeInTheDocument();
       });
+
+      const revealBtn = screen.getByRole('button', { name: /Show in File Manager|Im Dateimanager zeigen/i });
+      fireEvent.click(revealBtn);
+      expect(revealItemInDir).toHaveBeenCalledWith('/tmp/proof.hmcproof');
+    });
+
+    it('hides reveal-in-folder button when exporting .hmcproof to an Android content:// URI', async () => {
+      (invoke as Mock).mockImplementation((cmd: string) => {
+        if (cmd === 'get_proof_of_double_spend') {
+          return Promise.resolve({
+            proof: {
+              proofId: mockProofId,
+              offenderId: 'did:key:z6MkvOffenderSecretKey123456',
+              reportTimestamp: '2024-01-01T00:00:00Z',
+              affectedVoucherName: 'Minuto Test',
+              conflictingTransactions: [],
+              evidenceSummary: [],
+              canResolveLocally: false,
+            },
+            endorsements: [],
+            trustedEndorsementCount: 0,
+            totalEndorsementCount: 0,
+            isLocallyOverridden: false,
+            canEndorse: false,
+            hasOwnEndorsement: false,
+          });
+        }
+        if (cmd === 'get_contacts') {
+          return Promise.resolve([]);
+        }
+        if (cmd === 'export_double_spend_proof') {
+          return Promise.resolve([10, 20, 30, 40]);
+        }
+        return Promise.resolve(undefined);
+      });
+
+      const contentUri = 'content://com.android.externalstorage.documents/document/88';
+      (save as Mock).mockResolvedValue(contentUri);
+
+      render(<ConflictDetailsView proofId={mockProofId} onBack={mockOnBack} />);
+
+      const exportBtn = await screen.findByRole('button', { name: /Save Fraud Proof \(\.hmcproof\)/i });
+      fireEvent.click(exportBtn);
+
+      await screen.findByText(contentUri);
+      expect(writeFile).toHaveBeenCalledWith(contentUri, new Uint8Array([10, 20, 30, 40]));
+      expect(
+        screen.queryByRole('button', { name: /Show in File Manager|Im Dateimanager zeigen/i }),
+      ).not.toBeInTheDocument();
     });
 
     it('renders 3-question guide and endorsements/override while hiding SST, evidence, and proofId in simple mode', async () => {
