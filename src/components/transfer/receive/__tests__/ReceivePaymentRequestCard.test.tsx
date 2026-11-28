@@ -92,9 +92,7 @@ allowed_t_types = ["init", "transfer"]
             />,
         );
 
-        const geoCheckbox = screen.getByTestId('payment-request-include-geo-checkbox') as HTMLInputElement;
-        expect(geoCheckbox.disabled).toBe(true);
-        expect(geoCheckbox.checked).toBe(false);
+        expect(screen.queryByTestId('payment-request-include-geo-checkbox')).not.toBeInTheDocument();
 
         await waitFor(() => {
             expect(profileService.encodeTextQrSvg).toHaveBeenCalled();
@@ -157,6 +155,7 @@ allowed_t_types = ["init", "transfer"]
             />,
         );
 
+        fireEvent.click(await screen.findByTestId('payment-request-direct-send-toggle'));
         const recipientSelect = await screen.findByTestId('payment-request-direct-recipient-select');
 
         // Level 1 contact -> zero WoT list checkbox clutter

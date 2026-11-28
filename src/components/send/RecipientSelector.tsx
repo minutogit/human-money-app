@@ -209,6 +209,24 @@ export function RecipientSelector({
               )}
             </div>
 
+            {recipientError && !recipientId && (
+              <p
+                data-testid="recipient-selection-error"
+                role="alert"
+                className="text-xs font-semibold text-rose-600 px-1"
+              >
+                {searchQuery.trim().length > 0
+                  ? t(
+                      'transfer.recipientTypedNotSelectedError',
+                      'Bitte wähle einen Kontakt aus den Vorschlägen oder füge eine vollständige Kennung bzw. einen Zahlungscode ein.',
+                    )
+                  : t(
+                      'transfer.recipientRequiredError',
+                      'Bitte wähle einen Empfänger aus oder scanne seinen Zahlungscode.',
+                    )}
+              </p>
+            )}
+
             {!recipientId && quickContacts.length > 0 && (
               <div className="flex flex-wrap gap-2">
                 {quickContacts.map(contact => {

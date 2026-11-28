@@ -73,11 +73,9 @@ export function AssetInventory({
   const activeOrFallbackClass = selectedClass ?? fallbackClass;
   const displayCurrencyUnit = filteredVouchers[0]?.displayCurrency ?? activeOrFallbackClass?.displayCurrency ?? '';
   const hasAnyActiveVouchers = activeAssetClasses.length > 0 || filteredVouchers.length > 0;
-  const currentSelectValue = selectedStandardId === null
-    ? 'ALL'
-    : activeOrFallbackClass
-      ? `${resolveStandardId(activeOrFallbackClass.standardUuid)}:${activeOrFallbackClass.isTestVoucher}`
-      : '';
+  const currentSelectValue = activeOrFallbackClass
+    ? `${resolveStandardId(activeOrFallbackClass.standardUuid)}:${activeOrFallbackClass.isTestVoucher}`
+    : '';
 
   const minTrustPercent = currentPlan?.minRecipientTrustPercent;
   const displayPrecision = activeOrFallbackClass
@@ -141,17 +139,20 @@ export function AssetInventory({
                   </div>
                 )}
               </div>
-              {activeAssetClasses.length > 0 && (
+              {activeAssetClasses.length === 1 ? (
+                <div
+                  data-testid="currency-badge"
+                  className="bg-slate-50 border border-theme-subtle rounded-2xl px-4 flex items-center text-sm font-bold text-theme-primary shrink-0"
+                >
+                  {activeAssetClasses[0].displayStandardName}
+                </div>
+              ) : activeAssetClasses.length > 1 ? (
                 <select
                   data-testid="currency-select"
                   aria-label={t('transfer.currencyLabel')}
                   value={currentSelectValue}
                   onChange={(e) => {
                     const val = e.target.value;
-                    if (val === 'ALL') {
-                      onStandardSelect(null, null);
-                      return;
-                    }
                     const chosen = activeAssetClasses.find(group => {
                       const stdId = resolveStandardId(group.standardUuid);
                       return `${stdId}:${group.isTestVoucher}` === val;
@@ -171,9 +172,8 @@ export function AssetInventory({
                       </option>
                     );
                   })}
-                  <option value="ALL">{t('transfer.all')}</option>
                 </select>
-              )}
+              ) : null}
             </div>
 
             {selection.size > 0 && (

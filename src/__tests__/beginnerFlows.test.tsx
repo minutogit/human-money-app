@@ -574,10 +574,15 @@ describe('Beginner User Tasks (Integration Flows)', () => {
 
         await waitFor(() => {
             expect(screen.getByTestId('receive-qr-svg')).toBeInTheDocument();
-            expect(receiveRender.container.querySelector('#bundle-drop-zone')).toBeInTheDocument();
+            expect(screen.getByTestId('receive-tab-request')).toHaveAttribute('aria-selected', 'true');
         });
 
-        expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+        expect(screen.getByRole('tablist')).toBeInTheDocument();
+        const importTab = screen.getByTestId('receive-tab-import');
+        expect(importTab).toBeInTheDocument();
+        fireEvent.click(importTab);
+        expect(receiveRender.container.querySelector('#bundle-drop-zone')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Select File/i })).toBeInTheDocument();
         expect(receiveRender.container.textContent).not.toContain('did:key:');
     });
 

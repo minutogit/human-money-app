@@ -14,6 +14,7 @@ import { parseStandardInfo } from '../../../hooks/useParsedStandards';
 import { Input } from '../../ui/Input';
 import { Button } from '../../ui/Button';
 import { Advanced } from '../../ui/Advanced';
+import { Disclosure } from '../../ui/Disclosure';
 import { CopyButton } from '../../ui/CopyButton';
 import { QrCodeDisplay } from '../../ui/QrCodeDisplay';
 import type { Contact, PublicProfile, VoucherStandardInfo } from '../../../types';
@@ -76,9 +77,14 @@ export function ReceivePaymentRequestCard({
         };
     }, []);
 
+    const hasAutoSelectedRef = useRef(false);
+
     useEffect(() => {
-        if (!reqStandardId && voucherStandards.length === 1) {
-            setReqStandardId(voucherStandards[0].id);
+        if (!hasAutoSelectedRef.current && !reqStandardId && voucherStandards.length > 0) {
+            hasAutoSelectedRef.current = true;
+            const preferred =
+                voucherStandards.find((s) => !parseStandardInfo(s)?.testOnly) ?? voucherStandards[0];
+            setReqStandardId(preferred.id);
         }
     }, [reqStandardId, voucherStandards]);
 
@@ -170,7 +176,6 @@ export function ReceivePaymentRequestCard({
                 <h3 className="text-base font-black text-theme-secondary">
                     {t('transfer.myCodeTitle')}
                 </h3>
-                <p className="text-xs text-theme-light mt-1">{t('transfer.myCodeDesc')}</p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
@@ -223,35 +228,26 @@ export function ReceivePaymentRequestCard({
                         </select>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                            <label className="block text-xs font-bold text-theme-light uppercase tracking-widest mb-1.5">
-                                {t('transfer.requestPayment.amount')} ({t('common.optional')})
-                            </label>
-                            <Input
-                                data-testid="payment-request-amount-input"
-                                type="number"
-                                min="0"
-                                step="any"
-                                disabled={!hasCurrencySelected}
-                                value={hasCurrencySelected ? reqAmount : ''}
-                                onChange={(e) => setReqAmount(e.target.value)}
-                                placeholder={
-                                    hasCurrencySelected
-                                        ? t('transfer.requestPayment.amountPlaceholder', 'z. B. 15')
-                                        : t('transfer.requestPayment.selectCurrencyFirstPlaceholder', 'Erst Währung wählen')
-                                }
-                                className="text-sm font-medium"
-                            />
-                        </div>
-                        <div>
-                            <label className="block text-xs font-bold text-theme-light uppercase tracking-widest mb-1.5">
-                                {t('transfer.requestPayment.unit')}
-                            </label>
-                            <div className="px-4 py-2.5 bg-slate-50 border border-theme-subtle rounded-xl text-sm font-bold text-theme-secondary">
-                                {reqUnit || '–'}
-                            </div>
-                        </div>
+                    <div>
+                        <label className="block text-xs font-bold text-theme-light uppercase tracking-widest mb-1.5">
+                            {t('transfer.requestPayment.amount')} ({t('common.optional')})
+                            {hasCurrencySelected && reqUnit ? ` · ${reqUnit}` : ''}
+                        </label>
+                        <Input
+                            data-testid="payment-request-amount-input"
+                            type="number"
+                            min="0"
+                            step="any"
+                            disabled={!hasCurrencySelected}
+                            value={hasCurrencySelected ? reqAmount : ''}
+                            onChange={(e) => setReqAmount(e.target.value)}
+                            placeholder={
+                                hasCurrencySelected
+                                    ? t('transfer.requestPayment.amountPlaceholder', 'z. B. 15')
+                                    : t('transfer.requestPayment.selectCurrencyFirstPlaceholder', 'Erst Währung wählen')
+                            }
+                            className="text-sm font-medium"
+                        />
                     </div>
 
                     <div>
@@ -267,36 +263,32 @@ export function ReceivePaymentRequestCard({
                         />
                     </div>
 
-                    <div className="pt-1 space-y-2">
-                        <label
-                            className={`flex items-center gap-2.5 text-xs ${hasOwnGeo ? 'cursor-pointer select-none' : 'opacity-60 cursor-not-allowed'}`}
-                            data-testid="payment-request-include-geo-label"
-                        >
-                            <input
-                                type="checkbox"
-                                data-testid="payment-request-include-geo-checkbox"
-                                checked={hasOwnGeo && includeGeo}
-                                disabled={!hasOwnGeo}
-                                onChange={(e) => {
-                                    userTouchedIncludeGeoRef.current = true;
-                                    setIncludeGeo(hasOwnGeo && e.target.checked);
-                                }}
-                                className="rounded accent-theme-primary h-4 w-4"
-                            />
-                            <Globe size={14} className="text-theme-primary shrink-0" />
-                            <span className="font-semibold text-theme-secondary">
-                                {hasOwnGeo
-                                    ? t('transfer.requestPayment.includeGeo', {
-                                          regions: ownGeo.join(', '),
-                                          defaultValue: 'Ungefähre Region(en) mitsenden ({{regions}})',
-                                      })
-                                    : t(
-                                          'transfer.requestPayment.includeGeoDisabled',
-                                          'Keine Region im Profil hinterlegt (rein digital)',
-                                      )}
-                            </span>
-                        </label>
-                    </div>
+                    {hasOwnGeo && (
+                        <div className="pt-1 space-y-2">
+                            <label
+                                className="flex items-center gap-2.5 text-xs cursor-pointer select-none"
+                                data-testid="payment-request-include-geo-label"
+                            >
+                                <input
+                                    type="checkbox"
+                                    data-testid="payment-request-include-geo-checkbox"
+                                    checked={includeGeo}
+                                    onChange={(e) => {
+                                        userTouchedIncludeGeoRef.current = true;
+                                        setIncludeGeo(e.target.checked);
+                                    }}
+                                    className="rounded accent-theme-primary h-4 w-4"
+                                />
+                                <Globe size={14} className="text-theme-primary shrink-0" />
+                                <span className="font-semibold text-theme-secondary">
+                                    {t('transfer.requestPayment.includeGeo', {
+                                        regions: ownGeo.join(', '),
+                                        defaultValue: 'Ungefähre Region(en) mitsenden ({{regions}})',
+                                    })}
+                                </span>
+                            </label>
+                        </div>
+                    )}
 
                     <Advanced>
                         <label className="flex items-center gap-3 cursor-pointer select-none pt-1">
@@ -313,10 +305,20 @@ export function ReceivePaymentRequestCard({
                     </Advanced>
 
                     {contacts.length > 0 && (
-                        <div className="pt-3 border-t border-theme-subtle/60 space-y-2.5" data-testid="payment-request-direct-send">
-                            <p className="text-xs font-bold text-theme-secondary">
-                                {t('transfer.requestPayment.directSendTitle', 'Direkt an einen Kontakt senden')}
-                            </p>
+                        <div className="pt-3 border-t border-theme-subtle/60" data-testid="payment-request-direct-send">
+                            <Disclosure
+                                defaultOpen={false}
+                                toggleTestId="payment-request-direct-send-toggle"
+                                title={
+                                    <span className="text-xs font-bold text-theme-secondary">
+                                        {t('transfer.requestPayment.directSendTitle', 'Direkt an einen Kontakt senden')}
+                                    </span>
+                                }
+                                indicatorDot={Boolean(directRecipientDid)}
+                                className="border border-theme-subtle/70 rounded-2xl overflow-hidden bg-slate-50/40"
+                                buttonClassName="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-left hover:bg-slate-50 transition-colors cursor-pointer"
+                                contentClassName="p-3.5 pt-2 space-y-2.5 border-t border-theme-subtle/50 bg-white"
+                            >
                             <div className="flex flex-col sm:flex-row gap-2">
                                 <select
                                     data-testid="payment-request-direct-recipient-select"
@@ -401,6 +403,7 @@ export function ReceivePaymentRequestCard({
                                     {directSendMsg.text}
                                 </p>
                             )}
+                            </Disclosure>
                         </div>
                     )}
                 </div>

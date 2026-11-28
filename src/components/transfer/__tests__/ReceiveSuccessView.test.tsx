@@ -3,6 +3,7 @@ import { describe, it, expect, vi, Mock } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
 import { ReceiveSuccessView } from '../ReceiveSuccessView';
 import { ReceiveSuccessPayload, L2QuorumInfo } from '../../../types';
+import { UiModeProvider } from '../../../context/UiModeContext';
 
 vi.mock('../../../utils/log', () => ({ logger: { info: vi.fn(), error: vi.fn() } }));
 vi.mock('@tauri-apps/api/core', () => ({
@@ -17,7 +18,11 @@ const payload: ReceiveSuccessPayload = {
 describe('ReceiveSuccessView payment evidence', () => {
   it.each([undefined, { status: 'final', signerCount: 15, activeNodesCount: 20, shardId: 1 }])(
     'does not confirm payment from bundle import or a claimed quorum', (l2Quorum) => {
-      render(<ReceiveSuccessView payload={{ ...payload, l2Quorum: l2Quorum as L2QuorumInfo | undefined }} onDone={vi.fn()} />);
+      render(
+        <UiModeProvider initialMode="expert">
+          <ReceiveSuccessView payload={{ ...payload, l2Quorum: l2Quorum as L2QuorumInfo | undefined }} onDone={vi.fn()} />
+        </UiModeProvider>
+      );
       expect(screen.getByTestId('l2-status-pill')).toHaveTextContent(/Unverified|Ungeprüft/i);
       expect(screen.queryByTestId('l2-quorum-count')).not.toBeInTheDocument();
       fireEvent.click(screen.getByTestId('l2-toggle-details'));
@@ -25,8 +30,8 @@ describe('ReceiveSuccessView payment evidence', () => {
     },
   );
 
-  it('renders 2-pillar security indicator', () => {
-    render(<ReceiveSuccessView payload={payload} onDone={vi.fn()} />);
+  it('renders 2-pillar security indicator in expert mode', () => {
+    render(<UiModeProvider initialMode="expert"><ReceiveSuccessView payload={payload} onDone={vi.fn()} /></UiModeProvider>);
     expect(screen.getByTestId('two-pillar-security')).toBeInTheDocument();
     expect(screen.getByTestId('pillar-1-l1')).toHaveTextContent(/1\. Gutschein-Echtheit|1\. Voucher Authenticity/i);
     expect(screen.getByTestId('pillar-1-l1')).toHaveTextContent(/Echt & gültig|Authentic & valid/i);
@@ -34,25 +39,27 @@ describe('ReceiveSuccessView payment evidence', () => {
   });
 
   it('retains detected conflict warnings', () => {
-    render(<ReceiveSuccessView payload={{ ...payload, verifiableConflicts: { conflict: [] } }} onDone={vi.fn()} />);
+    render(<UiModeProvider initialMode="expert"><ReceiveSuccessView payload={{ ...payload, verifiableConflicts: { conflict: [] } }} onDone={vi.fn()} /></UiModeProvider>);
     expect(screen.getByTestId('l2-status-pill')).toHaveTextContent(/Conflict|Konflikt/i);
     expect(screen.getByTestId('pillar-1-l1')).toHaveTextContent(/Format intakt|Format intact/i);
   });
 
   it('releases goods automatically on verified Confirmed checkout verdict (Level 2 green)', () => {
     render(
-      <ReceiveSuccessView
-        payload={{
-          ...payload,
-          checkoutVerdict: {
-            outcome: 'Confirmed',
-            canReleaseGoodsAutomatically: true,
-            requiresMerchantApproval: false,
-            isGoodsReleaseAuthorized: true,
-          },
-        }}
-        onDone={vi.fn()}
-      />,
+      <UiModeProvider initialMode="expert">
+        <ReceiveSuccessView
+          payload={{
+            ...payload,
+            checkoutVerdict: {
+              outcome: 'Confirmed',
+              canReleaseGoodsAutomatically: true,
+              requiresMerchantApproval: false,
+              isGoodsReleaseAuthorized: true,
+            },
+          }}
+          onDone={vi.fn()}
+        />
+      </UiModeProvider>,
     );
     expect(screen.getByTestId('l2-status-pill')).toHaveTextContent(/Confirmed|Bestätigt/i);
     expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('●●');
@@ -64,19 +71,21 @@ describe('ReceiveSuccessView payment evidence', () => {
 
   it('releases goods automatically on Provisional checkout (Level 1 green) without requiring a warning click', () => {
     render(
-      <ReceiveSuccessView
-        payload={{
-          ...payload,
-          checkoutVerdict: {
-            outcome: 'Provisional',
-            canReleaseGoodsAutomatically: true,
-            requiresMerchantApproval: false,
-            isGoodsReleaseAuthorized: true,
-            merchantWarning: 'Provisional quorum registered',
-          },
-        }}
-        onDone={vi.fn()}
-      />,
+      <UiModeProvider initialMode="expert">
+        <ReceiveSuccessView
+          payload={{
+            ...payload,
+            checkoutVerdict: {
+              outcome: 'Provisional',
+              canReleaseGoodsAutomatically: true,
+              requiresMerchantApproval: false,
+              isGoodsReleaseAuthorized: true,
+              merchantWarning: 'Provisional quorum registered',
+            },
+          }}
+          onDone={vi.fn()}
+        />
+      </UiModeProvider>,
     );
     expect(screen.getByTestId('l2-status-pill')).toHaveTextContent(/Pending|Vorläufig/i);
     expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('●○');
@@ -88,19 +97,21 @@ describe('ReceiveSuccessView payment evidence', () => {
 
   it('requires cashier acceptance on trust basis for offline/unverified checkout', () => {
     render(
-      <ReceiveSuccessView
-        payload={{
-          ...payload,
-          checkoutVerdict: {
-            outcome: 'Found',
-            canReleaseGoodsAutomatically: false,
-            requiresMerchantApproval: true,
-            isGoodsReleaseAuthorized: false,
-            merchantWarning: 'Keine Server-Verbindung vorhanden.',
-          },
-        }}
-        onDone={vi.fn()}
-      />,
+      <UiModeProvider initialMode="expert">
+        <ReceiveSuccessView
+          payload={{
+            ...payload,
+            checkoutVerdict: {
+              outcome: 'Found',
+              canReleaseGoodsAutomatically: false,
+              requiresMerchantApproval: true,
+              isGoodsReleaseAuthorized: false,
+              merchantWarning: 'Keine Server-Verbindung vorhanden.',
+            },
+          }}
+          onDone={vi.fn()}
+        />
+      </UiModeProvider>,
     );
     expect(screen.getByTestId('l2-status-pill')).toHaveTextContent(/Unverified|Ungeprüft/i);
     expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('○○');
@@ -117,19 +128,21 @@ describe('ReceiveSuccessView payment evidence', () => {
 
   it('blocks goods release on Quarantined double-spend collision', () => {
     render(
-      <ReceiveSuccessView
-        payload={{
-          ...payload,
-          checkoutVerdict: {
-            outcome: 'Quarantined:Double spend detected',
-            canReleaseGoodsAutomatically: false,
-            requiresMerchantApproval: false,
-            isGoodsReleaseAuthorized: false,
-            merchantWarning: 'Double-spend detected',
-          },
-        }}
-        onDone={vi.fn()}
-      />,
+      <UiModeProvider initialMode="expert">
+        <ReceiveSuccessView
+          payload={{
+            ...payload,
+            checkoutVerdict: {
+              outcome: 'Quarantined:Double spend detected',
+              canReleaseGoodsAutomatically: false,
+              requiresMerchantApproval: false,
+              isGoodsReleaseAuthorized: false,
+              merchantWarning: 'Double-spend detected',
+            },
+          }}
+          onDone={vi.fn()}
+        />
+      </UiModeProvider>,
     );
     expect(screen.getByTestId('l2-status-pill')).toHaveTextContent(/Conflict|Konflikt/i);
     expect(screen.getByTestId('goods-release-card')).toHaveTextContent(/WARE NICHT HERAUSGEBEN|DO NOT HAND OVER GOODS|Ware keinesfalls herausgeben/i);
@@ -138,19 +151,21 @@ describe('ReceiveSuccessView payment evidence', () => {
 
   it('does not authorize automatic release or final status if outcome is Confirmed without live proof', () => {
     render(
-      <ReceiveSuccessView
-        payload={{
-          ...payload,
-          checkoutVerdict: {
-            outcome: 'Confirmed',
-            canReleaseGoodsAutomatically: false,
-            requiresMerchantApproval: true,
-            isGoodsReleaseAuthorized: false,
-            merchantWarning: 'Keine Server-Verbindung vorhanden.',
-          },
-        }}
-        onDone={vi.fn()}
-      />,
+      <UiModeProvider initialMode="expert">
+        <ReceiveSuccessView
+          payload={{
+            ...payload,
+            checkoutVerdict: {
+              outcome: 'Confirmed',
+              canReleaseGoodsAutomatically: false,
+              requiresMerchantApproval: true,
+              isGoodsReleaseAuthorized: false,
+              merchantWarning: 'Keine Server-Verbindung vorhanden.',
+            },
+          }}
+          onDone={vi.fn()}
+        />
+      </UiModeProvider>,
     );
     expect(screen.getByTestId('l2-status-pill')).toHaveTextContent(/Unverified|Ungeprüft/i);
     expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('○○');
@@ -160,37 +175,41 @@ describe('ReceiveSuccessView payment evidence', () => {
 
   it('renders OfflineOnly (N=0) and Yellow checkout verdicts requiring merchant trust approval', () => {
     const { rerender } = render(
-      <ReceiveSuccessView
-        payload={{
-          ...payload,
-          checkoutVerdict: {
-            outcome: 'OfflineOnly',
-            canReleaseGoodsAutomatically: false,
-            requiresMerchantApproval: true,
-            isGoodsReleaseAuthorized: false,
-            merchantWarning: 'Voucher configured with N=0.',
-          },
-        }}
-        onDone={vi.fn()}
-      />,
+      <UiModeProvider initialMode="expert">
+        <ReceiveSuccessView
+          payload={{
+            ...payload,
+            checkoutVerdict: {
+              outcome: 'OfflineOnly',
+              canReleaseGoodsAutomatically: false,
+              requiresMerchantApproval: true,
+              isGoodsReleaseAuthorized: false,
+              merchantWarning: 'Voucher configured with N=0.',
+            },
+          }}
+          onDone={vi.fn()}
+        />
+      </UiModeProvider>,
     );
     expect(screen.getByTestId('l2-status-pill')).toHaveTextContent(/Offline \(N=0\)|offline_only|Offline-Only/i);
     expect(screen.getByTestId('merchant-approve-btn')).toBeInTheDocument();
 
     rerender(
-      <ReceiveSuccessView
-        payload={{
-          ...payload,
-          checkoutVerdict: {
-            outcome: 'Yellow:Insufficient trusted receipts',
-            canReleaseGoodsAutomatically: false,
-            requiresMerchantApproval: true,
-            isGoodsReleaseAuthorized: false,
-            merchantWarning: 'Insufficient trusted server receipts.',
-          },
-        }}
-        onDone={vi.fn()}
-      />,
+      <UiModeProvider initialMode="expert">
+        <ReceiveSuccessView
+          payload={{
+            ...payload,
+            checkoutVerdict: {
+              outcome: 'Yellow:Insufficient trusted receipts',
+              canReleaseGoodsAutomatically: false,
+              requiresMerchantApproval: true,
+              isGoodsReleaseAuthorized: false,
+              merchantWarning: 'Insufficient trusted server receipts.',
+            },
+          }}
+          onDone={vi.fn()}
+        />
+      </UiModeProvider>,
     );
     expect(screen.getByTestId('l2-status-pill')).toHaveTextContent(/Eingeschränkt|Restricted|yellow/i);
     expect(screen.getByTestId('merchant-approve-btn')).toBeInTheDocument();
@@ -242,20 +261,22 @@ describe('ReceiveSuccessView payment evidence', () => {
 
   it('keeps clean payments released while showing a separate non-blocking notice for unrelated open conflicts', () => {
     render(
-      <ReceiveSuccessView
-        payload={{
-          ...payload,
-          conflictSummaries: [],
-          unrelatedOpenConflictsCount: 1,
-          checkoutVerdict: {
-            outcome: 'Confirmed',
-            canReleaseGoodsAutomatically: true,
-            requiresMerchantApproval: false,
-            isGoodsReleaseAuthorized: true,
-          },
-        }}
-        onDone={vi.fn()}
-      />,
+      <UiModeProvider initialMode="expert">
+        <ReceiveSuccessView
+          payload={{
+            ...payload,
+            conflictSummaries: [],
+            unrelatedOpenConflictsCount: 1,
+            checkoutVerdict: {
+              outcome: 'Confirmed',
+              canReleaseGoodsAutomatically: true,
+              requiresMerchantApproval: false,
+              isGoodsReleaseAuthorized: true,
+            },
+          }}
+          onDone={vi.fn()}
+        />
+      </UiModeProvider>,
     );
 
     expect(screen.getByTestId('goods-release-card')).toHaveTextContent(/Ware sicher herausgeben|Safely hand over goods/i);
@@ -557,5 +578,96 @@ describe('ReceiveSuccessView payment evidence', () => {
       />,
     );
     expect(screen.queryByTestId('expired-redeem-courtesy-notice')).not.toBeInTheDocument();
+  });
+
+  it('Simple Mode shows transfer details (amount + sender + purpose) first above a single status card with zero L1/L2 jargon', () => {
+    const { container } = render(
+      <UiModeProvider initialMode="simple">
+        <ReceiveSuccessView
+          payload={{
+            ...payload,
+            senderProfileName: 'Alice Honey',
+            notes: '2 jars of honey',
+            checkoutVerdict: {
+              outcome: 'Confirmed',
+              canReleaseGoodsAutomatically: true,
+              requiresMerchantApproval: false,
+              isGoodsReleaseAuthorized: true,
+            },
+          }}
+          onDone={vi.fn()}
+        />
+      </UiModeProvider>,
+    );
+
+    const detailsCard = screen.getByTestId('receive-transfer-details-card');
+    const simpleCard = screen.getByTestId('simple-status-card');
+    expect(Boolean(detailsCard.compareDocumentPosition(simpleCard) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(detailsCard).toHaveTextContent('Alice Honey');
+    expect(detailsCard).toHaveTextContent('2 jars of honey');
+    expect(screen.queryByTestId('two-pillar-security')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('goods-release-card')).not.toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/\bL1\b|\bL2\b|Quorum|Shard|Stufe 1|Stufe 2/i);
+  });
+
+  it('Simple Mode surfaces reducedGuarantorProtection, Yellow/Offline trust approval, and Quarantine warnings', () => {
+    const { rerender, container } = render(
+      <UiModeProvider initialMode="simple">
+        <ReceiveSuccessView
+          payload={{
+            ...payload,
+            checkoutVerdict: {
+              outcome: 'Confirmed',
+              canReleaseGoodsAutomatically: true,
+              requiresMerchantApproval: false,
+              isGoodsReleaseAuthorized: true,
+              reducedGuarantorProtection: true,
+            },
+          }}
+          onDone={vi.fn()}
+        />
+      </UiModeProvider>,
+    );
+
+    expect(screen.getByTestId('simple-reduced-guarantor-warning')).toBeInTheDocument();
+
+    rerender(
+      <UiModeProvider initialMode="simple">
+        <ReceiveSuccessView
+          payload={{
+            ...payload,
+            checkoutVerdict: {
+              outcome: 'Yellow:Limited',
+              canReleaseGoodsAutomatically: false,
+              requiresMerchantApproval: true,
+              isGoodsReleaseAuthorized: false,
+            },
+          }}
+          onDone={vi.fn()}
+        />
+      </UiModeProvider>,
+    );
+
+    expect(screen.getByTestId('merchant-approve-btn')).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/Kassierer|Stufe 1|Stufe 2/i);
+
+    rerender(
+      <UiModeProvider initialMode="simple">
+        <ReceiveSuccessView
+          payload={{
+            ...payload,
+            checkoutVerdict: {
+              outcome: 'Quarantined:Double spend',
+              canReleaseGoodsAutomatically: false,
+              requiresMerchantApproval: false,
+              isGoodsReleaseAuthorized: false,
+            },
+          }}
+          onDone={vi.fn()}
+        />
+      </UiModeProvider>,
+    );
+
+    expect(screen.getByTestId('goods-release-card')).toHaveTextContent(/WARE NICHT HERAUSGEBEN|DO NOT HAND OVER GOODS/i);
   });
 });

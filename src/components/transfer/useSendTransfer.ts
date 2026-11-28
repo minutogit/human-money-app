@@ -19,7 +19,6 @@ import {
     parseDecimalToScaledBigInt,
     sumExactDecimalStrings,
 } from '../../utils/format';
-import { readFromClipboard } from '../../utils/clipboard';
 import { getUnsupportedPaymentRequestVersion, parseHumocoInput } from '../../utils/humocoUri';
 import { isExactSameUserId } from '../../utils/userIdHelper';
 import { buildStandardDefinitionsToml } from './receive/receiveImportService';
@@ -786,18 +785,6 @@ export function useSendTransfer({
         return false;
     };
 
-    const handlePastePaymentRequest = async () => {
-        try {
-            const { text, error } = await readFromClipboard();
-            if (error) return dispatch({ type: 'SET_FEEDBACK', msg: t('transfer.clipboardReadFailed') });
-            if (!text.trim()) return dispatch({ type: 'SET_FEEDBACK', msg: t('transfer.emptyClipboard') });
-            await handleApplyRawCode(text);
-        } catch (e) {
-            logger.error(`Failed to read clipboard for payment request: ${stringifyError(e)}`);
-            dispatch({ type: 'SET_FEEDBACK', msg: t('transfer.clipboardReadFailed') });
-        }
-    };
-
     const alertKind = appConfig?.lifecycle.walletSyncAlert?.kind;
     const isSpendBlocked = Boolean(
         appConfig?.lifecycle.pendingRestoreL2Reconciliation ||
@@ -826,7 +813,7 @@ export function useSendTransfer({
         }
         if (!state.recipientId) {
             dispatch({ type: 'SET_RECIPIENT_ERROR', value: true });
-            (document.getElementById('recipientId') || document.querySelector<HTMLElement>('[data-testid="recipient-search-input"]'))?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            (document.getElementById('recipientId') || document.querySelector<HTMLElement>('[data-testid="recipient-search-input"]'))?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
             return;
         }
         if (courtesyRedeemMeta && !isExactSameUserId(state.recipientId, courtesyRedeemMeta.creatorId)) {
@@ -893,7 +880,6 @@ export function useSendTransfer({
         if (detectedPrivacy === 'incompatible' || (detectedPrivacy === 'flexible' && state.privacyMode === null)) {
             dispatch({ type: 'SET_PRIVACY_ERROR', value: true });
             dispatch({ type: 'SET_FEEDBACK', msg: t(detectedPrivacy === 'incompatible' ? 'transfer.privacyConflict' : 'transfer.privacyRequired') });
-            document.getElementById('privacyMode')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
             return;
         }
 
@@ -1063,7 +1049,7 @@ export function useSendTransfer({
     };
 
     return {
-        state, dispatch, navigate, goBack,
+        state, dispatch, navigate, goBack, isDataLoaded,
         paymentRequestSuccessMsg, isEditingSender, setIsEditingSender,
         availableVouchers, filteredVouchers, activeAssetClasses, ownUserId, trustStatus,
         appConfig, contacts, standardIdToUuidMap, uuidToPrecisionMap,
@@ -1074,7 +1060,7 @@ export function useSendTransfer({
         recipientGeo, ephemeralWotList, courtesyRedeemMeta,
         maxAvailableAmount: maxAvailableForSelectedClass?.exact,
         setRecipient, clearRecipient,
-        applyPaymentRequest, handlePastePaymentRequest, handleApplyRawCode, handleTargetAmountChange,
+        applyPaymentRequest, handleApplyRawCode, handleTargetAmountChange,
         handleVoucherToggle: (v: VoucherSummary) => {
             preserveInitialVoucherRef.current = false;
             autoSelectSeqRef.current += 1;

@@ -85,7 +85,7 @@ describe('L2QuorumBadge', () => {
     render(<L2QuorumBadge />);
     expect(screen.queryByTestId('l2-merchant-infobox')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('l2-toggle-details'));
-    expect(screen.getByText('Kassierer-Hinweis')).toBeInTheDocument();
+    expect(screen.getByText(/Empfangs-Hinweis|Recipient Guidance/i)).toBeInTheDocument();
     expect(screen.getByText(/Keine Server-Verbindung/)).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('l2-toggle-details'));
     expect(screen.queryByTestId('l2-merchant-infobox')).not.toBeInTheDocument();

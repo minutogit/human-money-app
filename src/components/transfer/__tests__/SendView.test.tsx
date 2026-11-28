@@ -418,6 +418,7 @@ amount_decimal_places = 4`,
 
     render(<UiModeProvider initialMode="expert"><SendView /></UiModeProvider>);
 
+    fireEvent.click(await screen.findByTestId('send-more-options-toggle'));
     fireEvent.click(await screen.findByTestId('edit-sender-name-btn'));
 
     await waitFor(() => {
@@ -473,7 +474,8 @@ amount_decimal_places = 4`,
 
     render(<UiModeProvider initialMode="expert"><SendView /></UiModeProvider>);
 
-    // Fixed sender display is shown by default until pencil icon is clicked
+    fireEvent.click(await screen.findByTestId('send-more-options-toggle'));
+    // Fixed sender display is shown inside More Options until pencil icon is clicked
     await waitFor(() => {
       expect(screen.getByText('Test User')).toBeInTheDocument();
     });
@@ -528,21 +530,18 @@ amount_decimal_places = 4`,
     });
   });
 
-  it('keeps #target-amount visible even when "All" standard filter is active and auto-selects when typing', async () => {
+  it('renders static currency badge for a single asset class without an ALL option', async () => {
     render(<UiModeProvider initialMode="expert"><SendView /></UiModeProvider>);
 
     await waitFor(() => {
-      expect(screen.getAllByText('FreeTaler').length).toBeGreaterThan(0);
+      expect(screen.getByTestId('currency-badge')).toHaveTextContent('FreeTaler');
     });
+    expect(screen.queryByTestId('currency-select')).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'All' })).not.toBeInTheDocument();
 
-    // Select "All" in unified currency dropdown (sets selectedStandardId = null)
-    const currencySelect = screen.getByTestId('currency-select');
-    fireEvent.change(currencySelect, { target: { value: 'ALL' } });
-
-    const amountInput = document.getElementById('target-amount') as HTMLInputElement | null;
+    const amountInput = document.getElementById('target-amount') as HTMLInputElement;
     expect(amountInput).toBeInTheDocument();
-
-    fireEvent.change(amountInput as HTMLInputElement, { target: { value: '25' } });
+    fireEvent.change(amountInput, { target: { value: '25' } });
     await waitFor(() => {
       expect(amountInput).toHaveValue(25);
       expect(screen.getByText(/1 Vouchers Selected/i)).toBeInTheDocument();
@@ -829,6 +828,7 @@ amount_decimal_places = 4`,
 
     render(<UiModeProvider initialMode="expert"><SendView /></UiModeProvider>);
 
+    fireEvent.click(await screen.findByTestId('send-more-options-toggle'));
     await waitFor(() => {
       expect(screen.getByText('Alice Card')).toBeInTheDocument();
     });
@@ -1837,5 +1837,44 @@ amount_decimal_places = 4`,
       expect(sendBtn).toBeDisabled();
     },
   );
+
+  it('renders friendly empty-balance actions instead of form hurdles when spendable balance is 0', async () => {
+    const baseImpl = (invoke as Mock).getMockImplementation();
+    (invoke as Mock).mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'get_voucher_summaries') return Promise.resolve([]);
+      if (cmd === 'get_active_asset_classes') return Promise.resolve([]);
+      return baseImpl ? baseImpl(cmd, args) : Promise.resolve(undefined);
+    });
+
+    render(
+      <UiModeProvider initialMode="simple">
+        <SendView />
+      </UiModeProvider>,
+    );
+
+    const emptyCard = await screen.findByTestId('send-empty-balance-card');
+    expect(emptyCard).toBeInTheDocument();
+    expect(screen.queryByTestId('recipient-search-input')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Create Voucher|Gutschein erstellen/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Receive|Empfangen/i })).toBeInTheDocument();
+  });
+
+  it('shows inline error in RecipientSelector when text is typed without selecting a valid recipient', async () => {
+    render(
+      <UiModeProvider initialMode="simple">
+        <SendView />
+      </UiModeProvider>,
+    );
+
+    const recipientInput = await screen.findByTestId('recipient-search-input');
+    fireEvent.change(recipientInput, { target: { value: 'Alice Unselected' } });
+    expect(screen.queryByTestId('recipient-selection-error')).not.toBeInTheDocument();
+
+    const sendBtn = screen.getByRole('button', { name: /Send Vouchers|Gutscheine senden/i });
+    fireEvent.click(sendBtn);
+
+    const err = await screen.findByTestId('recipient-selection-error');
+    expect(err).toHaveTextContent(/select a contact from the suggestions|wähle einen Kontakt aus den Vorschlägen/i);
+  });
 });
 

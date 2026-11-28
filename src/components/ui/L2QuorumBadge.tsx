@@ -249,7 +249,7 @@ export const L2QuorumBadge: React.FC<L2QuorumBadgeProps> = ({
                             </span>
                         )}
                         <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-black tracking-tight text-theme-primary truncate">
+                            <span className="font-black tracking-tight text-theme-primary break-words">
                                 {label}
                             </span>
                             <span 
@@ -272,7 +272,7 @@ export const L2QuorumBadge: React.FC<L2QuorumBadgeProps> = ({
                                 </span>
                             )}
                         </div>
-                        <p className={`text-[11px] font-medium truncate ${config.textStyle}`}>
+                        <p className={`text-[11px] font-medium leading-snug break-words ${config.textStyle}`}>
                             {sublabel}
                         </p>
                     </div>
@@ -316,7 +316,7 @@ export const L2QuorumBadge: React.FC<L2QuorumBadgeProps> = ({
                         <Info size={14} className="shrink-0 mt-0.5 opacity-75" />
                         <div className="space-y-0.5">
                             <p className="font-bold text-[10px] uppercase tracking-wider opacity-90">
-                                {t("transfer.l2.merchantGuidance", "Kassierer-Hinweis")}
+                                {t("transfer.l2.merchantGuidance", "Empfangs-Hinweis")}
                             </p>
                             <p className="text-[11px] leading-relaxed font-medium">
                                 {merchantHint}

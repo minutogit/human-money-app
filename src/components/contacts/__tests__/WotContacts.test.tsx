@@ -851,6 +851,7 @@ describe('WoT Contacts & Trust Ratings', () => {
 
       render(<ReceiveView onBack={vi.fn()} onReceiveSuccess={vi.fn()} />);
 
+      fireEvent.click(screen.getByTestId('receive-tab-import'));
       // Trigger file selection
       const selectBtn = screen.getByText(/transfer\.importFile\.selectFile|Select File/i);
       fireEvent.click(selectBtn);
@@ -916,6 +917,7 @@ describe('WoT Contacts & Trust Ratings', () => {
 
       render(<ReceiveView onBack={vi.fn()} onReceiveSuccess={vi.fn()} />);
 
+      fireEvent.click(screen.getByTestId('receive-tab-import'));
       fireEvent.click(screen.getByText(/transfer\.importFile\.selectFile|Select File/i));
 
       await waitFor(() => {
@@ -987,6 +989,7 @@ describe('WoT Contacts & Trust Ratings', () => {
 
       render(<ReceiveView onBack={vi.fn()} onReceiveSuccess={vi.fn()} />);
 
+      fireEvent.click(screen.getByTestId('receive-tab-import'));
       fireEvent.click(screen.getByText(/transfer\.importFile\.selectFile|Select File/i));
 
       await waitFor(() => {
