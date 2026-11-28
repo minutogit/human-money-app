@@ -13,6 +13,33 @@ export function isFrontendDebugLoggingEnabled(): boolean {
     return debugLoggingEnabled;
 }
 
+function extractTopStackFrame(stack: string, errorName: string, errorMessage: string): string {
+    const header = `${errorName}: ${errorMessage}`;
+    const msgLines = new Set(
+        errorMessage
+            .split("\n")
+            .map((l) => l.trim())
+            .filter(Boolean),
+    );
+    const lines = stack
+        .split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean);
+
+    for (const line of lines) {
+        if (line === errorName || line === header || line.startsWith(`${errorName}:`)) {
+            continue;
+        }
+        if (msgLines.has(line)) {
+            continue;
+        }
+        if (line.startsWith("at ") || line.includes("@")) {
+            return line;
+        }
+    }
+    return "";
+}
+
 function formatErrorSuffix(err: unknown, includeStack: boolean): string {
     if (err === undefined) return "";
     if (isBackendError(err)) {
@@ -21,11 +48,7 @@ function formatErrorSuffix(err: unknown, includeStack: boolean): string {
     if (err instanceof Error) {
         const stackLine =
             includeStack && err.stack
-                ? err.stack
-                      .split("\n")
-                      .slice(1, 2)
-                      .map((l) => l.trim())
-                      .join("")
+                ? extractTopStackFrame(err.stack, err.name, err.message)
                 : "";
         return stackLine
             ? ` | ${err.name}: ${err.message} (${stackLine})`

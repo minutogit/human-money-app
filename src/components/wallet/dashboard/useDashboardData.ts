@@ -178,7 +178,7 @@ export function useDashboardData() {
             );
         } catch (e) {
             if (!mountedRef.current || seq !== fetchSeqRef.current) return;
-            void logger.error(`Failed to fetch dashboard data: ${stringifyError(e)}`, e);
+            void logger.error('Failed to fetch dashboard data', e);
             setFeedbackMsg(translateError(e, tRef.current));
         } finally {
             if (mountedRef.current && seq === fetchSeqRef.current) setIsLoading(false);

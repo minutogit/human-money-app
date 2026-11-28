@@ -6,7 +6,6 @@ import { profileService } from "../services/profileService";
 import { authService } from "../services/authService";
 import { logger } from "../utils/log";
 import { useSession } from './SessionContext';
-import { stringifyError } from '../utils/errorHelper';
 import { tourBridge } from '../utils/tourBridge';
 
 export interface PendingDroppedFile {
@@ -125,7 +124,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
             appStateRef.current = nextState;
             setAppState(nextState);
         } catch (e) {
-            logger.error(`Failed to check if profile exists: ${stringifyError(e)}`, e);
+            logger.error('Failed to check if profile exists', e);
             if (tourBridge.getState().appState || appStateRef.current.view !== 'loading') return;
             historyRef.current = [];
             const nextState: AppState = { view: "needs_login" };

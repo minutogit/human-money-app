@@ -273,13 +273,13 @@ pub fn get_local_instance_id(app: tauri::AppHandle) -> Result<String, FrontendEr
         .map_err(FrontendError::from)
 }
 
-pub(crate) fn read_log_tail_bounded(
+fn read_log_tail_bounded_with_truncation(
     log_file_path: &Path,
     max_bytes: usize,
-) -> Result<String, FrontendError> {
+) -> Result<(String, bool), FrontendError> {
     let meta = match fs::symlink_metadata(log_file_path) {
         Ok(m) => m,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(String::new()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((String::new(), false)),
         Err(e) => {
             return Err(FrontendError::from(format!(
                 "Failed to inspect log file: {}",
@@ -308,7 +308,7 @@ pub(crate) fn read_log_tail_bounded(
         .read_to_end(&mut buf)
         .map_err(|e| FrontendError::from(format!("Failed to read log file: {}", e)))?;
     if max_bytes == 0 {
-        return Ok(String::new());
+        return Ok((String::new(), file_len > 0));
     }
 
     let mut start = 0usize;
@@ -321,10 +321,17 @@ pub(crate) fn read_log_tail_bounded(
     let text = String::from_utf8_lossy(&buf[start..]);
     if truncated {
         if let Some(nl_pos) = text.find('\n') {
-            return Ok(text[nl_pos + 1..].to_string());
+            return Ok((text[nl_pos + 1..].to_string(), true));
         }
     }
-    Ok(text.into_owned())
+    Ok((text.into_owned(), truncated))
+}
+
+pub(crate) fn read_log_tail_bounded(
+    log_file_path: &Path,
+    max_bytes: usize,
+) -> Result<String, FrontendError> {
+    read_log_tail_bounded_with_truncation(log_file_path, max_bytes).map(|(text, _)| text)
 }
 
 pub(crate) fn read_combined_log_tail_bounded(
@@ -337,8 +344,9 @@ pub(crate) fn read_combined_log_tail_bounded(
     }
 
     let active_path = log_dir.join(format!("{base_name}.log"));
-    let active_tail = read_log_tail_bounded(&active_path, max_bytes)?;
-    if active_tail.len() >= max_bytes {
+    let (active_tail, active_truncated) =
+        read_log_tail_bounded_with_truncation(&active_path, max_bytes)?;
+    if active_truncated || active_tail.len() >= max_bytes {
         return Ok(active_tail);
     }
 
@@ -353,7 +361,10 @@ pub(crate) fn read_combined_log_tail_bounded(
             let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
                 continue;
             };
-            if let Some(suffix) = name.strip_prefix(&prefix).and_then(|s| s.strip_suffix(".log")) {
+            if let Some(suffix) = name
+                .strip_prefix(&prefix)
+                .and_then(|s| s.strip_suffix(".log"))
+            {
                 if !suffix.is_empty() {
                     rotated_candidates.push((suffix.to_string(), path));
                 }
@@ -370,7 +381,9 @@ pub(crate) fn read_combined_log_tail_bounded(
         return read_log_tail_bounded(&newest_rotated, max_bytes);
     }
 
-    let remaining = max_bytes.saturating_sub(active_tail.len()).saturating_sub(1);
+    let remaining = max_bytes
+        .saturating_sub(active_tail.len())
+        .saturating_sub(1);
     if remaining == 0 {
         return Ok(active_tail);
     }
@@ -632,12 +645,15 @@ mod launch_queue_tests {
         assert!(!combined.contains("OLD_ENTRY"));
         assert!(combined.len() <= 64);
 
-        // When active file alone exceeds budget, rotated files are not prepended
-        std::fs::write(&active, "ACTIVE_LINE\n".repeat(10)).unwrap();
-        let active_only = super::read_combined_log_tail_bounded(dir, "human_money_app", 40).unwrap();
-        assert!(!active_only.contains("ROTATED"));
-        assert!(active_only.len() <= 40);
-        assert!(active_only.ends_with("ACTIVE_LINE\n"));
+        // When active file is truncated (even if active_tail.len() < max_bytes because a partial
+        // leading line was stripped), rotated files must NEVER be stitched before the gap.
+        std::fs::write(&newer_rotated, "ROT_2\n").unwrap();
+        std::fs::write(&active, "ACTIVE_ENTRY_123456\n".repeat(5)).unwrap();
+        let active_only =
+            super::read_combined_log_tail_bounded(dir, "human_money_app", 50).unwrap();
+        assert!(!active_only.contains("ROT_2"));
+        assert!(active_only.len() <= 50);
+        assert!(active_only.ends_with("ACTIVE_ENTRY_123456\n"));
     }
 
     fn render_signed_standard_toml(

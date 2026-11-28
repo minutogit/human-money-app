@@ -4,6 +4,7 @@ import { BugReportView } from '../BugReportView';
 import { invoke } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { writeText as tauriWriteText } from '@tauri-apps/plugin-clipboard-manager';
+import { setFrontendDebugLogging } from '../../../utils/log';
 
 // Mock the Tauri opener plugin
 vi.mock('@tauri-apps/plugin-opener', () => ({
@@ -183,6 +184,55 @@ describe('BugReportView Component', () => {
     });
   });
 
+  it('hydrates initial active debug status from backend and toggles it off', async () => {
+    (invoke as Mock).mockImplementation(async (cmd: string, args?: { enabled?: boolean }) => {
+      if (cmd === 'get_latest_logs') return mockLogs;
+      if (cmd === 'get_debug_logging') return true;
+      if (cmd === 'set_debug_logging') return Boolean(args?.enabled);
+      return undefined;
+    });
+
+    render(<BugReportView onBack={mockOnBack} />);
+
+    const toggle = await screen.findByRole('switch', {
+      name: /Detailed diagnostics log/i,
+    });
+    await waitFor(() => {
+      expect(toggle).toHaveAttribute('aria-checked', 'true');
+      expect(screen.getByText('Active (until restart)')).toBeInTheDocument();
+      expect(setFrontendDebugLogging).toHaveBeenCalledWith(true);
+    });
+
+    fireEvent.click(toggle);
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith('set_debug_logging', { enabled: false });
+      expect(toggle).toHaveAttribute('aria-checked', 'false');
+      expect(setFrontendDebugLogging).toHaveBeenCalledWith(false);
+    });
+  });
+
+  it('still hydrates debug toggle when loading logs fails', async () => {
+    (invoke as Mock).mockImplementation(async (cmd: string) => {
+      if (cmd === 'get_latest_logs') throw new Error('log read failed');
+      if (cmd === 'get_debug_logging') return true;
+      return undefined;
+    });
+
+    render(<BugReportView onBack={mockOnBack} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Failed to load logs')).toBeInTheDocument();
+    });
+    const toggle = screen.getByRole('switch', {
+      name: /Detailed diagnostics log/i,
+    });
+    await waitFor(() => {
+      expect(toggle).toHaveAttribute('aria-checked', 'true');
+      expect(setFrontendDebugLogging).toHaveBeenCalledWith(true);
+    });
+  });
+
   it('surfaces an error banner if toggling debug logging fails without flipping state', async () => {
     (invoke as Mock).mockImplementation(async (cmd: string) => {
       if (cmd === 'get_latest_logs') return mockLogs;
@@ -195,6 +245,9 @@ describe('BugReportView Component', () => {
 
     const toggle = await screen.findByRole('switch', {
       name: /Detailed diagnostics log/i,
+    });
+    await waitFor(() => {
+      expect(toggle).not.toBeDisabled();
     });
     fireEvent.click(toggle);
 

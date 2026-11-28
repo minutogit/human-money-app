@@ -53,6 +53,24 @@ describe('frontend logger and global crash handlers', () => {
     });
   });
 
+  it('extracts the true top stack frame for both JavaScriptCore (WebKitGTK/WKWebView) and multi-line V8 errors', async () => {
+    const jscErr = new Error('webkit failure');
+    jscErr.stack = 'handlePay@tauri://localhost/assets/index.js:12:34\nasyncFunctionResume@[native code]';
+    await logger.error('JSC crash', jscErr);
+    expect(invoke).toHaveBeenCalledWith('log_to_backend', {
+      level: 'error',
+      message: 'JSC crash | Error: webkit failure (handlePay@tauri://localhost/assets/index.js:12:34)',
+    });
+
+    const multilineV8Err = new Error('line one\nline two');
+    multilineV8Err.stack = 'Error: line one\nline two\n    at submitOrder (src/App.tsx:99:5)\n    at onClick (src/App.tsx:12:3)';
+    await logger.error('V8 crash', multilineV8Err);
+    expect(invoke).toHaveBeenCalledWith('log_to_backend', {
+      level: 'error',
+      message: 'V8 crash | Error: line one\nline two (at submitOrder (src/App.tsx:99:5))',
+    });
+  });
+
   it('forwards window error and unhandledrejection events to backend without recursing on invoke failure', async () => {
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {

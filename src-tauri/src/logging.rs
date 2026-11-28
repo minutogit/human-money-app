@@ -1,5 +1,4 @@
 use std::cell::Cell;
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Once;
 
@@ -7,6 +6,7 @@ static DEBUG_LOGGING_ENABLED: AtomicBool = AtomicBool::new(false);
 static PANIC_HOOK_ONCE: Once = Once::new();
 
 const OWN_LOG_CRATES: &[&str] = &[
+    env!("CARGO_CRATE_NAME"),
     "human_money_app",
     "human_money_core",
     "humoco_wot",
@@ -53,10 +53,13 @@ pub fn should_log_record(target: &str, level: log::Level, debug_enabled: bool) -
 
 /// Compacts a Rust module target path into a short label for readable log lines.
 pub fn compact_target(target: &str) -> &str {
-    if target == "human_money_app" {
+    if target == "human_money_app" || target == env!("CARGO_CRATE_NAME") {
         return "app";
     }
-    if let Some(rest) = target.strip_prefix("human_money_app::") {
+    if let Some(rest) = target
+        .strip_prefix("human_money_app::")
+        .or_else(|| target.strip_prefix(concat!(env!("CARGO_CRATE_NAME"), "::")))
+    {
         let mut rev = rest.rsplit("::");
         let last = rev.next().unwrap_or("app");
         if last == "mod" {
@@ -75,14 +78,6 @@ pub fn format_diagnostics_header(app_version: &str, debug_enabled: bool) -> Stri
         std::env::consts::ARCH,
         if debug_enabled { "on" } else { "off" }
     )
-}
-
-pub fn sanitize_path_for_log(path: &Path) -> String {
-    path.file_name()
-        .and_then(|s| s.to_str())
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-        .unwrap_or_else(|| "<path>".to_string())
 }
 
 struct PanicReentrancyGuard;
@@ -165,10 +160,14 @@ mod tests {
 
     #[test]
     fn should_log_record_enforces_crate_prefix_boundaries_and_debug_toggle() {
-        // Own crates obey Info when debug=false and Debug when debug=true
+        let crate_fake = format!("{}_fake::module", env!("CARGO_CRATE_NAME"));
+        // Own crates (including actual compiled library crate `module_path!()`) obey Info/Debug rules
         for target in [
+            env!("CARGO_CRATE_NAME"),
+            module_path!(),
             "human_money_app",
             "human_money_app::services::sync_coordinator",
+            "human_money_app_lib::services::sync_coordinator",
             "human_money_core::wallet",
             "humoco_wot::graph",
             "humoco_proto::lock",
@@ -184,12 +183,13 @@ mod tests {
             assert!(!should_log_record(target, Level::Trace, true));
         }
 
-        // Prefix boundary: "human_money_app_fake" must NOT be treated as an own crate
+        // Prefix boundary: "<crate>_fake" must NOT be treated as an own crate
         for third_party in [
             "reqwest::connect",
             "hyper::proto::h1",
             "tauri::app",
             "human_money_app_fake::module",
+            crate_fake.as_str(),
         ] {
             assert!(should_log_record(third_party, Level::Error, false));
             assert!(should_log_record(third_party, Level::Warn, false));
@@ -202,12 +202,18 @@ mod tests {
     #[test]
     fn compact_target_formats_internal_and_external_targets() {
         assert_eq!(compact_target("human_money_app"), "app");
+        assert_eq!(compact_target(env!("CARGO_CRATE_NAME")), "app");
+        assert_eq!(compact_target(module_path!()), "tests");
         assert_eq!(
             compact_target("human_money_app::services::sync_coordinator"),
             "sync_coordinator"
         );
         assert_eq!(
-            compact_target("human_money_app::services::post_service::mod"),
+            compact_target("human_money_app_lib::services::sync_coordinator"),
+            "sync_coordinator"
+        );
+        assert_eq!(
+            compact_target("human_money_app_lib::services::post_service::mod"),
             "post_service"
         );
         assert_eq!(
@@ -228,15 +234,6 @@ mod tests {
 
         let header_on = format_diagnostics_header("0.9.1", true);
         assert!(header_on.contains("debug=on\n"));
-    }
-
-    #[test]
-    fn sanitize_path_for_log_strips_directory_prefix() {
-        assert_eq!(
-            sanitize_path_for_log(Path::new("/home/alice/secret/backup.hmcbackup")),
-            "backup.hmcbackup"
-        );
-        assert_eq!(sanitize_path_for_log(Path::new("")), "<path>");
     }
 
     #[test]
