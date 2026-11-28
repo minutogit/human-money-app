@@ -41,11 +41,23 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ initialTopic, on
     const { goBack, navigate } = useNavigation();
     const { isExpert } = useUiMode();
 
+    const [isCompactViewport, setIsCompactViewport] = useState(
+        () => typeof window !== 'undefined' && window.innerWidth < 1024
+    );
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedGroup, setSelectedGroup] = useState<HelpGroup | 'all'>('all');
-    const [selectedTopicId, setSelectedTopicId] = useState<HelpTopicId | null>(
-        initialTopic || 'conceptParadigm'
-    );
+    const [selectedTopicId, setSelectedTopicId] = useState<HelpTopicId | null>(() => {
+        if (initialTopic) return initialTopic;
+        if (typeof window !== 'undefined' && window.innerWidth < 1024) return null;
+        return 'conceptParadigm';
+    });
+
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        const onResize = () => setIsCompactViewport(window.innerWidth < 1024);
+        window.addEventListener('resize', onResize);
+        return () => window.removeEventListener('resize', onResize);
+    }, []);
     const effectiveGroup: HelpGroup | 'all' =
         !isExpert && selectedGroup === 'expert' ? 'all' : selectedGroup;
     const visibleGroups = useMemo(
@@ -112,13 +124,13 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ initialTopic, on
         });
     }, [allTopicsList, searchQuery, effectiveGroup, t]);
 
-    // Selected topic definition
+    // Selected topic definition (mobile starts unselected so topic list stays visible)
     const activeTopic = useMemo(() => {
         if (selectedTopicId && HELP_TOPICS[selectedTopicId]) {
             return HELP_TOPICS[selectedTopicId];
         }
-        return filteredTopics[0] || null;
-    }, [selectedTopicId, filteredTopics]);
+        return isCompactViewport ? null : filteredTopics[0] || null;
+    }, [selectedTopicId, filteredTopics, isCompactViewport]);
 
     const activeGroupDef = activeTopic
         ? HELP_GROUPS.find((g) => g.id === activeTopic.group)
@@ -188,14 +200,20 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ initialTopic, on
                     <input
                         type="text"
                         value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
+                        onChange={(e) => {
+                            setSearchQuery(e.target.value);
+                            if (isCompactViewport) setSelectedTopicId(null);
+                        }}
                         placeholder={t('helpCenter.searchPlaceholder')}
                         className="w-full pl-11 pr-10 py-3 bg-white dark:bg-gray-800/80 border border-theme-subtle rounded-2xl text-sm text-theme-secondary placeholder:text-theme-placeholder focus:outline-none focus:ring-2 focus:ring-theme-primary/30 transition-all shadow-sm"
                     />
                     {searchQuery && (
                         <button
                             type="button"
-                            onClick={() => setSearchQuery('')}
+                            onClick={() => {
+                                setSearchQuery('');
+                                if (isCompactViewport) setSelectedTopicId(null);
+                            }}
                             className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-theme-light hover:text-theme-secondary transition-colors cursor-pointer"
                             aria-label={t('helpCenter.clearSearch')}
                         >
@@ -208,7 +226,10 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ initialTopic, on
                 <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
                     <button
                         type="button"
-                        onClick={() => setSelectedGroup('all')}
+                        onClick={() => {
+                            setSelectedGroup('all');
+                            if (isCompactViewport) setSelectedTopicId(null);
+                        }}
                         className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                             effectiveGroup === 'all'
                                 ? 'bg-theme-primary text-white shadow-sm'
@@ -221,7 +242,10 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ initialTopic, on
                         <button
                             key={grp.id}
                             type="button"
-                            onClick={() => setSelectedGroup(grp.id)}
+                            onClick={() => {
+                                setSelectedGroup(grp.id);
+                                if (isCompactViewport) setSelectedTopicId(null);
+                            }}
                             className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                                 effectiveGroup === grp.id
                                     ? 'bg-theme-primary text-white shadow-sm'

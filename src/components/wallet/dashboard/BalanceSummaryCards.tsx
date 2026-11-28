@@ -237,38 +237,40 @@ export function BalanceSummaryCards({
                                             <div className="px-2 py-1 bg-white/20 backdrop-blur-md rounded-lg border border-white/20 text-[10px] font-bold text-white">
                                                 {t('dashboard.vouchersCount', { count })}
                                             </div>
-                                            <button
-                                                type="button"
-                                                data-popover-trigger={balance.standardUuid}
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
-                                                    const rect = e.currentTarget.getBoundingClientRect();
-                                                    if (activeInfoPopover === balance.standardUuid) {
-                                                        setActiveInfoPopover(null);
-                                                        setPopoverAnchorRect(null);
-                                                    } else {
+                                            <Advanced>
+                                                <button
+                                                    type="button"
+                                                    data-popover-trigger={balance.standardUuid}
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+                                                        const rect = e.currentTarget.getBoundingClientRect();
+                                                        if (activeInfoPopover === balance.standardUuid) {
+                                                            setActiveInfoPopover(null);
+                                                            setPopoverAnchorRect(null);
+                                                        } else {
+                                                            setActiveInfoPopover(balance.standardUuid);
+                                                            setPopoverAnchorRect(rect);
+                                                        }
+                                                    }}
+                                                    onMouseEnter={(e) => {
+                                                        if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+                                                        const rect = e.currentTarget.getBoundingClientRect();
                                                         setActiveInfoPopover(balance.standardUuid);
                                                         setPopoverAnchorRect(rect);
-                                                    }
-                                                }}
-                                                onMouseEnter={(e) => {
-                                                    if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
-                                                    const rect = e.currentTarget.getBoundingClientRect();
-                                                    setActiveInfoPopover(balance.standardUuid);
-                                                    setPopoverAnchorRect(rect);
-                                                }}
-                                                onMouseLeave={() => {
-                                                    closeTimerRef.current = setTimeout(() => {
-                                                        setActiveInfoPopover(null);
-                                                        setPopoverAnchorRect(null);
-                                                    }, 200);
-                                                }}
-                                                className="p-1 rounded-full bg-white/20 hover:bg-white/30 text-white transition-colors"
-                                                aria-label={t('dashboard.balanceDetailsTooltip')}
-                                            >
-                                                <Info size={14} />
-                                            </button>
+                                                    }}
+                                                    onMouseLeave={() => {
+                                                        closeTimerRef.current = setTimeout(() => {
+                                                            setActiveInfoPopover(null);
+                                                            setPopoverAnchorRect(null);
+                                                        }, 200);
+                                                    }}
+                                                    className="p-1 rounded-full bg-white/20 hover:bg-white/30 text-white transition-colors"
+                                                    aria-label={t('dashboard.balanceDetailsTooltip')}
+                                                >
+                                                    <Info size={14} />
+                                                </button>
+                                            </Advanced>
                                         </div>
                                     </div>
 
@@ -325,62 +327,64 @@ export function BalanceSummaryCards({
                 )}
             </section>
 
-            {activeBalance &&
-                popoverPos &&
-                createPortal(
-                    <div
-                        ref={popoverRef}
-                        style={{ top: `${popoverPos.top}px`, left: `${popoverPos.left}px` }}
-                        onClick={(e) => e.stopPropagation()}
-                        onMouseEnter={() => {
-                            if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
-                        }}
-                        onMouseLeave={() => {
-                            closeTimerRef.current = setTimeout(() => {
-                                setActiveInfoPopover(null);
-                                setPopoverAnchorRect(null);
-                            }, 200);
-                        }}
-                        className="fixed z-[9999] w-64 p-3 bg-slate-900/95 backdrop-blur-md text-white rounded-2xl shadow-2xl border border-white/20 text-xs space-y-2 pointer-events-auto animate-in fade-in zoom-in-95 duration-150"
-                    >
-                        <div className="font-bold border-b border-white/10 pb-1 text-white/90">
-                            {t('dashboard.balanceBreakdownTitle')}
-                        </div>
-                        <div className="flex justify-between items-center text-white/80">
-                            <span>{t('dashboard.breakdownReceived')}:</span>
-                            <span className="font-mono font-bold text-emerald-400">
-                                +{formatAmount(activeBalance.receivedAmount || activeBalance.totalAmount)}
-                            </span>
-                        </div>
-                        <div className="flex justify-between items-center text-white/80">
-                            <span>{t('dashboard.breakdownOwnAvailable')}:</span>
-                            <span className="font-mono font-bold text-sky-400">
-                                +{formatAmount(activeBalance.ownAvailableAmount || '0')}
-                            </span>
-                        </div>
-                        <div className="flex justify-between items-center text-white/80">
-                            <span>{t('dashboard.breakdownOwnCirculating')}:</span>
-                            <span className="font-mono font-bold text-amber-400">
-                                -{formatAmount(activeBalance.ownCirculatingAmount || '0')}
-                            </span>
-                        </div>
-                        <div className="border-t border-white/10 pt-1 flex justify-between items-center font-bold">
-                            <span className="text-white/90">{t('dashboard.breakdownNet')}:</span>
-                            <span
-                                className={`font-mono ${
-                                    parseFloat(activeBalance.netBalance || '0') < 0
-                                        ? 'text-rose-400'
-                                        : 'text-emerald-400'
-                                }`}
-                            >
-                                {formatSignedNetBalance(
-                                    activeBalance.netBalance || activeBalance.totalAmount,
-                                )}
-                            </span>
-                        </div>
-                    </div>,
-                    document.body,
-                )}
+            <Advanced>
+                {activeBalance &&
+                    popoverPos &&
+                    createPortal(
+                        <div
+                            ref={popoverRef}
+                            style={{ top: `${popoverPos.top}px`, left: `${popoverPos.left}px` }}
+                            onClick={(e) => e.stopPropagation()}
+                            onMouseEnter={() => {
+                                if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+                            }}
+                            onMouseLeave={() => {
+                                closeTimerRef.current = setTimeout(() => {
+                                    setActiveInfoPopover(null);
+                                    setPopoverAnchorRect(null);
+                                }, 200);
+                            }}
+                            className="fixed z-[9999] w-64 p-3 bg-slate-900/95 backdrop-blur-md text-white rounded-2xl shadow-2xl border border-white/20 text-xs space-y-2 pointer-events-auto animate-in fade-in zoom-in-95 duration-150"
+                        >
+                            <div className="font-bold border-b border-white/10 pb-1 text-white/90">
+                                {t('dashboard.balanceBreakdownTitle')}
+                            </div>
+                            <div className="flex justify-between items-center text-white/80">
+                                <span>{t('dashboard.breakdownReceived')}:</span>
+                                <span className="font-mono font-bold text-emerald-400">
+                                    +{formatAmount(activeBalance.receivedAmount || activeBalance.totalAmount)}
+                                </span>
+                            </div>
+                            <div className="flex justify-between items-center text-white/80">
+                                <span>{t('dashboard.breakdownOwnAvailable')}:</span>
+                                <span className="font-mono font-bold text-sky-400">
+                                    +{formatAmount(activeBalance.ownAvailableAmount || '0')}
+                                </span>
+                            </div>
+                            <div className="flex justify-between items-center text-white/80">
+                                <span>{t('dashboard.breakdownOwnCirculating')}:</span>
+                                <span className="font-mono font-bold text-amber-400">
+                                    -{formatAmount(activeBalance.ownCirculatingAmount || '0')}
+                                </span>
+                            </div>
+                            <div className="border-t border-white/10 pt-1 flex justify-between items-center font-bold">
+                                <span className="text-white/90">{t('dashboard.breakdownNet')}:</span>
+                                <span
+                                    className={`font-mono ${
+                                        parseFloat(activeBalance.netBalance || '0') < 0
+                                            ? 'text-rose-400'
+                                            : 'text-emerald-400'
+                                    }`}
+                                >
+                                    {formatSignedNetBalance(
+                                        activeBalance.netBalance || activeBalance.totalAmount,
+                                    )}
+                                </span>
+                            </div>
+                        </div>,
+                        document.body,
+                    )}
+            </Advanced>
         </>
     );
 }

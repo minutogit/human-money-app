@@ -9,7 +9,6 @@ import {
     Clock,
     AlertCircle,
 } from 'lucide-react';
-import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import {
     getWalletEventPresentation,
@@ -121,32 +120,11 @@ export function RecentActivitySection({
                         <div className="text-center py-8 px-6">
                             <Card
                                 variant="none"
-                                className="border-2 border-dashed border-theme-subtle p-8 space-y-4"
+                                className="border-2 border-dashed border-theme-subtle p-8"
                             >
                                 <p className="text-sm font-bold uppercase tracking-widest text-theme-placeholder">
                                     {t('dashboard.noRecentActivity')}
                                 </p>
-                                <div className="flex flex-wrap items-center justify-center gap-2">
-                                    <Button
-                                        variant="primary"
-                                        size="sm"
-                                        onClick={() =>
-                                            onNavigate({
-                                                view: 'create_voucher',
-                                                previousView: { view: 'logged_in' },
-                                            })
-                                        }
-                                    >
-                                        {t('voucher.create')}
-                                    </Button>
-                                    <Button
-                                        variant="outline"
-                                        size="sm"
-                                        onClick={() => onNavigate({ view: 'receive_bundle' })}
-                                    >
-                                        {t('transfer.receive')}
-                                    </Button>
-                                </div>
                             </Card>
                         </div>
                     )}

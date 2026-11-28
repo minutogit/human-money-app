@@ -25,27 +25,27 @@ export function DashboardActionsGrid({
     return (
         <>
             <div
-                className="fixed bottom-0 inset-x-0 z-30 p-3 bg-white/95 dark:bg-gray-900/95 backdrop-blur-md border-t border-theme-subtle flex items-center justify-center gap-3 md:static md:p-0 md:bg-transparent md:border-0 md:mb-6"
+                className="fixed bottom-0 inset-x-0 z-30 p-3 bg-white/95 dark:bg-gray-900/95 backdrop-blur-md border-t border-theme-subtle flex items-center justify-center gap-2 sm:gap-3 md:static md:p-0 md:bg-transparent md:border-0 md:mb-6"
                 data-testid="dashboard-primary-actions"
             >
                 <Button
                     onClick={() => onProtectedNavigate({ view: 'send_vouchers' })}
-                    className="flex-1 md:flex-initial min-w-[130px] sm:min-w-[150px] gap-2 shadow-sm"
+                    className="flex-1 min-w-0 md:flex-initial md:min-w-[140px] px-2.5 sm:px-4 gap-1.5 sm:gap-2 shadow-sm"
                     size="md"
                     data-testid="dashboard-action-send"
                 >
-                    <ArrowUpRight size={18} />
-                    <span>{t('transfer.send')}</span>
+                    <ArrowUpRight size={18} className="shrink-0" />
+                    <span className="truncate">{t('transfer.send')}</span>
                 </Button>
                 <Button
                     onClick={() => onNavigate({ view: 'receive_bundle' })}
-                    className="flex-1 md:flex-initial min-w-[130px] sm:min-w-[150px] gap-2 shadow-sm"
+                    className="flex-1 min-w-0 md:flex-initial md:min-w-[140px] px-2.5 sm:px-4 gap-1.5 sm:gap-2 shadow-sm"
                     variant="secondary"
                     size="md"
                     data-testid="dashboard-action-receive"
                 >
-                    <ArrowDownLeft size={18} />
-                    <span>{t('transfer.receive')}</span>
+                    <ArrowDownLeft size={18} className="shrink-0" />
+                    <span className="truncate">{t('transfer.receive')}</span>
                 </Button>
                 <Button
                     onClick={() =>
@@ -54,13 +54,13 @@ export function DashboardActionsGrid({
                             previousView: { view: 'logged_in' },
                         })
                     }
-                    className="flex-1 md:flex-initial min-w-[130px] sm:min-w-[150px] gap-2 shadow-sm"
+                    className="flex-1 min-w-0 md:flex-initial md:min-w-[140px] px-2.5 sm:px-4 gap-1.5 sm:gap-2 shadow-sm"
                     variant="secondary"
                     size="md"
                     data-testid="dashboard-action-create"
                 >
-                    <Plus size={18} />
-                    <span>{t('common.create')}</span>
+                    <Plus size={18} className="shrink-0" />
+                    <span className="truncate">{t('common.create')}</span>
                 </Button>
             </div>
 

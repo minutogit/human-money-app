@@ -80,6 +80,20 @@ describe('FirstStepsChecklist Component', () => {
         expect(mockNavigate).toHaveBeenCalledWith({ view: 'settings', initialSection: 'sync' });
     });
 
+    it('hides automatically once backup, contact, and voucher are complete even when sync is optional', () => {
+        render(
+            <FirstStepsChecklist 
+                hasBackup={true}
+                hasContact={true}
+                hasVoucher={true}
+                hasSync={false}
+                userId="did:key:user1"
+            />
+        );
+
+        expect(screen.queryByTestId('first-steps-checklist')).not.toBeInTheDocument();
+    });
+
     it('is dismissed when clicking the X button and persists in localStorage', () => {
         const onDismiss = vi.fn();
         const { unmount } = render(

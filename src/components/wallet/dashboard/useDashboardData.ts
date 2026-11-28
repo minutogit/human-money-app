@@ -55,12 +55,12 @@ export function useDashboardData() {
     const [pendingWotHandshakes, setPendingWotHandshakes] = useState<FrontendPendingWotHandshake[]>([]);
     const [pendingTolerancePayments, setPendingTolerancePayments] = useState<FrontendPendingTolerancePayment[]>([]);
     const [unsupportedMessages, setUnsupportedMessages] = useState<FrontendUnsupportedPostItem[]>([]);
-    const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
     const [isOpeningSignRequest, setIsOpeningSignRequest] = useState<string | null>(null);
     const [expiringSoonCount, setExpiringSoonCount] = useState(0);
     const [isLoading, setIsLoading] = useState(true);
     const [voucherCountsByStandard, setVoucherCountsByStandard] = useState<Record<string, number>>({});
-    const [showBackupReminder, setShowBackupReminder] = useState(false);
+    const [hasProtectionRisk, setHasProtectionRisk] = useState(false);
+    const [isBackupOutdated, setIsBackupOutdated] = useState(false);
     const [rehearsalSnoozed, setRehearsalSnoozed] = useState(false);
     const [isReconcilingSyncAlert, setIsReconcilingSyncAlert] = useState(false);
     const [appConfig, setAppConfig] = useState<AppConfigDto | null>(null);
@@ -77,25 +77,25 @@ export function useDashboardData() {
             const [
                 id,
                 balanceList,
-                ,
                 voucherSummaries,
-                ,
                 contacts,
                 eventHistory,
                 userSettings,
                 syncOverview,
                 recoveryProtection,
+                endorsementOverview,
             ] = await Promise.all([
                 profileService.getUserId(),
                 voucherService.getTotalBalanceByCurrency(),
-                transferService.getHistory().catch(() => []),
                 voucherService.getSummaries().catch(() => []),
-                profileService.getProfile().catch(() => null),
                 contactService.getContacts().catch(() => []),
                 transferService.getEventHistory(0, 5).catch(() => []),
                 settingsService.getConfig().catch(() => null),
                 marketService.getSyncOverviewStatus().catch(() => null),
                 recoveryService.getRecoveryProtectionStatus().catch(() => null),
+                typeof voucherService?.getEndorsementOverview === 'function'
+                    ? Promise.resolve(voucherService.getEndorsementOverview()).catch(() => null)
+                    : Promise.resolve(null),
             ]);
             if (!mountedRef.current || seq !== fetchSeqRef.current) return;
 
@@ -159,6 +159,18 @@ export function useDashboardData() {
             const hasRealActiveVouchers = allSummaries.some(
                 (v: VoucherSummary) => v.status === 'active' && !v.isTestVoucher,
             );
+            const hasActiveEndorsements = Boolean(
+                endorsementOverview?.groups?.some(
+                    (g) => (g.givenActiveCount ?? 0) > 0 || (g.receivedActiveCount ?? 0) > 0,
+                ),
+            );
+            setHasProtectionRisk(
+                allSummaries.length > 0 ||
+                    (balanceList || []).length > 0 ||
+                    (eventHistory || []).length > 0 ||
+                    (contacts || []).length > 0 ||
+                    hasActiveEndorsements,
+            );
             const effectiveBackupAt =
                 [userSettings?.lifecycle.lastBackupAt, userSettings?.lifecycle.lastSyncBackupAt]
                     .filter((d): d is string => Boolean(d) && !isNaN(new Date(d as string).getTime()))
@@ -171,7 +183,7 @@ export function useDashboardData() {
                     const fourteenDaysAgo = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000);
                     return backupDate < fourteenDaysAgo;
                 })();
-            setShowBackupReminder(
+            setIsBackupOutdated(
                 hasRealActiveVouchers &&
                     !userSettings?.securityPolicy.backupSyncFolder &&
                     isBackupOutdatedOrMissing,
@@ -199,9 +211,6 @@ export function useDashboardData() {
                     setPendingWotHandshakes(summary.pendingWotHandshakes || []);
                     setPendingTolerancePayments(summary.pendingTolerancePayments || []);
                     setUnsupportedMessages(summary.unsupportedMessages || []);
-                    setUnreadMessagesCount(
-                        (summary.messageThreads || []).filter((thread) => thread.unread).length,
-                    );
                 })
                 .catch(() => {});
         };
@@ -401,12 +410,12 @@ export function useDashboardData() {
         pendingWotHandshakes,
         pendingTolerancePayments,
         unsupportedMessages,
-        unreadMessagesCount,
         isOpeningSignRequest,
         expiringSoonCount,
         isLoading,
         voucherCountsByStandard,
-        showBackupReminder,
+        hasProtectionRisk,
+        isBackupOutdated,
         rehearsalSnoozed,
         setRehearsalSnoozed,
         appConfig,

@@ -24,6 +24,7 @@ import { formatLastSyncLabel } from "../../utils/appNotices";
 import { useRateLimitCooldown } from "../../hooks/useRateLimitCooldown";
 import { rateLimitManager } from "../../sync/rateLimitManager";
 import { Button } from "../ui/Button";
+import { runManualSyncChannelsWithFeedback } from "./manualSyncToast";
 
 export interface StatusChipProps {
     className?: string;
@@ -318,12 +319,12 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
 
     const backupIsCritical =
         backupStatus.status === "disconnected" ||
-        backupStatus.status === "folderDisconnected" ||
-        (!hasAnyBackup && backupStatus.status === "notConfigured");
+        backupStatus.status === "folderDisconnected";
 
     const backupIsWarning =
         !backupIsCritical &&
-        (backupStatus.backupDirty ||
+        ((!hasAnyBackup && backupStatus.status === "notConfigured") ||
+            backupStatus.backupDirty ||
             backupStatus.status === "outdated" ||
             backupStatus.status === "warning" ||
             (backupStatus.changedBlobs != null && backupStatus.changedBlobs > 0) ||
@@ -362,10 +363,7 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
         if (isManualSyncing || !isAuthenticated) return;
         setIsManualSyncing(true);
         try {
-            await Promise.allSettled([
-                marketService.syncMarketChannels(),
-                postService.syncPostChannels(),
-            ]);
+            await runManualSyncChannelsWithFeedback(t);
             await refreshSync();
         } finally {
             setIsManualSyncing(false);
@@ -455,12 +453,12 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
                 onClick={() => setIsOpen((prev) => !prev)}
                 aria-haspopup="dialog"
                 aria-expanded={isOpen}
-                aria-label={t("statusChip.ariaLabel", "Systemstatus anzeigen")}
+                aria-label={`${t("statusChip.ariaLabel", "Systemstatus anzeigen")}: ${getPillText()}`}
                 className={`flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs font-semibold transition-all duration-150 cursor-pointer shadow-xs focus:outline-none focus:ring-2 focus:ring-theme-accent ${pillStyle}`}
                 data-testid="status-chip-button"
             >
                 <span className={`w-2 h-2 rounded-full shrink-0 ${dotStyle}`} />
-                <span>{getPillText()}</span>
+                <span className="hidden sm:inline">{getPillText()}</span>
                 <ChevronDown
                     size={14}
                     className={`transition-transform duration-200 opacity-60 ${isOpen ? "rotate-180" : ""}`}
@@ -472,7 +470,7 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
                     ref={popoverRef}
                     role="dialog"
                     aria-label={t("statusChip.dialogTitle", "Systemstatus")}
-                    className="absolute right-0 mt-2 w-80 sm:w-96 p-4 rounded-2xl bg-white dark:bg-gray-900 border border-theme-subtle shadow-2xl z-50 animate-in fade-in zoom-in-95 duration-150 text-theme-secondary"
+                    className="fixed inset-x-3 top-16 w-auto sm:inset-auto sm:right-0 sm:top-auto sm:absolute sm:mt-2 sm:w-96 p-4 rounded-2xl bg-white dark:bg-gray-900 border border-theme-subtle shadow-2xl z-50 animate-in fade-in zoom-in-95 duration-150 text-theme-secondary"
                     data-testid="status-chip-popover"
                 >
                     <div className="flex items-center justify-between pb-3 border-b border-theme-subtle/50 mb-3">

@@ -141,4 +141,36 @@ describe('HelpCenterView Component', () => {
         expect(screen.queryByText(en['helpCenter.noResults'])).not.toBeInTheDocument();
         expect(screen.getByTestId('help-group-heading-firstSteps')).toBeInTheDocument();
     });
+
+    it('starts with no topic selected on mobile widths (< 1024px) and resets selection on search', () => {
+        const originalWidth = window.innerWidth;
+        Object.defineProperty(window, 'innerWidth', {
+            configurable: true,
+            writable: true,
+            value: 390,
+        });
+        try {
+            render(<HelpCenterView />);
+
+            // In mobile view, topic list is not hidden behind an auto-selected detail panel
+            expect(screen.getByTestId('help-group-heading-firstSteps')).toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: en['helpCenter.backToTopics'] })).not.toBeInTheDocument();
+
+            // Selecting a topic shows the mobile back button and detail view
+            fireEvent.click(screen.getByText(en['help.conceptParadigm.title']));
+            expect(screen.getByRole('button', { name: en['helpCenter.backToTopics'] })).toBeInTheDocument();
+
+            // Typing in search clears selectedTopicId so the topic list is visible again
+            const searchInput = screen.getByPlaceholderText(en['helpCenter.searchPlaceholder']);
+            fireEvent.change(searchInput, { target: { value: 'Seed Phrase' } });
+            expect(screen.queryByRole('button', { name: en['helpCenter.backToTopics'] })).not.toBeInTheDocument();
+            expect(screen.getByText(en['help.mnemonic.title'])).toBeInTheDocument();
+        } finally {
+            Object.defineProperty(window, 'innerWidth', {
+                configurable: true,
+                writable: true,
+                value: originalWidth,
+            });
+        }
+    });
 });

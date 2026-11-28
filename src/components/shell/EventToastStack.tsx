@@ -175,7 +175,7 @@ export const EventToastStack: React.FC = () => {
 
     return (
         <div
-            className="fixed bottom-4 right-4 z-50 flex flex-col gap-2.5 w-80 sm:w-96 max-w-[calc(100vw-2rem)] pointer-events-none"
+            className="fixed bottom-20 md:bottom-4 right-4 z-50 flex flex-col gap-2.5 w-80 sm:w-96 max-w-[calc(100vw-2rem)] pointer-events-none"
             data-testid="event-toast-stack"
         >
             {toasts.map((toast) => (

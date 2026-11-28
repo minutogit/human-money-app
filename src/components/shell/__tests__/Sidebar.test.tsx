@@ -89,11 +89,16 @@ describe('Sidebar Component', () => {
         expect(screen.queryByTestId('sidebar-more-toggle')).not.toBeInTheDocument();
         expect(screen.queryByTestId('sidebar-user-id')).not.toBeInTheDocument();
 
-        // 3 fixed footer entries: Help, Settings, Logout
+        // 4 fixed footer entries: Help, Settings, Bug Report, Logout
         const helpBtn = screen.getByTestId('sidebar-help-button');
         expect(helpBtn).toBeInTheDocument();
         expect(screen.getByTestId('sidebar-settings-button')).toBeInTheDocument();
+        const bugBtn = screen.getByTestId('sidebar-bug-report-button');
+        expect(bugBtn).toBeInTheDocument();
         expect(screen.getByTestId('sidebar-logout-button')).toBeInTheDocument();
+
+        fireEvent.click(bugBtn);
+        expect(mockNavigate).toHaveBeenCalledWith({ view: 'bug_report' });
 
         fireEvent.click(helpBtn);
         expect(mockNavigate).toHaveBeenCalledWith({
@@ -131,12 +136,12 @@ describe('Sidebar Component', () => {
         const toggleBtn = screen.getByTestId('sidebar-more-toggle');
         fireEvent.click(toggleBtn);
 
-        // Now open (Help lives permanently in footer, not duplicated here)
+        // Now open (Help and Bug Report live permanently in footer, not duplicated here)
         expect(screen.getByTestId('sidebar-more-content')).toBeInTheDocument();
         expect(screen.getByTestId('sidebar-more-item-conflicts')).toBeInTheDocument();
         expect(screen.queryByTestId('sidebar-more-item-help')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('sidebar-more-item-bug')).not.toBeInTheDocument();
         expect(screen.getByTestId('sidebar-more-item-support')).toBeInTheDocument();
-        expect(screen.getByTestId('sidebar-more-item-bug')).toBeInTheDocument();
         expect(localStorage.getItem('humoco_sidebar_more_open')).toBe('true');
 
         // Click toggle again to close
@@ -169,7 +174,7 @@ describe('Sidebar Component', () => {
         expect(mockSetSidebarOpen).toHaveBeenCalledWith(false);
     });
 
-    it('renders top-level Konflikte with badge and red dot on "Mehr" in expert mode when openClaimsCount > 0', () => {
+    it('promotes Konflikte to top-level without duplicating it in "Mehr" in expert mode when openClaimsCount > 0', () => {
         render(
             <UiModeProvider initialMode="expert">
                 <Sidebar openClaimsCount={3} />
@@ -181,8 +186,10 @@ describe('Sidebar Component', () => {
         expect(topConflictEntry).toBeInTheDocument();
         expect(topConflictEntry).toHaveTextContent('3');
 
-        // Red indicator dot visible on collapsed 'Mehr' toggle
-        expect(screen.getByTestId('sidebar-more-indicator-dot')).toBeInTheDocument();
+        // No redundant indicator dot or duplicate item inside 'Mehr'
+        expect(screen.queryByTestId('sidebar-more-indicator-dot')).not.toBeInTheDocument();
+        fireEvent.click(screen.getByTestId('sidebar-more-toggle'));
+        expect(screen.queryByTestId('sidebar-more-item-conflicts')).not.toBeInTheDocument();
 
         // Clicking top-level entry navigates to conflict_list
         fireEvent.click(topConflictEntry);
@@ -248,7 +255,7 @@ describe('Sidebar Component', () => {
         expect(mockNavigate).toHaveBeenCalledWith({ view: 'support' });
         expect(mockSetSidebarOpen).toHaveBeenCalledWith(false);
 
-        fireEvent.click(screen.getByTestId('sidebar-more-item-bug'));
+        fireEvent.click(screen.getByTestId('sidebar-bug-report-button'));
         expect(mockNavigate).toHaveBeenCalledWith({ view: 'bug_report' });
         expect(mockSetSidebarOpen).toHaveBeenCalledTimes(2);
     });

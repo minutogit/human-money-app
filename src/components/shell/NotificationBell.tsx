@@ -14,16 +14,15 @@ import {
 } from "lucide-react";
 import { FrontendAppNotice } from "../../types";
 import { marketService } from "../../services/marketService";
-import { postService } from "../../services/postService";
 import { useNavigation } from "../../context/NavigationContext";
 import { useSession } from "../../context/SessionContext";
 import {
     APP_NOTICES_UPDATED_EVENT,
     notifyAppNoticesUpdated,
-    showTransientSyncToast,
 } from "../../utils/syncEvents";
 import { APP_EVENTS, useAppEvent } from "../../utils/appEvents";
 import { describeAppNotice, formatLastSyncLabel } from "../../utils/appNotices";
+import { runManualSyncChannelsWithFeedback } from "./manualSyncToast";
 
 export const NotificationBell: React.FC = () => {
     const { t } = useTranslation();
@@ -104,43 +103,7 @@ export const NotificationBell: React.FC = () => {
         if (isSyncing || !isAuthenticated) return;
         setIsSyncing(true);
         try {
-            const [mktRes, postRes] = await Promise.allSettled([
-                marketService.syncMarketChannels(),
-                postService.syncPostChannels(),
-            ]);
-            const mkt = mktRes.status === "fulfilled" ? mktRes.value : null;
-            const post = postRes.status === "fulfilled" ? postRes.value : null;
-            const hasUpdates =
-                (mkt?.importedCards ?? 0) > 0 ||
-                (mkt?.newAds ?? 0) > 0 ||
-                (post?.importedPayments ?? 0) > 0 ||
-                (post?.newMessageThreads ?? 0) > 0 ||
-                (post?.newThreadMessages ?? 0) > 0 ||
-                (post?.newWotHandshakes ?? 0) > 0 ||
-                (post?.importedWotLists ?? 0) > 0 ||
-                (post?.newSignRequests ?? 0) > 0 ||
-                (post?.importedSignatures ?? 0) > 0;
-            const allFailed = mktRes.status === "rejected" && postRes.status === "rejected";
-            const hasPartialErrors =
-                mktRes.status === "rejected" ||
-                postRes.status === "rejected" ||
-                (mkt?.errors?.length ?? 0) > 0 ||
-                (post?.errors?.length ?? 0) > 0;
-
-            if (allFailed || (!hasUpdates && hasPartialErrors)) {
-                showTransientSyncToast({
-                    message: t(
-                        "common.syncErrorToast",
-                        "Abruf fehlgeschlagen – offline oder Sync-Dienst nicht erreichbar."
-                    ),
-                    variant: "error",
-                });
-            } else if (!hasUpdates) {
-                showTransientSyncToast({
-                    message: t("common.syncUpToDateToast", "Alles aktuell – keine neuen Einträge."),
-                    variant: "info",
-                });
-            }
+            await runManualSyncChannelsWithFeedback(t);
             await loadNotices();
         } finally {
             setIsSyncing(false);
@@ -240,7 +203,7 @@ export const NotificationBell: React.FC = () => {
                     role="dialog"
                     aria-label={t("common.notificationsTitle", "Neuigkeiten")}
                     data-testid="notification-bell-popover"
-                    className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-white dark:bg-gray-900 border border-theme-subtle shadow-2xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+                    className="fixed inset-x-3 top-16 w-auto sm:inset-auto sm:right-0 sm:top-auto sm:absolute sm:mt-2 sm:w-96 rounded-2xl bg-white dark:bg-gray-900 border border-theme-subtle shadow-2xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-150"
                 >
                     {/* Header */}
                     <div className="p-3.5 border-b border-theme-subtle/60 flex items-center justify-between gap-2 bg-bg-app/40">

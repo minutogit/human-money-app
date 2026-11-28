@@ -185,6 +185,7 @@ export function WalletView() {
                         size="sm"
                         variant="secondary"
                         className="gap-1.5"
+                        aria-label={t('transfer.send')}
                         data-testid="wallet-action-send"
                     >
                         <ArrowUpRight size={16} />
@@ -195,6 +196,7 @@ export function WalletView() {
                         size="sm"
                         variant="secondary"
                         className="gap-1.5"
+                        aria-label={t('transfer.receive')}
                         data-testid="wallet-action-receive"
                     >
                         <ArrowDownLeft size={16} />

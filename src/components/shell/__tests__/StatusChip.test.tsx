@@ -140,7 +140,7 @@ describe('StatusChip Component', () => {
         });
     });
 
-    it('renders "Handlung nötig" when no backup exists at all', async () => {
+    it('renders calm "1 Empfehlung" warning when no backup exists yet, and "Handlung nötig" when backup folder is disconnected', async () => {
         vi.mocked(backupService.getBackupStatus).mockResolvedValue({
             status: 'notConfigured',
             lastBackupAt: null,
@@ -160,8 +160,19 @@ describe('StatusChip Component', () => {
             lastSyncAt: Math.floor(Date.now() / 1000),
         });
 
-        render(<StatusChip />);
+        const { unmount } = render(<StatusChip />);
 
+        await waitFor(() => {
+            expect(screen.getByText('1 Empfehlung')).toBeInTheDocument();
+        });
+        unmount();
+
+        vi.mocked(backupService.getBackupStatus).mockResolvedValue({
+            ...healthyBackup,
+            status: 'folderDisconnected',
+        });
+
+        render(<StatusChip />);
         await waitFor(() => {
             expect(screen.getByText('Handlung nötig')).toBeInTheDocument();
         });
@@ -552,5 +563,54 @@ describe('StatusChip Component', () => {
         await waitFor(() => {
             expect(screen.getByText('1 Empfehlung')).toBeInTheDocument();
         });
+    });
+
+    it('emits unified transient toast feedback on manual sync via status-chip-sync-now-btn', async () => {
+        vi.mocked(backupService.getBackupStatus).mockResolvedValue(healthyBackup);
+        vi.mocked(marketService.getSyncOverviewStatus).mockResolvedValue({
+            connectedCount: 1,
+            pendingCount: 0,
+            friendSyncs: 1,
+            publicSyncs: 0,
+            hasOwnSync: true,
+            lastSyncAt: Math.floor(Date.now() / 1000),
+        });
+        vi.mocked(marketService.syncMarketChannels).mockResolvedValue({
+            status: 'completed',
+            uploadedTo: 0,
+            polledSyncs: 1,
+            decryptedSlots: 0,
+            importedCards: 0,
+            newAds: 0,
+            importedWotLists: 0,
+            errors: [],
+        });
+        const onToast = vi.fn();
+        window.addEventListener('humoco:transient-sync-toast', onToast);
+        try {
+            render(<StatusChip />);
+            await waitFor(() => {
+                expect(screen.getByTestId('status-chip-button')).toBeInTheDocument();
+            });
+            fireEvent.click(screen.getByTestId('status-chip-button'));
+            fireEvent.click(screen.getByTestId('status-chip-sync-now-btn'));
+
+            await waitFor(() => {
+                expect(onToast).toHaveBeenCalledTimes(1);
+            });
+            const detail = (onToast.mock.calls[0][0] as CustomEvent).detail;
+            expect(detail.variant).toBe('info');
+
+            vi.mocked(marketService.syncMarketChannels).mockRejectedValueOnce(new Error('offline'));
+            vi.mocked(postService.syncPostChannels).mockRejectedValueOnce(new Error('offline'));
+            fireEvent.click(screen.getByTestId('status-chip-sync-now-btn'));
+
+            await waitFor(() => {
+                expect(onToast).toHaveBeenCalledTimes(2);
+            });
+            expect((onToast.mock.calls[1][0] as CustomEvent).detail.variant).toBe('error');
+        } finally {
+            window.removeEventListener('humoco:transient-sync-toast', onToast);
+        }
     });
 });

@@ -58,7 +58,7 @@ export const FirstStepsChecklist: React.FC<FirstStepsChecklistProps> = ({
     }, [storageKey]);
 
     const isBackupComplete = hasBackup && (hasIdentityRecovery ?? true);
-    const allCompleted = isBackupComplete && hasContact && hasVoucher && hasSync;
+    const allCompleted = isBackupComplete && hasContact && hasVoucher;
 
     const handleDismiss = () => {
         setIsDismissed(true);

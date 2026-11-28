@@ -29,8 +29,6 @@ export function Dashboard() {
                 />
 
                 <DashboardBanners
-                    balances={data.balances}
-                    activeVouchersCount={data.activeVouchersCount}
                     incompleteCount={data.incompleteCount}
                     firstIncompleteVoucherId={data.firstIncompleteVoucherId}
                     quarantinedCount={data.quarantinedCount}
@@ -39,13 +37,13 @@ export function Dashboard() {
                     pendingWotHandshakes={data.pendingWotHandshakes}
                     pendingTolerancePayments={data.pendingTolerancePayments}
                     unsupportedMessages={data.unsupportedMessages}
-                    unreadMessagesCount={data.unreadMessagesCount}
                     isOpeningSignRequest={data.isOpeningSignRequest}
                     integrityReport={data.integrityReport}
                     protectionStatus={data.protectionStatus}
                     walletSyncAlert={data.walletSyncAlert}
                     isReconcilingSyncAlert={data.isReconcilingSyncAlert}
-                    showBackupReminder={data.showBackupReminder}
+                    hasProtectionRisk={data.hasProtectionRisk}
+                    isBackupOutdated={data.isBackupOutdated}
                     rehearsalSnoozed={data.rehearsalSnoozed}
                     resolveIdentity={resolveIdentity}
                     onNavigate={data.navigate}
