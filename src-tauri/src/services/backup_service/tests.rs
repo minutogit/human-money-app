@@ -65,6 +65,23 @@ fn setup_test_app(dir: &Path, profile_name: &str, password: &str) -> AppService 
     service
 }
 
+fn export_backup_file_for_test(
+    destination_path: &Path,
+    protection: BackupProtection<'_>,
+    password: Option<&str>,
+    service: &mut AppService,
+    custom_standards: HashMap<String, String>,
+) -> Result<crate::models::FrontendBackupSummaryDto, FrontendError> {
+    let mut exported =
+        build_portable_backup_container_impl(protection, password, service, custom_standards)?;
+    crate::services::fs_helpers::write_file_atomic(
+        destination_path,
+        exported.container_json.as_bytes(),
+    )?;
+    exported.summary.destination_path = destination_path.to_string_lossy().to_string();
+    Ok(exported.summary)
+}
+
 #[test]
 fn test_file_backup_roundtrip_mnemonic_and_password() {
     let base_dir = temp_test_dir("file_roundtrip");
@@ -76,7 +93,7 @@ fn test_file_backup_roundtrip_mnemonic_and_password() {
     let mnemonic_export_file = base_dir.join("mnemonic_backup.hmcbackup");
     let mut custom_stds = HashMap::new();
     custom_stds.insert("test_std".to_string(), "name = 'Test Standard'".to_string());
-    let summary1 = export_backup_file_impl(
+    let summary1 = export_backup_file_for_test(
         &mnemonic_export_file,
         BackupProtection::MnemonicOnly,
         Some(password),
@@ -130,7 +147,7 @@ fn test_file_backup_roundtrip_mnemonic_and_password() {
     // 2. CustomBackupPassword file export
     let pwd_export_file = base_dir.join("pwd_backup.hmcbackup");
     let backup_pwd = "MySecretBackupPassword!";
-    let summary2 = export_backup_file_impl(
+    let summary2 = export_backup_file_for_test(
         &pwd_export_file,
         BackupProtection::CustomBackupPassword(backup_pwd),
         Some(password),
@@ -390,7 +407,7 @@ async fn export_and_finalize_restore_for_test(
     password: &str,
 ) -> (crate::models::FrontendRestoreOutcomeDto, crate::AppState) {
     let bkp_file = base_dir.join(format!("{tag}.hmcbackup"));
-    export_backup_file_impl(
+    export_backup_file_for_test(
         &bkp_file,
         BackupProtection::MnemonicOnly,
         Some(password),
@@ -1823,7 +1840,7 @@ async fn test_replace_local_profile_and_reset_password_via_backup() {
         .unwrap();
 
     let bkp_file = base_dir.join("alice.hmcbackup");
-    super::export_backup_file_impl(
+    export_backup_file_for_test(
         &bkp_file,
         BackupProtection::CustomBackupPassword(bkp_pass),
         Some(old_pass),
@@ -2052,7 +2069,7 @@ async fn s07_f14_container_format_and_sync_input_cap_enforced() {
     let base_dir = temp_test_dir("s07_f14_container_bounds");
     let mut src_svc = setup_test_app(&base_dir.join("src"), "Alice", "pw-src");
     let good_file = base_dir.join("good_format.hmcbackup");
-    export_backup_file_impl(
+    export_backup_file_for_test(
         &good_file,
         BackupProtection::MnemonicOnly,
         Some("pw-src"),
@@ -2190,7 +2207,7 @@ async fn s07_f3_reset_password_via_backup_preserves_fork_lock_reason() {
         .unwrap();
     let folder_name = service.list_profiles().unwrap()[0].folder_name.clone();
     let bkp_file = base_dir.join("alice.hmcbackup");
-    super::export_backup_file_impl(
+    export_backup_file_for_test(
         &bkp_file,
         BackupProtection::CustomBackupPassword(bkp_pass),
         Some(old_pass),
@@ -2278,7 +2295,7 @@ async fn s07_f7_f8_restore_rejects_metadata_spoof_replace_and_preserves_unrelate
     let user_dir = base_dir.join("my_tmp_restore_backups");
     fs::create_dir_all(&user_dir).unwrap();
     let user_bkp = user_dir.join("alice.hmcbackup");
-    super::export_backup_file_impl(
+    export_backup_file_for_test(
         &user_bkp,
         BackupProtection::MnemonicOnly,
         Some(pass),
@@ -2953,5 +2970,108 @@ async fn wave5_backup_caps_authorized_mirrors_at_top3_with_fallthrough() {
     assert!(
         !m4.slots.lock().unwrap().is_empty(),
         "Standby #4 backup mirror must receive fallthrough upload when Mirror #1 becomes unauthorized"
+    );
+}
+
+#[test]
+fn build_portable_backup_container_returns_v1_json_without_mutating_dirty_state() {
+    let base_dir = temp_test_dir("build_container_no_lc_mutation");
+    let password = "TestPassword123!";
+    let service = setup_test_app(&base_dir.join("wallet"), "Alice", password);
+    let state = crate::test_support::create_test_state(service);
+
+    {
+        let mut s = state.service.lock().unwrap();
+        state
+            .mutate_internal_lifecycle(&mut s, Some(password), |lc| {
+                lc.backup_dirty = true;
+                lc.last_backup_at = None;
+            })
+            .unwrap();
+    }
+
+    let exported = {
+        let mut s = state.service.lock().unwrap();
+        build_portable_backup_container_impl(
+            BackupProtection::MnemonicOnly,
+            Some(password),
+            &mut s,
+            HashMap::new(),
+        )
+        .unwrap()
+    };
+
+    assert!(exported.summary.total_blobs > 0);
+    assert!(exported.summary.destination_path.is_empty());
+    let parsed = parse_portable_backup_container(exported.container_json.as_bytes())
+        .expect("container_json must parse as valid humoco-app-backup-v1");
+    assert_eq!(parsed.container_format, BACKUP_CONTAINER_FORMAT_V1);
+    assert_eq!(parsed.blobs_hex.len(), exported.summary.total_blobs);
+
+    let mut s = state.service.lock().unwrap();
+    let lc = state
+        .get_or_load_internal_lifecycle(&mut s, Some(password))
+        .unwrap();
+    assert!(
+        lc.backup_dirty,
+        "Building container bytes must NOT clear backup_dirty before frontend write succeeds"
+    );
+    assert_eq!(
+        lc.last_backup_at, None,
+        "Building container bytes must NOT set last_backup_at before frontend write succeeds"
+    );
+}
+
+#[test]
+fn mark_wallet_backup_exported_requires_full_access_and_clears_dirty_flag() {
+    let base_dir = temp_test_dir("mark_exported_full_gate");
+    let password = "TestPassword123!";
+    let service = setup_test_app(&base_dir.join("wallet"), "Alice", password);
+    let state = crate::test_support::create_test_state(service);
+
+    {
+        let mut s = state.service.lock().unwrap();
+        state
+            .mutate_internal_lifecycle(&mut s, Some(password), |lc| {
+                lc.backup_dirty = true;
+                lc.last_backup_at = None;
+            })
+            .unwrap();
+        let folder = s.list_profiles().unwrap()[0].folder_name.clone();
+        s.enable_secondary_auth(
+            password,
+            "123456",
+            human_money_core::SecondaryScope::DailyPay,
+        )
+        .unwrap();
+        s.logout();
+        let mode = s
+            .login_with_secondary(&folder, "123456", false, "device-test-1".into())
+            .unwrap();
+        assert_eq!(mode, human_money_core::AccessMode::DailyPay);
+    }
+
+    let daily_err = mark_wallet_backup_exported_impl(Some("123456"), &state).unwrap_err();
+    assert_eq!(daily_err.code, "error.auth.insufficientAccessMode");
+
+    {
+        let mut s = state.service.lock().unwrap();
+        let lc_before = state
+            .get_or_load_internal_lifecycle(&mut s, Some(password))
+            .unwrap();
+        assert!(lc_before.backup_dirty);
+        assert_eq!(lc_before.last_backup_at, None);
+    }
+
+    mark_wallet_backup_exported_impl(Some(password), &state).unwrap();
+
+    let mut s = state.service.lock().unwrap();
+    let lc_after = state
+        .get_or_load_internal_lifecycle(&mut s, Some(password))
+        .unwrap();
+    assert!(!lc_after.backup_dirty);
+    assert!(
+        lc_after.last_backup_at.is_some(),
+        "mark_wallet_backup_exported_impl must set last_backup_at after Full elevation"
     );
 }

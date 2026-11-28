@@ -136,6 +136,7 @@ vi.mock('../../../services/backupService', () => ({
       hasAuthorizedSyncBackupTarget: true,
     }),
     exportBackupFile: vi.fn(),
+    markBackupExported: vi.fn(),
     syncBackupFolder: vi.fn(),
   },
 }));

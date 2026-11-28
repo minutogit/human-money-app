@@ -106,22 +106,6 @@ async function persistLastUsedDirectory(
 }
 
 /**
- * Prompts the user for a destination path using Tauri's save dialog.
- * Returns `null` when cancelled.
- */
-export async function pickSaveFilePath(options: {
-    defaultFilename: string;
-    filters?: FileDialogFilter[];
-    uiPreferences?: Pick<UiPreferences, 'lastUsedDirectory'> | null;
-}): Promise<string | null> {
-    const selected = await save({
-        defaultPath: buildDefaultPath(options.defaultFilename, options.uiPreferences),
-        filters: options.filters,
-    });
-    return typeof selected === 'string' && selected.length > 0 ? selected : null;
-}
-
-/**
  * Prompts the user to select a directory using Tauri's open dialog.
  * Returns `null` when cancelled.
  */

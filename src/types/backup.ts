@@ -54,6 +54,11 @@ export interface BackupSummaryDto {
     customStandardCount: number;
 }
 
+export interface ExportedBackupFileDto {
+    containerJson: string;
+    summary: BackupSummaryDto;
+}
+
 export interface RestoreOutcomeDto {
     folderName: string;
     profileName: string;

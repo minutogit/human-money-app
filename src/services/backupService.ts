@@ -4,6 +4,7 @@ import {
     BackupProbeDto,
     BackupSummaryDto,
     BackupInspectionDto,
+    ExportedBackupFileDto,
     RestoreOutcomeDto,
     MnemonicLanguage,
     FrontendAutoBackupStatusDto,
@@ -41,7 +42,6 @@ export interface ResetLocalPasswordViaBackupArgs {
 }
 
 export interface ExportBackupFileArgs {
-    destinationPath: string;
     protectionMode: "mnemonic_only" | "custom_password";
     backupPassword?: string | null;
     password?: string | null;
@@ -83,12 +83,17 @@ export const backupService = {
         return await invoke<BackupProbeDto>("probe_wallet_backup", { sourcePath });
     },
 
-    exportBackupFile: async (args: ExportBackupFileArgs): Promise<BackupSummaryDto> => {
-        return await invoke<BackupSummaryDto>("export_wallet_backup_file", {
-            destinationPath: args.destinationPath,
+    exportBackupFile: async (args: ExportBackupFileArgs): Promise<ExportedBackupFileDto> => {
+        return await invoke<ExportedBackupFileDto>("export_wallet_backup_file", {
             protectionMode: args.protectionMode,
             backupPassword: args.backupPassword ?? null,
             password: args.password ?? null,
+        });
+    },
+
+    markBackupExported: async (password?: string | null): Promise<void> => {
+        await invoke("mark_wallet_backup_exported", {
+            password: password ?? null,
         });
     },
 

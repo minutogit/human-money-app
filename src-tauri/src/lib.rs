@@ -666,6 +666,7 @@ pub fn run() {
             // Wallet Backups
             probe_wallet_backup,
             export_wallet_backup_file,
+            mark_wallet_backup_exported,
             sync_wallet_backup_folder,
             inspect_wallet_backup,
             restore_wallet_backup,

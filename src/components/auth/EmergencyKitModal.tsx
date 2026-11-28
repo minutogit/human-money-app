@@ -8,7 +8,9 @@ import { AlertBanner } from '../ui/AlertBanner';
 import { QrCodeDisplay, sanitizeQrSvg } from '../ui/QrCodeDisplay';
 import { recoveryService } from '../../services/recoveryService';
 import { ExportedMnemonicKitDto } from '../../types';
-import { translateError } from '../../utils/errorHelper';
+import { stringifyError, translateError } from '../../utils/errorHelper';
+import { saveBytesToFile } from '../../utils/fileIo';
+import { logger } from '../../utils/log';
 import {
     FileText,
     Printer,
@@ -43,6 +45,7 @@ export const EmergencyKitModal: React.FC<EmergencyKitModalProps> = ({
     const [controlWordInput, setControlWordInput] = useState<string>('');
 
     const [isLoading, setIsLoading] = useState<boolean>(false);
+    const [isSavingHtml, setIsSavingHtml] = useState<boolean>(false);
     const [errorMsg, setErrorMsg] = useState<string>('');
 
     useEffect(() => {
@@ -54,6 +57,7 @@ export const EmergencyKitModal: React.FC<EmergencyKitModalProps> = ({
             setControlWordInput('');
             setErrorMsg('');
             setIsLoading(false);
+            setIsSavingHtml(false);
             return;
         }
 
@@ -64,6 +68,7 @@ export const EmergencyKitModal: React.FC<EmergencyKitModalProps> = ({
         setControlWordInput('');
         setErrorMsg('');
         setIsLoading(false);
+        setIsSavingHtml(false);
     }, [isOpen]);
 
     const handleUnlock = async (e: React.FormEvent) => {
@@ -103,8 +108,8 @@ export const EmergencyKitModal: React.FC<EmergencyKitModalProps> = ({
             .replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;');
 
-    const handleDownloadHtml = () => {
-        if (!kitData) return;
+    const handleDownloadHtml = async () => {
+        if (!kitData || isSavingHtml) return;
         const words = kitData.phrase.split(' ');
         const wordsHtml = words
             .map(
@@ -183,13 +188,20 @@ ${qrHtml}
 </body>
 </html>`;
 
-        const blob = new Blob([fullHtml], { type: 'text/html' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `humoco-emergency-kit-${Date.now()}.html`;
-        a.click();
-        URL.revokeObjectURL(url);
+        setIsSavingHtml(true);
+        setErrorMsg('');
+        try {
+            await saveBytesToFile(new TextEncoder().encode(fullHtml), {
+                defaultFilename: `humoco-emergency-kit-${Date.now()}.html`,
+                filters: [{ name: 'HTML', extensions: ['html'] }],
+                mimeType: 'text/html;charset=utf-8',
+            });
+        } catch (err) {
+            logger.error(`Emergency kit HTML export failed: ${stringifyError(err)}`);
+            setErrorMsg(translateError(err, t));
+        } finally {
+            setIsSavingHtml(false);
+        }
     };
 
     const handleConfirmWord = async (e: React.FormEvent) => {
@@ -318,6 +330,7 @@ ${qrHtml}
                                 variant="secondary"
                                 size="sm"
                                 onClick={handleDownloadHtml}
+                                disabled={isSavingHtml}
                                 className="flex items-center gap-2 text-xs"
                             >
                                 <Download size={15} />

@@ -21,12 +21,13 @@ mod sync_upload;
 mod tests;
 
 #[cfg(test)]
-use local_io::{export_backup_file_impl, preview_mnemonic_identity_impl};
+use local_io::{build_portable_backup_container_impl, preview_mnemonic_identity_impl};
 pub(crate) use local_io::{
     export_wallet_backup_file_impl, find_local_profile_collision_impl,
     inspect_backup_with_collision_impl, inspect_wallet_backup_impl,
-    preview_mnemonic_identity_for_app_impl, stage_dropped_backup_bytes_impl,
-    sync_backup_folder_impl, sync_wallet_backup_folder_impl, user_ids_from_metadata_dir,
+    mark_wallet_backup_exported_impl, preview_mnemonic_identity_for_app_impl,
+    stage_dropped_backup_bytes_impl, sync_backup_folder_impl, sync_wallet_backup_folder_impl,
+    user_ids_from_metadata_dir,
 };
 pub(crate) use probe::{probe_sync_backup_for_app_impl, probe_sync_backup_impl};
 pub(crate) use restore::{

@@ -2,8 +2,8 @@ use crate::{
     models::{
         BackupProtectionMode, FrontendAutoBackupStatusDto, FrontendBackupInspectionDto,
         FrontendBackupProbeDto, FrontendBackupSummaryDto, FrontendBackupSyncResult, FrontendError,
-        FrontendRestoreOutcomeDto, FrontendRestoreReconcileResultDto, MnemonicIdentityPreviewDto,
-        MnemonicLanguage, SyncBackupProbeResultDto,
+        FrontendExportedBackupDto, FrontendRestoreOutcomeDto, FrontendRestoreReconcileResultDto,
+        MnemonicIdentityPreviewDto, MnemonicLanguage, SyncBackupProbeResultDto,
     },
     services::backup_service,
     AppState,
@@ -14,24 +14,29 @@ pub fn probe_wallet_backup(source_path: String) -> Result<FrontendBackupProbeDto
     backup_service::probe_wallet_backup_impl(&source_path)
 }
 
-#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub fn export_wallet_backup_file(
-    destination_path: String,
     protection_mode: BackupProtectionMode,
     backup_password: Option<String>,
     password: Option<String>,
     state: tauri::State<AppState>,
     app: tauri::AppHandle,
-) -> Result<FrontendBackupSummaryDto, FrontendError> {
+) -> Result<FrontendExportedBackupDto, FrontendError> {
     backup_service::export_wallet_backup_file_impl(
-        &destination_path,
         protection_mode,
         backup_password.as_deref(),
         password.as_deref(),
         &state,
         &app,
     )
+}
+
+#[tauri::command]
+pub fn mark_wallet_backup_exported(
+    password: Option<String>,
+    state: tauri::State<AppState>,
+) -> Result<(), FrontendError> {
+    backup_service::mark_wallet_backup_exported_impl(password.as_deref(), &state)
 }
 
 #[allow(clippy::too_many_arguments)]

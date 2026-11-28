@@ -60,6 +60,7 @@ vi.mock('../services/backupService', () => ({
         getBackupStatus: vi.fn(),
         syncBackupFolder: vi.fn(),
         exportBackupFile: vi.fn(),
+        markBackupExported: vi.fn(),
     },
 }));
 

@@ -128,6 +128,7 @@ export const COMMAND_ACCESS_POLICY = {
     create_guarantor_claim_bundle: "dailyPay",
     import_double_spend_proof: "dailyPay",
     export_wallet_backup_file: "full",
+    mark_wallet_backup_exported: "full",
     sync_wallet_backup_folder: "full",
     sync_backup: "dailyPay",
     reconcile_restored_wallet_l2: "dailyPay",

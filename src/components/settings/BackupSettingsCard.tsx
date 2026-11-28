@@ -19,7 +19,7 @@ import { AdvancedDisclosure } from '../ui/AdvancedDisclosure';
 import { translateError, stringifyError } from '../../utils/errorHelper';
 import { logger } from '../../utils/log';
 import { BACKUP_UPDATED_EVENT, dispatchBackupUpdated } from '../../sync/syncBridge';
-import { pickDirectoryPath, pickSaveFilePath } from '../../utils/fileIo';
+import { canRevealInDir, pickDirectoryPath, saveBytesToFile } from '../../utils/fileIo';
 import { 
     Archive, 
     KeyRound, 
@@ -298,30 +298,44 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
         setFeedback(null);
         if (!validateCustomPassword()) return;
 
+        setIsExporting(true);
         try {
             const defaultName = `humoco-backup-${new Date().toISOString().slice(0, 10)}.hmcbackup`;
-            const selectedPath = await pickSaveFilePath({
-                defaultFilename: defaultName,
-                filters: [{ name: 'HuMoCo Backup', extensions: ['hmcbackup'] }],
-                uiPreferences: config?.uiPreferences,
-            });
-
-            if (!selectedPath) return;
-
-            setIsExporting(true);
-            const summary = (await protectAction(
+            const exportedResult = (await protectAction(
                 async (walletPassword) => {
-                    return await backupService.exportBackupFile({
-                        destinationPath: selectedPath,
+                    const exported = await backupService.exportBackupFile({
                         protectionMode,
                         backupPassword: protectionMode === 'custom_password' ? backupPassword : null,
                         password: walletPassword,
                     });
+                    const saved = await saveBytesToFile(
+                        new TextEncoder().encode(exported.containerJson),
+                        {
+                            defaultFilename: defaultName,
+                            filters: [{ name: 'HuMoCo Backup', extensions: ['hmcbackup'] }],
+                            uiPreferences: config?.uiPreferences,
+                            protectAction,
+                            mimeType: 'application/json',
+                        },
+                    );
+                    if (!saved) {
+                        return null;
+                    }
+                    await backupService.markBackupExported(walletPassword || null).catch((markErr) => {
+                        logger.warn(
+                            `Backup file saved, but updating backup status failed: ${stringifyError(markErr)}`,
+                        );
+                    });
+                    return {
+                        summary: exported.summary,
+                        displayPath: canRevealInDir(saved.path) ? saved.path : defaultName,
+                    };
                 },
                 { requireFullAccess: true },
-            )) as BackupSummaryDto | undefined;
+            )) as { summary: BackupSummaryDto; displayPath: string } | null | undefined;
 
-            if (summary) {
+            if (exportedResult) {
+                const { summary, displayPath } = exportedResult;
                 const fresh =
                     typeof settingsService.getConfig === 'function'
                         ? await settingsService.getConfig().catch(() => null)
@@ -353,7 +367,7 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
 
                 setFeedback({
                     type: 'success',
-                    message: t('settings.exportSuccess', { path: summary.destinationPath, count: summary.totalBlobs }),
+                    message: t('settings.exportSuccess', { path: displayPath, count: summary.totalBlobs }),
                 });
             }
         } catch (err) {

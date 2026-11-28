@@ -114,6 +114,15 @@ pub struct FrontendBackupSummaryDto {
     pub custom_standard_count: usize,
 }
 
+/// Portable `.hmcbackup` JSON container plus export metadata returned to the frontend
+/// so the OS save dialog / Android SAF `content://` writer can persist it safely.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct FrontendExportedBackupDto {
+    pub container_json: String,
+    pub summary: FrontendBackupSummaryDto,
+}
+
 /// Outcome of a staged restore, including local state and post-restore L2 reconciliation.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
