@@ -154,7 +154,7 @@ export function useRestoreBackupFlow({
                 setMethod('file_or_folder');
             } catch (err) {
                 if (!mountedRef.current || seq !== opSeqRef.current) return;
-                logger.error(`Failed to probe backup at ${path}: ${stringifyError(err)}`);
+                logger.error(`Failed to probe backup: ${stringifyError(err)}`, err);
                 setFeedback({ type: 'error', message: translateError(err, t) });
             } finally {
                 if (mountedRef.current && seq === opSeqRef.current) {

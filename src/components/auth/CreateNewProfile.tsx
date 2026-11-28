@@ -80,7 +80,7 @@ export function CreateNewProfile({
     const passwordInputRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
-        logger.info('CreateNewProfile component displayed');
+        void logger.debug('CreateNewProfile component displayed');
         authService
             .listProfiles()
             .then((list) => setProfilesCount(list.length))

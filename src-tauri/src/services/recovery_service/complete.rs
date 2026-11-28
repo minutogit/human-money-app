@@ -94,6 +94,7 @@ async fn unseal_recovery_master_payload(
 
     // NOTE: On error, session_file_path is NOT deleted so user can retry!
     // Offload heavy Argon2id derivation to the blocking threadpool.
+    let share_count = matching_entries.len();
     let master_payload = tokio::task::spawn_blocking(move || {
         let ans_refs = [
             answers[0].as_str(),
@@ -103,11 +104,15 @@ async fn unseal_recovery_master_payload(
         recover_master_payload_from_shares(&matching_entries, &ans_refs)
     })
     .await
-    .map_err(|e| FrontendError::from(format!("Recovery KDF task failed: {}", e)))?
+    .map_err(|e| {
+        log::warn!("Recovery KDF task failed: {}", e);
+        FrontendError::from(format!("Recovery KDF task failed: {}", e))
+    })?
     .map_err(|err| match err {
         humoco_market::MarketError::Crypto(ref msg)
             if msg.starts_with("AEAD master unsealing failed") =>
         {
+            log::warn!("Recovery master payload unseal failed: wrong security answers");
             FrontendError::with_code(
                 "error.recovery.wrongAnswers",
                 format!(
@@ -116,8 +121,17 @@ async fn unseal_recovery_master_payload(
                 ),
             )
         }
-        other => FrontendError::from(other),
+        other => {
+            log::warn!("Recovery master payload unseal failed: {}", other);
+            FrontendError::from(other)
+        }
     })?;
+
+    log::info!(
+        "Recovery master payload unsealed (epoch={}, shares={})",
+        rotation_epoch,
+        share_count
+    );
 
     Ok((session, master_payload))
 }
@@ -745,6 +759,11 @@ pub async fn complete_social_recovery_impl(
     app_opt: Option<&tauri::AppHandle>,
 ) -> Result<RecoveryCompletionResultDto, FrontendError> {
     validate_recovery_completion_params(&mode, &new_password, &local_instance_id)?;
+    log::info!(
+        "Starting social recovery completion (mode={}, epoch={})",
+        mode,
+        rotation_epoch
+    );
     let normalized_bip39_passphrase: Option<&str> =
         bip39_passphrase.as_deref().filter(|p| !p.is_empty());
 

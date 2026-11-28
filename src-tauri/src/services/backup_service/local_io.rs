@@ -81,6 +81,12 @@ pub(crate) fn export_wallet_backup_file_impl(
         })
         .map_err(FrontendError::from)?;
 
+    log::info!(
+        "Exported wallet backup file (blobs={}, bytes={})",
+        summary.total_blobs,
+        summary.upload_bytes
+    );
+
     Ok(summary)
 }
 
@@ -145,6 +151,11 @@ pub(crate) fn sync_backup_folder_impl(
     }
 
     let timestamp = Utc::now().to_rfc3339();
+    log::debug!(
+        "Synced local backup folder (changed={}, deleted={})",
+        diff.summary.changed_blobs,
+        diff.summary.deleted_blobs
+    );
     Ok(FrontendBackupSummaryDto {
         total_blobs: diff.summary.total_blobs,
         changed_blobs: diff.summary.changed_blobs,

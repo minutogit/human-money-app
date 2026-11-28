@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { VoucherStandardInfo, VoucherStandardDefinition } from '../../types';
 import { standardsService } from '../../services/standardsService';
 import { copyToClipboard } from '../../utils/clipboard';
+import { logger } from '../../utils/log';
 import { resolveRuleMessage, resolveStandardLocale } from '../../utils/standardI18n';
 import { ModalShell } from '../ui/ModalShell';
 import { Button } from '../ui/Button';
@@ -55,7 +56,7 @@ export function StandardDetailsModal({
                 }
             })
             .catch((err) => {
-                console.warn('Failed to parse voucher standard TOML:', err);
+                void logger.warn('Failed to parse voucher standard TOML', err);
                 if (isMounted) {
                     setParsedDef(null);
                 }

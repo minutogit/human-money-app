@@ -9,6 +9,7 @@ import { useOptionalSession } from '../../context/SessionContext';
 import { UserAvatar } from '../ui/UserAvatar';
 import { translateError } from '../../utils/errorHelper';
 import { HelpIcon } from '../ui/HelpIcon';
+import { logger } from '../../utils/log';
 import { Advanced } from '../ui/Advanced';
 import { TechId } from '../ui/TechId';
 import { ModalShell } from '../ui/ModalShell';
@@ -313,7 +314,7 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
             }
             await applyContactCard(text);
         } catch (e) {
-            console.error("Failed to read from clipboard:", e);
+            void logger.error("Failed to read from clipboard", e);
             setError(t('contacts.clipboardReadFailed'));
         }
     };
@@ -355,7 +356,7 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
             setSyncInputUrl('');
         } catch (err) {
             if (!isMountedRef.current || probeGenRef.current !== gen) return;
-            console.error("Failed to probe sync service:", err);
+            void logger.error("Failed to probe sync service", err);
             setSyncError(t('contacts.syncProbeFailed'));
         } finally {
             if (isMountedRef.current && probeGenRef.current === gen) {
@@ -409,7 +410,7 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
             }
             onClose();
         } catch (e: unknown) {
-            console.error("Failed to save contact:", e);
+            void logger.error("Failed to save contact", e);
             setError(translateError(e, t));
         } finally {
             setIsSaving(false);

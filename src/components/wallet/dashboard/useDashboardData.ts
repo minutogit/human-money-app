@@ -178,7 +178,7 @@ export function useDashboardData() {
             );
         } catch (e) {
             if (!mountedRef.current || seq !== fetchSeqRef.current) return;
-            console.error(`Failed to fetch dashboard data: ${stringifyError(e)}`);
+            void logger.error(`Failed to fetch dashboard data: ${stringifyError(e)}`, e);
             setFeedbackMsg(translateError(e, tRef.current));
         } finally {
             if (mountedRef.current && seq === fetchSeqRef.current) setIsLoading(false);
@@ -187,7 +187,7 @@ export function useDashboardData() {
 
     useEffect(() => {
         mountedRef.current = true;
-        logger.info('Dashboard component displayed');
+        void logger.debug('Dashboard component displayed');
         void fetchData();
 
         const loadPostInbox = () => {

@@ -56,6 +56,14 @@ export const settingsService = {
         return await invoke<string>("get_latest_logs");
     },
 
+    getDebugLogging: async (): Promise<boolean> => {
+        return await invoke<boolean>("get_debug_logging");
+    },
+
+    setDebugLogging: async (enabled: boolean): Promise<boolean> => {
+        return await invoke<boolean>("set_debug_logging", { enabled });
+    },
+
     getLockProtectionOverview: async (): Promise<LockProtectionOverviewDto> => {
         return await invoke<LockProtectionOverviewDto>("get_lock_protection_overview");
     },

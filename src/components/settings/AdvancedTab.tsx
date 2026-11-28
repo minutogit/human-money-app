@@ -9,6 +9,7 @@ import { StandardsManager } from '../standards/StandardsManager';
 import { HelpIcon } from '../ui/HelpIcon';
 import { Disclosure } from '../ui/Disclosure';
 import { copyToClipboard } from '../../utils/clipboard';
+import { useOptionalNavigation } from '../../context/NavigationContext';
 
 export interface AdvancedTabProps {
     config: AppConfigDto | null;
@@ -32,6 +33,7 @@ export const AdvancedTab: React.FC<AdvancedTabProps> = ({
     initialOpenSection,
 }) => {
     const { t } = useTranslation();
+    const navigation = useOptionalNavigation();
     const [copiedDeviceId, setCopiedDeviceId] = useState(false);
 
     return (
@@ -137,6 +139,18 @@ export const AdvancedTab: React.FC<AdvancedTabProps> = ({
                     </button>
                     <HelpIcon topic="deviceBinding" size={12} />
                 </div>
+                {navigation && (
+                    <>
+                        <span>•</span>
+                        <button
+                            type="button"
+                            onClick={() => navigation.navigate({ view: 'bug_report' })}
+                            className="text-[11px] text-theme-light/80 hover:text-theme-primary underline-offset-2 hover:underline transition-colors cursor-pointer"
+                        >
+                            {t('settings.openDiagnosticsLog')}
+                        </button>
+                    </>
+                )}
             </div>
         </div>
     );

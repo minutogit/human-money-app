@@ -24,6 +24,8 @@ export const COMMAND_ACCESS_POLICY = {
     validate_mnemonic: "public",
     get_local_instance_id: "public",
     get_latest_logs: "public",
+    get_debug_logging: "public",
+    set_debug_logging: "public",
     peek_startup_launch_items: "public",
     ack_startup_launch_item: "public",
     update_network_status: "public",

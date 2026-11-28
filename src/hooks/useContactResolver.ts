@@ -4,6 +4,7 @@ import { contactService } from '../services/contactService';
 import { marketService } from '../services/marketService';
 import { Contact, FrontendKnownCardSummary } from '../types';
 import { APP_EVENTS } from '../utils/appEvents';
+import { logger } from '../utils/log';
 import {
     extractCanonicalDid,
     findByDidKey,
@@ -179,7 +180,7 @@ function ensureWindowListeners(): void {
         resetCacheState();
         if (subscribers.size > 0) {
             void fetchContactsShared(true).catch((error) => {
-                console.error('Failed to refresh contacts after update:', error);
+                void logger.error('Failed to refresh contacts after update', error);
             });
         }
     });
@@ -188,7 +189,7 @@ function ensureWindowListeners(): void {
         resetCacheState();
         if (subscribers.size > 0) {
             void fetchContactsShared(true).catch((error) => {
-                console.error('Failed to refresh cards after update:', error);
+                void logger.error('Failed to refresh cards after update', error);
             });
         }
     });
@@ -228,7 +229,7 @@ export function useContactResolver() {
             }
         } catch (error) {
             if (isMountedRef.current) {
-                console.error('Failed to load contacts for resolver:', error);
+                void logger.error('Failed to load contacts for resolver', error);
             }
         } finally {
             if (isMountedRef.current) {
@@ -276,7 +277,7 @@ export function useContactResolver() {
                 })
                 .catch((error) => {
                     if (!active || fetchEpoch !== cacheEpoch) return;
-                    console.error('Failed to load contacts for resolver:', error);
+                    void logger.error('Failed to load contacts for resolver', error);
                 })
                 .finally(() => {
                     if (active && fetchEpoch === cacheEpoch) {

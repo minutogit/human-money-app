@@ -158,7 +158,10 @@ fn import_provider_filter_to_dto(
 
     let iss = reg
         .import_provider_filter(raw_json, now_secs)
-        .map_err(|e| FrontendError::from(e.to_string()))?;
+        .map_err(|e| {
+            log::warn!("WoT provider filter import rejected: {}", e);
+            FrontendError::from(e.to_string())
+        })?;
 
     state
         .save_wot_register(service, &reg, password)
@@ -167,6 +170,10 @@ fn import_provider_filter_to_dto(
     let stored = reg.provider_filters.get(&iss).ok_or_else(|| {
         FrontendError::from("Imported provider filter not found in register".to_string())
     })?;
+    log::info!(
+        "Imported WoT provider filter (members={})",
+        stored.payload.member_count
+    );
 
     let is_known_contact =
         is_known_contact_for_register(state, service, password, &iss, Some(&iss));
@@ -492,7 +499,10 @@ pub fn import_wot_package_impl(
     let now_secs = Utc::now().timestamp().max(0) as u64;
     let stats = reg
         .import_sync_package(&envelope.sync_package, Some(can_sender.as_str()), now_secs)
-        .map_err(|e| FrontendError::from(e.to_string()))?;
+        .map_err(|e| {
+            log::warn!("WoT sync package import failed: {}", e);
+            FrontendError::from(e.to_string())
+        })?;
 
     if reg.own_list_dirty {
         state
@@ -503,6 +513,15 @@ pub fn import_wot_package_impl(
     state
         .save_wot_register(&mut service, &reg, pw)
         .map_err(FrontendError::from)?;
+
+    log::info!(
+        "Imported WoT package (imported={}, updated={}, merged={}, skipped={}, rejected={})",
+        stats.imported,
+        stats.updated,
+        stats.merged,
+        stats.skipped_unchanged,
+        stats.rejected_spam
+    );
 
     let is_known_contact = is_known_contact_for_register(
         state,

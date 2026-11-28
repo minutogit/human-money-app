@@ -375,7 +375,7 @@ export function useReceiveFlow({ onBack, onReceiveSuccess, droppedFile, onFinish
                 filters: getReceiveFileDialogFilters(t),
             });
             if (!opened) return;
-            logger.info(`File selected via dialog: ${opened.path}`);
+            logger.debug("File selected via dialog.");
             if (config) settingsService.getConfig().then(setConfig).catch(() => {});
             const fileName = opened.path.split(/[/\\]/).pop() || '';
             const handled = await processIncomingFile(fileName, opened.bytes);

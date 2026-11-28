@@ -11,7 +11,7 @@ use crate::state::{
 };
 use crate::AppState;
 use chrono::{DateTime, Utc};
-use log::{error, info};
+use log::{debug, error, info};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use tauri::Manager;
@@ -21,7 +21,7 @@ pub fn list_profiles(
     state: tauri::State<AppState>,
     app: tauri::AppHandle,
 ) -> Result<Vec<ProfileInfo>, FrontendError> {
-    info!("Listing available profiles...");
+    debug!("Listing available profiles...");
     let service = state.service.lock().unwrap();
 
     // Load profile metadata for last_used timestamps without mutating disk on read errors
@@ -89,10 +89,7 @@ pub async fn create_profile(
     state: tauri::State<'_, AppState>,
     app: tauri::AppHandle,
 ) -> Result<String, FrontendError> {
-    info!(
-        "Attempting to create profile '{}' with language {:?}...",
-        profile_name, language
-    );
+    info!("Creating new profile (language={:?})...", language);
     let (created_folder_name, session) = {
         let mut service = state.service.lock().unwrap();
         let existing_folders: std::collections::HashSet<String> = service
@@ -382,10 +379,7 @@ pub fn handover_to_this_device(
     state: tauri::State<AppState>,
     app: tauri::AppHandle,
 ) -> Result<(), FrontendError> {
-    info!(
-        "Attempting device handover for profile in folder '{}'...",
-        folder_name
-    );
+    info!("Attempting device handover...");
     let pending_lock = state.acquire_profile_lock(&folder_name)?;
     let mut service = state.service.lock().unwrap();
     match service.handover_to_this_device(&folder_name, &password, local_instance_id) {
@@ -569,10 +563,7 @@ pub fn verify_profile_password(
     password: String,
     state: tauri::State<AppState>,
 ) -> Result<String, FrontendError> {
-    info!(
-        "Verifying password for profile in folder '{}'...",
-        folder_name
-    );
+    debug!("Verifying profile password...");
     let service = state.service.lock().unwrap();
     service
         .get_profile_id_with_password(&folder_name, &password)
@@ -586,10 +577,7 @@ pub(crate) fn delete_profile_impl(
     metadata_wallet_dir: Option<&Path>,
     config_dir: Option<&Path>,
 ) -> Result<(), FrontendError> {
-    info!(
-        "Attempting to delete profile in folder '{}'...",
-        folder_name
-    );
+    info!("Attempting to delete profile...");
 
     // Hold the exclusive RAII profile lock across the entire delete + cleanup lifecycle.
     let _delete_lock = state.acquire_profile_lock(folder_name)?;
@@ -624,7 +612,7 @@ pub(crate) fn delete_profile_impl(
         state.clear_sync_cooldown();
     }
 
-    info!("Profile '{}' deleted successfully.", folder_name);
+    info!("Profile deleted successfully.");
     Ok(())
 }
 
@@ -1124,7 +1112,7 @@ pub fn login_with_pin(
     state: tauri::State<AppState>,
     app: tauri::AppHandle,
 ) -> Result<String, FrontendError> {
-    info!("Attempting PIN login for folder '{}'...", folder_name);
+    info!("Attempting PIN login...");
     let (keystore_dir, device_id) = resolve_pin_keystore_dir_and_device_id(&app)?;
     login_with_pin_impl(
         &folder_name,

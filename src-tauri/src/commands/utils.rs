@@ -33,7 +33,7 @@ pub fn validate_mnemonic(
     mnemonic: String,
     language: MnemonicLanguage,
 ) -> Result<(), FrontendError> {
-    info!("Validating mnemonic with language {:?}...", language);
+    debug!("Validating mnemonic with language {:?}...", language);
     let core_language = language.into();
     AppService::validate_mnemonic(&mnemonic, core_language).map_err(FrontendError::from)
 }
@@ -143,33 +143,24 @@ pub(crate) fn sync_bundled_standards_in_dir(
 pub fn get_voucher_standards(
     app: tauri::AppHandle,
 ) -> Result<Vec<VoucherStandardInfo>, FrontendError> {
-    info!("Ensuring voucher standards are available in app data directory...");
+    debug!("Loading voucher standards from app data directory");
 
     let app_data_dir = app
         .path()
         .app_data_dir()
         .map_err(|e| FrontendError::from(e.to_string()))?;
     let standards_dir_in_data = app_data_dir.join("voucher_standards");
-    info!(
-        "App data standards directory is set to: {}",
-        standards_dir_in_data.display()
-    );
 
     sync_bundled_standards_in_dir(&standards_dir_in_data, BUNDLED_VOUCHER_STANDARD_ENTRIES)
         .map_err(FrontendError::from)?;
 
-    // Read standards from the user's app data directory.
-    info!(
-        "Reading voucher standards from: {}",
-        standards_dir_in_data.display()
-    );
     let standards = load_voucher_standards_from_dir(&standards_dir_in_data)?;
 
     debug!(
-        "Final standards loaded: {:?}",
+        "Loaded {} voucher standard(s): {:?}",
+        standards.len(),
         standards.iter().map(|s| &s.id).collect::<Vec<_>>()
     );
-    info!("Found {} voucher standards.", standards.len());
     Ok(standards)
 }
 
@@ -187,7 +178,6 @@ pub(crate) fn load_voucher_standards_from_dir(
 
     for entry in entries.flatten() {
         let path = entry.path();
-        debug!("Found entry in standards directory: {}", path.display());
         if !fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_dir()) {
             continue;
         }
@@ -196,7 +186,7 @@ pub(crate) fn load_voucher_standards_from_dir(
             .and_then(|s| s.to_str())
             .map(str::to_string)
         else {
-            warn!("Skipping non-UTF-8 standard directory: {}", path.display());
+            warn!("Skipping non-UTF-8 standard directory");
             continue;
         };
         if !is_safe_filename_component(&standard_id) {
@@ -248,7 +238,7 @@ pub(crate) fn load_voucher_standards_from_dir(
 
 #[tauri::command]
 pub fn get_bip39_wordlist(language: MnemonicLanguage) -> Vec<&'static str> {
-    info!(
+    debug!(
         "Fetching BIP-39 wordlist for language {:?} for frontend.",
         language
     );
@@ -337,14 +327,92 @@ pub(crate) fn read_log_tail_bounded(
     Ok(text.into_owned())
 }
 
+pub(crate) fn read_combined_log_tail_bounded(
+    log_dir: &Path,
+    base_name: &str,
+    max_bytes: usize,
+) -> Result<String, FrontendError> {
+    if max_bytes == 0 {
+        return Ok(String::new());
+    }
+
+    let active_path = log_dir.join(format!("{base_name}.log"));
+    let active_tail = read_log_tail_bounded(&active_path, max_bytes)?;
+    if active_tail.len() >= max_bytes {
+        return Ok(active_tail);
+    }
+
+    let prefix = format!("{base_name}_");
+    let mut rotated_candidates: Vec<(String, std::path::PathBuf)> = Vec::new();
+    if let Ok(entries) = fs::read_dir(log_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_file()) {
+                continue;
+            }
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if let Some(suffix) = name.strip_prefix(&prefix).and_then(|s| s.strip_suffix(".log")) {
+                if !suffix.is_empty() {
+                    rotated_candidates.push((suffix.to_string(), path));
+                }
+            }
+        }
+    }
+    rotated_candidates.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let Some((_, newest_rotated)) = rotated_candidates.pop() else {
+        return Ok(active_tail);
+    };
+
+    if active_tail.is_empty() {
+        return read_log_tail_bounded(&newest_rotated, max_bytes);
+    }
+
+    let remaining = max_bytes.saturating_sub(active_tail.len()).saturating_sub(1);
+    if remaining == 0 {
+        return Ok(active_tail);
+    }
+    let rotated_tail = read_log_tail_bounded(&newest_rotated, remaining)?;
+    if rotated_tail.is_empty() {
+        return Ok(active_tail);
+    }
+
+    let mut combined = String::with_capacity(rotated_tail.len() + active_tail.len() + 1);
+    combined.push_str(&rotated_tail);
+    if !rotated_tail.ends_with('\n') {
+        combined.push('\n');
+    }
+    combined.push_str(&active_tail);
+    Ok(combined)
+}
+
 #[tauri::command]
 pub fn get_latest_logs(app: tauri::AppHandle) -> Result<String, FrontendError> {
     let log_dir = app
         .path()
         .app_log_dir()
         .map_err(|e| FrontendError::from(e.to_string()))?;
-    let log_file_path = log_dir.join("human_money_app.log");
-    read_log_tail_bounded(&log_file_path, MAX_LATEST_LOGS_BYTES)
+    let body = read_combined_log_tail_bounded(&log_dir, "human_money_app", MAX_LATEST_LOGS_BYTES)?;
+    if body.is_empty() {
+        return Ok(String::new());
+    }
+    let header = crate::logging::format_diagnostics_header(
+        &app.package_info().version.to_string(),
+        crate::logging::is_debug_logging_enabled(),
+    );
+    Ok(format!("{}{}", header, body))
+}
+
+#[tauri::command]
+pub fn get_debug_logging() -> bool {
+    crate::logging::is_debug_logging_enabled()
+}
+
+#[tauri::command]
+pub fn set_debug_logging(enabled: bool) -> bool {
+    crate::logging::set_debug_logging_enabled(enabled)
 }
 
 pub(crate) fn peek_startup_launch_items_from_state(
@@ -533,6 +601,43 @@ mod launch_queue_tests {
         std::fs::write(&no_nl_path, "ä".repeat(5).as_bytes()).unwrap();
         let no_nl_cropped = super::read_log_tail_bounded(&no_nl_path, 5).unwrap();
         assert_eq!(no_nl_cropped, "ää");
+    }
+
+    #[test]
+    fn test_read_combined_log_tail_bounded_merges_newest_rotated_file_and_ignores_symlinks() {
+        let dir_guard = TempDirGuard(temp_test_dir("utils_combined_log_tail"));
+        let dir = &dir_guard.0;
+
+        assert_eq!(
+            super::read_combined_log_tail_bounded(dir, "human_money_app", 256).unwrap(),
+            ""
+        );
+
+        let older_rotated = dir.join("human_money_app_2026-11-28_09-00-00.log");
+        let newer_rotated = dir.join("human_money_app_2026-11-28_10-00-00.log");
+        let active = dir.join("human_money_app.log");
+        std::fs::write(&older_rotated, "OLD_ENTRY\n").unwrap();
+        std::fs::write(&newer_rotated, "ROTATED_1\nROTATED_2\n").unwrap();
+        std::fs::write(&active, "ACTIVE_1\n").unwrap();
+
+        #[cfg(unix)]
+        {
+            let link_rotated = dir.join("human_money_app_9999-12-31_23-59-59.log");
+            std::os::unix::fs::symlink(&older_rotated, &link_rotated).unwrap();
+        }
+
+        let combined = super::read_combined_log_tail_bounded(dir, "human_money_app", 64).unwrap();
+        assert!(combined.contains("ROTATED_1\nROTATED_2\n"));
+        assert!(combined.ends_with("ACTIVE_1\n"));
+        assert!(!combined.contains("OLD_ENTRY"));
+        assert!(combined.len() <= 64);
+
+        // When active file alone exceeds budget, rotated files are not prepended
+        std::fs::write(&active, "ACTIVE_LINE\n".repeat(10)).unwrap();
+        let active_only = super::read_combined_log_tail_bounded(dir, "human_money_app", 40).unwrap();
+        assert!(!active_only.contains("ROTATED"));
+        assert!(active_only.len() <= 40);
+        assert!(active_only.ends_with("ACTIVE_LINE\n"));
     }
 
     fn render_signed_standard_toml(

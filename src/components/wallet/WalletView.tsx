@@ -134,7 +134,7 @@ export function WalletView() {
             } catch (e) {
                 if (!active) return;
                 const msg = `Failed to fetch wallet data: ${stringifyError(e)}`;
-                console.error(msg);
+                void logger.error(msg, e);
                 setFeedbackMsg(translateError(e, t));
             }
         }

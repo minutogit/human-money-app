@@ -96,7 +96,7 @@ export function TransferSuccessView({
                 if (!active) return;
                 setConfig(currentConfig);
             } catch (e) {
-                console.error("Failed to load config in TransferSuccessView:", e);
+                void logger.error("Failed to load config in TransferSuccessView", e);
             }
         }
         fetchConfig();
@@ -162,7 +162,7 @@ export function TransferSuccessView({
                 setHasExportedFile(true);
                 if (saved.path) {
                     setSavedFilePath(saved.path);
-                    logger.info(`Successfully saved transfer bundle to ${saved.path}`);
+                    logger.info("Successfully saved transfer bundle.");
                     if (config) {
                         settingsService.getConfig().then(setConfig).catch(() => {});
                     }

@@ -402,8 +402,9 @@ async fn run_coordinator_loop(app: tauri::AppHandle) {
         // 1. WalletSeal check (local check; triggers backup immediately when PendingUpload is detected)
         if schedule.next_seal_at.is_some_and(|t| now >= t) {
             schedule.next_seal_at = Some(now + SEAL_CHECK_INTERVAL);
-            if let Ok(status) = l2_anchor_service::get_seal_sync_status_impl(&state) {
-                if status == "PendingUpload" {
+            match l2_anchor_service::get_seal_sync_status_impl(&state) {
+                Ok(status) if status == "PendingUpload" => {
+                    log::debug!("Seal check detected PendingUpload; scheduling backup");
                     schedule.next_local_backup_at = Some(now);
                     if !schedule.sync_backup_deferred_for_wifi
                         && !schedule.sync_backup_no_targets
@@ -412,6 +413,10 @@ async fn run_coordinator_loop(app: tauri::AppHandle) {
                         schedule.next_sync_backup_forced = true;
                         schedule.next_sync_backup_at = Some(now);
                     }
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    log::warn!("Seal status check failed [{}]: {}", e.code, e.message);
                 }
             }
         }
@@ -428,8 +433,17 @@ async fn run_coordinator_loop(app: tauri::AppHandle) {
             })
             .await;
             if is_session_active_for_generation(&state, generation) {
-                if let Ok(Ok(dto)) = res {
-                    let _ = app.emit("humoco://backup-updated", &dto);
+                match res {
+                    Ok(Ok(dto)) => {
+                        log::debug!("Auto-backup pass completed");
+                        let _ = app.emit("humoco://backup-updated", &dto);
+                    }
+                    Ok(Err(e)) => {
+                        log::warn!("Auto-backup pass failed [{}]: {}", e.code, e.message);
+                    }
+                    Err(join_err) => {
+                        log::error!("Auto-backup worker task failed: {}", join_err);
+                    }
                 }
             } else {
                 continue;
@@ -458,6 +472,7 @@ async fn run_coordinator_loop(app: tauri::AppHandle) {
                 {
                     Ok(res) if is_session_active_for_generation(&state, generation) => {
                         if res.skipped_wifi_only {
+                            log::debug!("Off-site sync backup deferred (wifi-only)");
                             if forced {
                                 schedule.next_sync_backup_forced = true;
                             }
@@ -468,6 +483,10 @@ async fn run_coordinator_loop(app: tauri::AppHandle) {
                             schedule.sync_backup_consecutive_failures = 0;
                         } else {
                             if res.errors.is_empty() {
+                                log::debug!(
+                                    "Off-site sync backup completed (targets={})",
+                                    res.authorized_targets
+                                );
                                 schedule.last_sync_backup_success_at = Some(Instant::now());
                                 schedule.sync_backup_consecutive_failures = 0;
                             } else {
@@ -478,6 +497,12 @@ async fn run_coordinator_loop(app: tauri::AppHandle) {
                                     .saturating_sub(1)
                                     .min(10);
                                 let backoff_secs = (30u64).saturating_mul(1u64 << exp).min(86_400);
+                                log::warn!(
+                                    "Off-site sync backup finished with {} error(s); retry in {}s (consecutive={})",
+                                    res.errors.len(),
+                                    backoff_secs,
+                                    schedule.sync_backup_consecutive_failures
+                                );
                                 schedule.next_sync_backup_at =
                                     Some(Instant::now() + Duration::from_secs(backoff_secs));
                             }
@@ -485,7 +510,7 @@ async fn run_coordinator_loop(app: tauri::AppHandle) {
                             let _ = app.emit("humoco://sync-status-updated", &res);
                         }
                     }
-                    Err(_e) if is_session_active_for_generation(&state, generation) => {
+                    Err(e) if is_session_active_for_generation(&state, generation) => {
                         schedule.sync_backup_consecutive_failures =
                             schedule.sync_backup_consecutive_failures.saturating_add(1);
                         let exp = schedule
@@ -493,6 +518,12 @@ async fn run_coordinator_loop(app: tauri::AppHandle) {
                             .saturating_sub(1)
                             .min(10);
                         let backoff_secs = (30u64).saturating_mul(1u64 << exp).min(86_400);
+                        log::warn!(
+                            "Off-site sync backup failed [{}]: {} (retry in {}s)",
+                            e.code,
+                            e.message,
+                            backoff_secs
+                        );
                         schedule.next_sync_backup_at =
                             Some(Instant::now() + Duration::from_secs(backoff_secs));
                     }
@@ -511,7 +542,7 @@ async fn run_coordinator_loop(app: tauri::AppHandle) {
         if ctrl.is_online && schedule.next_post_at.is_some_and(|t| now_post >= t) {
             let respect_cooldown = std::mem::take(&mut schedule.post_respect_cooldown);
             let mut had_activity = false;
-            if let Ok(res) = post_service::sync_post_channels_with_options_impl(
+            match post_service::sync_post_channels_with_options_impl(
                 Some(&app),
                 Some(ctrl.is_wifi),
                 None,
@@ -521,33 +552,45 @@ async fn run_coordinator_loop(app: tauri::AppHandle) {
             )
             .await
             {
-                if is_session_active_for_generation(&state, generation) {
-                    if res.skipped_wifi_only {
-                        schedule.post_deferred_for_wifi = true;
-                    }
-                    let has_backup_changes = res.uploaded_to > 0
-                        || res.imported_payments > 0
-                        || res.imported_receipts > 0
-                        || res.imported_signatures > 0
-                        || res.imported_wot_lists > 0
-                        || res.new_sign_requests > 0
-                        || res.new_wot_handshakes > 0
-                        || res.new_message_threads > 0
-                        || res.new_thread_messages > 0
-                        || res.new_tolerance_payments > 0;
-                    had_activity = has_backup_changes;
-                    if has_backup_changes {
-                        schedule.apply_wake(
-                            SyncWakeRequest {
-                                local_backup: true,
-                                sync_backup: true,
-                                sync_backup_force: true,
-                                ..Default::default()
-                            },
-                            Instant::now(),
+                Ok(res) => {
+                    if is_session_active_for_generation(&state, generation) {
+                        if res.skipped_wifi_only {
+                            schedule.post_deferred_for_wifi = true;
+                        }
+                        let has_backup_changes = res.uploaded_to > 0
+                            || res.imported_payments > 0
+                            || res.imported_receipts > 0
+                            || res.imported_signatures > 0
+                            || res.imported_wot_lists > 0
+                            || res.new_sign_requests > 0
+                            || res.new_wot_handshakes > 0
+                            || res.new_message_threads > 0
+                            || res.new_thread_messages > 0
+                            || res.new_tolerance_payments > 0;
+                        had_activity = has_backup_changes;
+                        log::debug!(
+                            "PoST sync round: activity={}, skipped_wifi={}",
+                            had_activity,
+                            res.skipped_wifi_only
                         );
+                        if has_backup_changes {
+                            schedule.apply_wake(
+                                SyncWakeRequest {
+                                    local_backup: true,
+                                    sync_backup: true,
+                                    sync_backup_force: true,
+                                    ..Default::default()
+                                },
+                                Instant::now(),
+                            );
+                        }
+                        let _ = app.emit("humoco://post-synced", &res);
                     }
-                    let _ = app.emit("humoco://post-synced", &res);
+                }
+                Err(e) => {
+                    if is_session_active_for_generation(&state, generation) {
+                        log::warn!("PoST sync round failed [{}]: {}", e.code, e.message);
+                    }
                 }
             }
             if is_session_active_for_generation(&state, generation) {
@@ -611,7 +654,7 @@ async fn run_coordinator_loop(app: tauri::AppHandle) {
                         SYNC_JITTER_FACTOR_BP,
                     ),
             );
-            if let Ok(res) = sync_engine::sync_market_channels_with_options(
+            match sync_engine::sync_market_channels_with_options(
                 Some(ctrl.is_wifi),
                 Some(force_upload),
                 Some(!force_upload),
@@ -620,16 +663,24 @@ async fn run_coordinator_loop(app: tauri::AppHandle) {
             )
             .await
             {
-                if is_session_active_for_generation(&state, generation) {
-                    if res.status == MarketSyncStatus::Completed {
-                        schedule.last_market_at = Some(now_market);
-                    } else if res.status == MarketSyncStatus::SkippedWifiOnly {
-                        if force_upload {
-                            schedule.next_market_force_upload = true;
+                Ok(res) => {
+                    if is_session_active_for_generation(&state, generation) {
+                        log::debug!("Market sync round completed: status={:?}", res.status);
+                        if res.status == MarketSyncStatus::Completed {
+                            schedule.last_market_at = Some(now_market);
+                        } else if res.status == MarketSyncStatus::SkippedWifiOnly {
+                            if force_upload {
+                                schedule.next_market_force_upload = true;
+                            }
+                            schedule.market_deferred_for_wifi = true;
                         }
-                        schedule.market_deferred_for_wifi = true;
+                        let _ = app.emit("humoco://market-synced", &res);
                     }
-                    let _ = app.emit("humoco://market-synced", &res);
+                }
+                Err(e) => {
+                    if is_session_active_for_generation(&state, generation) {
+                        log::warn!("Market sync round failed [{}]: {}", e.code, e.message);
+                    }
                 }
             }
         }
@@ -641,6 +692,7 @@ async fn run_coordinator_loop(app: tauri::AppHandle) {
             && is_session_active_for_generation(&state, generation)
             && l2_anchor_service::refresh_lock_servers_for_coordinator(&state).await
         {
+            log::debug!("Per-session lock server refresh completed");
             schedule.lock_refresh_done = true;
         }
 

@@ -6,7 +6,6 @@ import { profileService } from "../services/profileService";
 import { authService } from "../services/authService";
 import { logger } from "../utils/log";
 import { useSession } from './SessionContext';
-import { error } from "@tauri-apps/plugin-log";
 import { stringifyError } from '../utils/errorHelper';
 import { tourBridge } from '../utils/tourBridge';
 
@@ -94,7 +93,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     }, []);
 
     const checkProfile = useCallback(async () => {
-        logger.info("NavigationContext: Initializing profile check...");
+        logger.debug("NavigationContext: Initializing profile check...");
         try {
             // First, check if we are already logged in (session active)
             try {
@@ -103,7 +102,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
                 const profiles = await authService.listProfiles().catch(() => []);
                 const matched = profiles.find((p) => p.userId && p.userId === profile.id);
                 const resolvedName = matched?.profileName || displayName;
-                logger.info(`Auto-login successful for profile: ${resolvedName}`);
+                logger.info("Auto-login successful.");
                 if (matched?.folderName) {
                     notifyLoginRef.current(resolvedName, matched.folderName);
                 } else {
@@ -116,7 +115,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
                 setAppState(nextState);
                 return;
             } catch {
-                logger.info("No active session found, checking available profiles.");
+                logger.debug("No active session found, checking available profiles.");
             }
 
             await authService.listProfiles();
@@ -126,7 +125,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
             appStateRef.current = nextState;
             setAppState(nextState);
         } catch (e) {
-            error(`Failed to check if profile exists: ${stringifyError(e)}`);
+            logger.error(`Failed to check if profile exists: ${stringifyError(e)}`, e);
             if (tourBridge.getState().appState || appStateRef.current.view !== 'loading') return;
             historyRef.current = [];
             const nextState: AppState = { view: "needs_login" };

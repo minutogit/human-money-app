@@ -50,7 +50,7 @@ export async function updateLastUsedDirectory(
                 { lastUsedDirectory: newDir },
                 password || undefined,
             );
-            logger.info(`Last used directory updated to: ${newDir}`);
+            logger.debug("Last used directory updated.");
             return updated;
         });
     } catch (e) {

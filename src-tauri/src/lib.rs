@@ -6,6 +6,7 @@ pub mod commands;
 mod gateway_resolver;
 pub(crate) mod intent_reconciliation;
 pub mod l2_lifecycle;
+pub mod logging;
 pub mod models;
 pub mod pin_keystore;
 pub mod services;
@@ -21,10 +22,8 @@ pub use state::AppState;
 
 use chrono::Local;
 use std::fs;
-use std::fs::File;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-use std::io::Read;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{Read, Write};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -37,7 +36,7 @@ use rand::RngCore;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_fs::FsExt;
 use tauri_plugin_log::{
-    log::LevelFilter, Builder as LogBuilder, Target, TargetKind, TimezoneStrategy,
+    log::LevelFilter, Builder as LogBuilder, RotationStrategy, Target, TargetKind, TimezoneStrategy,
 };
 
 use crate::commands::{
@@ -45,48 +44,6 @@ use crate::commands::{
     queries::*, recovery::*, settings_cmd::*, standards::*, sync::*, transfers::*, update::*,
     utils::*, vouchers::*, wot::*,
 };
-
-const LOG_TARGET_NAME: &str = "human_money_app.log";
-
-/// This function is called at startup to implement a simple log rotation.
-fn setup_log_rotation(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
-    let log_dir = app.path().app_log_dir()?;
-    if !log_dir.exists() {
-        fs::create_dir_all(&log_dir)?;
-    }
-    let log_file_path = log_dir.join(LOG_TARGET_NAME);
-
-    // If the log file doesn't exist at this early stage, create it.
-    // This resolves the race condition where the logger creates the file after this function has run.
-    if !log_file_path.exists() {
-        File::create(&log_file_path)?;
-    }
-
-    // Now that we know the file exists, read it and rotate if not empty.
-    let lines: Vec<String> = BufReader::new(File::open(&log_file_path)?)
-        .lines()
-        .map_while(Result::ok)
-        .collect();
-
-    if !lines.is_empty() {
-        let total_lines = lines.len();
-        let lines_to_skip = (total_lines as f64 * 0.20).ceil() as usize;
-        let lines_to_keep = lines
-            .into_iter()
-            .skip(lines_to_skip)
-            .collect::<Vec<String>>();
-        let mut log_file = File::create(&log_file_path)?;
-        let timestamp = Local::now().format("%Y-%m-%d %H:%M:%S");
-        writeln!(
-            log_file,
-            "--- Log rotated at {} (top 20% removed) ---",
-            timestamp
-        )?;
-        log_file.write_all(lines_to_keep.join("\n").as_bytes())?;
-    }
-
-    Ok(())
-}
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 const INSTANCE_IPC_PREFIX: &str = "HUMOCO_IPC_V1 ";
@@ -515,6 +472,8 @@ fn register_os_url_scheme_best_effort() {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    crate::logging::install_panic_hook();
+
     let app = tauri::Builder::default()
         .setup(|app| {
             let raw_args: Vec<String> = std::env::args().skip(1).collect();
@@ -536,23 +495,24 @@ pub fn run() {
                 if try_forward_to_running_instance(&ipc_addr_path, &startup_items) {
                     std::process::exit(0);
                 }
-
-                // Setup log rotation. Panicking here is acceptable because logging is a critical feature.
-                if let Err(e) = setup_log_rotation(app.handle()) {
-                    // We can't use the logger here yet, so we'll panic with a detailed error.
-                    panic!("Failed to setup log rotation: {}", e);
-                }
             } else {
                 info!(
-                    "Multi-instance mode enabled (--allow-multiple); skipping single-instance IPC forwarding and log rotation."
+                    "Multi-instance mode enabled (--allow-multiple); skipping single-instance IPC forwarding."
                 );
             }
+
+            info!(
+                "App started: v{} ({}/{})",
+                app.package_info().version,
+                std::env::consts::OS,
+                std::env::consts::ARCH
+            );
 
             let wallet_path = data_dir.join("wallet_data");
             if !wallet_path.exists() {
                 fs::create_dir_all(&wallet_path).expect("Failed to create wallet data directory");
             }
-            info!("Using wallet data path: {}", wallet_path.display());
+            log::debug!("Wallet data directory initialized");
 
             let service = AppService::new(&wallet_path).expect("Failed to create AppService");
             let app_state =
@@ -578,22 +538,32 @@ pub fn run() {
             LogBuilder::default()
                 .targets([
                     Target::new(TargetKind::Stdout),
-                    Target::new(TargetKind::Webview),
                     Target::new(TargetKind::LogDir {
                         file_name: Some("human_money_app".into()),
                     }),
                 ])
-                .level(LevelFilter::Info)
+                .max_file_size(512 * 1024)
+                .rotation_strategy(RotationStrategy::KeepSome(2))
+                .level(LevelFilter::Debug)
+                .filter(|metadata| {
+                    crate::logging::should_log_record(
+                        metadata.target(),
+                        metadata.level(),
+                        crate::logging::is_debug_logging_enabled(),
+                    )
+                })
                 .timezone_strategy(TimezoneStrategy::UseLocal)
                 .format(move |out, message, record| {
                     let now = Local::now();
                     let date = now.format("%Y-%m-%d");
                     let time = now.format("%H:%M:%S");
+                    let target = crate::logging::compact_target(record.target());
                     out.finish(format_args!(
-                        "[{date}][{time}][{level}] {message}",
+                        "[{date} {time}][{level}][{target}] {message}",
                         date = date,
                         time = time,
                         level = record.level(),
+                        target = target,
                         message = message
                     ));
                 })
@@ -629,6 +599,8 @@ pub fn run() {
             validate_mnemonic,
             get_local_instance_id,
             get_latest_logs,
+            get_debug_logging,
+            set_debug_logging,
             peek_startup_launch_items,
             ack_startup_launch_item,
             get_user_id,

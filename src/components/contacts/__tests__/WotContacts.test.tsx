@@ -20,6 +20,7 @@ vi.mock('../../../context/SessionContext', () => {
 
 vi.mock('../../../utils/log', () => ({
   logger: {
+    debug: vi.fn(),
     info: vi.fn(),
     error: vi.fn(),
     warn: vi.fn(),

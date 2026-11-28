@@ -42,8 +42,14 @@ pub(super) async fn mint_and_register_committee(
         retain_until_quarter,
     } = spec;
     if candidates.is_empty() {
+        log::debug!("No L2 committee candidates available");
         return Ok(None);
     }
+    log::debug!(
+        "Minting L2 committee with {} candidate(s) (quarter={})",
+        candidates.len(),
+        retain_until_quarter
+    );
 
     let now_secs = sync_client::current_unix_timestamp();
     let try_batch = |subset: &[(ServerEntry, LockTicketAuth, bool, u32)]| {
@@ -204,6 +210,10 @@ pub(super) async fn mint_and_register_committee(
     }
 
     let Some((chosen_manifest, chosen_tickets)) = final_pair else {
+        log::warn!(
+            "Failed to assemble L2 committee quorum ({} server failure(s))",
+            all_failed.len()
+        );
         return Ok(None);
     };
 
