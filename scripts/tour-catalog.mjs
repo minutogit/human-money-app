@@ -1337,7 +1337,7 @@ export function getTauriMockInitScript(initialScenario = 'normal') {
         }),
         "check_for_updates": ({ forceManual } = {}) => ({
             checked: Boolean(forceManual),
-            currentVersion: "0.5.16",
+            currentVersion: "0.6.0",
             updateAvailable: false,
             latestVersion: null,
             security: false,
