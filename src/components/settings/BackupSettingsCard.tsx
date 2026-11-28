@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import {
     AppConfigDto,
     BackupSummaryDto,
+    ExportedBackupFileDto,
     FrontendAutoBackupStatusDto,
     RecoveryProtectionStatusDto,
 } from '../../types';
@@ -300,76 +301,90 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
 
         setIsExporting(true);
         try {
-            const defaultName = `humoco-backup-${new Date().toISOString().slice(0, 10)}.hmcbackup`;
-            const exportedResult = (await protectAction(
+            const prepared = (await protectAction(
                 async (walletPassword) => {
                     const exported = await backupService.exportBackupFile({
                         protectionMode,
                         backupPassword: protectionMode === 'custom_password' ? backupPassword : null,
                         password: walletPassword,
                     });
-                    const saved = await saveBytesToFile(
-                        new TextEncoder().encode(exported.containerJson),
-                        {
-                            defaultFilename: defaultName,
-                            filters: [{ name: 'HuMoCo Backup', extensions: ['hmcbackup'] }],
-                            uiPreferences: config?.uiPreferences,
-                            protectAction,
-                            mimeType: 'application/json',
-                        },
-                    );
-                    if (!saved) {
-                        return null;
-                    }
-                    await backupService.markBackupExported(walletPassword || null).catch((markErr) => {
-                        logger.warn(
-                            `Backup file saved, but updating backup status failed: ${stringifyError(markErr)}`,
-                        );
-                    });
-                    return {
-                        summary: exported.summary,
-                        displayPath: canRevealInDir(saved.path) ? saved.path : defaultName,
-                    };
+                    return { exported, walletPassword };
                 },
                 { requireFullAccess: true },
-            )) as { summary: BackupSummaryDto; displayPath: string } | null | undefined;
+            )) as { exported: ExportedBackupFileDto; walletPassword: string | null } | undefined;
 
-            if (exportedResult) {
-                const { summary, displayPath } = exportedResult;
-                const fresh =
-                    typeof settingsService.getConfig === 'function'
-                        ? await settingsService.getConfig().catch(() => null)
-                        : null;
-                if (fresh && onConfigUpdated) {
-                    onConfigUpdated(fresh);
-                } else if (config && onConfigUpdated) {
-                    onConfigUpdated({
-                        ...config,
-                        securityPolicy: {
-                            ...config.securityPolicy,
-                            backupProtectionMode: protectionMode,
-                        },
-                        lifecycle: {
-                            ...config.lifecycle,
-                            lastBackupAt: summary.timestamp,
-                            backupDirty: false,
-                        },
-                    });
-                }
+            if (!prepared) return;
 
-                const updatedStatus = await backupService.getBackupStatus().catch(() => null);
-                if (updatedStatus) {
-                    setBackupStatus(updatedStatus);
-                    dispatchBackupUpdated(updatedStatus);
+            const defaultName = `humoco-backup-${new Date().toISOString().slice(0, 10)}.hmcbackup`;
+            const saved = await saveBytesToFile(
+                new TextEncoder().encode(prepared.exported.containerJson),
+                {
+                    defaultFilename: defaultName,
+                    filters: [{ name: 'HuMoCo Backup', extensions: ['hmcbackup'] }],
+                    uiPreferences: config?.uiPreferences,
+                    protectAction,
+                    mimeType: 'application/json',
+                },
+            );
+            if (!saved) return;
+
+            let markedExported = false;
+            const explicitWalletPassword = prepared.walletPassword;
+            try {
+                if (explicitWalletPassword) {
+                    await backupService.markBackupExported(explicitWalletPassword);
+                    markedExported = true;
                 } else {
-                    dispatchBackupUpdated();
+                    const marked = await protectAction(
+                        async (pw) => {
+                            await backupService.markBackupExported(pw || null);
+                            return true;
+                        },
+                        { requireFullAccess: true },
+                    );
+                    markedExported = Boolean(marked);
                 }
+            } catch (markErr) {
+                logger.warn(
+                    `Backup file saved, but updating backup status failed: ${stringifyError(markErr)}`,
+                );
+            }
 
-                setFeedback({
-                    type: 'success',
-                    message: t('settings.exportSuccess', { path: displayPath, count: summary.totalBlobs }),
+            const { summary } = prepared.exported;
+            const displayPath = canRevealInDir(saved.path) ? saved.path : defaultName;
+            const fresh =
+                typeof settingsService.getConfig === 'function'
+                    ? await settingsService.getConfig().catch(() => null)
+                    : null;
+            if (fresh && onConfigUpdated) {
+                onConfigUpdated(fresh);
+            } else if (config && onConfigUpdated && markedExported) {
+                onConfigUpdated({
+                    ...config,
+                    securityPolicy: {
+                        ...config.securityPolicy,
+                        backupProtectionMode: protectionMode,
+                    },
+                    lifecycle: {
+                        ...config.lifecycle,
+                        lastBackupAt: summary.timestamp,
+                        backupDirty: false,
+                    },
                 });
             }
+
+            const updatedStatus = await backupService.getBackupStatus().catch(() => null);
+            if (updatedStatus) {
+                setBackupStatus(updatedStatus);
+                dispatchBackupUpdated(updatedStatus);
+            } else {
+                dispatchBackupUpdated();
+            }
+
+            setFeedback({
+                type: 'success',
+                message: t('settings.exportSuccess', { path: displayPath, count: summary.totalBlobs }),
+            });
         } catch (err) {
             logger.error(`Backup export failed: ${stringifyError(err)}`);
             setFeedback({ type: 'error', message: translateError(err, t) });

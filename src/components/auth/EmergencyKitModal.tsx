@@ -1,5 +1,5 @@
 // src/components/EmergencyKitModal.tsx
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ModalShell } from '../ui/ModalShell';
 import { Button } from '../ui/Button';
@@ -47,8 +47,10 @@ export const EmergencyKitModal: React.FC<EmergencyKitModalProps> = ({
     const [isLoading, setIsLoading] = useState<boolean>(false);
     const [isSavingHtml, setIsSavingHtml] = useState<boolean>(false);
     const [errorMsg, setErrorMsg] = useState<string>('');
+    const openGenRef = useRef<number>(0);
 
     useEffect(() => {
+        openGenRef.current += 1;
         if (!isOpen) {
             setStep('unlock');
             setPassword('');
@@ -188,6 +190,7 @@ ${qrHtml}
 </body>
 </html>`;
 
+        const saveGen = openGenRef.current;
         setIsSavingHtml(true);
         setErrorMsg('');
         try {
@@ -197,10 +200,13 @@ ${qrHtml}
                 mimeType: 'text/html;charset=utf-8',
             });
         } catch (err) {
+            if (openGenRef.current !== saveGen) return;
             logger.error(`Emergency kit HTML export failed: ${stringifyError(err)}`);
             setErrorMsg(translateError(err, t));
         } finally {
-            setIsSavingHtml(false);
+            if (openGenRef.current === saveGen) {
+                setIsSavingHtml(false);
+            }
         }
     };
 

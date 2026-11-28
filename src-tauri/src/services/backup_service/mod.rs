@@ -21,7 +21,10 @@ mod sync_upload;
 mod tests;
 
 #[cfg(test)]
-use local_io::{build_portable_backup_container_impl, preview_mnemonic_identity_impl};
+use local_io::{
+    build_portable_backup_container_impl, export_wallet_backup_file_with_standards_impl,
+    preview_mnemonic_identity_impl,
+};
 pub(crate) use local_io::{
     export_wallet_backup_file_impl, find_local_profile_collision_impl,
     inspect_backup_with_collision_impl, inspect_wallet_backup_impl,

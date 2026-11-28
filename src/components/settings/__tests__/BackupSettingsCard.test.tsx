@@ -7,6 +7,7 @@ import { backupService } from '../../../services/backupService';
 import { settingsService } from '../../../services/settingsService';
 import { save, open } from '@tauri-apps/plugin-dialog';
 import { writeFile } from '@tauri-apps/plugin-fs';
+import { updateLastUsedDirectory } from '../../../utils/settingsUtils';
 import { AppConfigDto, UiMode } from '../../../types';
 
 vi.mock('react-i18next', () => {
@@ -72,11 +73,10 @@ vi.mock('../../../services/settingsService', () => ({
     settingsService: {
         getConfig: vi.fn(),
         patchSecurityPolicy: vi.fn(),
-        patchUiPreferences: vi.fn().mockResolvedValue(undefined),
     },
 }));
 
-const mockProtectAction = vi.fn(async (cb: (pw: string) => Promise<any>) => cb('mock-wallet-pw'));
+const mockProtectAction = vi.fn(async (cb: (pw: string | null) => Promise<unknown>) => cb('mock-wallet-pw'));
 
 vi.mock('../../../context/SessionContext', () => ({
     useSession: () => ({
@@ -145,8 +145,7 @@ describe('BackupSettingsCard', () => {
         vi.mocked(writeFile).mockResolvedValue(undefined);
         vi.mocked(backupService.markBackupExported).mockResolvedValue(undefined);
         const cfg = createDefaultConfig();
-        vi.mocked(settingsService.patchUiPreferences).mockResolvedValue(cfg.uiPreferences);
-        mockProtectAction.mockImplementation(async (cb: (pw: string) => Promise<any>) => cb('mock-wallet-pw'));
+        mockProtectAction.mockImplementation(async (cb: (pw: string | null) => Promise<unknown>) => cb('mock-wallet-pw'));
         vi.mocked(settingsService.getConfig).mockResolvedValue(cfg);
         vi.mocked(settingsService.patchSecurityPolicy).mockImplementation(async (patch) => ({
             ...cfg.securityPolicy,
@@ -317,6 +316,11 @@ describe('BackupSettingsCard', () => {
             throw new Error('Expected byte view passed to writeFile');
         }
         expect(new TextDecoder().decode(savedBytes)).toBe(containerJson);
+        expect(updateLastUsedDirectory).toHaveBeenCalledWith(
+            '/tmp/backup.hmcbackup',
+            expect.objectContaining({ uiMode: 'expert' }),
+            mockProtectAction,
+        );
     });
 
     it('writes portable container bytes to Android content:// URI without polluting lastUsedDirectory', async () => {
@@ -351,8 +355,42 @@ describe('BackupSettingsCard', () => {
             throw new Error('Expected byte view passed to writeFile');
         }
         expect(new TextDecoder().decode(savedBytes)).toBe(containerJson);
-        expect(settingsService.patchUiPreferences).not.toHaveBeenCalled();
+        expect(updateLastUsedDirectory).not.toHaveBeenCalled();
         expect(screen.queryByText(/content:\/\//i)).toBeNull();
+    });
+
+    it('re-authorizes markBackupExported in cached session mode and avoids false clean fallback if marking fails', async () => {
+        const onConfigUpdated = vi.fn();
+        mockProtectAction.mockImplementation(async (cb: (pw: string | null) => Promise<unknown>) => cb(null));
+        vi.mocked(save).mockResolvedValue('/tmp/cached-session.hmcbackup');
+        vi.mocked(backupService.exportBackupFile).mockResolvedValue({
+            containerJson: '{"container_format":"humoco-app-backup-v1"}',
+            summary: {
+                totalBlobs: 3,
+                changedBlobs: 3,
+                deletedBlobs: 0,
+                uploadBytes: 256,
+                timestamp: '2026-11-28T16:20:00Z',
+                destinationPath: '',
+                customStandardCount: 0,
+            },
+        });
+        vi.mocked(backupService.markBackupExported).mockRejectedValue(new Error('Session expired'));
+        vi.mocked(settingsService.getConfig).mockRejectedValue(new Error('Config unavailable'));
+
+        const dirtyCfg = createDefaultConfig();
+        dirtyCfg.lifecycle.backupDirty = true;
+        renderCard(dirtyCfg, onConfigUpdated);
+        fireEvent.click(screen.getByRole('button', { name: /Export Backup File/i }));
+
+        await waitFor(() => {
+            expect(screen.getByText(/Backup exported successfully to \/tmp\/cached-session\.hmcbackup/i)).toBeInTheDocument();
+        });
+        expect(mockProtectAction).toHaveBeenCalledTimes(2);
+        expect(mockProtectAction).toHaveBeenNthCalledWith(1, expect.any(Function), { requireFullAccess: true });
+        expect(mockProtectAction).toHaveBeenNthCalledWith(2, expect.any(Function), { requireFullAccess: true });
+        expect(backupService.markBackupExported).toHaveBeenCalledWith(null);
+        expect(onConfigUpdated).not.toHaveBeenCalled();
     });
 
     it('does not mark backup exported or update config when save dialog is cancelled', async () => {
@@ -742,7 +780,7 @@ describe('BackupSettingsCard', () => {
         unmountA();
 
         vi.clearAllMocks();
-        mockProtectAction.mockImplementation(async (cb: (pw: string) => Promise<any>) => cb('mock-wallet-pw'));
+        mockProtectAction.mockImplementation(async (cb: (pw: string | null) => Promise<unknown>) => cb('mock-wallet-pw'));
         vi.mocked(backupService.getBackupStatus).mockResolvedValue({
             status: 'ok',
             lastBackupAt: null,
@@ -777,7 +815,7 @@ describe('BackupSettingsCard', () => {
         vi.clearAllMocks();
         vi.mocked(writeFile).mockResolvedValue(undefined);
         vi.mocked(backupService.markBackupExported).mockResolvedValue(undefined);
-        mockProtectAction.mockImplementation(async (cb: (pw: string) => Promise<any>) => cb('mock-wallet-pw'));
+        mockProtectAction.mockImplementation(async (cb: (pw: string | null) => Promise<unknown>) => cb('mock-wallet-pw'));
         vi.mocked(save).mockResolvedValue('/tmp/manual-fallback.hmcbackup');
         vi.mocked(backupService.exportBackupFile).mockResolvedValue({
             containerJson: '{"container_format":"humoco-app-backup-v1"}',

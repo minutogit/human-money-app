@@ -2974,8 +2974,8 @@ async fn wave5_backup_caps_authorized_mirrors_at_top3_with_fallthrough() {
 }
 
 #[test]
-fn build_portable_backup_container_returns_v1_json_without_mutating_dirty_state() {
-    let base_dir = temp_test_dir("build_container_no_lc_mutation");
+fn export_wallet_backup_file_requires_full_access_and_preserves_dirty_state() {
+    let base_dir = temp_test_dir("export_wallet_full_gate_no_dirty_clear");
     let password = "TestPassword123!";
     let service = setup_test_app(&base_dir.join("wallet"), "Alice", password);
     let state = crate::test_support::create_test_state(service);
@@ -2988,18 +2988,38 @@ fn build_portable_backup_container_returns_v1_json_without_mutating_dirty_state(
                 lc.last_backup_at = None;
             })
             .unwrap();
+        let folder = s.list_profiles().unwrap()[0].folder_name.clone();
+        s.enable_secondary_auth(
+            password,
+            "123456",
+            human_money_core::SecondaryScope::DailyPay,
+        )
+        .unwrap();
+        s.logout();
+        let mode = s
+            .login_with_secondary(&folder, "123456", false, "device-test-1".into())
+            .unwrap();
+        assert_eq!(mode, human_money_core::AccessMode::DailyPay);
     }
 
-    let exported = {
-        let mut s = state.service.lock().unwrap();
-        build_portable_backup_container_impl(
-            BackupProtection::MnemonicOnly,
-            Some(password),
-            &mut s,
-            HashMap::new(),
-        )
-        .unwrap()
-    };
+    let daily_err = export_wallet_backup_file_with_standards_impl(
+        crate::models::BackupProtectionMode::MnemonicOnly,
+        None,
+        Some("123456"),
+        &state,
+        HashMap::new(),
+    )
+    .unwrap_err();
+    assert_eq!(daily_err.code, "error.auth.insufficientAccessMode");
+
+    let exported = export_wallet_backup_file_with_standards_impl(
+        crate::models::BackupProtectionMode::MnemonicOnly,
+        None,
+        Some(password),
+        &state,
+        HashMap::new(),
+    )
+    .unwrap();
 
     assert!(exported.summary.total_blobs > 0);
     assert!(exported.summary.destination_path.is_empty());
@@ -3014,11 +3034,11 @@ fn build_portable_backup_container_returns_v1_json_without_mutating_dirty_state(
         .unwrap();
     assert!(
         lc.backup_dirty,
-        "Building container bytes must NOT clear backup_dirty before frontend write succeeds"
+        "export_wallet_backup_file must NOT clear backup_dirty before frontend write succeeds"
     );
     assert_eq!(
         lc.last_backup_at, None,
-        "Building container bytes must NOT set last_backup_at before frontend write succeeds"
+        "export_wallet_backup_file must NOT set last_backup_at before frontend write succeeds"
     );
 }
 

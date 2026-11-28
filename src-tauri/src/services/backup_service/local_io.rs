@@ -55,15 +55,14 @@ pub(crate) fn build_portable_backup_container_impl(
     })
 }
 
-pub(crate) fn export_wallet_backup_file_impl(
+pub(crate) fn export_wallet_backup_file_with_standards_impl(
     protection_mode: BackupProtectionMode,
     backup_password: Option<&str>,
     password: Option<&str>,
     state: &AppState,
-    app: &tauri::AppHandle,
+    custom_standards: HashMap<String, String>,
 ) -> Result<FrontendExportedBackupDto, FrontendError> {
     let (_expected_mode, protection) = parse_protection_mode(protection_mode, backup_password)?;
-    let custom_standards = collect_custom_standards(app);
     let (mut service, resolved_pw) =
         state.authorize_and_lock_secret(crate::state::RequiredAccess::Full, password)?;
     let pw = resolved_pw.as_deref().map(String::as_str);
@@ -77,6 +76,23 @@ pub(crate) fn export_wallet_backup_file_impl(
     );
 
     Ok(exported)
+}
+
+pub(crate) fn export_wallet_backup_file_impl(
+    protection_mode: BackupProtectionMode,
+    backup_password: Option<&str>,
+    password: Option<&str>,
+    state: &AppState,
+    app: &tauri::AppHandle,
+) -> Result<FrontendExportedBackupDto, FrontendError> {
+    let custom_standards = collect_custom_standards(app);
+    export_wallet_backup_file_with_standards_impl(
+        protection_mode,
+        backup_password,
+        password,
+        state,
+        custom_standards,
+    )
 }
 
 pub(crate) fn mark_wallet_backup_exported_impl(
