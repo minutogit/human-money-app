@@ -522,7 +522,7 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                 )}
 
                 {alreadySignedBySelf && (
-                    <AlertBanner variant="info" data-testid="already-signed-notice">
+                    <AlertBanner variant="warning" data-testid="already-signed-notice">
                         {t('voucher.signRequest.alreadySignedNotice')}
                     </AlertBanner>
                 )}
@@ -681,7 +681,12 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                                     type="text"
                                     maxLength={200}
                                     value={statement}
-                                    onChange={(e) => setStatement(e.target.value)}
+                                    onChange={(e) => {
+                                        const next = e.target.value;
+                                        if (new TextEncoder().encode(next).length <= 256) {
+                                            setStatement(next);
+                                        }
+                                    }}
                                     placeholder={t('voucher.statementPlaceholder')}
                                     className="w-full bg-white border border-theme-subtle rounded-2xl px-4 py-2.5 text-xs font-medium text-theme-secondary focus:ring-2 focus:ring-theme-primary/10 outline-none shadow-inner-soft transition-all"
                                 />

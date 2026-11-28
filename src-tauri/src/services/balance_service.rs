@@ -1,5 +1,5 @@
-use crate::models::FrontendError;
 use crate::AppState;
+use crate::models::FrontendError;
 
 pub const FIXED_SCALE: i128 = 100_000_000;
 
@@ -783,10 +783,20 @@ pub fn get_endorsement_overview_impl(
 
     let mut fe_overview: crate::models::FrontendEndorsementOverview = core_overview.into();
     for group in &mut fe_overview.groups {
+        let mut resolved_by_pk: std::collections::HashMap<[u8; 32], String> =
+            std::collections::HashMap::new();
         for cp in &mut group.counterparties {
             let resolved =
                 resolve_counterparty_name(&cp.counterparty_did, cp.counterparty_name.take());
             cp.counterparty_name = resolved.clone();
+            if let (Some(name), Ok(validated)) = (
+                resolved.as_ref(),
+                human_money_core::ValidatedUserId::parse(&cp.counterparty_did),
+            ) {
+                resolved_by_pk
+                    .entry(validated.public_key_bytes())
+                    .or_insert_with(|| name.clone());
+            }
             for entry in &mut cp.entries {
                 let entry_resolved = resolve_counterparty_name(
                     &entry.counterparty_did,
@@ -796,11 +806,14 @@ pub fn get_endorsement_overview_impl(
             }
         }
         for entry in &mut group.all_entries {
-            let entry_resolved = resolve_counterparty_name(
-                &entry.counterparty_did,
-                entry.counterparty_name.take(),
-            );
-            entry.counterparty_name = entry_resolved;
+            let entry_resolved =
+                resolve_counterparty_name(&entry.counterparty_did, entry.counterparty_name.take());
+            let group_fallback = entry_resolved.or_else(|| {
+                human_money_core::ValidatedUserId::parse(&entry.counterparty_did)
+                    .ok()
+                    .and_then(|v| resolved_by_pk.get(&v.public_key_bytes()).cloned())
+            });
+            entry.counterparty_name = group_fallback;
         }
     }
     Ok(fe_overview)
@@ -822,7 +835,9 @@ mod tests {
 
     #[test]
     fn test_get_endorsement_overview_rejects_locked_and_enriches_contact_names() {
-        let dir = TempDirGuard(crate::test_support::temp_test_dir("balance_endorsement_overview"));
+        let dir = TempDirGuard(crate::test_support::temp_test_dir(
+            "balance_endorsement_overview",
+        ));
         let pw = "pw-endorsements";
         let (mut svc_locked, _) =
             test_utils::setup_service_with_profile(&dir.0.join("bob"), &ACTORS.bob, "Bob", pw);
@@ -866,8 +881,12 @@ mod tests {
             )
             .unwrap();
 
-        let (mut bob_svc, _) =
-            test_utils::setup_service_with_profile(&dir.0.join("bob_unlocked"), &ACTORS.bob, "Bob", pw);
+        let (mut bob_svc, _) = test_utils::setup_service_with_profile(
+            &dir.0.join("bob_unlocked"),
+            &ACTORS.bob,
+            "Bob",
+            pw,
+        );
         bob_svc.unlock_session(pw, 600).unwrap();
         bob_svc
             .create_detached_signature_response_bundle(
@@ -1019,9 +1038,9 @@ mod tests {
         description: Option<&str>,
         pw: &str,
     ) -> (String, String, String) {
+        use human_money_core::NewVoucherData;
         use human_money_core::models::profile::PublicProfile;
         use human_money_core::models::voucher::ValueDefinition;
-        use human_money_core::NewVoucherData;
         let v = svc
             .create_new_voucher(
                 ft_toml,
@@ -1232,8 +1251,8 @@ mod tests {
 
     #[test]
     fn s06_f6_calculate_aggregated_balances_unit_key_test_prefix_and_expired_handling() {
-        use human_money_core::wallet::instance::VoucherStatus;
         use human_money_core::NewVoucherData;
+        use human_money_core::wallet::instance::VoucherStatus;
 
         let dir = TempDirGuard(crate::test_support::temp_test_dir("s06_f6_balances"));
         let pw = "pw-s06-f6";
@@ -1365,10 +1384,10 @@ mod tests {
 
     #[test]
     fn test_voucher_summary_and_details_archive_zero_amount_and_canonical_unit() {
+        use human_money_core::NewVoucherData;
         use human_money_core::models::profile::PublicProfile;
         use human_money_core::models::voucher::ValueDefinition;
         use human_money_core::wallet::instance::VoucherStatus;
-        use human_money_core::NewVoucherData;
 
         assert_eq!(
             canonical_asset_unit(&ValueDefinition {

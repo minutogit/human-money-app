@@ -2633,7 +2633,7 @@
   "voucher.rule.genderBalanceFemale": "Selon la norme ISO 5218, exactement une garante féminine (2) est requise.",
   "voucher.rule.genderBalanceMale": "Selon la norme ISO 5218, exactement un garant masculin (1) est requis.",
   "voucher.signButton": "Signer",
-  "voucher.signRequest.alreadySignedNotice": "Vous avez déjà cosigné ce bon. Une autre signature n'est nécessaire que si vous assumez volontairement un rôle supplémentaire.",
+  "voucher.signRequest.alreadySignedNotice": "Vous avez déjà signé ce bon avec votre identité. Une seule signature par identité est autorisée — une seconde signature serait rejetée lors de la vérification.",
   "voucher.signRequest.anchorIssue.banned_lock_server_in_manifest": "Un serveur de verrouillage de ce manifeste est bloqué suite à un comportement fautif.",
   "voucher.signRequest.anchorIssue.manifest_anchor_mismatch": "Le manifeste ne correspond pas au hachage layer2_anchor du bon.",
   "voucher.signRequest.anchorIssue.missing_anchor_manifest": "Le manifeste d'ancrage pour ce bon n'a pas pu être chargé localement.",

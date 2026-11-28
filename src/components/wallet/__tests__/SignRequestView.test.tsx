@@ -806,7 +806,7 @@ uuid = "minuto-uuid-123"`,
     expect(box).toHaveTextContent(/1\s*\/\s*1/);
   });
 
-  it('shows liability badge distinction, auto-preselects sole unfulfilled role, warns on duplicate self-signature, and trims statement', async () => {
+  it('shows liability badge distinction across guarantor vs witness and auto-preselects sole unfulfilled role', async () => {
     const multiRoleStandard: VoucherStandardInfo = {
       id: 'community_std',
       displayName: 'Community Standard',
@@ -831,9 +831,6 @@ allowed_signature_roles = ["guarantor", "witness"]
           mutable: {},
         });
       }
-      if (cmd === 'get_user_id') {
-        return Promise.resolve('00:me@did:key:zSelfSigner');
-      }
       if (baseImpl) return baseImpl(cmd, args);
       return Promise.resolve(undefined);
     });
@@ -843,6 +840,47 @@ allowed_signature_roles = ["guarantor", "witness"]
       voucher: {
         ...mockVoucherDetails.voucher,
         requiredSignatures: { guarantor: 1, witness: 1 },
+        signatures: [
+          {
+            voucherId: 'voucher-id-123',
+            signatureId: 'sig-g1',
+            signerId: 'did:key:zOtherGuarantor',
+            signature: 'sig',
+            signatureTime: '2024-01-02T00:00:00Z',
+            role: 'guarantor',
+          },
+        ],
+      },
+    };
+
+    render(<SignRequestView voucherData={voucherWithFulfilledGuarantor} onBack={mockOnBack} />);
+
+    // Sole unfulfilled role ('witness') auto-selected, showing non-liability badge
+    const roleBanner = await screen.findByTestId('role-meta-banner');
+    expect(roleBanner).toHaveTextContent(/No financial liability|Keine finanzielle Haftung/i);
+
+    // Switching role to guarantor flips badge explicitly to financial liability
+    const roleSelect = screen.getByRole('combobox');
+    fireEvent.change(roleSelect, { target: { value: 'guarantor' } });
+    expect(screen.getByTestId('role-meta-banner')).toHaveTextContent(
+      /Carries financial liability|Mit finanzieller Haftung/i,
+    );
+  });
+
+  it('shows warning banner when own canonical root identity already signed', async () => {
+    const baseImpl = (invoke as Mock).getMockImplementation();
+    (invoke as Mock).mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'get_user_id') {
+        return Promise.resolve('00:me@did:key:zSelfSigner');
+      }
+      if (baseImpl) return baseImpl(cmd, args);
+      return Promise.resolve(undefined);
+    });
+
+    const alreadySignedVoucher: VoucherDetails = {
+      ...mockVoucherDetails,
+      voucher: {
+        ...mockVoucherDetails.voucher,
         signatures: [
           {
             voucherId: 'voucher-id-123',
@@ -856,26 +894,32 @@ allowed_signature_roles = ["guarantor", "witness"]
       },
     };
 
-    render(<SignRequestView voucherData={voucherWithFulfilledGuarantor} onBack={mockOnBack} />);
+    render(<SignRequestView voucherData={alreadySignedVoucher} onBack={mockOnBack} />);
 
-    // Duplicate self-signature banner shown upfront (bare did:key matched against prefixed get_user_id)
-    expect(await screen.findByTestId('already-signed-notice')).toBeInTheDocument();
+    const notice = await screen.findByTestId('already-signed-notice');
+    expect(notice).toHaveTextContent(/one signature per identity|pro Identität ist nur eine Signatur/i);
+  });
 
-    // Sole unfulfilled role ('witness') auto-selected, showing non-liability badge
-    const roleBanner = await screen.findByTestId('role-meta-banner');
-    expect(roleBanner).toHaveTextContent(/No financial liability|Keine finanzielle Haftung/i);
+  it('trims optional statement before invoking detached signing and enforces 256 UTF-8 byte input limit', async () => {
+    render(<SignRequestView voucherData={mockVoucherDetails} onBack={mockOnBack} />);
 
-    const statementInput = screen.getByTestId('signature-statement-input');
+    await screen.findByTestId('role-meta-banner');
+    const statementInput = screen.getByTestId('signature-statement-input') as HTMLInputElement;
+
+    // Attempting to enter >256 UTF-8 bytes (e.g. 130x 'ü' = 260 bytes, though <200 chars) is blocked
+    fireEvent.change(statementInput, { target: { value: 'ü'.repeat(130) } });
+    expect(statementInput.value).toBe('');
+
     fireEvent.change(statementInput, { target: { value: '  Verified in town hall  ' } });
+    expect(statementInput.value).toBe('  Verified in town hall  ');
 
-    const signButton = screen.getByRole('button', { name: /Sign Now/i });
-    fireEvent.click(signButton);
+    fireEvent.click(screen.getByRole('button', { name: /Sign Now/i }));
 
     await waitFor(() => {
       expect(invoke).toHaveBeenCalledWith(
         'create_detached_signature_response_bundle',
         expect.objectContaining({
-          role: 'witness',
+          role: 'guarantor',
           statement: 'Verified in town hall',
         }),
       );

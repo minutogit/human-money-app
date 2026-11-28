@@ -46,7 +46,11 @@ function TonePill({ tone, children }: { tone: PillTone; children: ReactNode }) {
 }
 
 interface EndorsementsTabProps {
-    initialOverview?: EndorsementOverview | null;
+    externalState?: {
+        loading: boolean;
+        overview: EndorsementOverview | null;
+        error: string | null;
+    };
     onOpenVoucherDetails?: (localInstanceId: string) => void;
 }
 
@@ -85,13 +89,13 @@ function standardKey(g: Pick<EndorsementGroup, "standardUuid" | "isTestVoucher">
     return `${g.standardUuid}::${g.isTestVoucher ? "test" : "real"}`;
 }
 
-export function EndorsementsTab({ initialOverview, onOpenVoucherDetails }: EndorsementsTabProps) {
+export function EndorsementsTab({ externalState, onOpenVoucherDetails }: EndorsementsTabProps) {
     const { t } = useTranslation();
     const { navigate, appState } = useNavigation();
 
-    const [overview, setOverview] = useState<EndorsementOverview | null>(initialOverview ?? null);
-    const [loading, setLoading] = useState(initialOverview === undefined);
-    const [errorMsg, setErrorMsg] = useState<string>("");
+    const [localOverview, setLocalOverview] = useState<EndorsementOverview | null>(null);
+    const [localLoading, setLocalLoading] = useState(externalState === undefined);
+    const [localErrorMsg, setLocalErrorMsg] = useState<string>("");
 
     const [activeOnly, setActiveOnly] = useState<boolean>(true);
     const [viewMode, setViewMode] = useState<"person" | "expiry">("person");
@@ -100,31 +104,33 @@ export function EndorsementsTab({ initialOverview, onOpenVoucherDetails }: Endor
     const [expandedCounterparties, setExpandedCounterparties] = useState<Record<string, boolean>>({});
 
     useEffect(() => {
-        if (initialOverview !== undefined) {
-            setOverview(initialOverview);
-            setLoading(false);
+        if (externalState !== undefined) {
             return;
         }
         let active = true;
-        setLoading(true);
+        setLocalLoading(true);
         voucherService
             .getEndorsementOverview()
             .then((res) => {
                 if (!active) return;
-                setOverview(res);
-                setErrorMsg("");
+                setLocalOverview(res);
+                setLocalErrorMsg("");
             })
             .catch((e) => {
                 if (!active) return;
-                setErrorMsg(translateError(e, t) || stringifyError(e));
+                setLocalErrorMsg(translateError(e, t) || stringifyError(e));
             })
             .finally(() => {
-                if (active) setLoading(false);
+                if (active) setLocalLoading(false);
             });
         return () => {
             active = false;
         };
-    }, [initialOverview, t]);
+    }, [externalState, t]);
+
+    const overview = externalState !== undefined ? externalState.overview : localOverview;
+    const loading = externalState !== undefined ? externalState.loading : localLoading;
+    const errorMsg = externalState !== undefined ? (externalState.error ?? "") : localErrorMsg;
 
     const groups = useMemo(() => overview?.groups ?? [], [overview]);
 
@@ -207,11 +213,18 @@ export function EndorsementsTab({ initialOverview, onOpenVoucherDetails }: Endor
         }
         const givenEntries = selectedGroup.allEntries.filter((e) => e.direction === "given");
         const receivedEntries = selectedGroup.allEntries.filter((e) => e.direction === "received");
+        const uniqueReceived = new Map<string, EndorsementVoucherEntry>();
+        for (const e of receivedEntries) {
+            if (!uniqueReceived.has(e.voucherId)) {
+                uniqueReceived.set(e.voucherId, e);
+            }
+        }
+        const dedupedReceived = Array.from(uniqueReceived.values());
         return {
             givenAmount: sumNominalAmounts(givenEntries.map((e) => e.nominalAmount)),
             givenCount: givenEntries.length,
-            receivedAmount: sumNominalAmounts(receivedEntries.map((e) => e.nominalAmount)),
-            receivedCount: receivedEntries.length,
+            receivedAmount: sumNominalAmounts(dedupedReceived.map((e) => e.nominalAmount)),
+            receivedCount: dedupedReceived.length,
         };
     }, [selectedGroup, activeOnly]);
 
@@ -232,19 +245,33 @@ export function EndorsementsTab({ initialOverview, onOpenVoucherDetails }: Endor
         const base = activeOnly
             ? selectedGroup.allEntries.filter((e) => e.status === "active")
             : [...selectedGroup.allEntries];
-        return base.sort((a, b) => a.validUntil.localeCompare(b.validUntil));
+        return base.sort((a, b) => {
+            const ta = Date.parse(a.validUntil);
+            const tb = Date.parse(b.validUntil);
+            if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) {
+                return ta - tb;
+            }
+            return a.validUntil.localeCompare(b.validUntil);
+        });
     }, [selectedGroup, activeOnly]);
 
     if (loading) {
         return (
-            <div className="py-12 text-center text-sm font-medium text-theme-light animate-pulse">
+            <div
+                data-testid="endorsements-loading-state"
+                className="py-12 text-center text-sm font-medium text-theme-light animate-pulse"
+            >
                 {t("common.loading")}
             </div>
         );
     }
 
     if (errorMsg) {
-        return <AlertBanner variant="error">{errorMsg}</AlertBanner>;
+        return (
+            <AlertBanner variant="error" data-testid="endorsements-error-banner">
+                {errorMsg}
+            </AlertBanner>
+        );
     }
 
     const ownDraftsCount = overview?.ownIncompleteDraftsCount ?? 0;
@@ -506,7 +533,12 @@ export function EndorsementsTab({ initialOverview, onOpenVoucherDetails }: Endor
                             const receivedScaled = selectedGroup.carriesLiability
                                 ? parseScaledDecimal(metrics.receivedAmount)
                                 : BigInt(metrics.receivedCount);
-                            const netScaled = givenScaled - receivedScaled;
+                            // Align with Core's netActiveBalance convention (`received - given`):
+                            // negative => you give more; positive => you receive more.
+                            const netScaled =
+                                activeOnly && selectedGroup.carriesLiability
+                                    ? parseScaledDecimal(cp.netActiveBalance)
+                                    : receivedScaled - givenScaled;
                             const totalScaled = givenScaled + receivedScaled;
                             const givenPct =
                                 totalScaled > 0n
@@ -519,10 +551,10 @@ export function EndorsementsTab({ initialOverview, onOpenVoucherDetails }: Endor
                                 reciprocityBadge = (
                                     <TonePill tone="success">{t("wallet.endorsements.balancedLabel")}</TonePill>
                                 );
-                            } else if (netScaled > 0n) {
+                            } else if (netScaled < 0n) {
                                 const diffLabel = selectedGroup.carriesLiability
-                                    ? `${formatScaledDecimal(netScaled)} ${selectedGroup.displayCurrency}`
-                                    : t("wallet.endorsements.voucherCount", { count: Number(netScaled) });
+                                    ? `${formatScaledDecimal(-netScaled)} ${selectedGroup.displayCurrency}`
+                                    : t("wallet.endorsements.voucherCount", { count: Number(-netScaled) });
                                 reciprocityBadge = (
                                     <TonePill tone="warning">
                                         {t("wallet.endorsements.netMoreGiven", { amount: diffLabel })}
@@ -530,8 +562,8 @@ export function EndorsementsTab({ initialOverview, onOpenVoucherDetails }: Endor
                                 );
                             } else {
                                 const diffLabel = selectedGroup.carriesLiability
-                                    ? `${formatScaledDecimal(-netScaled)} ${selectedGroup.displayCurrency}`
-                                    : t("wallet.endorsements.voucherCount", { count: Number(-netScaled) });
+                                    ? `${formatScaledDecimal(netScaled)} ${selectedGroup.displayCurrency}`
+                                    : t("wallet.endorsements.voucherCount", { count: Number(netScaled) });
                                 reciprocityBadge = (
                                     <TonePill tone="info">
                                         {t("wallet.endorsements.netMoreReceived", { amount: diffLabel })}
@@ -541,18 +573,20 @@ export function EndorsementsTab({ initialOverview, onOpenVoucherDetails }: Endor
 
                             return (
                                 <Card key={cp.counterpartyKeyHex} className="overflow-hidden">
-                                    <button
-                                        type="button"
-                                        data-testid={`counterparty-toggle-${cp.counterpartyKeyHex}`}
-                                        onClick={() => toggleCounterparty(cp.counterpartyKeyHex)}
-                                        className="w-full p-4 text-left hover:bg-theme-surface/40 transition-colors space-y-3"
-                                    >
+                                    <div className="p-4 hover:bg-theme-surface/40 transition-colors space-y-3">
                                         <div className="flex flex-wrap items-center justify-between gap-2">
                                             <div className="flex items-center gap-2 min-w-0">
-                                                {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                                                <span className="font-bold text-sm text-theme-primary truncate">
-                                                    {cp.counterpartyName || t("wallet.endorsements.unknownPerson")}
-                                                </span>
+                                                <button
+                                                    type="button"
+                                                    data-testid={`counterparty-toggle-${cp.counterpartyKeyHex}`}
+                                                    onClick={() => toggleCounterparty(cp.counterpartyKeyHex)}
+                                                    className="flex items-center gap-2 min-w-0 text-left font-bold text-sm text-theme-primary hover:underline"
+                                                >
+                                                    {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                                                    <span className="truncate">
+                                                        {cp.counterpartyName || t("wallet.endorsements.unknownPerson")}
+                                                    </span>
+                                                </button>
                                                 <TechId value={cp.counterpartyDid} kind="did" />
                                             </div>
                                             {reciprocityBadge}
@@ -581,13 +615,13 @@ export function EndorsementsTab({ initialOverview, onOpenVoucherDetails }: Endor
                                                 />
                                             </div>
                                         </div>
-                                    </button>
+                                    </div>
 
                                     {isExpanded && (
                                         <div className="border-t border-theme-subtle/40 bg-theme-surface/30 divide-y divide-theme-subtle/30">
                                             {filteredEntries.map((entry) => (
                                                 <div
-                                                    key={`${entry.localInstanceId}-${entry.direction}-${entry.role}`}
+                                                    key={`${entry.localInstanceId}-${entry.direction}-${entry.role}-${entry.counterpartyDid}`}
                                                     className="p-3.5 flex flex-wrap items-center justify-between gap-3"
                                                 >
                                                     <div className="space-y-1 min-w-0">
@@ -643,7 +677,7 @@ export function EndorsementsTab({ initialOverview, onOpenVoucherDetails }: Endor
                     ) : (
                         visibleExpiryEntries.map((entry) => (
                             <Card
-                                key={`${entry.localInstanceId}-${entry.direction}-${entry.role}`}
+                                key={`${entry.localInstanceId}-${entry.direction}-${entry.role}-${entry.counterpartyDid}`}
                                 className="p-4 flex flex-wrap items-center justify-between gap-3"
                             >
                                 <div className="space-y-1 min-w-0">
@@ -675,7 +709,7 @@ export function EndorsementsTab({ initialOverview, onOpenVoucherDetails }: Endor
                                 <Button
                                     variant="outline"
                                     size="sm"
-                                    data-testid={`open-expiry-endorsement-${entry.localInstanceId}`}
+                                    data-testid={`open-expiry-endorsement-${entry.localInstanceId}-${entry.counterpartyDid}`}
                                     onClick={() => openVoucher(entry.localInstanceId)}
                                     className="gap-1.5"
                                 >

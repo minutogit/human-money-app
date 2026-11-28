@@ -44,7 +44,7 @@ const sampleOverview: EndorsementOverview = {
                     givenActiveCount: 1,
                     receivedActiveAmount: '80',
                     receivedActiveCount: 1,
-                    netActiveBalance: '40',
+                    netActiveBalance: '-40',
                     draftCount: 1,
                     earliestActiveValidUntil: '2027-06-01T00:00:00Z',
                     latestActiveValidUntil: '2027-12-01T00:00:00Z',
@@ -148,7 +148,7 @@ const sampleOverview: EndorsementOverview = {
             roleCategory: 'verification',
             carriesLiability: false,
             givenActiveTotal: '200',
-            givenActiveCount: 2,
+            givenActiveCount: 1,
             receivedActiveTotal: '0',
             receivedActiveCount: 0,
             draftCount: 0,
@@ -158,7 +158,7 @@ const sampleOverview: EndorsementOverview = {
                     counterpartyDid: 'did:key:zBob',
                     counterpartyName: 'Bob',
                     givenActiveAmount: '200',
-                    givenActiveCount: 2,
+                    givenActiveCount: 1,
                     receivedActiveAmount: '0',
                     receivedActiveCount: 0,
                     netActiveBalance: '200',
@@ -230,30 +230,169 @@ describe('EndorsementsTab', () => {
         expect(givenCard).not.toHaveTextContent('320 MIN');
 
         fireEvent.click(screen.getByTestId('endorsement-role-witness'));
-        expect(screen.getByTestId('endorsement-summary-given')).toHaveTextContent(/2 voucher|2 Gutschein/i);
+        expect(screen.getByTestId('endorsement-summary-given')).toHaveTextContent(/1 voucher|1 Gutschein/i);
         expect(screen.getByTestId('endorsements-person-list')).toHaveTextContent('Bob');
     });
 
-    it('toggles active-only filter, expands counterparty rows, switches to expiry view, and navigates to voucher details', async () => {
+    it('renders loading and error states via externalState without falling back to empty state', () => {
+        const { rerender } = render(
+            <EndorsementsTab externalState={{ loading: true, overview: null, error: null }} />,
+        );
+        expect(screen.getByTestId('endorsements-loading-state')).toBeInTheDocument();
+        expect(screen.queryByTestId('endorsements-empty-state')).not.toBeInTheDocument();
+
+        rerender(
+            <EndorsementsTab
+                externalState={{ loading: false, overview: null, error: 'Wallet locked' }}
+            />,
+        );
+        expect(screen.getByTestId('endorsements-error-banner')).toHaveTextContent('Wallet locked');
+        expect(screen.queryByTestId('endorsements-empty-state')).not.toBeInTheDocument();
+    });
+
+    it('toggles active-only filter and deduplicates multi-guarantor group totals', async () => {
+        const multiGuarantorOverview: EndorsementOverview = {
+            ownIncompleteDraftsCount: 0,
+            groups: [
+                {
+                    standardUuid: 'minuto-uuid',
+                    displayStandardName: 'Minuto',
+                    displayCurrency: 'MIN',
+                    isTestVoucher: false,
+                    role: 'guarantor',
+                    roleCategory: 'liability',
+                    carriesLiability: true,
+                    givenActiveTotal: '0',
+                    givenActiveCount: 0,
+                    receivedActiveTotal: '100',
+                    receivedActiveCount: 1,
+                    draftCount: 0,
+                    counterparties: [
+                        {
+                            counterpartyKeyHex: 'g1-hex',
+                            counterpartyDid: 'did:key:zG1',
+                            counterpartyName: 'Alice',
+                            givenActiveAmount: '0',
+                            givenActiveCount: 0,
+                            receivedActiveAmount: '100',
+                            receivedActiveCount: 1,
+                            netActiveBalance: '100',
+                            draftCount: 0,
+                            earliestActiveValidUntil: '2027-06-01T00:00:00Z',
+                            latestActiveValidUntil: '2027-06-01T00:00:00Z',
+                            entries: [
+                                {
+                                    localInstanceId: 'local-shared',
+                                    voucherId: 'v-shared',
+                                    direction: 'received',
+                                    status: 'active',
+                                    role: 'guarantor',
+                                    nominalAmount: '100',
+                                    validUntil: '2027-06-01T00:00:00Z',
+                                    signatureTime: '2026-01-12T00:00:00Z',
+                                    statement: null,
+                                    counterpartyDid: 'did:key:zG1',
+                                    counterpartyName: 'Alice',
+                                    isFullyRedeemed: false,
+                                },
+                            ],
+                        },
+                        {
+                            counterpartyKeyHex: 'g2-hex',
+                            counterpartyDid: 'did:key:zG2',
+                            counterpartyName: 'Bob',
+                            givenActiveAmount: '0',
+                            givenActiveCount: 0,
+                            receivedActiveAmount: '100',
+                            receivedActiveCount: 1,
+                            netActiveBalance: '100',
+                            draftCount: 0,
+                            earliestActiveValidUntil: '2027-06-01T00:00:00Z',
+                            latestActiveValidUntil: '2027-06-01T00:00:00Z',
+                            entries: [
+                                {
+                                    localInstanceId: 'local-shared',
+                                    voucherId: 'v-shared',
+                                    direction: 'received',
+                                    status: 'active',
+                                    role: 'guarantor',
+                                    nominalAmount: '100',
+                                    validUntil: '2027-06-01T00:00:00Z',
+                                    signatureTime: '2026-01-13T00:00:00Z',
+                                    statement: null,
+                                    counterpartyDid: 'did:key:zG2',
+                                    counterpartyName: 'Bob',
+                                    isFullyRedeemed: false,
+                                },
+                            ],
+                        },
+                    ],
+                    allEntries: [
+                        {
+                            localInstanceId: 'local-shared',
+                            voucherId: 'v-shared',
+                            direction: 'received',
+                            status: 'active',
+                            role: 'guarantor',
+                            nominalAmount: '100',
+                            validUntil: '2027-06-01T00:00:00Z',
+                            signatureTime: '2026-01-12T00:00:00Z',
+                            statement: null,
+                            counterpartyDid: 'did:key:zG1',
+                            counterpartyName: 'Alice',
+                            isFullyRedeemed: false,
+                        },
+                        {
+                            localInstanceId: 'local-shared',
+                            voucherId: 'v-shared',
+                            direction: 'received',
+                            status: 'active',
+                            role: 'guarantor',
+                            nominalAmount: '100',
+                            validUntil: '2027-06-01T00:00:00Z',
+                            signatureTime: '2026-01-13T00:00:00Z',
+                            statement: null,
+                            counterpartyDid: 'did:key:zG2',
+                            counterpartyName: 'Bob',
+                            isFullyRedeemed: false,
+                        },
+                    ],
+                },
+            ],
+        };
+        vi.mocked(voucherService.getEndorsementOverview).mockResolvedValue(multiGuarantorOverview);
+
+        render(<EndorsementsTab />);
+
+        await screen.findByTestId('endorsement-summary-received');
+        expect(screen.getByTestId('endorsement-summary-received')).toHaveTextContent('100 MIN');
+
+        // Turning off active-only still deduplicates v-shared to 100 MIN (not 200 MIN)
+        fireEvent.click(screen.getByTestId('endorsements-active-toggle'));
+        expect(screen.getByTestId('endorsement-summary-received')).toHaveTextContent('100 MIN');
+
+        // Expiry view renders distinct counterparty-scoped buttons without duplicate testid/key collisions
+        fireEvent.click(screen.getByTestId('endorsements-view-expiry'));
+        expect(screen.getByTestId('open-expiry-endorsement-local-shared-did:key:zG1')).toBeInTheDocument();
+        expect(screen.getByTestId('open-expiry-endorsement-local-shared-did:key:zG2')).toBeInTheDocument();
+    });
+
+    it('expands counterparty rows, includes drafts when active-only is toggled off, sorts by expiry, and navigates to voucher details', async () => {
         vi.mocked(voucherService.getEndorsementOverview).mockResolvedValue(sampleOverview);
 
         render(<EndorsementsTab />);
 
         await screen.findByTestId('endorsement-summary-given');
-        // Active-only is default true (120 given, 80 received)
         expect(screen.getByTestId('endorsement-summary-received')).toHaveTextContent('80 MIN');
 
-        // Expand Alice and verify draft is hidden while active-only is enabled
         fireEvent.click(screen.getByTestId('counterparty-toggle-alice-hex'));
         expect(screen.getByTestId('open-endorsement-local-g1')).toBeInTheDocument();
         expect(screen.queryByTestId('open-endorsement-local-d1')).not.toBeInTheDocument();
 
-        // Turn off active-only toggle -> Draft entry appears and total updates to 130 MIN
         fireEvent.click(screen.getByTestId('endorsements-active-toggle'));
         expect(screen.getByTestId('endorsement-summary-received')).toHaveTextContent('130 MIN');
         expect(screen.getByTestId('open-endorsement-local-d1')).toBeInTheDocument();
 
-        // Click open details -> navigates to voucher_details
         fireEvent.click(screen.getByTestId('open-endorsement-local-g1'));
         expect(mockNavigate).toHaveBeenCalledWith({
             view: 'voucher_details',
@@ -261,12 +400,11 @@ describe('EndorsementsTab', () => {
             previousView: { view: 'wallet' },
         });
 
-        // Switch to By expiry view -> entries sorted by validUntil ascending (d1 2027-03 before r1 2027-06 before g1 2027-12)
         fireEvent.click(screen.getByTestId('endorsements-view-expiry'));
         const expiryList = screen.getByTestId('endorsements-expiry-list');
         const buttons = expiryList.querySelectorAll('button[data-testid^="open-expiry-endorsement-"]');
-        expect(buttons[0].getAttribute('data-testid')).toBe('open-expiry-endorsement-local-d1');
-        expect(buttons[1].getAttribute('data-testid')).toBe('open-expiry-endorsement-local-r1');
-        expect(buttons[2].getAttribute('data-testid')).toBe('open-expiry-endorsement-local-g1');
+        expect(buttons[0].getAttribute('data-testid')).toBe('open-expiry-endorsement-local-d1-did:key:zAlice');
+        expect(buttons[1].getAttribute('data-testid')).toBe('open-expiry-endorsement-local-r1-did:key:zAlice');
+        expect(buttons[2].getAttribute('data-testid')).toBe('open-expiry-endorsement-local-g1-did:key:zAlice');
     });
 });

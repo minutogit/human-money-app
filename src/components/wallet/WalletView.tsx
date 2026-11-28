@@ -35,7 +35,11 @@ export function WalletView() {
     const { navigate, goBack, appState } = useNavigation();
     
     const [vouchers, setVouchers] = useState<VoucherSummary[]>([]);
-    const [endorsementOverview, setEndorsementOverview] = useState<EndorsementOverview | null>(null);
+    const [endorsementState, setEndorsementState] = useState<{
+        loading: boolean;
+        overview: EndorsementOverview | null;
+        error: string | null;
+    }>({ loading: true, overview: null, error: null });
     const [activeTab, setActiveTab] = useState<'vouchers' | 'endorsements'>('vouchers');
     const [config, setConfig] = useState<AppConfigDto | null>(null);
     const [userProfile, setUserProfile] = useState<PublicProfile | null>(null);
@@ -88,17 +92,30 @@ export function WalletView() {
         logger.info("WalletView component displayed");
         async function fetchData() {
             try {
-                const [voucherList, currentConfig, profile, standards, id, overview] = await Promise.all([
+                voucherService
+                    .getEndorsementOverview()
+                    .then((overview) => {
+                        if (!active) return;
+                        setEndorsementState({ loading: false, overview, error: null });
+                    })
+                    .catch((err) => {
+                        if (!active) return;
+                        setEndorsementState({
+                            loading: false,
+                            overview: null,
+                            error: translateError(err, t) || stringifyError(err),
+                        });
+                    });
+
+                const [voucherList, currentConfig, profile, standards, id] = await Promise.all([
                     voucherService.getSummaries(),
                     settingsService.getConfig().catch(() => null),
                     profileService.getProfile().catch(() => null),
                     standardsService.getStandards().catch(() => []),
                     voucherService.getUserId().catch(() => ""),
-                    voucherService.getEndorsementOverview().catch(() => null),
                 ]);
                 if (!active) return;
                 setVouchers(voucherList || []);
-                setEndorsementOverview(overview);
                 setConfig(currentConfig);
                 setUserProfile(profile);
                 setOwnUserId(id || "");
@@ -152,7 +169,7 @@ export function WalletView() {
     const allStatusNames = ['active', 'incomplete', 'archived', 'quarantined'];
     const availableStatuses = allStatusNames.filter(s => statusCounts[s] > 0 || statusFilters.includes(s));
     const availableStandards = Array.from(new Set((vouchers || []).map(v => v?.displayStandardName).filter(Boolean))).sort() as string[];
-    const activeEndorsementCount = (endorsementOverview?.groups ?? []).reduce(
+    const activeEndorsementCount = (endorsementState.overview?.groups ?? []).reduce(
         (sum, g) => sum + g.givenActiveCount + g.receivedActiveCount,
         0,
     );
@@ -238,7 +255,7 @@ export function WalletView() {
                 </div>
 
                 {activeTab === 'endorsements' ? (
-                    <EndorsementsTab initialOverview={endorsementOverview} />
+                    <EndorsementsTab externalState={endorsementState} />
                 ) : (
                     <>
                         {feedbackMsg && (

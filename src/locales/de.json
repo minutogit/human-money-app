@@ -2633,7 +2633,7 @@
   "voucher.rule.genderBalanceFemale": "Gemäß ISO 5218 ist genau eine weibliche (2) Bürgin erforderlich.",
   "voucher.rule.genderBalanceMale": "Gemäß ISO 5218 ist genau ein männlicher (1) Bürge erforderlich.",
   "voucher.signButton": "Signieren",
-  "voucher.signRequest.alreadySignedNotice": "Du hast diesen Gutschein bereits mit einer gültigen Signatur mitgezeichnet. Eine weitere Unterschrift ist nur nötig, wenn du bewusst eine zusätzliche Rolle übernimmst.",
+  "voucher.signRequest.alreadySignedNotice": "Du hast diesen Gutschein bereits mit deiner Identität signiert. Pro Identität ist nur eine Signatur zulässig — eine zweite Signatur würde bei der Prüfung abgelehnt.",
   "voucher.signRequest.anchorIssue.banned_lock_server_in_manifest": "Ein Lock-Server in diesem Manifest wurde wegen Fehlverhaltens gesperrt.",
   "voucher.signRequest.anchorIssue.manifest_anchor_mismatch": "Manifest passt nicht zum layer2_anchor-Hash des Gutscheins.",
   "voucher.signRequest.anchorIssue.missing_anchor_manifest": "Das Anker-Manifest liegt lokal noch nicht vor.",

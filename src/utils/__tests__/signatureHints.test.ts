@@ -7,6 +7,7 @@ import {
     translateGentleHint,
     getRequiredSignatureProgress,
     getRoleMeta,
+    translateSignatureRole,
 } from '../signatureHints';
 import { VoucherStandardDefinition, PublicProfile } from '../../types';
 
@@ -407,6 +408,16 @@ describe('signatureHints', () => {
                 isKnown: false,
                 descriptionKey: 'voucher.roleCustomHint',
             });
+        });
+
+        it('normalizes mixed-case and surrounding whitespace in translateSignatureRole', () => {
+            const tMock = ((key: string, opts?: Record<string, unknown>) => {
+                if (key === 'voucher.role.guarantor') return 'Bürge';
+                return (opts?.defaultValue as string) ?? key;
+            }) as unknown as TFunction;
+
+            expect(translateSignatureRole('  Guarantor ', tMock)).toBe('Bürge');
+            expect(translateSignatureRole('  Custom_Role ', tMock)).toBe('Custom Role');
         });
     });
 });

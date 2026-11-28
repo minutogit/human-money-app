@@ -2633,7 +2633,7 @@
   "voucher.rule.genderBalanceFemale": "According to ISO 5218, exactly one female (2) guarantor is required.",
   "voucher.rule.genderBalanceMale": "According to ISO 5218, exactly one male (1) guarantor is required.",
   "voucher.signButton": "Sign",
-  "voucher.signRequest.alreadySignedNotice": "You have already co-signed this voucher. Another signature is only needed if you intentionally take on an additional role.",
+  "voucher.signRequest.alreadySignedNotice": "You have already signed this voucher with your identity. Only one signature per identity is allowed — a second signature would be rejected during verification.",
   "voucher.signRequest.anchorIssue.banned_lock_server_in_manifest": "A lock server listed in this manifest is banned due to equivocation or revocation.",
   "voucher.signRequest.anchorIssue.manifest_anchor_mismatch": "Manifest does not match the voucher layer2_anchor hash.",
   "voucher.signRequest.anchorIssue.missing_anchor_manifest": "Anchor manifest for this voucher could not be loaded locally.",

@@ -326,8 +326,9 @@ export function getRoleMeta(role: string): RoleMeta {
  * Translates a signature role identifier (e.g. `guarantor`, `approver`, `witness`, `auditor`, `trustee`, `notary`).
  */
 export function translateSignatureRole(role: string, t: TFunction): string {
-    const key = CANONICAL_ROLE_LABEL_KEYS[role] ?? `voucher.role.${role}`;
-    return t(key, { defaultValue: formatFieldName(role) });
+    const normalized = role.trim().toLowerCase();
+    const key = CANONICAL_ROLE_LABEL_KEYS[normalized] ?? `voucher.role.${normalized || role}`;
+    return t(key, { defaultValue: formatFieldName(normalized || role) });
 }
 
 /**

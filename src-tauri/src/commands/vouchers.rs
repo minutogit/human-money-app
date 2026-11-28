@@ -1,9 +1,9 @@
 // src-tauri/src/commands/vouchers.rs
 use crate::{
-    models::{FrontendError, FrontendNewVoucherData},
     AppState,
+    models::{FrontendError, FrontendNewVoucherData},
 };
-use human_money_core::{models::secure_container::ContainerConfig, NewVoucherData};
+use human_money_core::{NewVoucherData, models::secure_container::ContainerConfig};
 use log::{error, info};
 
 pub(crate) async fn create_new_voucher_impl(
@@ -1038,7 +1038,7 @@ mod tests {
     use crate::settings::{InternalLifecycleState, SecurityPolicy};
     use ed25519_dalek::SigningKey;
     use human_money_core::{
-        humoco_proto::{encode_quarter, AnchorAuthority, AnchorManifest, NominatedBy, ServerEntry},
+        humoco_proto::{AnchorAuthority, AnchorManifest, NominatedBy, ServerEntry, encode_quarter},
         models::secure_container::{ContainerConfig, PrivacyMode},
         test_utils::{self, ACTORS},
         wallet::Wallet,
@@ -1420,9 +1420,11 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(reject_err.code, "error.voucher.guarantorAnchorCheckFailed");
-        assert!(reject_err
-            .message
-            .contains(GUARANTOR_ISSUE_MISSING_ANCHOR_MANIFEST));
+        assert!(
+            reject_err
+                .message
+                .contains(GUARANTOR_ISSUE_MISSING_ANCHOR_MANIFEST)
+        );
 
         let check = evaluate_guarantor_anchor_check_impl(
             details.voucher,
@@ -1767,9 +1769,11 @@ mod tests {
         )
         .unwrap();
         assert!(!res_n1.passed);
-        assert!(res_n1
-            .issues
-            .contains(&GUARANTOR_ISSUE_SYBIL_BELOW_THRESHOLD.to_string()));
+        assert!(
+            res_n1
+                .issues
+                .contains(&GUARANTOR_ISSUE_SYBIL_BELOW_THRESHOLD.to_string())
+        );
 
         let rev2_manifest = build_migrated_rev2_manifest(
             &manifest_n1,
@@ -1811,9 +1815,11 @@ mod tests {
         .unwrap();
         assert!(!res_no_del.passed);
         assert_eq!(res_no_del.unverified_delegations_count, 2);
-        assert!(res_no_del
-            .issues
-            .contains(&GUARANTOR_ISSUE_SYBIL_BELOW_THRESHOLD.to_string()));
+        assert!(
+            res_no_del
+                .issues
+                .contains(&GUARANTOR_ISSUE_SYBIL_BELOW_THRESHOLD.to_string())
+        );
     }
 
     #[test]
@@ -2163,9 +2169,8 @@ mod tests {
             serde_json::Value::String("[{\"bogus\":true}]".to_string()),
         );
         let tampered_bytes = serde_json::to_vec(&outer_tampered).unwrap();
-        let err_tampered =
-            open_voucher_signing_request_impl(&tampered_bytes, None, &svc_guarantor)
-                .expect_err("extra outer JSON keys must fail closed under strict v1 SecureContainer");
+        let err_tampered = open_voucher_signing_request_impl(&tampered_bytes, None, &svc_guarantor)
+            .expect_err("extra outer JSON keys must fail closed under strict v1 SecureContainer");
         assert!(
             err_tampered.message.contains("unknown field"),
             "Expected unknown field rejection, got: {:?}",
@@ -2307,12 +2312,16 @@ mod tests {
         .unwrap();
         assert!(!mismatch_res.passed);
         assert_eq!(mismatch_res.retention_ok, Some(false));
-        assert!(mismatch_res
-            .issues
-            .contains(&GUARANTOR_ISSUE_MANIFEST_ANCHOR_MISMATCH.to_string()));
-        assert!(mismatch_res
-            .issues
-            .contains(&GUARANTOR_ISSUE_RETENTION_MISMATCH.to_string()));
+        assert!(
+            mismatch_res
+                .issues
+                .contains(&GUARANTOR_ISSUE_MANIFEST_ANCHOR_MISMATCH.to_string())
+        );
+        assert!(
+            mismatch_res
+                .issues
+                .contains(&GUARANTOR_ISSUE_RETENTION_MISMATCH.to_string())
+        );
 
         // Without supplied manifest override, local manifest triggers banned-server rejection
         let banned_res = evaluate_guarantor_anchor_check_impl(
@@ -2694,7 +2703,8 @@ mod tests {
         )
         .expect_err("BiDi override in signature statement must be rejected");
         assert!(
-            bidi_err.message.contains("control character") || bidi_err.message.contains("Invalid signature statement"),
+            bidi_err.message.contains("control character")
+                || bidi_err.message.contains("Invalid signature statement"),
             "unexpected BiDi statement error: {:?}",
             bidi_err
         );
@@ -2716,8 +2726,7 @@ mod tests {
         assert!(!sig_bytes.is_empty());
 
         let overview =
-            crate::services::balance_service::get_endorsement_overview_impl(&signer_state)
-                .unwrap();
+            crate::services::balance_service::get_endorsement_overview_impl(&signer_state).unwrap();
         assert_eq!(overview.groups.len(), 1);
         assert_eq!(
             overview.groups[0].all_entries[0].statement.as_deref(),

@@ -5,6 +5,7 @@ import { Advanced } from '../ui/Advanced';
 import { TechId } from '../ui/TechId';
 import { useTranslation } from 'react-i18next';
 import { VoucherDetails, VoucherStatus } from '../../types';
+import { translateSignatureRole } from '../../utils/signatureHints';
 
 interface TimelineSectionProps {
   signatures: VoucherDetails['voucher']['signatures'];
@@ -47,7 +48,7 @@ export function TimelineSection({
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
                       <span className="text-[10px] font-black uppercase tracking-widest text-theme-light">
-                        {t(`voucher.role.${sig.role}`, { defaultValue: sig.role })}
+                        {translateSignatureRole(sig.role, t)}
                       </span>
                       <span className="text-xs font-bold text-theme-secondary">
                         {[sig.details?.firstName, sig.details?.lastName]

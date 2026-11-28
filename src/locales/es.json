@@ -2633,7 +2633,7 @@
   "voucher.rule.genderBalanceFemale": "Según la norma ISO 5218, se requiere exactamente una garante femenina (2).",
   "voucher.rule.genderBalanceMale": "Según la norma ISO 5218, se requiere exactamente un garante masculino (1).",
   "voucher.signButton": "Firmar",
-  "voucher.signRequest.alreadySignedNotice": "Ya has cofirmado este vale. Solo es necesaria otra firma si asumes deliberadamente un rol adicional.",
+  "voucher.signRequest.alreadySignedNotice": "Ya has firmado este vale con tu identidad. Solo se permite una firma por identidad — una segunda firma sería rechazada durante la verificación.",
   "voucher.signRequest.anchorIssue.banned_lock_server_in_manifest": "Un servidor de bloqueo de este manifiesto está bloqueado por comportamiento indebido.",
   "voucher.signRequest.anchorIssue.manifest_anchor_mismatch": "El manifiesto no coincide con el hash layer2_anchor del vale.",
   "voucher.signRequest.anchorIssue.missing_anchor_manifest": "No se pudo cargar localmente el manifiesto de anclaje para este vale.",
