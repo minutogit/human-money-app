@@ -749,6 +749,7 @@ export function useSendTransfer({
         if (parsed?.kind === 'card') {
             const gen = ++recipientGenRef.current;
             setConfirmedSnapshot(null);
+            setRoundUpAnchor(null);
             setIsResolvingCard(true);
             if (selectionMode === 'auto') {
                 autoSelectSeqRef.current += 1;
@@ -956,6 +957,13 @@ export function useSendTransfer({
             if (courtesyRedeemMeta) return;
             if (amount === null) {
                 if (!activeRoundUpAnchor) return;
+                if (
+                    activeRoundUpAnchor.baseTarget === state.targetAmountStr ||
+                    decimalsEqual(activeRoundUpAnchor.baseTarget, state.targetAmountStr)
+                ) {
+                    setRoundUpAnchor(null);
+                    return;
+                }
                 preserveInitialVoucherRef.current = false;
                 autoSelectSeqRef.current += 1;
                 skipNextDebounceRef.current = true;
@@ -964,6 +972,12 @@ export function useSendTransfer({
                 invalidatePreview();
                 dispatch({ type: 'SET_TARGET_AMOUNT', amount: activeRoundUpAnchor.baseTarget });
                 setRoundUpAnchor(null);
+                return;
+            }
+            if (
+                amount === state.targetAmountStr ||
+                (activeRoundUpSummary && decimalsEqual(amount, activeRoundUpSummary.amount))
+            ) {
                 return;
             }
             const baseTarget =
@@ -986,6 +1000,7 @@ export function useSendTransfer({
         [
             courtesyRedeemMeta,
             activeRoundUpAnchor,
+            activeRoundUpSummary,
             currentPlan,
             state.targetAmountStr,
             roundUpContextKey,

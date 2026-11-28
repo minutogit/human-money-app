@@ -304,7 +304,10 @@ fn prepare_transfer_plan_returns_round_up_options_on_split_and_roundtrips_split_
     .unwrap();
     assert!(!rounded_plan.needs_split);
     assert!(rounded_plan.round_up_options.is_empty());
-    assert_eq!(rounded_plan.selected.len(), split_plan.round_up_options[0].voucher_count);
+    assert_eq!(
+        rounded_plan.selected.len(),
+        split_plan.round_up_options[0].voucher_count
+    );
 }
 
 async fn setup_post_pay_req_party(

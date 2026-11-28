@@ -85,6 +85,8 @@ export function AssetInventory({
     : filteredVouchers[0]
       ? (uuidToPrecisionMap.get(filteredVouchers[0].voucherStandardUuid) ?? 2)
       : 2;
+  const effectivePrecision = (val: string) =>
+    Math.min(18, Math.max(displayPrecision, getDecimalFractionLength(val, true)));
 
   let splitRemainderStr: string | null = null;
   if (currentPlan?.needsSplit) {
@@ -96,10 +98,8 @@ export function AssetInventory({
     const totalScaled = parseDecimalToScaledBigInt(currentPlan.totalSelected, remScale);
     const targetScaled = parseDecimalToScaledBigInt(currentPlan.target, remScale);
     if (totalScaled !== null && targetScaled !== null && totalScaled > targetScaled) {
-      splitRemainderStr = formatAmount(
-        formatScaledBigInt(totalScaled - targetScaled, remScale),
-        displayPrecision,
-      );
+      const rawRem = formatScaledBigInt(totalScaled - targetScaled, remScale);
+      splitRemainderStr = formatAmount(rawRem, effectivePrecision(rawRem));
     }
   }
 
@@ -196,10 +196,13 @@ export function AssetInventory({
                     )
                   )}
                 </div>
-                {activeRoundUpSummary ? (
+                {activeRoundUpSummary && !currentPlan?.needsSplit ? (
                   <p className="text-[11px] text-emerald-800 leading-relaxed" data-testid="round-up-active-hint">
                     {t('transfer.roundUpActiveHint', {
-                      delta: formatAmount(activeRoundUpSummary.delta, displayPrecision),
+                      delta: formatAmount(
+                        activeRoundUpSummary.delta,
+                        effectivePrecision(activeRoundUpSummary.delta),
+                      ),
                       unit: displayCurrencyUnit,
                     })}
                   </p>
@@ -231,7 +234,7 @@ export function AssetInventory({
                         }`}
                       >
                         <div className="text-xs font-bold leading-tight">
-                          {formatAmount(roundUpBaseAmount, displayPrecision)} {displayCurrencyUnit}
+                          {formatAmount(roundUpBaseAmount, effectivePrecision(roundUpBaseAmount))} {displayCurrencyUnit}
                         </div>
                         <div className={`text-[10px] leading-tight ${!activeRoundUpSummary ? 'text-white/85' : 'text-theme-light'}`}>
                           {t('transfer.roundUpExactLabel')}
@@ -257,10 +260,10 @@ export function AssetInventory({
                             }`}
                           >
                             <div className="text-xs font-bold leading-tight">
-                              {formatAmount(opt.amount, displayPrecision)} {displayCurrencyUnit}
+                              {formatAmount(opt.amount, effectivePrecision(opt.amount))} {displayCurrencyUnit}
                             </div>
                             <div className={`text-[10px] leading-tight ${isActive ? 'text-white/90' : 'text-emerald-700'}`}>
-                              +{formatAmount(opt.delta, displayPrecision)} · {countLabel}
+                              +{formatAmount(opt.delta, effectivePrecision(opt.delta))} · {countLabel}
                             </div>
                           </button>
                         );

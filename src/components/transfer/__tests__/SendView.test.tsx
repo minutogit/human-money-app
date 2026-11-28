@@ -1587,5 +1587,96 @@ amount_decimal_places = 4`,
     expect(screen.queryByTestId('round-up-active-hint')).not.toBeInTheDocument();
     expect(screen.queryByTestId('round-up-options')).not.toBeInTheDocument();
   });
+
+  it('keeps send enabled when re-clicking an already-active round-up chip and switches chip-to-chip without debounce', async () => {
+    const baseImpl = (invoke as Mock).getMockImplementation();
+    (invoke as Mock).mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'prepare_transfer_plan') {
+        const target = String(args?.targetAmount ?? '');
+        if (target === '18.50') {
+          return Promise.resolve({
+            selected: [
+              {
+                localInstanceId: 'voucher1',
+                score: 5000,
+                breakdown: { sClosure: 0, sWot: 5000, sGeo: 0, sRouting: 5000, sEigen: 0, sAge: 0, sChain: 0, sFit: 0 },
+                reason: 'greedy',
+                amount: '19.00',
+                standardUuid: 'a1b2c3d4-e5f6-4789-8012-3456789abcde',
+              },
+            ],
+            totalSelected: '19.00',
+            target: '18.50',
+            needsSplit: true,
+            planReason: 'greedy',
+            minRecipientTrustPercent: 85,
+            roundUpOptions: [
+              { amount: '19.00', delta: '0.50', voucherCount: 2 },
+              { amount: '20.00', delta: '1.50', voucherCount: 1 },
+            ],
+          });
+        }
+        return Promise.resolve({
+          selected: [
+            {
+              localInstanceId: 'voucher1',
+              score: 5300,
+              breakdown: { sClosure: 0, sWot: 5000, sGeo: 0, sRouting: 5000, sEigen: 0, sAge: 0, sChain: 0, sFit: 300 },
+              reason: 'exactMatch',
+              amount: target,
+              standardUuid: 'a1b2c3d4-e5f6-4789-8012-3456789abcde',
+            },
+          ],
+          totalSelected: target,
+          target,
+          needsSplit: false,
+          planReason: 'exactMatch',
+          minRecipientTrustPercent: 85,
+          roundUpOptions: [],
+        });
+      }
+      return baseImpl ? baseImpl(cmd, args) : Promise.resolve(undefined);
+    });
+
+    render(<UiModeProvider initialMode="simple"><SendView /></UiModeProvider>);
+    const recipientInput = await screen.findByTestId('recipient-search-input');
+    fireEvent.change(recipientInput, { target: { value: 'did:key:z999999999999' } });
+    const amountInput = document.getElementById('target-amount') as HTMLInputElement;
+    fireEvent.change(amountInput, { target: { value: '18.50' } });
+
+    const chip19 = await screen.findByTestId('round-up-chip-19.00');
+    fireEvent.click(chip19);
+    // Synchronous/immediate dispatch (no 400ms debounce) must already call prepare_transfer_plan for 19.00
+    expect(invoke).toHaveBeenCalledWith(
+      'prepare_transfer_plan',
+      expect.objectContaining({ targetAmount: '19.00' }),
+    );
+    expect(await screen.findByTestId('round-up-active-hint')).toHaveTextContent(/\+0[.,]50/);
+
+    // Direct chip-to-chip switch 19.00 -> 20.00 without returning to exact
+    const chip20 = screen.getByTestId('round-up-chip-20.00');
+    fireEvent.click(chip20);
+    expect(invoke).toHaveBeenCalledWith(
+      'prepare_transfer_plan',
+      expect.objectContaining({ targetAmount: '20.00' }),
+    );
+    expect(await screen.findByTestId('round-up-active-hint')).toHaveTextContent(/\+1[.,]50/);
+
+    const callsBeforeReclick = (invoke as Mock).mock.calls.filter(
+      ([cmd]) => cmd === 'prepare_transfer_plan',
+    ).length;
+
+    // Re-clicking already-active 20.00 chip must be a no-op (must NOT deadlock Send button)
+    fireEvent.click(screen.getByTestId('round-up-chip-20.00'));
+    const callsAfterReclick = (invoke as Mock).mock.calls.filter(
+      ([cmd]) => cmd === 'prepare_transfer_plan',
+    ).length;
+    expect(callsAfterReclick).toBe(callsBeforeReclick);
+
+    const sendBtn = screen.getByRole('button', { name: /Send Vouchers|Gutscheine senden/i });
+    expect(sendBtn).not.toBeDisabled();
+    fireEvent.click(sendBtn);
+    expect(await screen.findByTestId('confirm-round-up-hint')).toHaveTextContent(/18[.,]50.*\+1[.,]50/);
+  });
 });
 

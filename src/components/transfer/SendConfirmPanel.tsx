@@ -166,17 +166,34 @@ export function SendConfirmPanel({
                                 const voucher = unit
                                     ? availableVouchers.find((v) => v.displayCurrency === unit)
                                     : undefined;
-                                const precision = voucher
+                                const stdPrecision = voucher
                                     ? (uuidToPrecisionMap.get(voucher.voucherStandardUuid) ?? 2)
                                     : 2;
+                                const basePrecision = Math.min(
+                                    18,
+                                    Math.max(
+                                        stdPrecision,
+                                        getDecimalFractionLength(roundUpSummary.baseAmount, true),
+                                    ),
+                                );
+                                const deltaPrecision = Math.min(
+                                    18,
+                                    Math.max(
+                                        stdPrecision,
+                                        getDecimalFractionLength(roundUpSummary.delta, true),
+                                    ),
+                                );
                                 return (
                                     <p
                                         data-testid="confirm-round-up-hint"
                                         className="text-[11px] text-emerald-700 font-medium mt-1"
                                     >
                                         {t('transfer.confirmRoundUpHint', {
-                                            baseAmount: formatAmount(roundUpSummary.baseAmount, precision),
-                                            delta: formatAmount(roundUpSummary.delta, precision),
+                                            baseAmount: formatAmount(
+                                                roundUpSummary.baseAmount,
+                                                basePrecision,
+                                            ),
+                                            delta: formatAmount(roundUpSummary.delta, deltaPrecision),
                                             unit,
                                         })}
                                     </p>
