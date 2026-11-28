@@ -5,13 +5,12 @@ import { postService } from "../../services/postService";
 import { marketService } from "../../services/marketService";
 import { settingsService } from "../../services/settingsService";
 import { contactService } from "../../services/contactService";
-import { save } from "@tauri-apps/plugin-dialog";
 import { logger } from "../../utils/log";
 import { translateError } from "../../utils/errorHelper";
 import { ConfirmationModal } from "../ui/ConfirmationModal";
 import { Button } from "../ui/Button";
 import { AppConfigDto, Contact } from "../../types";
-import { updateLastUsedDirectory } from "../../utils/settingsUtils";
+import { saveBytesToFile } from "../../utils/fileIo";
 import { normalizeUserIdInput, parseHumocoInput } from "../../utils/humocoUri";
 import { findContactByDid } from "../../utils/userIdHelper";
 import { RefreshCw, UploadCloud, CheckCircle2 } from "lucide-react";
@@ -129,36 +128,26 @@ export function ExportSigningRequestModal({
             });
             if (!bundleBytes) return;
 
-            const safeLastDir =
-                config?.uiPreferences.lastUsedDirectory &&
-                !config.uiPreferences.lastUsedDirectory.trim().toLowerCase().startsWith('content://')
-                    ? config.uiPreferences.lastUsedDirectory
-                    : null;
-            const filePath = await save({
-                defaultPath: safeLastDir
-                    ? `${safeLastDir}/signature-request-${voucherId.slice(0, 8)}.ask`
-                    : `signature-request-${voucherId.slice(0, 8)}.ask`,
+            const saved = await saveBytesToFile(bundleBytes, {
+                defaultFilename: `signature-request-${voucherId.slice(0, 8)}.ask`,
                 filters: [
                     { name: t('voucher.export.fileFilter'), extensions: ['ask'] },
                     { name: t('voucher.export.allFiles'), extensions: ['*'] }
-                ]
+                ],
+                uiPreferences: config?.uiPreferences,
+                protectAction,
             });
 
-            if (filePath) {
-                const uint8Array = new Uint8Array(bundleBytes);
-                const { writeFile } = await import("@tauri-apps/plugin-fs");
-                await writeFile(filePath, uint8Array);
-
-                if (config) {
-                    await updateLastUsedDirectory(filePath, config.uiPreferences, protectAction);
+            if (saved) {
+                if (saved.path && config) {
                     const freshConfig = await settingsService.getConfig().catch(() => null);
                     if (freshConfig) {
                         onConfigRefresh(freshConfig);
                     }
                 }
 
-                if (onSuccess) {
-                    onSuccess(filePath);
+                if (saved.path && onSuccess) {
+                    onSuccess(saved.path);
                 }
 
                 resetAndClose();

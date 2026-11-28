@@ -9,6 +9,14 @@ import { updateLastUsedDirectory } from './settingsUtils';
 const isContentUri = (path: string | null | undefined): boolean =>
     typeof path === 'string' && path.trim().toLowerCase().startsWith('content://');
 
+/**
+ * Returns true when `path` is a non-empty local filesystem path that can be
+ * safely revealed in the OS file manager (excludes Android `content://` URIs).
+ */
+export function canRevealInDir(path: string | null | undefined): path is string {
+    return typeof path === 'string' && path.trim().length > 0 && !isContentUri(path);
+}
+
 export interface FileDialogFilter {
     name: string;
     extensions: string[];

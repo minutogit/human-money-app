@@ -4,7 +4,7 @@ import { readFile, writeFile } from '@tauri-apps/plugin-fs';
 
 vi.unmock('../settingsUtils');
 
-import { openFileAsBytes, saveBytesToFile } from '../fileIo';
+import { canRevealInDir, openFileAsBytes, saveBytesToFile } from '../fileIo';
 import { getDirectoryFromPath, isContentUri, updateLastUsedDirectory } from '../settingsUtils';
 import { authService } from '../../services/authService';
 import { settingsService } from '../../services/settingsService';
@@ -104,5 +104,17 @@ describe('fileIo & settingsUtils Android content:// safety', () => {
         });
         expect(opened).toEqual({ path: contentUri, bytes: [9, 8] });
         expect(settingsService.patchUiPreferences).not.toHaveBeenCalled();
+    });
+
+    it('gates reveal-in-folder strictly to non-empty local filesystem paths (excludes Android content:// URIs)', () => {
+        expect(canRevealInDir('/home/alice/tx.transfer')).toBe(true);
+        expect(canRevealInDir('C:\\Users\\Alice\\tx.transfer')).toBe(true);
+
+        expect(canRevealInDir('content://com.android.externalstorage.documents/document/42')).toBe(false);
+        expect(canRevealInDir('  CONTENT://media/external/file/99 ')).toBe(false);
+        expect(canRevealInDir('')).toBe(false);
+        expect(canRevealInDir('   ')).toBe(false);
+        expect(canRevealInDir(null)).toBe(false);
+        expect(canRevealInDir(undefined)).toBe(false);
     });
 });

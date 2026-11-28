@@ -126,8 +126,15 @@ export function classifyExtension(fileName?: string): HumocoFileKind {
 }
 
 function classifyJsonObject(obj: Record<string, unknown>): HumocoFileClassification | null {
-    if (obj.format === 'hmc-backup-manifest-v1') {
-        return { kind: 'backup', source: 'magic', containerType: 'hmc-backup-manifest-v1' };
+    if (obj.format === 'hmc-backup-manifest-v1' || obj.container_format === 'humoco-app-backup-v1') {
+        return {
+            kind: 'backup',
+            source: 'magic',
+            containerType:
+                obj.container_format === 'humoco-app-backup-v1'
+                    ? 'humoco-app-backup-v1'
+                    : 'hmc-backup-manifest-v1',
+        };
     }
 
     if (typeof obj.c === 'string' && obj.c in CONTAINER_TYPE_MAP) {

@@ -14,6 +14,7 @@ import { TechId } from "../ui/TechId";
 import { PageLoadingState, PageEmptyState, PageErrorState } from "../ui/PageState";
 import { FullProofDetails, Contact } from "../../types";
 import { translateError, stringifyError } from "../../utils/errorHelper";
+import { canRevealInDir, saveBytesToFile } from "../../utils/fileIo";
 import {
     ShieldAlert,
     CheckCircle2,
@@ -23,8 +24,8 @@ import {
     FileSignature,
     Shield,
 } from "lucide-react";
-import { open, save } from "@tauri-apps/plugin-dialog";
-import { readFile, writeFile } from "@tauri-apps/plugin-fs";
+import { open } from "@tauri-apps/plugin-dialog";
+import { readFile } from "@tauri-apps/plugin-fs";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
 const MAX_ENDORSEMENT_NOTES_BYTES = 512;
@@ -195,16 +196,15 @@ export function ConflictDetailsView({ proofId, onBack }: ConflictDetailsViewProp
         setErrorMsg("");
         try {
             const bytes = await integrityService.exportDoubleSpendProof(proofId);
-            const filePath = await save({
-                defaultPath: `double-spend-${proofId.slice(0, 8)}.hmcproof`,
+            const saved = await saveBytesToFile(bytes, {
+                defaultFilename: `double-spend-${proofId.slice(0, 8)}.hmcproof`,
                 filters: [
                     { name: 'Double Spend Proof (.hmcproof)', extensions: ['hmcproof'] },
                     { name: t('voucher.export.allFiles'), extensions: ['*'] }
                 ]
             });
-            if (filePath) {
-                await writeFile(filePath, new Uint8Array(bytes));
-                setExportedProofPath(filePath);
+            if (saved?.path) {
+                setExportedProofPath(saved.path);
             }
         } catch (e) {
             logger.error(`Failed to export double-spend proof: ${stringifyError(e)}`);
@@ -378,15 +378,17 @@ export function ConflictDetailsView({ proofId, onBack }: ConflictDetailsViewProp
                         variant="success"
                         title={t('conflict.proofExportedTitle')}
                         action={
-                            <Button
-                                size="sm"
-                                variant="secondary"
-                                onClick={() => revealItemInDir(exportedProofPath).catch(() => {})}
-                                className="gap-1.5 text-xs font-bold"
-                            >
-                                <FolderOpen size={14} />
-                                {t('transfer.success.revealInFolder')}
-                            </Button>
+                            canRevealInDir(exportedProofPath) ? (
+                                <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    onClick={() => revealItemInDir(exportedProofPath).catch(() => {})}
+                                    className="gap-1.5 text-xs font-bold"
+                                >
+                                    <FolderOpen size={14} />
+                                    {t('transfer.success.revealInFolder')}
+                                </Button>
+                            ) : undefined
                         }
                     >
                         <span className="font-mono text-xs">{exportedProofPath}</span>

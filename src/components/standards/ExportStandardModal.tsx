@@ -1,9 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { standardsService } from '../../services/standardsService';
-import { save } from '@tauri-apps/plugin-dialog';
-import { writeFile } from '@tauri-apps/plugin-fs';
 import { ContainerConfig } from '../../types';
+import { saveBytesToFile } from '../../utils/fileIo';
 import { Input } from '../ui/Input';
 import { ConfirmationModal } from '../ui/ConfirmationModal';
 import { Lock, FileCode, Shield } from 'lucide-react';
@@ -76,14 +75,17 @@ export function ExportStandardModal({
             }
 
             const defaultFileName = `${standardName.toLowerCase().replace(/\s+/g, '-')}.standard`;
-            const filePath = await save({
-                defaultPath: defaultFileName,
+            const saved = await saveBytesToFile(containerBytes, {
+                defaultFilename: defaultFileName,
                 filters: [{ name: t('standards.formatDesc'), extensions: ['standard'] }]
             });
 
-            if (filePath) {
-                await writeFile(filePath, new Uint8Array(containerBytes));
-                logger.info(`Successfully exported standard to ${filePath}`);
+            if (saved) {
+                logger.info(
+                    saved.path
+                        ? `Successfully exported standard to ${saved.path}`
+                        : 'Successfully downloaded standard'
+                );
                 onSuccess();
                 onClose();
             }

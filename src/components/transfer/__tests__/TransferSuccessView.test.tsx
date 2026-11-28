@@ -5,6 +5,7 @@ import { postService } from '../../../services/postService';
 import { invoke } from '@tauri-apps/api/core';
 import { save } from '@tauri-apps/plugin-dialog';
 import { writeFile } from '@tauri-apps/plugin-fs';
+import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { UiModeProvider } from '../../../context/UiModeContext';
 import type { AppConfigDto } from '../../../types';
 
@@ -328,5 +329,53 @@ describe('TransferSuccessView Component (Dual-Delivery & SST-V4 Retry)', () => {
       expect(screen.getByText(/Payment file saved locally/i)).toBeInTheDocument();
     });
     expect(screen.queryByText(/Profile synchronized/i)).not.toBeInTheDocument();
+  });
+
+  it('hides reveal-in-folder button for Android content:// URIs while rendering and invoking it for local paths', async () => {
+    const contentUri = 'content://com.android.externalstorage.documents/document/77';
+    vi.mocked(save).mockResolvedValueOnce(contentUri);
+
+    const { unmount } = render(
+      <UiModeProvider initialMode="simple">
+        <TransferSuccessView
+          bundleData={dummyBundleData}
+          recipientId={recipientId}
+          summary="10.00 Minuto"
+          bundleId={bundleId}
+          initialDepositedTo={0}
+          initialRecipientDepositedTo={0}
+          onDone={vi.fn()}
+        />
+      </UiModeProvider>
+    );
+
+    fireEvent.click(screen.getByTestId('save-transfer-file-button'));
+    await waitFor(() => {
+      expect(writeFile).toHaveBeenCalledWith(contentUri, new Uint8Array(dummyBundleData));
+    });
+    expect(screen.queryByRole('button', { name: /Show in File Manager|Im Dateimanager zeigen/i })).not.toBeInTheDocument();
+
+    unmount();
+    vi.clearAllMocks();
+    vi.mocked(save).mockResolvedValueOnce('/tmp/local.transfer');
+
+    render(
+      <UiModeProvider initialMode="simple">
+        <TransferSuccessView
+          bundleData={dummyBundleData}
+          recipientId={recipientId}
+          summary="10.00 Minuto"
+          bundleId={bundleId}
+          initialDepositedTo={0}
+          initialRecipientDepositedTo={0}
+          onDone={vi.fn()}
+        />
+      </UiModeProvider>
+    );
+
+    fireEvent.click(screen.getByTestId('save-transfer-file-button'));
+    const revealBtn = await screen.findByRole('button', { name: /Show in File Manager|Im Dateimanager zeigen/i });
+    fireEvent.click(revealBtn);
+    expect(revealItemInDir).toHaveBeenCalledWith('/tmp/local.transfer');
   });
 });

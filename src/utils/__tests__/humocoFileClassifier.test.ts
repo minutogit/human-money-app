@@ -169,4 +169,69 @@ describe('humocoFileClassifier', () => {
         expect(isReceiveImportKind('deeplink')).toBe(false);
         expect(isReceiveImportKind('unknown')).toBe(false);
     });
+
+    it('classifies all 8 canonical formats by magic bytes even without file extensions (Android content:// document/42)', () => {
+        const toBytes = (str: string) => Array.from(new TextEncoder().encode(str));
+
+        const cases: Array<{ payload: string; expectedKind: string; expectedContainer: string }> = [
+            {
+                payload: JSON.stringify({ container_format: 'humoco-app-backup-v1', manifest_hex: 'ab' }),
+                expectedKind: 'backup',
+                expectedContainer: 'humoco-app-backup-v1',
+            },
+            {
+                payload: JSON.stringify({ format: 'hmc-backup-manifest-v1' }),
+                expectedKind: 'backup',
+                expectedContainer: 'hmc-backup-manifest-v1',
+            },
+            {
+                payload: JSON.stringify({ c: 'TransactionBundle' }),
+                expectedKind: 'transfer',
+                expectedContainer: 'TransactionBundle',
+            },
+            {
+                payload: JSON.stringify({ c: 'VoucherForSigning' }),
+                expectedKind: 'ask',
+                expectedContainer: 'VoucherForSigning',
+            },
+            {
+                payload: JSON.stringify({ c: 'DetachedSignature' }),
+                expectedKind: 'sig',
+                expectedContainer: 'DetachedSignature',
+            },
+            {
+                payload: JSON.stringify({ lists: ['did:key:z1'] }),
+                expectedKind: 'wot',
+                expectedContainer: 'WotSyncPackage',
+            },
+            {
+                payload: JSON.stringify({ typ: 'wot-provider-filter+v1', issuer: 'did:key:zP', entries: [] }),
+                expectedKind: 'wot',
+                expectedContainer: 'wot-provider-filter+v1',
+            },
+            {
+                payload: JSON.stringify({ card_wire: 'abc' }),
+                expectedKind: 'card',
+                expectedContainer: 'CardEnvelope',
+            },
+            {
+                payload: JSON.stringify({ proof_id: 'proof-1', conflicting_transactions: [] }),
+                expectedKind: 'proof',
+                expectedContainer: 'ProofOfDoubleSpend',
+            },
+            {
+                payload: '[immutable.identity]\nuuid = "std-1"\n[immutable.blueprint]\nunit = "Min"\n',
+                expectedKind: 'standard',
+                expectedContainer: 'VoucherStandardToml',
+            },
+        ];
+
+        for (const c of cases) {
+            expect(classifyHumocoFile({ fileName: '42', bytes: toBytes(c.payload) })).toEqual({
+                kind: c.expectedKind,
+                source: 'magic',
+                containerType: c.expectedContainer,
+            });
+        }
+    });
 });

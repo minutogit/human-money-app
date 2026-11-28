@@ -12,7 +12,7 @@ import { translateError, stringifyError } from '../../utils/errorHelper';
 import { translateRuleMessage, translateGentleHint, getRequiredSignatureProgress, getRoleMeta } from '../../utils/signatureHints';
 import { isSameRootIdentity } from '../../utils/userIdHelper';
 import { VoucherDetails, VoucherStandardInfo, AppConfigDto, SignatureImpact, VoucherTrustDto, PublicProfile, VoucherStandardDefinition, GuarantorAnchorCheckDto } from '../../types';
-import { saveBytesToFile } from '../../utils/fileIo';
+import { canRevealInDir, saveBytesToFile } from '../../utils/fileIo';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { PageLayout } from '../ui/PageLayout';
@@ -490,14 +490,16 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                         {savedSigFilePath}
                     </div>
                     <div className="flex flex-col sm:flex-row gap-3 justify-center pt-4">
-                        <Button
-                            variant="secondary"
-                            onClick={() => revealItemInDir(savedSigFilePath).catch(() => {})}
-                            className="flex items-center justify-center gap-2"
-                        >
-                            <FolderOpen size={18} />
-                            {t('transfer.success.revealInFolder')}
-                        </Button>
+                        {canRevealInDir(savedSigFilePath) && (
+                            <Button
+                                variant="secondary"
+                                onClick={() => revealItemInDir(savedSigFilePath).catch(() => {})}
+                                className="flex items-center justify-center gap-2"
+                            >
+                                <FolderOpen size={18} />
+                                {t('transfer.success.revealInFolder')}
+                            </Button>
+                        )}
                         <Button
                             onClick={onBack}
                             className="flex items-center justify-center gap-2"

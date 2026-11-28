@@ -9,7 +9,7 @@ import { Advanced } from '../ui/Advanced';
 import { AdvancedDisclosure } from '../ui/AdvancedDisclosure';
 import { TechId, formatShortFingerprint } from '../ui/TechId';
 import { AppConfigDto, IntentDispatchObservation } from '../../types';
-import { saveBytesToFile } from '../../utils/fileIo';
+import { canRevealInDir, saveBytesToFile } from '../../utils/fileIo';
 import { useSession } from '../../context/SessionContext';
 import { settingsService } from '../../services/settingsService';
 import { postService } from '../../services/postService';
@@ -207,7 +207,7 @@ export function TransferSuccessView({
                 {isSaving ? t('transfer.success.savingFile') : t('transfer.success.saveFile')}
             </Button>
 
-            {savedFilePath && (
+            {canRevealInDir(savedFilePath) && (
                 <Button
                     variant="secondary"
                     onClick={() => {
