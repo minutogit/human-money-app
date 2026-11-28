@@ -54,35 +54,15 @@ interface EndorsementsTabProps {
     onOpenVoucherDetails?: (localInstanceId: string) => void;
 }
 
-const DECIMALS = 8;
-const SCALE = BigInt(10 ** DECIMALS);
-
-function parseScaledDecimal(raw: string): bigint {
+function classifySignedDecimal(raw: string): { sign: -1 | 0 | 1; abs: string } {
     const trimmed = raw.trim();
-    if (!trimmed) return 0n;
+    if (!trimmed) return { sign: 0, abs: "0" };
     const neg = trimmed.startsWith("-");
-    const unsigned = neg ? trimmed.slice(1) : trimmed;
-    const [intPart = "0", fracPart = ""] = unsigned.split(".");
-    const cleanInt = intPart.replace(/[^0-9]/g, "") || "0";
-    const cleanFrac = fracPart.replace(/[^0-9]/g, "").slice(0, DECIMALS).padEnd(DECIMALS, "0");
-    const val = BigInt(cleanInt) * SCALE + BigInt(cleanFrac);
-    return neg ? -val : val;
-}
-
-function formatScaledDecimal(scaled: bigint): string {
-    const abs = scaled < 0n ? -scaled : scaled;
-    const intPart = abs / SCALE;
-    const fracPart = (abs % SCALE).toString().padStart(DECIMALS, "0").replace(/0+$/, "");
-    const prefix = scaled < 0n ? "-" : "";
-    return fracPart ? `${prefix}${intPart.toString()}.${fracPart}` : `${prefix}${intPart.toString()}`;
-}
-
-function sumNominalAmounts(amounts: string[]): string {
-    let total = 0n;
-    for (const a of amounts) {
-        total += parseScaledDecimal(a);
+    const abs = neg ? trimmed.slice(1) : trimmed;
+    if (/^0(?:\.0+)?$/.test(abs)) {
+        return { sign: 0, abs: "0" };
     }
-    return formatScaledDecimal(total);
+    return { sign: neg ? -1 : 1, abs };
 }
 
 function standardKey(g: Pick<EndorsementGroup, "standardUuid" | "isTestVoucher">): string {
@@ -211,20 +191,11 @@ export function EndorsementsTab({ externalState, onOpenVoucherDetails }: Endorse
                 receivedCount: selectedGroup.receivedActiveCount,
             };
         }
-        const givenEntries = selectedGroup.allEntries.filter((e) => e.direction === "given");
-        const receivedEntries = selectedGroup.allEntries.filter((e) => e.direction === "received");
-        const uniqueReceived = new Map<string, EndorsementVoucherEntry>();
-        for (const e of receivedEntries) {
-            if (!uniqueReceived.has(e.voucherId)) {
-                uniqueReceived.set(e.voucherId, e);
-            }
-        }
-        const dedupedReceived = Array.from(uniqueReceived.values());
         return {
-            givenAmount: sumNominalAmounts(givenEntries.map((e) => e.nominalAmount)),
-            givenCount: givenEntries.length,
-            receivedAmount: sumNominalAmounts(dedupedReceived.map((e) => e.nominalAmount)),
-            receivedCount: dedupedReceived.length,
+            givenAmount: selectedGroup.givenAllTotal,
+            givenCount: selectedGroup.givenAllCount,
+            receivedAmount: selectedGroup.receivedAllTotal,
+            receivedCount: selectedGroup.receivedAllCount,
         };
     }, [selectedGroup, activeOnly]);
 
@@ -313,22 +284,22 @@ export function EndorsementsTab({ externalState, onOpenVoucherDetails }: Endorse
         return <TonePill tone="success">{t("voucher.statusActive")}</TonePill>;
     };
 
-    const computeCounterpartyMetrics = (cp: EndorsementCounterpartySummary, entries: EndorsementVoucherEntry[]) => {
+    const computeCounterpartyMetrics = (cp: EndorsementCounterpartySummary) => {
         if (activeOnly) {
             return {
                 givenAmount: cp.givenActiveAmount,
                 givenCount: cp.givenActiveCount,
                 receivedAmount: cp.receivedActiveAmount,
                 receivedCount: cp.receivedActiveCount,
+                netBalance: cp.netActiveBalance,
             };
         }
-        const given = entries.filter((e) => e.direction === "given");
-        const received = entries.filter((e) => e.direction === "received");
         return {
-            givenAmount: sumNominalAmounts(given.map((e) => e.nominalAmount)),
-            givenCount: given.length,
-            receivedAmount: sumNominalAmounts(received.map((e) => e.nominalAmount)),
-            receivedCount: received.length,
+            givenAmount: cp.givenAllAmount,
+            givenCount: cp.givenAllCount,
+            receivedAmount: cp.receivedAllAmount,
+            receivedCount: cp.receivedAllCount,
+            netBalance: cp.netAllBalance,
         };
     };
 
@@ -526,44 +497,52 @@ export function EndorsementsTab({ externalState, onOpenVoucherDetails }: Endorse
                         </div>
                     ) : (
                         visibleCounterparties.map(({ cp, filteredEntries }) => {
-                            const metrics = computeCounterpartyMetrics(cp, filteredEntries);
-                            const givenScaled = selectedGroup.carriesLiability
-                                ? parseScaledDecimal(metrics.givenAmount)
-                                : BigInt(metrics.givenCount);
-                            const receivedScaled = selectedGroup.carriesLiability
-                                ? parseScaledDecimal(metrics.receivedAmount)
-                                : BigInt(metrics.receivedCount);
-                            // Align with Core's netActiveBalance convention (`received - given`):
-                            // negative => you give more; positive => you receive more.
-                            const netScaled =
-                                activeOnly && selectedGroup.carriesLiability
-                                    ? parseScaledDecimal(cp.netActiveBalance)
-                                    : receivedScaled - givenScaled;
-                            const totalScaled = givenScaled + receivedScaled;
-                            const givenPct =
-                                totalScaled > 0n
-                                    ? Number((givenScaled * 100n) / totalScaled)
-                                    : 50;
+                            const metrics = computeCounterpartyMetrics(cp);
+                            let reciprocitySign: -1 | 0 | 1;
+                            let diffLabel: string;
+                            let givenPct: number;
+
+                            if (selectedGroup.carriesLiability) {
+                                // Align with Core's net balance convention (`received - given`):
+                                // negative => you give more; positive => you receive more.
+                                const netInfo = classifySignedDecimal(metrics.netBalance);
+                                reciprocitySign = netInfo.sign;
+                                diffLabel = `${netInfo.abs} ${selectedGroup.displayCurrency}`;
+                                const givenNum = Number(metrics.givenAmount);
+                                const receivedNum = Number(metrics.receivedAmount);
+                                const totalNum = givenNum + receivedNum;
+                                givenPct =
+                                    Number.isFinite(givenNum) &&
+                                    Number.isFinite(receivedNum) &&
+                                    totalNum > 0
+                                        ? Math.trunc((givenNum / totalNum) * 100)
+                                        : 50;
+                            } else {
+                                const netCount = metrics.receivedCount - metrics.givenCount;
+                                reciprocitySign = netCount === 0 ? 0 : netCount < 0 ? -1 : 1;
+                                diffLabel = t("wallet.endorsements.voucherCount", {
+                                    count: Math.abs(netCount),
+                                });
+                                const totalCount = metrics.givenCount + metrics.receivedCount;
+                                givenPct =
+                                    totalCount > 0
+                                        ? Math.trunc((metrics.givenCount * 100) / totalCount)
+                                        : 50;
+                            }
                             const isExpanded = Boolean(expandedCounterparties[cp.counterpartyKeyHex]);
 
                             let reciprocityBadge: ReactNode;
-                            if (netScaled === 0n) {
+                            if (reciprocitySign === 0) {
                                 reciprocityBadge = (
                                     <TonePill tone="success">{t("wallet.endorsements.balancedLabel")}</TonePill>
                                 );
-                            } else if (netScaled < 0n) {
-                                const diffLabel = selectedGroup.carriesLiability
-                                    ? `${formatScaledDecimal(-netScaled)} ${selectedGroup.displayCurrency}`
-                                    : t("wallet.endorsements.voucherCount", { count: Number(-netScaled) });
+                            } else if (reciprocitySign < 0) {
                                 reciprocityBadge = (
                                     <TonePill tone="warning">
                                         {t("wallet.endorsements.netMoreGiven", { amount: diffLabel })}
                                     </TonePill>
                                 );
                             } else {
-                                const diffLabel = selectedGroup.carriesLiability
-                                    ? `${formatScaledDecimal(netScaled)} ${selectedGroup.displayCurrency}`
-                                    : t("wallet.endorsements.voucherCount", { count: Number(netScaled) });
                                 reciprocityBadge = (
                                     <TonePill tone="info">
                                         {t("wallet.endorsements.netMoreReceived", { amount: diffLabel })}

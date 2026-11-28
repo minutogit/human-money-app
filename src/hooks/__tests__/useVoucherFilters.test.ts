@@ -252,4 +252,40 @@ describe('useVoucherFilters', () => {
             'inst-quarantined',
         ]);
     });
+
+    it('matches origin (own vs received) across prefixed SAI and bare root DID forms', () => {
+        const prefixVouchers: VoucherSummary[] = [
+            {
+                ...mockVouchers[0],
+                localInstanceId: 'inst-bare-own',
+                creatorId: 'did:key:zSelfRootKey',
+            },
+            {
+                ...mockVouchers[1],
+                localInstanceId: 'inst-other-sub',
+                creatorId: 'shop:xyz@did:key:zOtherRootKey',
+            },
+        ];
+
+        const { result } = renderHook(() =>
+            useVoucherFilters({
+                vouchers: prefixVouchers,
+                ownUserId: 'privat:abc@did:key:zSelfRootKey',
+            }),
+        );
+
+        act(() => {
+            result.current.setOriginFilter('own');
+        });
+        expect(result.current.filteredVouchers.map((v) => v.localInstanceId)).toEqual([
+            'inst-bare-own',
+        ]);
+
+        act(() => {
+            result.current.setOriginFilter('received');
+        });
+        expect(result.current.filteredVouchers.map((v) => v.localInstanceId)).toEqual([
+            'inst-other-sub',
+        ]);
+    });
 });

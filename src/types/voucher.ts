@@ -312,6 +312,11 @@ export interface EndorsementCounterpartySummary {
     receivedActiveAmount: string;
     receivedActiveCount: number;
     netActiveBalance: string;
+    givenAllAmount: string;
+    givenAllCount: number;
+    receivedAllAmount: string;
+    receivedAllCount: number;
+    netAllBalance: string;
     draftCount: number;
     earliestActiveValidUntil?: string | null;
     latestActiveValidUntil?: string | null;
@@ -330,6 +335,10 @@ export interface EndorsementGroup {
     givenActiveCount: number;
     receivedActiveTotal: string;
     receivedActiveCount: number;
+    givenAllTotal: string;
+    givenAllCount: number;
+    receivedAllTotal: string;
+    receivedAllCount: number;
     draftCount: number;
     counterparties: EndorsementCounterpartySummary[];
     allEntries: EndorsementVoucherEntry[];

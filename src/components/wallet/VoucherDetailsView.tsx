@@ -17,7 +17,7 @@ import type { VoucherStatus } from '../../types';
 import { useNavigation } from '../../context/NavigationContext';
 import { marketService } from '../../services/marketService';
 import { getMissingProfileHint, getRequiredSignatureProgress } from '../../utils/signatureHints';
-import { findContactByDid, isExactSameUserId, isSameRootIdentity } from '../../utils/userIdHelper';
+import { findContactByDid, isExactSameUserId, isSameIdentity, isSameRootIdentity } from '../../utils/userIdHelper';
 import { resolveStandardLocale } from '../../utils/standardI18n';
 import { Card } from '../ui/Card';
 import { TrustBadge } from '../ui/TrustBadge';
@@ -72,9 +72,15 @@ export function VoucherDetailsView() {
 
     const creatorIdForMarket = state.details?.voucher?.creator?.id;
     const ownIdForMarket = state.ownUserId;
+    const trustIsOwnVoucher = Boolean(state.details?.trust?.isOwnVoucher);
     useEffect(() => {
         let active = true;
-        if (!creatorIdForMarket || creatorIdForMarket === ownIdForMarket || typeof marketService?.getMarketView !== 'function') {
+        if (
+            !creatorIdForMarket ||
+            trustIsOwnVoucher ||
+            isSameIdentity(creatorIdForMarket, ownIdForMarket) ||
+            typeof marketService?.getMarketView !== 'function'
+        ) {
             setCreatorMarketPerson(null);
             return () => {
                 active = false;
@@ -105,7 +111,7 @@ export function VoucherDetailsView() {
         return () => {
             active = false;
         };
-    }, [creatorIdForMarket, ownIdForMarket]);
+    }, [creatorIdForMarket, ownIdForMarket, trustIsOwnVoucher]);
 
     if (state.isLoading) {
         return (
@@ -144,9 +150,9 @@ export function VoucherDetailsView() {
     const signatureProgress = getRequiredSignatureProgress(voucher, matchedStandard, t);
     const guarantorProgress = statusInfo.id === 'incomplete' ? signatureProgress.summary : null;
 
-    const isOwnVoucher = Boolean(
-        voucher.creator.id && state.ownUserId && voucher.creator.id === state.ownUserId,
-    );
+    const isOwnVoucher =
+        Boolean(details.trust?.isOwnVoucher) ||
+        isSameIdentity(voucher.creator.id, state.ownUserId);
     const isEndorsed = statusInfo.id === 'endorsed';
     const isExpired = statusInfo.id === 'expired' || Boolean(details.isExpired);
     const canRedeemAtIssuer =
@@ -155,7 +161,7 @@ export function VoucherDetailsView() {
         !isEndorsed &&
         Boolean(voucher.creator.id);
     const guarantorSignatures = (voucher.signatures || []).filter(
-        (s) => s.role === 'guarantor' && s.signerId && s.signerId !== state.ownUserId,
+        (s) => s.role === 'guarantor' && s.signerId && !isSameIdentity(s.signerId, state.ownUserId),
     );
     const canClaimAtGuarantor =
         statusInfo.id === 'active' && !details.isExpired && !isOwnVoucher && guarantorSignatures.length > 0;
@@ -372,7 +378,7 @@ export function VoucherDetailsView() {
                                         </span>
                                     )}
                                 </div>
-                                {!details.trust?.isOwnVoucher && !details.trust?.blockedByOffender && (
+                                {!isOwnVoucher && !details.trust?.blockedByOffender && (
                                     <div className="pt-3 border-t border-theme-subtle/30 text-xs">
                                         {details.trust &&
                                         details.trust.shortestHops != null &&

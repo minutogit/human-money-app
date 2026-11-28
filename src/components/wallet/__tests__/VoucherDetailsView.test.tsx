@@ -559,4 +559,154 @@ describe('VoucherDetailsView L2 unreachable holder guidance (S04-Q2)', () => {
             screen.getByRole('button', { name: /Redeem at Issuer|Beim Aussteller einlösen/i }),
         ).toBeInTheDocument();
     });
+
+    it('treats prefixed ownUserId and bare root creator.id as own voucher across actions and market banner', async () => {
+        vi.mocked(profileService.getUserId).mockResolvedValue('privat:abc@did:key:zSelfRoot');
+        vi.mocked(voucherService.getDetails).mockResolvedValue({
+            ...mockAnchoredDetails,
+            status: 'expired',
+            isExpired: true,
+            expiredDays: 5,
+            voucher: {
+                ...mockAnchoredDetails.voucher,
+                validUntil: '2025-01-01T00:00:00Z',
+                creator: {
+                    id: 'did:key:zSelfRoot',
+                    firstName: 'Self',
+                    lastName: 'Creator',
+                },
+                signatures: [
+                    {
+                        voucherId: 'v-12345678-abcd',
+                        signatureId: 'sig-g1',
+                        signerId: 'did:key:zGuarantor1',
+                        signature: 'sig-val',
+                        signatureTime: '2025-01-01T00:00:00Z',
+                        role: 'guarantor',
+                    },
+                ],
+            },
+        });
+        vi.mocked(marketService.getMarketView).mockResolvedValue({
+            people: [
+                {
+                    did: 'did:key:zSelfRoot',
+                    recipientDid: 'did:key:zSelfRoot',
+                    profile: { id: 'did:key:zSelfRoot', firstName: 'Self', lastName: 'Creator' },
+                    skills: [],
+                    activeAds: [
+                        {
+                            id: 'ad-self',
+                            kind: 'offer',
+                            title: 'Own ad',
+                            publishedAt: 1000,
+                            expiresAt: 9999999999,
+                            allowInquiries: true,
+                        },
+                    ],
+                    adsPending: 0,
+                    sources: [],
+                    asOf: 1000,
+                    standards: [],
+                    canForward: false,
+                    allowInquiries: true,
+                    trust: 'trusted',
+                    isInAddressBook: false,
+                    cardSyncs: [],
+                },
+            ],
+            board: [],
+            now: 1000,
+        });
+
+        render(
+            <UiModeProvider initialMode="simple">
+                <VoucherDetailsView />
+            </UiModeProvider>,
+        );
+
+        expect(await screen.findByText(/Self Creator/)).toBeInTheDocument();
+        await waitFor(() => {
+            expect(marketService.getMarketView).not.toHaveBeenCalled();
+        });
+        expect(screen.queryByTestId('voucher-creator-market-banner')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('voucher-expired-courtesy-banner')).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: /Redeem at Issuer|Beim Aussteller einlösen/i }),
+        ).not.toBeInTheDocument();
+        expect(screen.queryByTestId('claim-at-guarantor-btn')).not.toBeInTheDocument();
+    });
+
+    it('excludes own guarantor signature across prefix forms when checking claim eligibility', async () => {
+        vi.mocked(profileService.getUserId).mockResolvedValue('privat:abc@did:key:zSelfGuarantor');
+        vi.mocked(voucherService.getDetails).mockResolvedValue({
+            ...mockAnchoredDetails,
+            status: 'active',
+            isExpired: false,
+            voucher: {
+                ...mockAnchoredDetails.voucher,
+                signatures: [
+                    {
+                        voucherId: 'v-12345678-abcd',
+                        signatureId: 'sig-self',
+                        signerId: 'did:key:zSelfGuarantor',
+                        signature: 'sig-self-val',
+                        signatureTime: '2026-01-01T00:00:00Z',
+                        role: 'guarantor',
+                    },
+                ],
+            },
+        });
+
+        const { unmount } = render(
+            <UiModeProvider initialMode="simple">
+                <VoucherDetailsView />
+            </UiModeProvider>,
+        );
+
+        expect(await screen.findByText(/Alice Issuer/)).toBeInTheDocument();
+        expect(screen.queryByTestId('claim-at-guarantor-btn')).not.toBeInTheDocument();
+        unmount();
+
+        // Positive control: adding a distinct guarantor enables claim while excluding self
+        vi.mocked(voucherService.getDetails).mockResolvedValue({
+            ...mockAnchoredDetails,
+            status: 'active',
+            isExpired: false,
+            voucher: {
+                ...mockAnchoredDetails.voucher,
+                signatures: [
+                    {
+                        voucherId: 'v-12345678-abcd',
+                        signatureId: 'sig-self',
+                        signerId: 'did:key:zSelfGuarantor',
+                        signature: 'sig-self-val',
+                        signatureTime: '2026-01-01T00:00:00Z',
+                        role: 'guarantor',
+                        details: { id: 'did:key:zSelfGuarantor', firstName: 'Self', lastName: 'Signer' },
+                    },
+                    {
+                        voucherId: 'v-12345678-abcd',
+                        signatureId: 'sig-other',
+                        signerId: 'did:key:zOtherGuarantor',
+                        signature: 'sig-other-val',
+                        signatureTime: '2026-01-01T00:01:00Z',
+                        role: 'guarantor',
+                        details: { id: 'did:key:zOtherGuarantor', firstName: 'Other', lastName: 'Guarantor' },
+                    },
+                ],
+            },
+        });
+
+        render(
+            <UiModeProvider initialMode="simple">
+                <VoucherDetailsView />
+            </UiModeProvider>,
+        );
+
+        const claimBtn = await screen.findByTestId('claim-at-guarantor-btn');
+        fireEvent.click(claimBtn);
+        expect(screen.getByRole('option', { name: 'Other Guarantor' })).toBeInTheDocument();
+        expect(screen.queryByRole('option', { name: /Self Signer/i })).not.toBeInTheDocument();
+    });
 });

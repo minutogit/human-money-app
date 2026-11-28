@@ -34,6 +34,10 @@ const sampleOverview: EndorsementOverview = {
             givenActiveCount: 1,
             receivedActiveTotal: '80',
             receivedActiveCount: 1,
+            givenAllTotal: '120',
+            givenAllCount: 1,
+            receivedAllTotal: '130',
+            receivedAllCount: 2,
             draftCount: 1,
             counterparties: [
                 {
@@ -45,6 +49,11 @@ const sampleOverview: EndorsementOverview = {
                     receivedActiveAmount: '80',
                     receivedActiveCount: 1,
                     netActiveBalance: '-40',
+                    givenAllAmount: '120',
+                    givenAllCount: 1,
+                    receivedAllAmount: '130',
+                    receivedAllCount: 2,
+                    netAllBalance: '10',
                     draftCount: 1,
                     earliestActiveValidUntil: '2027-06-01T00:00:00Z',
                     latestActiveValidUntil: '2027-12-01T00:00:00Z',
@@ -151,6 +160,10 @@ const sampleOverview: EndorsementOverview = {
             givenActiveCount: 1,
             receivedActiveTotal: '0',
             receivedActiveCount: 0,
+            givenAllTotal: '200',
+            givenAllCount: 1,
+            receivedAllTotal: '0',
+            receivedAllCount: 0,
             draftCount: 0,
             counterparties: [
                 {
@@ -162,6 +175,11 @@ const sampleOverview: EndorsementOverview = {
                     receivedActiveAmount: '0',
                     receivedActiveCount: 0,
                     netActiveBalance: '200',
+                    givenAllAmount: '200',
+                    givenAllCount: 1,
+                    receivedAllAmount: '0',
+                    receivedAllCount: 0,
+                    netAllBalance: '200',
                     draftCount: 0,
                     earliestActiveValidUntil: '2027-09-01T00:00:00Z',
                     latestActiveValidUntil: '2027-09-01T00:00:00Z',
@@ -266,6 +284,10 @@ describe('EndorsementsTab', () => {
                     givenActiveCount: 0,
                     receivedActiveTotal: '100',
                     receivedActiveCount: 1,
+                    givenAllTotal: '0',
+                    givenAllCount: 0,
+                    receivedAllTotal: '100',
+                    receivedAllCount: 1,
                     draftCount: 0,
                     counterparties: [
                         {
@@ -277,6 +299,11 @@ describe('EndorsementsTab', () => {
                             receivedActiveAmount: '100',
                             receivedActiveCount: 1,
                             netActiveBalance: '100',
+                            givenAllAmount: '0',
+                            givenAllCount: 0,
+                            receivedAllAmount: '100',
+                            receivedAllCount: 1,
+                            netAllBalance: '100',
                             draftCount: 0,
                             earliestActiveValidUntil: '2027-06-01T00:00:00Z',
                             latestActiveValidUntil: '2027-06-01T00:00:00Z',
@@ -306,6 +333,11 @@ describe('EndorsementsTab', () => {
                             receivedActiveAmount: '100',
                             receivedActiveCount: 1,
                             netActiveBalance: '100',
+                            givenAllAmount: '0',
+                            givenAllCount: 0,
+                            receivedAllAmount: '100',
+                            receivedAllCount: 1,
+                            netAllBalance: '100',
                             draftCount: 0,
                             earliestActiveValidUntil: '2027-06-01T00:00:00Z',
                             latestActiveValidUntil: '2027-06-01T00:00:00Z',
@@ -406,5 +438,204 @@ describe('EndorsementsTab', () => {
         expect(buttons[0].getAttribute('data-testid')).toBe('open-expiry-endorsement-local-d1-did:key:zAlice');
         expect(buttons[1].getAttribute('data-testid')).toBe('open-expiry-endorsement-local-r1-did:key:zAlice');
         expect(buttons[2].getAttribute('data-testid')).toBe('open-expiry-endorsement-local-g1-did:key:zAlice');
+    });
+
+    it('renders Core all-mode high-precision totals (>8 decimals), handles "-0"/"0.00" balanced netAllBalance, and keeps count-based reciprocity for non-liability roles', async () => {
+        const precisionAndZeroOverview: EndorsementOverview = {
+            ownIncompleteDraftsCount: 0,
+            groups: [
+                {
+                    standardUuid: 'minuto-uuid',
+                    displayStandardName: 'Minuto',
+                    displayCurrency: 'MIN',
+                    isTestVoucher: false,
+                    role: 'guarantor',
+                    roleCategory: 'liability',
+                    carriesLiability: true,
+                    givenActiveTotal: '10',
+                    givenActiveCount: 1,
+                    receivedActiveTotal: '10',
+                    receivedActiveCount: 1,
+                    givenAllTotal: '10.123456789',
+                    givenAllCount: 2,
+                    receivedAllTotal: '120.123456789',
+                    receivedAllCount: 2,
+                    draftCount: 1,
+                    counterparties: [
+                        {
+                            counterpartyKeyHex: 'cp-prec-hex',
+                            counterpartyDid: 'did:key:zPrec',
+                            counterpartyName: 'Clara',
+                            givenActiveAmount: '10',
+                            givenActiveCount: 1,
+                            receivedActiveAmount: '10',
+                            receivedActiveCount: 1,
+                            netActiveBalance: '0.00',
+                            givenAllAmount: '10.123456789',
+                            givenAllCount: 2,
+                            receivedAllAmount: '120.123456789',
+                            receivedAllCount: 2,
+                            netAllBalance: '110',
+                            draftCount: 1,
+                            earliestActiveValidUntil: '2027-06-01T00:00:00Z',
+                            latestActiveValidUntil: '2027-06-01T00:00:00Z',
+                            entries: [
+                                {
+                                    localInstanceId: 'local-p1',
+                                    voucherId: 'v-p1',
+                                    direction: 'received',
+                                    status: 'active',
+                                    role: 'guarantor',
+                                    nominalAmount: '10',
+                                    validUntil: '2027-06-01T00:00:00Z',
+                                    signatureTime: '2026-01-01T00:00:00Z',
+                                    statement: null,
+                                    counterpartyDid: 'did:key:zPrec',
+                                    counterpartyName: 'Clara',
+                                    isFullyRedeemed: false,
+                                },
+                                {
+                                    localInstanceId: 'local-p2',
+                                    voucherId: 'v-p2',
+                                    direction: 'received',
+                                    status: 'draft',
+                                    role: 'guarantor',
+                                    nominalAmount: '110.123456789',
+                                    validUntil: '2027-07-01T00:00:00Z',
+                                    signatureTime: null,
+                                    statement: null,
+                                    counterpartyDid: 'did:key:zPrec',
+                                    counterpartyName: 'Clara',
+                                    isFullyRedeemed: false,
+                                },
+                            ],
+                        },
+                        {
+                            counterpartyKeyHex: 'cp-negzero-hex',
+                            counterpartyDid: 'did:key:zNegZero',
+                            counterpartyName: 'Dora',
+                            givenActiveAmount: '0',
+                            givenActiveCount: 0,
+                            receivedActiveAmount: '0',
+                            receivedActiveCount: 0,
+                            netActiveBalance: '0',
+                            givenAllAmount: '5',
+                            givenAllCount: 1,
+                            receivedAllAmount: '5',
+                            receivedAllCount: 1,
+                            netAllBalance: '-0',
+                            draftCount: 0,
+                            earliestActiveValidUntil: null,
+                            latestActiveValidUntil: null,
+                            entries: [
+                                {
+                                    localInstanceId: 'local-nz',
+                                    voucherId: 'v-nz',
+                                    direction: 'given',
+                                    status: 'expiredOrSettled',
+                                    role: 'guarantor',
+                                    nominalAmount: '5',
+                                    validUntil: '2025-01-01T00:00:00Z',
+                                    signatureTime: '2024-01-01T00:00:00Z',
+                                    statement: null,
+                                    counterpartyDid: 'did:key:zNegZero',
+                                    counterpartyName: 'Dora',
+                                    isFullyRedeemed: true,
+                                },
+                            ],
+                        },
+                    ],
+                    allEntries: [],
+                },
+                {
+                    standardUuid: 'minuto-uuid',
+                    displayStandardName: 'Minuto',
+                    displayCurrency: 'MIN',
+                    isTestVoucher: false,
+                    role: 'witness',
+                    roleCategory: 'verification',
+                    carriesLiability: false,
+                    givenActiveTotal: '10',
+                    givenActiveCount: 1,
+                    receivedActiveTotal: '10',
+                    receivedActiveCount: 1,
+                    givenAllTotal: '10',
+                    givenAllCount: 1,
+                    receivedAllTotal: '210',
+                    receivedAllCount: 2,
+                    draftCount: 1,
+                    counterparties: [
+                        {
+                            counterpartyKeyHex: 'cp-wit-hex',
+                            counterpartyDid: 'did:key:zWit',
+                            counterpartyName: 'Emil',
+                            givenActiveAmount: '10',
+                            givenActiveCount: 1,
+                            receivedActiveAmount: '10',
+                            receivedActiveCount: 1,
+                            netActiveBalance: '0',
+                            givenAllAmount: '10',
+                            givenAllCount: 1,
+                            receivedAllAmount: '210',
+                            receivedAllCount: 2,
+                            netAllBalance: '200',
+                            draftCount: 1,
+                            earliestActiveValidUntil: null,
+                            latestActiveValidUntil: null,
+                            entries: [
+                                {
+                                    localInstanceId: 'local-w-act',
+                                    voucherId: 'v-w-act',
+                                    direction: 'given',
+                                    status: 'active',
+                                    role: 'witness',
+                                    nominalAmount: '10',
+                                    validUntil: '2027-06-01T00:00:00Z',
+                                    signatureTime: '2026-01-01T00:00:00Z',
+                                    statement: null,
+                                    counterpartyDid: 'did:key:zWit',
+                                    counterpartyName: 'Emil',
+                                    isFullyRedeemed: false,
+                                },
+                                {
+                                    localInstanceId: 'local-w-exp',
+                                    voucherId: 'v-w-exp',
+                                    direction: 'received',
+                                    status: 'expiredOrSettled',
+                                    role: 'witness',
+                                    nominalAmount: '200',
+                                    validUntil: '2025-01-01T00:00:00Z',
+                                    signatureTime: '2024-01-01T00:00:00Z',
+                                    statement: null,
+                                    counterpartyDid: 'did:key:zWit',
+                                    counterpartyName: 'Emil',
+                                    isFullyRedeemed: true,
+                                },
+                            ],
+                        },
+                    ],
+                    allEntries: [],
+                },
+            ],
+        };
+        vi.mocked(voucherService.getEndorsementOverview).mockResolvedValue(precisionAndZeroOverview);
+
+        render(<EndorsementsTab />);
+
+        // Active mode: 0.00 netActiveBalance renders balanced badge
+        await screen.findByTestId('endorsement-summary-given');
+        expect(screen.getByTestId('endorsements-person-list')).toHaveTextContent(/Balanced|Ausgeglichen/i);
+
+        // Toggle active-only off: exact 9-decimal totals from Core + "-0" balanced badge for Dora
+        fireEvent.click(screen.getByTestId('endorsements-active-toggle'));
+        expect(screen.getByTestId('endorsement-summary-given')).toHaveTextContent('10.123456789 MIN');
+        expect(screen.getByTestId('endorsement-summary-received')).toHaveTextContent('120.123456789 MIN');
+        expect(screen.getByTestId('endorsements-person-list')).toHaveTextContent(/Balanced|Ausgeglichen/i);
+        expect(screen.getByTestId('endorsements-person-list')).toHaveTextContent('110 MIN');
+
+        // Non-liability role (witness): reciprocity badge uses voucher count (1), NOT currency (200 MIN)
+        fireEvent.click(screen.getByTestId('endorsement-role-witness'));
+        expect(screen.getByTestId('endorsements-person-list')).toHaveTextContent(/1 voucher|1 Gutschein/i);
+        expect(screen.getByTestId('endorsements-person-list')).not.toHaveTextContent(/200 MIN more|200 MIN mehr/i);
     });
 });

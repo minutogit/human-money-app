@@ -1,6 +1,7 @@
 // src/hooks/useVoucherFilters.ts
 import { useState, useMemo, useCallback } from 'react';
 import { VoucherSummary } from '../types';
+import { isSameIdentity } from '../utils/userIdHelper';
 
 export type VoucherOriginFilter = 'all' | 'received' | 'own';
 export type VoucherModeFilter = 'all' | 'real' | 'test';
@@ -73,9 +74,9 @@ export function useVoucherFilters({
 
             // 3. Origin Filter (Received vs Own)
             if (originFilter === 'own') {
-                if (!ownUserId || v.creatorId !== ownUserId) return false;
+                if (!ownUserId || !isSameIdentity(v.creatorId, ownUserId)) return false;
             } else if (originFilter === 'received') {
-                if (ownUserId && v.creatorId === ownUserId) return false;
+                if (ownUserId && isSameIdentity(v.creatorId, ownUserId)) return false;
             }
 
             // 4. Mode Filter (Real vs Test)

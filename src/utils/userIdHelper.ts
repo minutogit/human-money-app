@@ -126,6 +126,15 @@ export function isSameRootIdentity(a: string, b: string): boolean {
 }
 
 /**
+ * Returns true when two User IDs refer to the same identity, either by exact match
+ * or by sharing the same canonical root `did:key:...`.
+ */
+export function isSameIdentity(a?: string | null, b?: string | null): boolean {
+    if (!a || !b) return false;
+    return isExactSameUserId(a, b) || isSameRootIdentity(a, b);
+}
+
+/**
  * Finds a matching contact by exact DID first, falling back to canonical root DID
  * so prefixed IDs (`shop@did:key:...`) and bare root IDs (`did:key:...`) resolve reliably.
  */
