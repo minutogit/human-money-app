@@ -1,5 +1,5 @@
 // src/components/settings/QuickPinCard.tsx
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
     KeyRound,
@@ -16,9 +16,21 @@ import { authService, PinScope, ProfilePinStatusDto } from '../../services/authS
 import { useSession } from '../../context/SessionContext';
 import { translateError } from '../../utils/errorHelper';
 
-export const QuickPinCard: React.FC = () => {
+export interface QuickPinCardProps {
+    onPinStatusChange?: (enabled: boolean) => void;
+    footer?: React.ReactNode;
+    titleKey?: string;
+}
+
+export const QuickPinCard: React.FC<QuickPinCardProps> = ({
+    onPinStatusChange,
+    footer,
+    titleKey = 'settings.quickPinTitle',
+}) => {
     const { t } = useTranslation();
     const { folderName, accessMode = 'full', elevateSession, refreshSessionStatus } = useSession();
+    const onPinStatusChangeRef = useRef(onPinStatusChange);
+    onPinStatusChangeRef.current = onPinStatusChange;
 
     const [status, setStatus] = useState<ProfilePinStatusDto | null>(null);
     const [isLoading, setIsLoading] = useState(true);
@@ -48,6 +60,7 @@ export const QuickPinCard: React.FC = () => {
             const dto = await authService.getProfilePinStatus?.(folderName);
             if (dto) {
                 setStatus(dto);
+                onPinStatusChangeRef.current?.(Boolean(dto.enabled));
                 if (dto.scope) {
                     setScope(dto.scope);
                 }
@@ -92,6 +105,7 @@ export const QuickPinCard: React.FC = () => {
                 folderName || undefined
             );
             setStatus(updated);
+            onPinStatusChange?.(Boolean(updated?.enabled));
             if (accessMode !== 'full' && elevateSession) {
                 await elevateSession(masterPassword).catch(() => undefined);
             }
@@ -128,6 +142,7 @@ export const QuickPinCard: React.FC = () => {
                 maxAttempts: status?.maxAttempts ?? 5,
                 remainingAttempts: status?.maxAttempts ?? 5,
             });
+            onPinStatusChange?.(false);
             await refreshSessionStatus?.();
             setIsDisablingOpen(false);
             setDisablePassword('');
@@ -146,7 +161,7 @@ export const QuickPinCard: React.FC = () => {
                     <div className="flex items-center gap-2">
                         <KeyRound size={18} className="text-theme-primary" />
                         <span className="font-black text-xs uppercase tracking-widest">
-                            {t('settings.quickPinTitle')}
+                            {t(titleKey, 'App-Zugang & Sperre')}
                         </span>
                     </div>
                     {!isLoading && (
@@ -363,6 +378,8 @@ export const QuickPinCard: React.FC = () => {
                         </div>
                     </form>
                 )}
+
+                {footer}
             </div>
         </Card>
     );

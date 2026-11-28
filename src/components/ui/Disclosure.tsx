@@ -1,5 +1,5 @@
 // src/components/ui/Disclosure.tsx
-import React, { forwardRef, useId, useState } from 'react';
+import React, { forwardRef, useEffect, useId, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 
 export interface DisclosureProps {
@@ -7,6 +7,8 @@ export interface DisclosureProps {
     subtitle?: React.ReactNode;
     badge?: React.ReactNode;
     icon?: React.ReactNode;
+    headerAccessory?: React.ReactNode;
+    headerClassName?: string;
     defaultOpen?: boolean;
     open?: boolean;
     onOpenChange?: (open: boolean) => void;
@@ -41,6 +43,8 @@ export const Disclosure = forwardRef<HTMLDivElement, DisclosureProps>(function D
         subtitle,
         badge,
         icon,
+        headerAccessory,
+        headerClassName = '',
         defaultOpen = false,
         open,
         onOpenChange,
@@ -64,6 +68,12 @@ export const Disclosure = forwardRef<HTMLDivElement, DisclosureProps>(function D
         readStoredOpenState(storageKey, defaultOpen)
     );
 
+    useEffect(() => {
+        if (!isControlled && defaultOpen) {
+            setUncontrolledOpen(true);
+        }
+    }, [defaultOpen, isControlled]);
+
     const isOpen = isControlled ? Boolean(open) : uncontrolledOpen;
 
     const handleToggle = () => {
@@ -81,43 +91,54 @@ export const Disclosure = forwardRef<HTMLDivElement, DisclosureProps>(function D
         onOpenChange?.(next);
     };
 
+    const toggleButton = (
+        <button
+            type="button"
+            onClick={handleToggle}
+            aria-expanded={isOpen}
+            aria-controls={contentId}
+            data-testid={toggleTestId}
+            className={
+                buttonClassName ||
+                'w-full flex items-center justify-between gap-3 px-4 py-3 text-left transition-colors cursor-pointer'
+            }
+        >
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                {icon && <span className="shrink-0">{icon}</span>}
+                <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                        <span className="min-w-0">{title}</span>
+                        {!isOpen && indicatorDot && (
+                            <span
+                                className="w-2 h-2 rounded-full bg-rose-500 shrink-0 animate-pulse"
+                                data-testid={indicatorDotTestId}
+                                title={indicatorDotTitle}
+                            />
+                        )}
+                        {badge}
+                    </div>
+                    {subtitle && <div className="mt-0.5">{subtitle}</div>}
+                </div>
+            </div>
+            <ChevronDown
+                size={16}
+                className={`shrink-0 text-theme-light transition-transform duration-200 ${
+                    isOpen ? 'rotate-180' : ''
+                }`}
+            />
+        </button>
+    );
+
     return (
         <div ref={ref} className={className} onInvalidCapture={onInvalidCapture}>
-            <button
-                type="button"
-                onClick={handleToggle}
-                aria-expanded={isOpen}
-                aria-controls={contentId}
-                data-testid={toggleTestId}
-                className={
-                    buttonClassName ||
-                    'w-full flex items-center justify-between gap-3 px-4 py-3 text-left transition-colors cursor-pointer'
-                }
-            >
-                <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    {icon && <span className="shrink-0">{icon}</span>}
-                    <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                            <span className="min-w-0">{title}</span>
-                            {!isOpen && indicatorDot && (
-                                <span
-                                    className="w-2 h-2 rounded-full bg-rose-500 shrink-0 animate-pulse"
-                                    data-testid={indicatorDotTestId}
-                                    title={indicatorDotTitle}
-                                />
-                            )}
-                            {badge}
-                        </div>
-                        {subtitle && <div className="mt-0.5">{subtitle}</div>}
-                    </div>
+            {headerAccessory ? (
+                <div className={`flex items-center justify-between gap-1 ${headerClassName}`}>
+                    <div className="min-w-0 flex-1">{toggleButton}</div>
+                    <div className="shrink-0 pr-3">{headerAccessory}</div>
                 </div>
-                <ChevronDown
-                    size={16}
-                    className={`shrink-0 text-theme-light transition-transform duration-200 ${
-                        isOpen ? 'rotate-180' : ''
-                    }`}
-                />
-            </button>
+            ) : (
+                toggleButton
+            )}
 
             {isOpen && (
                 <div id={contentId} data-testid={contentTestId} className={contentClassName}>

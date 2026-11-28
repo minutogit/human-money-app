@@ -1,7 +1,7 @@
 // src/components/settings/AutoSyncSummaryCard.tsx
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Cloud, RefreshCw, CheckCircle2, AlertTriangle, Wifi, Image, ExternalLink, Copy } from 'lucide-react';
+import { Cloud, RefreshCw, CheckCircle2, AlertTriangle, Wifi, ExternalLink, Copy } from 'lucide-react';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import {
     AppConfigDto,
@@ -52,6 +52,7 @@ export const AutoSyncSummaryCard: React.FC<AutoSyncSummaryCardProps> = ({
     const [feedback, setFeedback] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
     const isMountedRef = useRef(true);
     const isTogglingMasterRef = useRef(false);
+    const masterCheckboxRef = useRef<HTMLInputElement | null>(null);
 
     useEffect(() => {
         isMountedRef.current = true;
@@ -117,6 +118,12 @@ export const AutoSyncSummaryCard: React.FC<AutoSyncSummaryCardProps> = ({
     const allChannelsOn = postEnabled && marketEnabled && wotEnabled && backupEnabled;
     const anyChannelOn = postEnabled || marketEnabled || wotEnabled || backupEnabled;
     const isPartiallyActive = anyChannelOn && !allChannelsOn;
+
+    useEffect(() => {
+        if (masterCheckboxRef.current) {
+            masterCheckboxRef.current.indeterminate = isPartiallyActive;
+        }
+    }, [isPartiallyActive]);
 
     const handlePatchUi = async (patch: UiPreferencesPatch) => {
         if (onPatchUiPreferences) {
@@ -536,9 +543,11 @@ export const AutoSyncSummaryCard: React.FC<AutoSyncSummaryCardProps> = ({
                 {/* Master toggle for background sync */}
                 <label className={`flex items-start gap-3 p-3.5 rounded-xl border border-theme-subtle bg-white dark:bg-slate-900 hover:border-theme-primary/40 transition-colors ${isTogglingMaster ? 'opacity-60 cursor-wait' : 'cursor-pointer'}`}>
                     <input
+                        ref={masterCheckboxRef}
                         type="checkbox"
                         data-testid="auto-sync-master-toggle"
                         checked={allChannelsOn}
+                        aria-checked={isPartiallyActive ? 'mixed' : allChannelsOn}
                         disabled={isTogglingMaster}
                         onChange={(e) => void handleMasterToggle(e.target.checked)}
                         className="mt-0.5 rounded border-theme-subtle text-theme-primary focus:ring-theme-primary cursor-pointer disabled:cursor-wait"
@@ -582,32 +591,6 @@ export const AutoSyncSummaryCard: React.FC<AutoSyncSummaryCardProps> = ({
                         </p>
                     </div>
                 </label>
-
-                {/* Reader-side media auto-load setting */}
-                <div className="p-3 rounded-xl border border-theme-subtle/70 bg-bg-app/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <label
-                        htmlFor="settingsMediaAutoLoadSelect"
-                        className="text-xs font-bold text-theme-secondary flex items-center gap-1.5 cursor-pointer"
-                    >
-                        <Image size={13} className="text-theme-primary" />
-                        <span>{t('settings.reachCustomMediaLabel')}</span>
-                    </label>
-                    <select
-                        id="settingsMediaAutoLoadSelect"
-                        data-testid="settings-media-auto-load-select"
-                        value={config?.uiPreferences.mediaAutoLoadMaxHops ?? 2}
-                        onChange={(e) => {
-                            const maxHops = Number(e.target.value);
-                            void handlePatchUi({ mediaAutoLoadMaxHops: maxHops });
-                        }}
-                        className="h-8 px-2.5 bg-white dark:bg-slate-900 border border-theme-subtle rounded-lg text-xs font-semibold text-theme-secondary outline-none focus:ring-2 focus:ring-theme-primary/20 cursor-pointer shrink-0"
-                    >
-                        <option value={0}>{t('settings.mediaAutoLoad0')}</option>
-                        <option value={1}>{t('settings.mediaAutoLoad1')}</option>
-                        <option value={2}>{t('settings.mediaAutoLoad2')}</option>
-                        <option value={3}>{t('settings.mediaAutoLoad3')}</option>
-                    </select>
-                </div>
             </div>
         </Card>
     );

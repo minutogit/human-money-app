@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ShieldCheck, Copy, CheckCircle2 } from 'lucide-react';
 import { AppConfigDto } from '../../types';
 import { NetworkProtectionCard } from './NetworkProtectionCard';
+import { StorageCacheCard } from './StorageCacheCard';
 import { UpdateSettingsCard } from './UpdateSettingsCard';
 import { StandardsManager } from '../standards/StandardsManager';
 import { HelpIcon } from '../ui/HelpIcon';
@@ -18,7 +19,6 @@ export interface AdvancedTabProps {
     appVersion: string;
     isDevUnlocked: boolean;
     onDevClick: () => void;
-    devClickCount: number;
     initialOpenSection?: 'network' | 'standards';
 }
 
@@ -29,7 +29,6 @@ export const AdvancedTab: React.FC<AdvancedTabProps> = ({
     appVersion,
     isDevUnlocked,
     onDevClick,
-    devClickCount,
     initialOpenSection,
 }) => {
     const { t } = useTranslation();
@@ -69,6 +68,11 @@ export const AdvancedTab: React.FC<AdvancedTabProps> = ({
                 </Disclosure>
             </div>
 
+            {/* Storage & Encrypted Cache */}
+            <div id="settings-storage-section">
+                <StorageCacheCard />
+            </div>
+
             {/* App Updates */}
             <UpdateSettingsCard appVersion={appVersion} />
 
@@ -77,14 +81,6 @@ export const AdvancedTab: React.FC<AdvancedTabProps> = ({
                 <span
                     onClick={onDevClick}
                     className="font-mono text-[10px] text-theme-light/60 select-none cursor-pointer hover:text-theme-light/90 transition-colors"
-                    title={
-                        isDevUnlocked
-                            ? t('settings.devModeActive', 'Entwicklermodus aktiv')
-                            : t('settings.devModeClicksRemaining', {
-                                  count: Math.max(0, 7 - devClickCount),
-                                  defaultValue: `Klick ${Math.max(0, 7 - devClickCount)} bis Entwicklermodus`,
-                              })
-                    }
                     role="button"
                     tabIndex={0}
                     onKeyDown={(e) => {
@@ -94,10 +90,8 @@ export const AdvancedTab: React.FC<AdvancedTabProps> = ({
                         }
                     }}
                 >
-                    v{appVersion} •{' '}
-                    {isDevUnlocked
-                        ? t('settings.devModeUnlockedBadge', 'DEV freigeschaltet')
-                        : `${devClickCount}/7`}
+                    v{appVersion}
+                    {isDevUnlocked && ` • ${t('settings.devModeUnlockedBadge', 'DEV freigeschaltet')}`}
                 </span>
                 <span>•</span>
                 <div className="inline-flex items-center gap-1.5">
@@ -114,13 +108,6 @@ export const AdvancedTab: React.FC<AdvancedTabProps> = ({
                         onClick={async () => {
                             if (localInstanceId) {
                                 const ok = await copyToClipboard(localInstanceId);
-                                try {
-                                    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-                                        await navigator.clipboard.writeText(localInstanceId);
-                                    }
-                                } catch {
-                                    // Ignore clipboard write failure
-                                }
                                 if (ok) {
                                     setCopiedDeviceId(true);
                                     setTimeout(() => setCopiedDeviceId(false), 2000);

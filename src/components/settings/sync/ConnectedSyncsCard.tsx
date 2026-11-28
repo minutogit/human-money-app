@@ -18,7 +18,10 @@ import {
     Play,
     RotateCcw,
 } from 'lucide-react';
-import { FrontendDiscoveredSync, StoredPublicSync } from '../../../types';
+import {
+    FrontendDiscoveredSync,
+    StoredPublicSync,
+} from '../../../types';
 import { normalizeSyncUrlInput } from '../../../utils/humocoUri';
 import { copyToClipboard } from '../../../utils/clipboard';
 import { translateError } from '../../../utils/errorHelper';
@@ -32,7 +35,6 @@ import {
     ChannelSettingsState,
     SyncFeedback,
     SyncProbeResult,
-    collectRevokedNotices,
     getDiscoveredDropBadge,
     isSafeExternalSyncUrl,
     isSameSyncEndpoint,
@@ -65,7 +67,6 @@ export interface ConnectedSyncsCardProps {
     onResetSyncPriority?: () => void;
     onRemovePublicSync: (writeUrl: string, deleteRemote: boolean) => Promise<boolean>;
     onCheckPublicDropAuth: (drop: StoredPublicSync) => void;
-    onAdoptReplacementUrl?: (url: string) => void;
     onFeedback: (feedback: SyncFeedback | null) => void;
     checkingPublicUrl: string | null;
     isDeletingPublicDrop: boolean;
@@ -99,7 +100,6 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
     onResetSyncPriority,
     onRemovePublicSync,
     onCheckPublicDropAuth,
-    onAdoptReplacementUrl,
     onFeedback,
     checkingPublicUrl,
     isDeletingPublicDrop,
@@ -110,8 +110,6 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
     const [pendingPublicDelete, setPendingPublicDelete] = useState<StoredPublicSync | null>(null);
     const [deletePublicRemoteData, setDeletePublicRemoteData] = useState(true);
     const [copiedPublicKeyUrl, setCopiedPublicKeyUrl] = useState<string | null>(null);
-
-    const revokedList = collectRevokedNotices(discoveredDrops, configuredPublicDrops);
 
     const handleOpenRegister = async (drop: StoredPublicSync) => {
         if (!isSafeExternalSyncUrl(drop.registerUrl)) return;
@@ -181,10 +179,8 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
             <InfoHint topic="connection" />
 
             <SyncChannelPanel
-                revokedList={revokedList}
                 channelSettings={channelSettings}
                 onChannelSettingChange={onChannelSettingChange}
-                onUseReplacementUrl={onAdoptReplacementUrl || onInputUrlChange}
             />
 
             {/* Manual Sync URL Input */}
@@ -470,7 +466,7 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
                                         </div>
                                     </div>
 
-                                    {matchingPublic && (
+                                    {matchingPublic && status === 'pending_auth' && (
                                         <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-theme-subtle/40">
                                             {hasRegisterUrl && (
                                                 <Button

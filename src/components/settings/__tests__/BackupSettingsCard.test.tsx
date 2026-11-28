@@ -133,12 +133,18 @@ describe('BackupSettingsCard', () => {
         config: AppConfigDto,
         onConfigUpdated?: (next: AppConfigDto) => void,
         uiMode: UiMode = 'expert',
-    ) =>
-        render(
+        autoOpenDetails = true,
+    ) => {
+        const res = render(
             <UiModeProvider initialMode={uiMode}>
                 <BackupSettingsCard config={config} onConfigUpdated={onConfigUpdated} />
             </UiModeProvider>
         );
+        if (autoOpenDetails) {
+            fireEvent.click(screen.getByTestId('backup-more-options-toggle'));
+        }
+        return res;
+    };
 
     beforeEach(() => {
         vi.clearAllMocks();
@@ -547,8 +553,8 @@ describe('BackupSettingsCard', () => {
         }
     });
 
-    it('hides Protection Mode behind more-options disclosure in simple mode while keeping backup button and hint visible', async () => {
-        renderCard(createDefaultConfig(), vi.fn(), 'simple');
+    it('hides Protection Mode behind more-options disclosure in both modes while keeping backup button and hint visible, and auto-opens on customPassword error', async () => {
+        const simpleRender = renderCard(createDefaultConfig(), vi.fn(), 'simple', false);
 
         expect(screen.getByTestId('backup-now-button')).toBeInTheDocument();
         expect(screen.getByTestId('backup-which-help-hint')).toBeInTheDocument();
@@ -559,6 +565,20 @@ describe('BackupSettingsCard', () => {
         await waitFor(() => {
             expect(screen.getByTestId('backup-more-options-content')).toBeInTheDocument();
             expect(screen.getByText(/Protection Mode/i)).toBeInTheDocument();
+        });
+        simpleRender.unmount();
+
+        // Expert mode also starts collapsed and auto-opens when custom_password validation fails
+        const customCfg = createDefaultConfig();
+        customCfg.securityPolicy.backupProtectionMode = 'custom_password';
+        customCfg.securityPolicy.syncBackupEnabled = false;
+        renderCard(customCfg, vi.fn(), 'expert', false);
+        expect(screen.queryByTestId('backup-more-options-content')).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByTestId('backup-now-button'));
+        await waitFor(() => {
+            expect(screen.getByTestId('backup-more-options-content')).toBeInTheDocument();
+            expect(screen.getByText('Backup password must be at least 8 characters.')).toBeInTheDocument();
         });
     });
 
@@ -770,7 +790,7 @@ describe('BackupSettingsCard', () => {
             customStandardCount: 0,
         });
 
-        const { unmount: unmountA } = renderCard(cfgFolder, vi.fn());
+        const { unmount: unmountA } = renderCard(cfgFolder, vi.fn(), 'expert', false);
         fireEvent.click(screen.getByTestId('backup-now-button'));
         await waitFor(() => {
             expect(backupService.syncBackupFolder).toHaveBeenCalledTimes(1);
@@ -801,7 +821,7 @@ describe('BackupSettingsCard', () => {
 
         // Case B: No folder, syncBackupEnabled & authorized target -> routes to syncBackup
         const cfgSync = createDefaultConfig();
-        const { unmount: unmountB } = renderCard(cfgSync, vi.fn());
+        const { unmount: unmountB } = renderCard(cfgSync, vi.fn(), 'expert', true);
         await waitFor(() => {
             expect(screen.getByText(/Active & ready/i)).toBeInTheDocument();
         });
@@ -833,7 +853,7 @@ describe('BackupSettingsCard', () => {
         // Case C: No folder & sync backup disabled -> routes to single file export
         const cfgFile = createDefaultConfig();
         cfgFile.securityPolicy.syncBackupEnabled = false;
-        renderCard(cfgFile, vi.fn());
+        renderCard(cfgFile, vi.fn(), 'expert', false);
         fireEvent.click(screen.getByTestId('backup-now-button'));
         await waitFor(() => {
             expect(save).toHaveBeenCalledTimes(1);

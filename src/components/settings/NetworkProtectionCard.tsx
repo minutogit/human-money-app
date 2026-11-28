@@ -13,9 +13,9 @@ import {
 import { AppConfigDto, LockProtectionOverviewDto, LockServerItemDto } from '../../types';
 import { settingsService } from '../../services/settingsService';
 import { useSession } from '../../context/SessionContext';
-import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
 import { HelpIcon } from '../ui/HelpIcon';
+import { Disclosure } from '../ui/Disclosure';
 import { stringifyError, translateError } from '../../utils/errorHelper';
 import { logger } from '../../utils/log';
 
@@ -30,6 +30,7 @@ export const NetworkProtectionCard: React.FC<NetworkProtectionCardProps> = ({
     config,
     onConfigUpdated,
     isDevUnlocked,
+    initialOpen = false,
 }) => {
     const { t } = useTranslation();
     const { protectAction } = useSession();
@@ -185,36 +186,48 @@ export const NetworkProtectionCard: React.FC<NetworkProtectionCardProps> = ({
 
     return (
         <div id="settings-network-section">
-            <Card
-                header={
-                    <div className="flex items-center justify-between gap-2 w-full">
-                        <div className="flex items-center gap-2">
-                            <Network size={18} className="text-theme-primary" />
-                            <span className="font-black text-xs uppercase tracking-widest">
-                                {t('settings.l2ProtectionTitle')}
+            <Disclosure
+                defaultOpen={initialOpen}
+                toggleTestId="network-protection-toggle"
+                contentTestId="network-protection-content"
+                icon={<Network size={18} className="text-theme-primary" />}
+                headerAccessory={<HelpIcon topic="l2Protection" size={14} />}
+                headerClassName="bg-slate-50/70 dark:bg-slate-800/40"
+                title={
+                    <span className="flex items-center gap-2 font-black text-xs uppercase tracking-widest text-theme-secondary">
+                        <span>{t('settings.l2ProtectionTitle')}</span>
+                        {isDevUnlocked && (
+                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200">
+                                DEV
                             </span>
-                            <HelpIcon topic="l2Protection" size={14} />
-                            {isDevUnlocked && (
-                                <span className="ml-2 text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200">
-                                    DEV
-                                </span>
-                            )}
-                        </div>
-                        <Button
-                            type="button"
-                            size="xs"
-                            variant="outline"
-                            onClick={handleRefresh}
-                            disabled={isRefreshing}
-                            data-testid="refresh-lock-servers-btn"
-                            className="gap-1.5"
-                        >
-                            <RefreshCw size={12} className={isRefreshing ? 'animate-spin' : ''} />
-                            {t('settings.l2ModeRefreshBtn', 'Refresh status')}
-                        </Button>
-                    </div>
+                        )}
+                    </span>
                 }
+                subtitle={
+                    <span className="text-[11px] font-medium text-theme-light">
+                        {isReady
+                            ? `${overview?.readyTrustedCount ?? 0} ${t('settings.l2ModeActiveBadge', 'active')}`
+                            : t('settings.l2ModePureOfflineTitle')}
+                    </span>
+                }
+                className="border border-theme-subtle rounded-2xl overflow-hidden bg-white/50 dark:bg-slate-900/50"
+                buttonClassName="w-full flex items-center justify-between p-5 hover:bg-slate-100/70 dark:hover:bg-slate-800/70 transition-colors text-left cursor-pointer"
+                contentClassName="p-6 border-t border-theme-subtle bg-white dark:bg-slate-900 space-y-5"
             >
+                <div className="flex justify-end">
+                    <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        onClick={handleRefresh}
+                        disabled={isRefreshing}
+                        data-testid="refresh-lock-servers-btn"
+                        className="gap-1.5"
+                    >
+                        <RefreshCw size={12} className={isRefreshing ? 'animate-spin' : ''} />
+                        {t('settings.l2ModeRefreshBtn', 'Refresh status')}
+                    </Button>
+                </div>
                 <div className="space-y-5">
                     <div className={`p-4 rounded-2xl border flex items-start gap-3.5 ${bannerStyle}`}>
                         {isReady ? (
@@ -318,7 +331,7 @@ export const NetworkProtectionCard: React.FC<NetworkProtectionCardProps> = ({
                         </div>
                     )}
                 </div>
-            </Card>
+            </Disclosure>
         </div>
     );
 };

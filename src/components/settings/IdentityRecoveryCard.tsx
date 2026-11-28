@@ -18,6 +18,7 @@ export const IdentityRecoveryCard: React.FC = () => {
     const { protectAction } = useSession();
 
     const [protectionStatus, setProtectionStatus] = useState<RecoveryProtectionStatusDto | null>(null);
+    const [isManageExpanded, setIsManageExpanded] = useState(false);
     const [isGuardianSetupOpen, setIsGuardianSetupOpen] = useState(false);
     const [isEmergencyKitOpen, setIsEmergencyKitOpen] = useState(false);
     const [isRevokingGuardians, setIsRevokingGuardians] = useState(false);
@@ -67,28 +68,54 @@ export const IdentityRecoveryCard: React.FC = () => {
         <div id="settings-recovery-section" className="space-y-6">
             <Card
                 header={
-                    <div className="flex items-center justify-between w-full">
-                        <div className="flex items-center gap-2">
-                            <ShieldCheck size={18} className="text-theme-primary" />
-                            <span className="font-black text-xs uppercase tracking-widest">
+                    <div className="flex items-center justify-between gap-2 w-full">
+                        <div className="flex items-center gap-2 min-w-0">
+                            <ShieldCheck size={18} className="text-theme-primary shrink-0" />
+                            <span className="font-black text-xs uppercase tracking-widest truncate">
                                 {t('backup.socialRecoveryTitle')}
                             </span>
                         </div>
-                        <span
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                                protectionStatus?.hasIdentityRecovery
-                                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                                    : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                            }`}
-                        >
-                            {protectionStatus?.hasIdentityRecovery
-                                ? t('backup.emergencyKitConfirmedBadge')
-                                : t('backup.emergencyKitNotConfirmedBadge')}
-                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                            <span
+                                data-testid="identity-recovery-status-badge"
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                    protectionStatus?.hasIdentityRecovery
+                                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                        : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                                }`}
+                            >
+                                {protectionStatus?.hasIdentityRecovery
+                                    ? t('backup.emergencyKitConfirmedBadge')
+                                    : t('backup.emergencyKitNotConfirmedBadge')}
+                            </span>
+                            {protectionStatus?.hasIdentityRecovery && (
+                                <Button
+                                    type="button"
+                                    size="xs"
+                                    variant="outline"
+                                    data-testid="identity-recovery-manage-toggle"
+                                    onClick={() => setIsManageExpanded((prev) => !prev)}
+                                >
+                                    {isManageExpanded
+                                        ? t('common.showLess', 'Weniger anzeigen')
+                                        : t('settings.manage', 'Verwalten')}
+                                </Button>
+                            )}
+                        </div>
                     </div>
                 }
             >
                 <div className="space-y-6">
+                {protectionStatus?.hasIdentityRecovery && !isManageExpanded ? (
+                    <div className="space-y-2 text-xs text-theme-secondary" data-testid="identity-recovery-compact-summary">
+                        <p className="text-theme-light">
+                            {protectionStatus.guardians && protectionStatus.guardians.length > 0
+                                ? `${t('backup.socialRecoveryStatusLabel')}: ${protectionStatus.confirmedGuardiansCount ?? 0}/${protectionStatus.guardians.length}`
+                                : t('backup.emergencyKitStatusLabel')}
+                        </p>
+                    </div>
+                ) : (
+                    <>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         {/* Emergency Sheet Card */}
                         <div className="p-4 rounded-2xl border border-theme-subtle bg-bg-surface flex flex-col justify-between space-y-4">
@@ -226,8 +253,13 @@ export const IdentityRecoveryCard: React.FC = () => {
                             </div>
                         </div>
                     )}
+                    </>
+                )}
 
                     {/* Help contacts recover section */}
+                    {(!protectionStatus?.hasIdentityRecovery ||
+                        isManageExpanded ||
+                        (protectionStatus?.guardianWards && protectionStatus.guardianWards.length > 0)) && (
                     <div className="space-y-3 pt-2 border-t border-theme-subtle/50">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                             <div className="space-y-0.5">
@@ -291,6 +323,7 @@ export const IdentityRecoveryCard: React.FC = () => {
                             </div>
                         )}
                     </div>
+                    )}
 
                     {revokeFeedback && (
                         <AlertBanner variant={revokeFeedback.type}>{revokeFeedback.text}</AlertBanner>

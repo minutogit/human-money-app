@@ -274,7 +274,10 @@ describe('AutoSyncSummaryCard', () => {
 
     render(<AutoSyncSummaryCard config={partialConfig} onConfigUpdated={vi.fn()} />);
 
-    expect(screen.getByTestId('auto-sync-master-toggle')).not.toBeChecked();
+    const toggle = screen.getByTestId('auto-sync-master-toggle') as HTMLInputElement;
+    expect(toggle).not.toBeChecked();
+    expect(toggle.indeterminate).toBe(true);
+    expect(toggle).toHaveAttribute('aria-checked', 'mixed');
     expect(screen.getByTestId('auto-sync-custom-badge')).toHaveTextContent('Partially active');
   });
 
@@ -430,7 +433,7 @@ describe('AutoSyncSummaryCard', () => {
     });
   });
 
-  it('patches WiFi-only toggle and media auto-load max hops', async () => {
+  it('patches WiFi-only toggle and omits duplicate media auto-load selector', async () => {
     vi.mocked(settingsService.patchUiPreferences).mockImplementation(async (patch) => ({
       ...defaultConfig.uiPreferences,
       ...patch,
@@ -439,21 +442,19 @@ describe('AutoSyncSummaryCard', () => {
 
     render(<AutoSyncSummaryCard config={defaultConfig} onConfigUpdated={onConfigUpdated} />);
 
-    fireEvent.click(screen.getByTestId('settings-wifi-only-toggle'));
+    expect(screen.queryByTestId('settings-media-auto-load-select')).not.toBeInTheDocument();
+
+    const wifiToggle = screen.getByTestId('settings-wifi-only-toggle') as HTMLInputElement;
+    fireEvent.click(wifiToggle);
     await waitFor(() => {
       expect(settingsService.patchUiPreferences).toHaveBeenCalledWith(
         { marketPollWifiOnly: true },
         'mock-wallet-pw'
       );
-    });
-
-    fireEvent.change(screen.getByTestId('settings-media-auto-load-select'), {
-      target: { value: '1' },
-    });
-    await waitFor(() => {
-      expect(settingsService.patchUiPreferences).toHaveBeenCalledWith(
-        { mediaAutoLoadMaxHops: 1 },
-        'mock-wallet-pw'
+      expect(onConfigUpdated).toHaveBeenCalledWith(
+        expect.objectContaining({
+          uiPreferences: expect.objectContaining({ marketPollWifiOnly: true }),
+        })
       );
     });
   });

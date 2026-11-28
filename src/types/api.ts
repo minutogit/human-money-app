@@ -12,6 +12,7 @@ export type UiMode = 'simple' | 'expert';
 export type SettingsSection =
     | 'sync'
     | 'backup'
+    | 'reach'
     | 'network'
     | 'profile'
     | 'standards'

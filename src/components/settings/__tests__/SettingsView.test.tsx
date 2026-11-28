@@ -1,12 +1,13 @@
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, it, expect, beforeEach, vi, Mock, MockInstance } from 'vitest';
+import { describe, it, expect, beforeEach, vi, Mock } from 'vitest';
 import { SettingsView } from '../SettingsView';
 import { UiModeProvider } from '../../../context/UiModeContext';
 import { settingsService } from '../../../services/settingsService';
 import { recoveryService } from '../../../services/recoveryService';
 import { authService } from '../../../services/authService';
 import { profileService } from '../../../services/profileService';
+import { writeText as tauriWriteText } from '@tauri-apps/plugin-clipboard-manager';
 import { AppConfigDto, RecoveryProtectionStatusDto, UiMode } from '../../../types';
 
 const { mockChangeLanguage, mockNavigate } = vi.hoisted(() => ({
@@ -103,6 +104,7 @@ vi.mock('../../../services/authService', () => ({
     getLocalInstanceId: vi.fn(),
     listProfiles: vi.fn(),
     deleteProfile: vi.fn(),
+    getProfilePinStatus: vi.fn().mockResolvedValue({ enabled: false, scope: 'dailyPay' }),
   },
 }));
 
@@ -155,6 +157,7 @@ vi.mock('../../../context/SessionContext', () => ({
     refreshSessionStatus: mockRefreshSessionStatus,
     accessMode: 'full',
     profileName: 'Alice',
+    folderName: 'alice-folder',
     notifyLogout: vi.fn(),
     clearLocks: vi.fn(),
   })),
@@ -164,6 +167,7 @@ vi.mock('../../../context/SessionContext', () => ({
     refreshSessionStatus: mockRefreshSessionStatus,
     accessMode: 'full',
     profileName: 'Alice',
+    folderName: 'alice-folder',
     notifyLogout: vi.fn(),
     clearLocks: vi.fn(),
   })),
@@ -216,7 +220,6 @@ describe('SettingsView Component', () => {
   });
 
   const mockOnBack = vi.fn();
-  let writeTextSpy: MockInstance;
   let currentConfig: AppConfigDto;
 
   const renderSettingsView = (initialMode: UiMode = 'expert') =>
@@ -233,18 +236,6 @@ describe('SettingsView Component', () => {
     mockAppState = { view: 'settings' };
     localStorage.clear();
     currentConfig = createMockConfig();
-
-    if (!navigator.clipboard) {
-      Object.defineProperty(navigator, 'clipboard', {
-        value: {
-          writeText: vi.fn(),
-        },
-        configurable: true,
-        writable: true,
-      });
-    }
-
-    writeTextSpy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
 
     (settingsService.getConfig as Mock).mockImplementation(async () => ({
       uiPreferences: { ...currentConfig.uiPreferences },
@@ -274,6 +265,7 @@ describe('SettingsView Component', () => {
       { folderName: 'alice-folder', profileName: 'Alice', isEncrypted: true },
     ]);
     (authService.deleteProfile as Mock).mockResolvedValue(undefined);
+    (authService.getProfilePinStatus as Mock).mockResolvedValue({ enabled: false, scope: 'dailyPay' });
     (profileService.getUserId as Mock).mockResolvedValue('did:key:z6MkuTestUserId');
   });
 
@@ -303,56 +295,65 @@ describe('SettingsView Component', () => {
 
     expect(screen.getByText('Profile')).toBeInTheDocument();
     expect(screen.getByText('Security & Backup')).toBeInTheDocument();
-    expect(screen.getByText('Sync Service')).toBeInTheDocument();
+    expect(screen.getByText('Sync & Visibility')).toBeInTheDocument();
     expect(screen.getByText('Advanced')).toBeInTheDocument();
     
-    // Check that unified profile/business card is rendered on Profile tab
+    // Check that unified profile/business card and Privacy are rendered on Profile tab
     expect(screen.getByRole('button', { name: /Edit business card|Visitenkarte bearbeiten/i })).toBeInTheDocument();
+    expect(document.getElementById('settings-privacy-section')).toBeInTheDocument();
   });
 
-  it('clicking each of the 4 tabs displays its respective components', async () => {
+  it('clicking each of the 4 tabs displays its respective components in symmetric layout', async () => {
     const user = userEvent.setup();
     renderSettingsView();
 
     await screen.findByText('Profile');
     expect(screen.getByRole('button', { name: /Edit business card|Visitenkarte bearbeiten/i })).toBeInTheDocument();
+    expect(document.getElementById('settings-privacy-section')).toBeInTheDocument();
 
-    // 1. Security & Backup tab
+    // 1. Security & Backup tab (Backup + Identity Recovery + App Access + Danger Zone; no Privacy or Storage duplicate)
     const securityTab = screen.getByText('Security & Backup');
     await user.click(securityTab);
     expect(screen.queryByRole('button', { name: /Edit business card|Visitenkarte bearbeiten/i })).not.toBeInTheDocument();
     expect(document.getElementById('settings-backup-section')).toBeInTheDocument();
-    expect(screen.getByText('Privacy Settings')).toBeInTheDocument();
-    expect(screen.getByText('Danger Zone')).toBeInTheDocument();
+    expect(document.getElementById('settings-security-section')).toBeInTheDocument();
+    expect(document.getElementById('settings-access-section')).toBeInTheDocument();
+    expect(document.getElementById('settings-danger-section')).toBeInTheDocument();
+    expect(document.getElementById('settings-privacy-section')).not.toBeInTheDocument();
+    expect(document.getElementById('settings-storage-section')).not.toBeInTheDocument();
 
-    // 2. Sync Service / Connection tab
-    const syncTab = screen.getByText('Sync Service');
+    // 2. Sync & Visibility tab (includes ReachPresetSelector symmetrically with Simple mode)
+    const syncTab = screen.getByText('Sync & Visibility');
     await user.click(syncTab);
     expect(document.getElementById('settings-sync-section')).toBeInTheDocument();
+    expect(document.getElementById('settings-reach-section')).toBeInTheDocument();
     expect(screen.getByText('Add Sync Service')).toBeInTheDocument();
     expect(screen.getByText(/Host Own Service/i)).toBeInTheDocument();
 
-    // 3. Advanced tab (no host section duplicate anymore)
+    // 3. Advanced tab (Network Protection, Standards, Storage & Cache; no host duplicate)
     const advancedTab = screen.getByText('Advanced');
     await user.click(advancedTab);
     expect(document.getElementById('settings-network-section')).toBeInTheDocument();
     expect(document.getElementById('settings-standards-section')).toBeInTheDocument();
+    expect(document.getElementById('settings-storage-section')).toBeInTheDocument();
     expect(document.getElementById('settings-host-section')).not.toBeInTheDocument();
     expect(screen.getByText('Network & L2 Protection')).toBeInTheDocument();
   });
 
-  it('switches to Security & Backup tab and displays privacy and backup options', async () => {
+  it('switches to Security & Backup tab and displays backup and access options while Privacy lives on Profile tab', async () => {
     const user = userEvent.setup();
     renderSettingsView();
 
     await screen.findByText('Profile');
-    const securityTab = screen.getByText('Security & Backup');
-    await user.click(securityTab);
-
     expect(screen.getByText('Interactive')).toBeInTheDocument();
     expect(screen.getByText('Stealth')).toBeInTheDocument();
     expect(screen.getByText('Public')).toBeInTheDocument();
+
+    const securityTab = screen.getByText('Security & Backup');
+    await user.click(securityTab);
+
     expect(document.getElementById('settings-backup-section')).toBeInTheDocument();
+    expect(document.getElementById('settings-access-section')).toBeInTheDocument();
   });
 
   it('allows copying device ID to clipboard in Advanced tab', async () => {
@@ -366,17 +367,14 @@ describe('SettingsView Component', () => {
     const copyButton = screen.getByRole('button', { name: /^Copy$/i });
     await user.click(copyButton);
 
-    expect(writeTextSpy).toHaveBeenCalledWith('test-device-id-1234');
+    expect(tauriWriteText).toHaveBeenCalledWith('test-device-id-1234');
   });
 
-  it('saves privacy immediately and saves session timeout only on explicit save click with Full access', async () => {
+  it('saves privacy immediately on Profile tab and saves session timeout (including 0 with lockSession) on Security tab', async () => {
     const user = userEvent.setup();
     renderSettingsView();
 
     await screen.findByText('Profile');
-    const securityTab = screen.getByText('Security & Backup');
-    await user.click(securityTab);
-
     expect(screen.queryByRole('button', { name: /Save System Changes/i })).not.toBeInTheDocument();
 
     const stealthRadio = screen.getByLabelText(/Stealth/i);
@@ -393,6 +391,9 @@ describe('SettingsView Component', () => {
     });
 
     (settingsService.patchSecurityPolicy as Mock).mockClear();
+
+    const securityTab = screen.getByText('Security & Backup');
+    await user.click(securityTab);
 
     // Typing session timeout does NOT save automatically
     const inputs = screen.getAllByRole('spinbutton');
@@ -414,6 +415,18 @@ describe('SettingsView Component', () => {
         requireFullAccess: true,
       });
     });
+
+    // Saving 0 minutes persists 0 and immediately locks cached session
+    fireEvent.change(inputs[0], { target: { value: '0' } });
+    await user.click(saveTimeoutBtn);
+
+    await waitFor(() => {
+      expect(settingsService.patchSecurityPolicy).toHaveBeenCalledWith(
+        { sessionTimeoutSeconds: 0 },
+        'test-password'
+      );
+      expect(mockLockSession).toHaveBeenCalled();
+    });
   });
 
   it('displays error message on failed auto-save', async () => {
@@ -422,8 +435,6 @@ describe('SettingsView Component', () => {
     renderSettingsView();
 
     await screen.findByText('Profile');
-    const securityTab = screen.getByText('Security & Backup');
-    await user.click(securityTab);
 
     const stealthRadio = screen.getByLabelText(/Stealth/i);
     await user.click(stealthRadio);
@@ -444,7 +455,7 @@ describe('SettingsView Component', () => {
     expect(mockOnBack).toHaveBeenCalled();
   });
 
-  it('renders language selector card on Profile tab and allows changing language', async () => {
+  it('renders unclipped select language selector on Profile tab and allows changing language', async () => {
     const user = userEvent.setup();
     const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
     try {
@@ -452,17 +463,11 @@ describe('SettingsView Component', () => {
 
       await screen.findByText('Profile');
 
-      // Verify Language Card elements are present on Profile tab
       expect(screen.getByText('Language')).toBeInTheDocument();
-      
-      // Find dropdown toggle button and click it to open
-      const dropdownToggle = screen.getByRole('button', { name: /🇺🇸\s*English/i });
-      expect(dropdownToggle).toBeInTheDocument();
-      await user.click(dropdownToggle);
+      const langSelect = screen.getByTestId('language-select') as HTMLSelectElement;
+      expect(langSelect.value).toBe('en');
 
-      // Click German language button
-      const germanBtn = screen.getByRole('button', { name: /🇩🇪\s*Deutsch/i });
-      await user.click(germanBtn);
+      await user.selectOptions(langSelect, 'de');
 
       expect(mockChangeLanguage).toHaveBeenCalledWith('de');
       expect(setItemSpy).toHaveBeenCalledWith('app_language', 'de');
@@ -537,24 +542,43 @@ describe('SettingsView Component', () => {
     expect(document.getElementById('settings-network-section')).toBeInTheDocument();
   });
 
-  it('renders unified 6-block layout without 4-tab bar or save button in simple mode', async () => {
+  it('renders unified 6-block symmetric layout in simple mode with diagnostics link and App Access before Sync', async () => {
+    const user = userEvent.setup();
     renderSettingsView('simple');
 
     await waitFor(() => {
       expect(screen.queryByText(/Configuring Environment\.\.\./i)).not.toBeInTheDocument();
     });
 
-    expect(screen.getByTestId('simple-blocks-layout')).toBeInTheDocument();
+    const simpleLayout = screen.getByTestId('simple-blocks-layout');
+    expect(simpleLayout).toBeInTheDocument();
     expect(screen.queryByTestId('expert-tabs-layout')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Save System Changes/i })).not.toBeInTheDocument();
 
-    expect(document.getElementById('settings-profile-section')).toBeInTheDocument();
-    expect(document.getElementById('settings-security-section')).toBeInTheDocument();
-    expect(document.getElementById('settings-reach-section')).toBeInTheDocument();
-    expect(document.getElementById('settings-sync-section')).toBeInTheDocument();
-    expect(document.getElementById('settings-view-section')).toBeInTheDocument();
-    expect(document.getElementById('settings-danger-section')).toBeInTheDocument();
+    const profileEl = document.getElementById('settings-profile-section')!;
+    const securityEl = document.getElementById('settings-security-section')!;
+    const accessEl = document.getElementById('settings-access-section')!;
+    const syncEl = document.getElementById('settings-sync-section')!;
+    const reachEl = document.getElementById('settings-reach-section')!;
+    const viewEl = document.getElementById('settings-view-section')!;
+    const dangerEl = document.getElementById('settings-danger-section')!;
+
+    expect(profileEl).toBeInTheDocument();
+    expect(securityEl).toBeInTheDocument();
+    expect(accessEl).toBeInTheDocument();
+    expect(syncEl).toBeInTheDocument();
+    expect(reachEl).toBeInTheDocument();
+    expect(viewEl).toBeInTheDocument();
+    expect(dangerEl).toBeInTheDocument();
+
+    // App Access precedes Sync & Visibility, which contains Reach
+    expect(Boolean(securityEl.compareDocumentPosition(accessEl) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(Boolean(accessEl.compareDocumentPosition(syncEl) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(Boolean(syncEl.contains(reachEl))).toBe(true);
     expect(screen.getByTestId('auto-sync-master-toggle')).toBeInTheDocument();
+
+    await user.click(screen.getByTestId('simple-diagnostics-link'));
+    expect(mockNavigate).toHaveBeenCalledWith({ view: 'bug_report' });
   });
 
   it('toggles all 4 sync channels via auto-sync-master-toggle in simple mode', async () => {
@@ -665,6 +689,10 @@ describe('SettingsView Component', () => {
     try {
       renderSettingsView('simple');
 
+      expect(await screen.findByTestId('identity-recovery-compact-summary')).toBeInTheDocument();
+      const manageBtn = screen.getByTestId('identity-recovery-manage-toggle');
+      await user.click(manageBtn);
+
       const revokeBtn = await screen.findByTitle(/Revoke contacts|Kontakte zurückziehen/i);
       await user.click(revokeBtn);
 
@@ -674,6 +702,72 @@ describe('SettingsView Component', () => {
       expect(
         screen.queryByText(/different households|verschiedenen Haushalten/i)
       ).not.toBeInTheDocument();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('routes initialSection "reach" directly to the Connection/Sync tab in Expert mode', async () => {
+    mockAppState = { view: 'settings', initialSection: 'reach' };
+    renderSettingsView('expert');
+
+    await waitFor(() => {
+      expect(document.getElementById('settings-reach-section')).toBeInTheDocument();
+    });
+    const connectionTab = screen.getByRole('tab', { name: /Abgleich & Sichtbarkeit|Sync & Visibility/i });
+    expect(connectionTab).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('propagates QuickPIN enabled state to SessionTimeoutControl and keeps guardianWards visible when collapsed', async () => {
+    (authService.getProfilePinStatus as Mock).mockResolvedValueOnce({
+      enabled: true,
+      scope: 'dailyPay',
+    });
+    const statusWithWards: RecoveryProtectionStatusDto = {
+      hasVoucher: false,
+      confirmedGuardiansCount: 1,
+      requiredThreshold: 2,
+      guardians: [
+        {
+          userId: 'did:key:zGuardian1',
+          displayName: 'Bob Guardian',
+          shareIndex: 1,
+          status: { status: 'confirmed', ackedAt: 1700000000 },
+          assignedAt: 1700000000,
+          lastContactedAt: null,
+          isStale90d: false,
+          updatedAt: 1700000000,
+        },
+      ],
+      emergencySheetConfirmedAt: null,
+      hasIdentityRecovery: true,
+      syncBackupCount: 0,
+      hasSyncBackup: false,
+      hasLocalBackup: false,
+      hasVoucherBackup: false,
+      guardianWards: [
+        {
+          ownerDid: 'did:key:zWardAlice',
+          ownerDisplayName: 'Carol Ward',
+          thresholdM: 2,
+          totalN: 3,
+          rotationEpoch: 1,
+          updatedAt: 1700000000,
+        },
+      ],
+      questionIds: [0, 1, 2],
+    };
+    const spy = vi
+      .spyOn(recoveryService, 'getRecoveryProtectionStatus')
+      .mockResolvedValue(statusWithWards);
+
+    try {
+      renderSettingsView('simple');
+
+      expect(await screen.findByTestId('identity-recovery-compact-summary')).toBeInTheDocument();
+      expect(screen.getByText('Carol Ward')).toBeInTheDocument();
+      expect(screen.getByTestId('settings-open-guardian-release-btn')).toBeInTheDocument();
+      expect(await screen.findByTestId('timeout-chip-0')).toBeInTheDocument();
     } finally {
       spy.mockRestore();
     }

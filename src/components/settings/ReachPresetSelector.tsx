@@ -7,7 +7,7 @@ import { settingsService } from '../../services/settingsService';
 import { wotService } from '../../services/wotService';
 import { marketService } from '../../services/marketService';
 import { PresetOrCustom, PresetOption } from '../ui/PresetOrCustom';
-import { InfoHint } from '../ui/InfoHint';
+import { HelpIcon } from '../ui/HelpIcon';
 import { translateError, stringifyError } from '../../utils/errorHelper';
 import { logger } from '../../utils/log';
 import type { ProtectActionOptions } from '../../context/SessionContext';
@@ -432,11 +432,11 @@ export function ReachPresetSelector({
         <div className={`space-y-3 ${className}`} data-testid="reach-preset-selector">
             {showHeader && (
                 <div className="space-y-1">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
                         <h4 className="text-sm font-bold text-theme-secondary">
                             {t('settings.reachTitle')}
                         </h4>
-                        <InfoHint topic="visibilityReach" />
+                        <HelpIcon topic="visibilityReach" size={14} />
                     </div>
                     <p className="text-xs text-theme-light leading-relaxed">
                         {t('settings.reachSubtitle')}

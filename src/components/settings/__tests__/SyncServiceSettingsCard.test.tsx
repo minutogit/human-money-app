@@ -1,6 +1,7 @@
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { SyncServiceSettingsCard, normalizeSyncUrlInput } from '../SyncServiceSettingsCard';
+import { UiModeProvider } from '../../../context/UiModeContext';
 import { marketService } from '../../../services/marketService';
 import { settingsService } from '../../../services/settingsService';
 import { updateService } from '../../../services/updateService';
@@ -108,6 +109,7 @@ vi.mock('../../../context/SessionContext', () => ({
     useSession: () => ({
         protectAction: mockProtectAction,
     }),
+    useOptionalSession: () => null,
 }));
 
 describe('SyncServiceSettingsCard Component', () => {
@@ -159,10 +161,12 @@ describe('SyncServiceSettingsCard Component', () => {
 
     it('renders card header and default connected tab with channel toggles', async () => {
         render(
-            <SyncServiceSettingsCard
-                config={createDefaultConfig()}
-                onConfigUpdated={vi.fn()}
-            />
+            <UiModeProvider initialMode="expert">
+                <SyncServiceSettingsCard
+                    config={createDefaultConfig()}
+                    onConfigUpdated={vi.fn()}
+                />
+            </UiModeProvider>
         );
 
         expect(screen.getByText(/HuMoCo Sync-Dienst|HuMoCo Sync Service/i)).toBeInTheDocument();
@@ -211,10 +215,12 @@ describe('SyncServiceSettingsCard Component', () => {
         vi.mocked(marketService.savePublicSync).mockResolvedValue(probeInfo);
 
         render(
-            <SyncServiceSettingsCard
-                config={createDefaultConfig()}
-                onConfigUpdated={vi.fn()}
-            />
+            <UiModeProvider initialMode="expert">
+                <SyncServiceSettingsCard
+                    config={createDefaultConfig()}
+                    onConfigUpdated={vi.fn()}
+                />
+            </UiModeProvider>
         );
 
         const input = screen.getByPlaceholderText(/https:\/\//i);
@@ -260,10 +266,12 @@ describe('SyncServiceSettingsCard Component', () => {
         });
 
         render(
-            <SyncServiceSettingsCard
-                config={createDefaultConfig()}
-                onConfigUpdated={vi.fn()}
-            />
+            <UiModeProvider initialMode="expert">
+                <SyncServiceSettingsCard
+                    config={createDefaultConfig()}
+                    onConfigUpdated={vi.fn()}
+                />
+            </UiModeProvider>
         );
 
         const hostTabBtn = screen.getByRole('tab', { name: /Eigenen Dienst bereitstellen|Host Own Service/i });
@@ -324,10 +332,12 @@ describe('SyncServiceSettingsCard Component', () => {
         vi.mocked(marketService.getSyncAdminStatus).mockResolvedValue(mockAdmin);
 
         render(
-            <SyncServiceSettingsCard
-                config={createDefaultConfig()}
-                onConfigUpdated={vi.fn()}
-            />
+            <UiModeProvider initialMode="expert">
+                <SyncServiceSettingsCard
+                    config={createDefaultConfig()}
+                    onConfigUpdated={vi.fn()}
+                />
+            </UiModeProvider>
         );
 
         const hostTabBtn = screen.getByRole('tab', { name: /Eigenen Dienst bereitstellen|Host Own Service/i });
@@ -378,10 +388,12 @@ describe('SyncServiceSettingsCard Component', () => {
         });
 
         render(
-            <SyncServiceSettingsCard
-                config={createDefaultConfig()}
-                onConfigUpdated={vi.fn()}
-            />
+            <UiModeProvider initialMode="expert">
+                <SyncServiceSettingsCard
+                    config={createDefaultConfig()}
+                    onConfigUpdated={vi.fn()}
+                />
+            </UiModeProvider>
         );
 
         const hostTabBtn = screen.getByRole('tab', { name: /Eigenen Dienst bereitstellen|Host Own Service/i });
@@ -432,10 +444,12 @@ describe('SyncServiceSettingsCard Component', () => {
         });
 
         render(
-            <SyncServiceSettingsCard
-                config={createDefaultConfig()}
-                onConfigUpdated={vi.fn()}
-            />
+            <UiModeProvider initialMode="expert">
+                <SyncServiceSettingsCard
+                    config={createDefaultConfig()}
+                    onConfigUpdated={vi.fn()}
+                />
+            </UiModeProvider>
         );
 
         const hostTabBtn = screen.getByRole('tab', { name: /Eigenen Dienst bereitstellen|Host Own Service/i });
@@ -527,10 +541,12 @@ describe('SyncServiceSettingsCard Component', () => {
         ]);
 
         render(
-            <SyncServiceSettingsCard
-                config={createDefaultConfig()}
-                onConfigUpdated={vi.fn()}
-            />
+            <UiModeProvider initialMode="expert">
+                <SyncServiceSettingsCard
+                    config={createDefaultConfig()}
+                    onConfigUpdated={vi.fn()}
+                />
+            </UiModeProvider>
         );
 
         await waitFor(() => {
@@ -694,10 +710,12 @@ describe('SyncServiceSettingsCard Component', () => {
         });
 
         render(
-            <SyncServiceSettingsCard
-                config={createDefaultConfig()}
-                onConfigUpdated={vi.fn()}
-            />
+            <UiModeProvider initialMode="expert">
+                <SyncServiceSettingsCard
+                    config={createDefaultConfig()}
+                    onConfigUpdated={vi.fn()}
+                />
+            </UiModeProvider>
         );
 
         const hostTabBtn = screen.getByRole('tab', { name: /Eigenen Dienst bereitstellen|Host Own Service/i });
@@ -714,10 +732,12 @@ describe('SyncServiceSettingsCard Component', () => {
 
     it('renders concise PHP ZIP and Rust config.toml setup instructions in host wizard', async () => {
         render(
-            <SyncServiceSettingsCard
-                config={createDefaultConfig()}
-                onConfigUpdated={vi.fn()}
-            />
+            <UiModeProvider initialMode="expert">
+                <SyncServiceSettingsCard
+                    config={createDefaultConfig()}
+                    onConfigUpdated={vi.fn()}
+                />
+            </UiModeProvider>
         );
 
         const hostTabBtn = screen.getByRole('tab', { name: /Eigenen Dienst bereitstellen|Host Own Service/i });
@@ -826,10 +846,12 @@ describe('SyncServiceSettingsCard Component', () => {
         vi.mocked(marketService.getSyncAdminStatus).mockResolvedValue(mockAdmin);
 
         render(
-            <SyncServiceSettingsCard
-                config={createDefaultConfig()}
-                onConfigUpdated={vi.fn()}
-            />
+            <UiModeProvider initialMode="expert">
+                <SyncServiceSettingsCard
+                    config={createDefaultConfig()}
+                    onConfigUpdated={vi.fn()}
+                />
+            </UiModeProvider>
         );
 
         const hostTabBtn = screen.getByRole('tab', { name: /Eigenen Dienst bereitstellen|Host Own Service/i });
@@ -864,10 +886,12 @@ describe('SyncServiceSettingsCard Component', () => {
         );
 
         render(
-            <SyncServiceSettingsCard
-                config={createDefaultConfig()}
-                onConfigUpdated={vi.fn()}
-            />
+            <UiModeProvider initialMode="expert">
+                <SyncServiceSettingsCard
+                    config={createDefaultConfig()}
+                    onConfigUpdated={vi.fn()}
+                />
+            </UiModeProvider>
         );
 
         await waitFor(() => {
@@ -904,10 +928,12 @@ describe('SyncServiceSettingsCard Component', () => {
         vi.mocked(marketService.savePublicSync).mockResolvedValue(unauthInfo);
 
         render(
-            <SyncServiceSettingsCard
-                config={createDefaultConfig()}
-                onConfigUpdated={vi.fn()}
-            />
+            <UiModeProvider initialMode="expert">
+                <SyncServiceSettingsCard
+                    config={createDefaultConfig()}
+                    onConfigUpdated={vi.fn()}
+                />
+            </UiModeProvider>
         );
 
         fireEvent.change(screen.getByPlaceholderText(/https:\/\//i), {
@@ -941,10 +967,12 @@ describe('SyncServiceSettingsCard Component', () => {
         });
 
         render(
-            <SyncServiceSettingsCard
-                config={createDefaultConfig()}
-                onConfigUpdated={vi.fn()}
-            />
+            <UiModeProvider initialMode="expert">
+                <SyncServiceSettingsCard
+                    config={createDefaultConfig()}
+                    onConfigUpdated={vi.fn()}
+                />
+            </UiModeProvider>
         );
 
         const mailboxToggle = screen.getByLabelText(/Postfach aktivieren|mailbox/i) as HTMLInputElement;
@@ -1178,7 +1206,11 @@ describe('SyncServiceSettingsCard Component', () => {
         });
         vi.mocked(save).mockResolvedValueOnce('/tmp/humoco-sync-update.zip');
 
-        render(<SyncServiceSettingsCard config={cfg} onConfigUpdated={vi.fn()} />);
+        render(
+            <UiModeProvider initialMode="expert">
+                <SyncServiceSettingsCard config={cfg} onConfigUpdated={vi.fn()} />
+            </UiModeProvider>
+        );
 
         fireEvent.click(screen.getByText(/Eigenen Dienst bereitstellen|Host Own Service/i));
 
@@ -1235,7 +1267,11 @@ describe('SyncServiceSettingsCard Component', () => {
             syncReleaseUrl: 'https://github.com/minutogit/humoco-sync/releases/tag/v0.1.6',
         });
 
-        render(<SyncServiceSettingsCard config={cfg} onConfigUpdated={vi.fn()} />);
+        render(
+            <UiModeProvider initialMode="expert">
+                <SyncServiceSettingsCard config={cfg} onConfigUpdated={vi.fn()} />
+            </UiModeProvider>
+        );
 
         fireEvent.click(screen.getByText(/Eigenen Dienst bereitstellen|Host Own Service/i));
 
@@ -1277,7 +1313,11 @@ describe('SyncServiceSettingsCard Component', () => {
             maxUserStorageMb: 20,
         });
 
-        const { container } = render(<SyncServiceSettingsCard config={cfg} onConfigUpdated={vi.fn()} />);
+        const { container } = render(
+            <UiModeProvider initialMode="expert">
+                <SyncServiceSettingsCard config={cfg} onConfigUpdated={vi.fn()} />
+            </UiModeProvider>
+        );
 
         fireEvent.click(screen.getByText(/Eigenen Dienst bereitstellen|Host Own Service/i));
         await screen.findByText(/0 \/ 0 MB/);
@@ -1317,5 +1357,46 @@ describe('SyncServiceSettingsCard Component', () => {
                 'mock-wallet-pw',
             );
         });
+    });
+
+    it('hides Host Own Service tab in Simple mode and gates public sync auth buttons on pending_auth', async () => {
+        const cfg = createDefaultConfig();
+        cfg.securityPolicy.publicSyncs = [
+            {
+                readUrl: 'https://active.example/sync.php',
+                writeUrl: 'https://active.example/sync.php',
+                dropPub: 'pub-active',
+                registerUrl: 'https://active.example/register',
+                accessPubkey: 'c'.repeat(64),
+                enabled: true,
+                authorizedChannels: ['card', 'wot', 'backup', 'post'],
+                status: 'active',
+            },
+            {
+                readUrl: 'https://pending.example/sync.php',
+                writeUrl: 'https://pending.example/sync.php',
+                dropPub: 'pub-pending',
+                registerUrl: 'https://pending.example/register',
+                accessPubkey: 'd'.repeat(64),
+                enabled: false,
+                authorizedChannels: [],
+                status: 'pending_auth',
+            },
+        ];
+        vi.mocked(settingsService.getConfig).mockResolvedValue(cfg);
+
+        render(
+            <UiModeProvider initialMode="simple">
+                <SyncServiceSettingsCard config={cfg} onConfigUpdated={vi.fn()} />
+            </UiModeProvider>
+        );
+
+        expect(screen.queryByRole('tab', { name: /Eigenen Dienst bereitstellen|Host Own Service/i })).not.toBeInTheDocument();
+
+        await waitFor(() => {
+            expect(screen.getByText('https://pending.example/sync.php')).toBeInTheDocument();
+        });
+        expect(screen.getAllByRole('button', { name: /Unlock on website/i })).toHaveLength(1);
+        expect(screen.getAllByRole('button', { name: /Check activation/i })).toHaveLength(1);
     });
 });

@@ -3,11 +3,11 @@ import { useTranslation } from 'react-i18next';
 import { Globe, ChevronDown, Check } from 'lucide-react';
 
 interface LanguageSelectorProps {
-    variant?: 'compact' | 'card';
+    variant?: 'compact' | 'card' | 'select';
 }
 
 export function LanguageSelector({ variant = 'compact' }: LanguageSelectorProps) {
-    const { i18n } = useTranslation();
+    const { t, i18n } = useTranslation();
     const [isOpen, setIsOpen] = useState(false);
     const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -39,6 +39,24 @@ export function LanguageSelector({ variant = 'compact' }: LanguageSelectorProps)
         localStorage.setItem('app_language', code);
         setIsOpen(false);
     };
+
+    if (variant === 'select') {
+        return (
+            <select
+                aria-label={t('settings.languageTitle')}
+                data-testid="language-select"
+                value={currentLangCode}
+                onChange={(e) => handleLanguageChange(e.target.value)}
+                className="h-9 px-3 bg-white dark:bg-slate-900 border border-theme-subtle hover:border-theme-primary/40 rounded-xl text-xs font-bold text-theme-secondary outline-none focus:ring-2 focus:ring-theme-primary/20 cursor-pointer shrink-0"
+            >
+                {languages.map((lang) => (
+                    <option key={lang.code} value={lang.code}>
+                        {`${lang.flag} ${lang.label}`}
+                    </option>
+                ))}
+            </select>
+        );
+    }
 
     if (variant === 'card') {
         return (

@@ -18,7 +18,8 @@ import { Card } from '../ui/Card';
 import { Disclosure } from '../ui/Disclosure';
 import { LanguageSelector } from '../ui/LanguageSelector';
 import { MyProfileCard } from '../profile/MyProfileCard';
-import { InfoHint } from '../ui/InfoHint';
+import { HelpIcon } from '../ui/HelpIcon';
+import { UiModeToggle } from '../ui/UiModeToggle';
 import { BackupSettingsCard } from './BackupSettingsCard';
 import { ReachPresetSelector } from './ReachPresetSelector';
 import { ProfileTab } from './ProfileTab';
@@ -30,14 +31,23 @@ import { QuickPinCard } from './QuickPinCard';
 import { AutoSyncSummaryCard } from './AutoSyncSummaryCard';
 import { SyncServiceSettingsCard } from './SyncServiceSettingsCard';
 import { StandardsManager } from '../standards/StandardsManager';
-import { ViewAndLockCard } from './ViewAndLockCard';
+import { SessionTimeoutControl } from './ViewAndLockCard';
 import { DangerZoneCard } from './DangerZoneCard';
 import { NetworkProtectionCard } from './NetworkProtectionCard';
 import { UpdateSettingsCard } from './UpdateSettingsCard';
 import { profileService } from '../../services/profileService';
 import { AppConfigDto, SecurityPolicyPatch, UiPreferencesPatch } from '../../types';
 
-import { User, Shield, ShieldCheck, Cloud, Settings as SettingsIcon, Radio } from 'lucide-react';
+import {
+    User,
+    Shield,
+    ShieldCheck,
+    Cloud,
+    Settings as SettingsIcon,
+    Radio,
+    SlidersHorizontal,
+    Globe,
+} from 'lucide-react';
 
 export type SettingsActiveTab = 'profile' | 'security' | 'connection' | 'advanced';
 
@@ -64,6 +74,7 @@ export function SettingsView({ onBack }: SettingsViewProps) {
         undefined
     );
     const [devClickCount, setDevClickCount] = useState(0);
+    const [hasQuickPin, setHasQuickPin] = useState(false);
 
     const updateConfigState = useCallback(
         (updater: AppConfigDto | ((prev: AppConfigDto | null) => AppConfigDto | null)) => {
@@ -156,17 +167,20 @@ export function SettingsView({ onBack }: SettingsViewProps) {
                 const sec = state.initialSection;
                 if (sec === 'profile') {
                     setActiveTab('profile');
+                    setInitialOpenSection(undefined);
                 } else if (sec === 'security' || sec === 'backup') {
                     setActiveTab('security');
-                } else if (sec === 'connection' || sec === 'sync') {
+                    setInitialOpenSection(undefined);
+                } else if (sec === 'connection' || sec === 'sync' || sec === 'reach') {
                     setActiveTab('connection');
+                    setInitialOpenSection(undefined);
                 } else if (sec === 'advanced' || sec === 'network' || sec === 'standards') {
                     setActiveTab('advanced');
-                    if (sec === 'network') {
-                        setInitialOpenSection('network');
-                    } else if (sec === 'standards') {
-                        setInitialOpenSection('standards');
-                    }
+                    setInitialOpenSection(
+                        sec === 'network' ? 'network' : sec === 'standards' ? 'standards' : undefined
+                    );
+                } else {
+                    setInitialOpenSection(undefined);
                 }
                 if (!isLoading) {
                     const timer = setTimeout(() => {
@@ -179,6 +193,8 @@ export function SettingsView({ onBack }: SettingsViewProps) {
                     }, 100);
                     return () => clearTimeout(timer);
                 }
+            } else {
+                setInitialOpenSection(undefined);
             }
         }
     }, [nav?.appState, isLoading]);
@@ -267,7 +283,7 @@ export function SettingsView({ onBack }: SettingsViewProps) {
 
     const simpleBlocksContent = (
         <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-            {/* Block 1: Profil & Visitenkarte */}
+            {/* 1. Profil & Sprache */}
             <div id="settings-profile-section" className="space-y-6">
                 <Card
                     header={
@@ -281,17 +297,20 @@ export function SettingsView({ onBack }: SettingsViewProps) {
                 >
                     <div className="space-y-4">
                         <MyProfileCard compact showSkills={false} />
-                        <div className="pt-2 border-t border-theme-subtle/50">
-                            <h5 className="text-xs font-bold text-theme-secondary mb-2.5">
-                                {t('settings.languageTitle')}
-                            </h5>
-                            <LanguageSelector />
+                        <div className="pt-3 border-t border-theme-subtle/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="flex items-center gap-2">
+                                <Globe size={15} className="text-theme-primary shrink-0" />
+                                <h5 className="text-xs font-bold text-theme-secondary">
+                                    {t('settings.languageTitle')}
+                                </h5>
+                            </div>
+                            <LanguageSelector variant="select" />
                         </div>
                     </div>
                 </Card>
             </div>
 
-            {/* Block 2: Datensicherung & Wiederherstellung */}
+            {/* 2. Sicherung & Notfall */}
             <div id="settings-security-section" className="space-y-6">
                 <div id="settings-backup-section">
                     <BackupSettingsCard
@@ -300,32 +319,29 @@ export function SettingsView({ onBack }: SettingsViewProps) {
                     />
                 </div>
                 <IdentityRecoveryCard />
-                <QuickPinCard />
             </div>
 
-            {/* Block 3: Sichtbarkeit (3 Stufen) */}
-            <div id="settings-reach-section">
-                <Card
-                    header={
-                        <div className="flex items-center justify-between w-full">
-                            <div className="flex items-center gap-2">
-                                <Radio size={18} className="text-theme-primary" />
-                                <span className="font-black text-xs uppercase tracking-widest">
-                                    {t('settings.reachTitle')}
-                                </span>
-                            </div>
-                            <InfoHint topic="visibilityReach" />
+            {/* 3. App-Zugang & Sperre (direkt hinter Sicherung, vor Abgleich) */}
+            <div id="settings-access-section">
+                <QuickPinCard
+                    titleKey="settings.appAccessTitle"
+                    onPinStatusChange={setHasQuickPin}
+                    footer={
+                        <div className="pt-4 border-t border-theme-subtle/50">
+                            <SessionTimeoutControl
+                                inputId="viewAndLockTimeoutInput"
+                                sessionTimeoutSeconds={config?.securityPolicy.sessionTimeoutSeconds ?? 600}
+                                hasQuickPin={hasQuickPin}
+                                onSaveTimeout={(seconds) =>
+                                    handlePatchSecurityPolicy({ sessionTimeoutSeconds: seconds })
+                                }
+                            />
                         </div>
                     }
-                >
-                    <p className="text-xs text-theme-light leading-relaxed mb-4">
-                        {t('settings.reachSubtitle')}
-                    </p>
-                    <ReachPresetSelector protectAction={protectAction} showHeader={false} />
-                </Card>
+                />
             </div>
 
-            {/* Block 4: Abgleich (SyncSummaryCard) */}
+            {/* 4. Abgleich & Sichtbarkeit */}
             <div id="settings-sync-section" className="space-y-4">
                 <div id="settings-connection-section">
                     <AutoSyncSummaryCard
@@ -335,7 +351,7 @@ export function SettingsView({ onBack }: SettingsViewProps) {
                     />
                 </div>
                 <Disclosure
-                    title={t('settings.manageSyncEndpointsToggle')}
+                    title={t('settings.manageSyncServicesSimpleToggle', 'Sync-Dienste verwalten')}
                     defaultOpen={false}
                     toggleTestId="simple-manage-syncs-toggle"
                 >
@@ -344,46 +360,89 @@ export function SettingsView({ onBack }: SettingsViewProps) {
                         onConfigUpdated={updateConfigState}
                     />
                 </Disclosure>
-            </div>
-
-            {/* Block 5: Ansicht & Automatische Sperre */}
-            <div id="settings-view-section">
-                <ViewAndLockCard
-                    config={config}
-                    onPatchSecurityPolicy={handlePatchSecurityPolicy}
-                />
-            </div>
-
-            {initialOpenSection === 'network' && (
-                <NetworkProtectionCard
-                    config={config}
-                    onConfigUpdated={updateConfigState}
-                    isDevUnlocked={isDevUnlocked}
-                    initialOpen={true}
-                />
-            )}
-
-            {initialOpenSection === 'standards' && (
-                <div id="settings-standards-section">
+                <div id="settings-reach-section">
                     <Card
                         header={
                             <div className="flex items-center gap-2">
-                                <ShieldCheck size={18} className="text-theme-primary" />
+                                <Radio size={18} className="text-theme-primary" />
                                 <span className="font-black text-xs uppercase tracking-widest">
-                                    {t('standards.title')}
+                                    {t('settings.reachTitle')}
                                 </span>
+                                <HelpIcon topic="visibilityReach" size={14} />
                             </div>
                         }
                     >
-                        <StandardsManager />
+                        <p className="text-xs text-theme-light leading-relaxed mb-4">
+                            {t('settings.reachSubtitle')}
+                        </p>
+                        <ReachPresetSelector protectAction={protectAction} showHeader={false} />
                     </Card>
                 </div>
-            )}
+            </div>
 
-            {/* Block 6: App-Updates */}
-            <UpdateSettingsCard appVersion={appVersion} />
+            {/* 5. Ansicht, Updates & Diagnose */}
+            <div id="settings-view-section" className="space-y-4">
+                <Card
+                    header={
+                        <div className="flex items-center gap-2">
+                            <SlidersHorizontal size={18} className="text-theme-primary" />
+                            <span className="font-black text-xs uppercase tracking-widest">
+                                {t('settings.viewModeTitle')}
+                            </span>
+                        </div>
+                    }
+                >
+                    <div className="space-y-2.5">
+                        <p className="text-xs text-theme-light leading-relaxed">
+                            {t('settings.viewModeSubtitle')}
+                        </p>
+                        <UiModeToggle variant="full" />
+                    </div>
+                </Card>
 
-            {/* Block 7: Gefahrenzone */}
+                {initialOpenSection === 'network' && (
+                    <NetworkProtectionCard
+                        config={config}
+                        onConfigUpdated={updateConfigState}
+                        isDevUnlocked={isDevUnlocked}
+                        initialOpen={true}
+                    />
+                )}
+
+                {initialOpenSection === 'standards' && (
+                    <div id="settings-standards-section">
+                        <Card
+                            header={
+                                <div className="flex items-center gap-2">
+                                    <ShieldCheck size={18} className="text-theme-primary" />
+                                    <span className="font-black text-xs uppercase tracking-widest">
+                                        {t('standards.title')}
+                                    </span>
+                                </div>
+                            }
+                        >
+                            <StandardsManager />
+                        </Card>
+                    </div>
+                )}
+
+                <UpdateSettingsCard appVersion={appVersion} />
+
+                {nav && (
+                    <div className="pt-1 flex justify-center">
+                        <button
+                            type="button"
+                            data-testid="simple-diagnostics-link"
+                            onClick={() => nav.navigate({ view: 'bug_report' })}
+                            className="text-xs font-medium text-theme-light hover:text-theme-primary underline-offset-2 hover:underline transition-colors cursor-pointer"
+                        >
+                            {t('settings.openDiagnosticsLog')}
+                        </button>
+                    </div>
+                )}
+            </div>
+
+            {/* 6. Gefahrenzone */}
             <div id="settings-danger-section">
                 <DangerZoneCard />
             </div>
@@ -409,6 +468,7 @@ export function SettingsView({ onBack }: SettingsViewProps) {
                 <ProfileTab
                     userId={userId}
                     config={config}
+                    onPatchSecurityPolicy={handlePatchSecurityPolicy}
                     onConfigUpdated={updateConfigState}
                 />
             )}
@@ -416,6 +476,8 @@ export function SettingsView({ onBack }: SettingsViewProps) {
             {activeTab === 'security' && (
                 <SecurityBackupTab
                     config={config}
+                    hasQuickPin={hasQuickPin}
+                    onPinStatusChange={setHasQuickPin}
                     onPatchSecurityPolicy={handlePatchSecurityPolicy}
                     onConfigUpdated={updateConfigState}
                 />
@@ -424,6 +486,7 @@ export function SettingsView({ onBack }: SettingsViewProps) {
             {activeTab === 'connection' && (
                 <ConnectionTab
                     config={config}
+                    protectAction={protectAction}
                     onPatchUiPreferences={handlePatchUiPreferences}
                     onConfigUpdated={updateConfigState}
                 />
@@ -437,7 +500,6 @@ export function SettingsView({ onBack }: SettingsViewProps) {
                     appVersion={appVersion}
                     isDevUnlocked={isDevUnlocked}
                     onDevClick={handleDevModeClick}
-                    devClickCount={devClickCount}
                     initialOpenSection={initialOpenSection}
                 />
             )}
@@ -446,30 +508,7 @@ export function SettingsView({ onBack }: SettingsViewProps) {
 
     return (
         <PageLayout
-            title={
-                <span
-                    onClick={handleDevModeClick}
-                    className="select-none cursor-pointer"
-                    title={
-                        isDevUnlocked
-                            ? t('settings.devModeUnlockedToast')
-                            : t('settings.devModeClicksRemaining', {
-                                  count: Math.max(0, 7 - devClickCount),
-                                  defaultValue: `Klick ${Math.max(0, 7 - devClickCount)} bis Entwicklermodus`,
-                              })
-                    }
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            handleDevModeClick();
-                        }
-                    }}
-                >
-                    {t('settings.systemPreferencesTitle')}
-                </span>
-            }
+            title={t('settings.systemPreferencesTitle')}
             description={t('settings.systemPreferencesDescription')}
             onBack={onBack}
         >

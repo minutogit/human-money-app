@@ -199,4 +199,64 @@ describe('ViewAndLockCard', () => {
         fireEvent.keyDown(input, { key: 'Enter' });
         expect(onSave).not.toHaveBeenCalled();
     });
+
+    it('hides timeout-chip-0 and warns without Quick PIN, and exposes + commits timeout-chip-0 with Quick PIN', async () => {
+        const onSave = vi.fn().mockResolvedValue(true);
+        const { rerender } = render(
+            <SessionTimeoutControl
+                sessionTimeoutSeconds={0}
+                onSaveTimeout={onSave}
+                hasQuickPin={false}
+            />
+        );
+
+        expect(screen.queryByTestId('timeout-chip-0')).not.toBeInTheDocument();
+        expect(screen.getByTestId('timeout-zero-no-pin-warning')).toBeInTheDocument();
+        expect(screen.getByTestId('timeout-chip-5')).toBeInTheDocument();
+        expect(screen.getByTestId('timeout-chip-15')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByTestId('timeout-chip-15'));
+        await waitFor(() => {
+            expect(onSave).toHaveBeenCalledWith(900);
+            expect(screen.getByTestId('save-timeout-feedback')).toBeInTheDocument();
+        });
+
+        rerender(
+            <SessionTimeoutControl
+                sessionTimeoutSeconds={600}
+                onSaveTimeout={onSave}
+                hasQuickPin={true}
+            />
+        );
+
+        expect(screen.queryByTestId('timeout-zero-no-pin-warning')).not.toBeInTheDocument();
+        const chip0 = screen.getByTestId('timeout-chip-0');
+        fireEvent.click(chip0);
+        await waitFor(() => {
+            expect(onSave).toHaveBeenCalledWith(0);
+        });
+    });
+
+    it('reverts minutesText and clears dirty state if onSaveTimeout returns false after clicking a preset chip', async () => {
+        const onSave = vi.fn().mockResolvedValue(false);
+        render(
+            <SessionTimeoutControl
+                sessionTimeoutSeconds={600}
+                onSaveTimeout={onSave}
+                hasQuickPin={true}
+            />
+        );
+
+        const input = screen.getByRole('spinbutton') as HTMLInputElement;
+        expect(input.value).toBe('10');
+
+        fireEvent.click(screen.getByTestId('timeout-chip-5'));
+
+        await waitFor(() => {
+            expect(onSave).toHaveBeenCalledWith(300);
+            expect(input.value).toBe('10');
+        });
+        expect(screen.getByTestId('save-timeout-button')).toBeDisabled();
+        expect(screen.queryByTestId('save-timeout-feedback')).not.toBeInTheDocument();
+    });
 });

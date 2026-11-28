@@ -296,9 +296,9 @@ export const TOUR_STEPS = [
     {
         id: '4.1',
         chapter: 4,
-        title: 'Einstellungen: Profil & Benutzer-ID',
+        title: 'Einstellungen: Profil, Privatsphäre & Sprache',
         file: 'src/components/settings/ProfileTab.tsx',
-        description: 'Eigene Benutzer-ID (kopierbar), Sprachauswahl und Verweis-Karte zum Bearbeiten der Visitenkarte im Marktplatz.',
+        description: 'Visitenkarte, Privatsphäre beim Senden sowie gebündelte Sprache, Ansicht und Benutzer-ID.',
         auth: true,
         appState: { view: 'settings', initialSection: 'profile' },
         settingsTab: 'profile'
@@ -306,9 +306,9 @@ export const TOUR_STEPS = [
     {
         id: '4.2',
         chapter: 4,
-        title: 'Einstellungen: Sicherheit & Backup',
+        title: 'Einstellungen: Sicherung, Zugang & Gefahrenzone',
         file: 'src/components/settings/SecurityBackupTab.tsx',
-        description: 'Vollverschlüsselte automatische Datensicherung mit Statusbanner, Primäraktion zur Sofortsicherung und Privatsphäre.',
+        description: 'Verschlüsselte Sicherung, Notfall-Wiederherstellung, App-Zugang mit Schnell-PIN & Auto-Sperre sowie Profil-Löschung.',
         auth: true,
         appState: { view: 'settings', initialSection: 'security' },
         settingsTab: 'security'
@@ -316,9 +316,9 @@ export const TOUR_STEPS = [
     {
         id: '4.3',
         chapter: 4,
-        title: 'Einstellungen: Sync-Dienst',
+        title: 'Einstellungen: Abgleich & Sichtbarkeit',
         file: 'src/components/settings/ConnectionTab.tsx',
-        description: 'Verbundene Sync-Dienste, Einladungslinks und Kanal-Schalter für den verschlüsselten Datenabgleich.',
+        description: 'Verbundene Sync-Dienste, Kanal-Schalter, Reichweite (Nah/Mittel/Weit) und eigener Server-Tab.',
         auth: true,
         appState: { view: 'settings', initialSection: 'connection' },
         settingsTab: 'connection'
@@ -328,7 +328,7 @@ export const TOUR_STEPS = [
         chapter: 4,
         title: 'Einstellungen: Erweitert',
         file: 'src/components/settings/AdvancedTab.tsx',
-        description: 'L2 Collision Lock Shards, CEL-Gutschein-Standards und Entwickleroptionen.',
+        description: 'Netzwerkschutz, CEL-Gutschein-Standards, Speicher & Cache, App-Updates und Diagnose.',
         auth: true,
         appState: { view: 'settings', initialSection: 'advanced' },
         settingsTab: 'advanced'

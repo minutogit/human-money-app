@@ -26,7 +26,7 @@ const PolicyHelpPopover: React.FC<PolicyHelpPopoverProps> = ({ title, content })
                 <HelpCircle size={14} />
             </button>
             {isOpen && (
-                <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 w-64 p-2.5 bg-slate-900 text-white text-[11px] font-normal leading-relaxed rounded-xl shadow-lg z-30 pointer-events-none animate-in fade-in zoom-in-95 duration-150">
+                <span className="absolute bottom-full right-0 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 mb-1.5 w-60 max-w-[calc(100vw-2rem)] p-2.5 bg-slate-900 text-white text-[11px] font-normal leading-relaxed rounded-xl shadow-lg z-30 pointer-events-none animate-in fade-in zoom-in-95 duration-150">
                     <span className="font-bold text-slate-100 block mb-0.5">{title}</span>
                     <span className="opacity-90 block">{content}</span>
                 </span>

@@ -14,6 +14,7 @@ import { AppConfigDto } from '../../types';
 import { normalizeSyncUrlInput } from '../../utils/humocoUri';
 import { Card } from '../ui/Card';
 import { SegmentedTabs } from '../ui/SegmentedTabs';
+import { Advanced } from '../ui/Advanced';
 import {
     HOST_SYNC_DRAFT_KEY,
     CONSUMER_SYNC_DRAFT_KEY,
@@ -46,6 +47,38 @@ export const SyncServiceSettingsCard: React.FC<SyncServiceSettingsCardProps> = (
     const { t } = useTranslation();
     const [activeTab, setActiveTab] = useState<'connected' | 'host'>('connected');
     const admin = useSyncServiceAdmin({ config, onConfigUpdated });
+
+    const connectedCard = (
+        <ConnectedSyncsCard
+            discoveredDrops={admin.discoveredDrops}
+            configuredPublicDrops={admin.configuredPublicDrops}
+            unifiedSyncs={admin.unifiedSyncs}
+            hasCustomPriority={admin.hasCustomPriority}
+            inputUrl={admin.inputUrl}
+            onInputUrlChange={admin.setInputUrl}
+            isProbing={admin.isProbing}
+            isProbingContacts={admin.isProbingContacts}
+            probeResult={admin.probeResult}
+            cooldownSeconds={admin.cooldownSeconds}
+            isCoolingDown={admin.isCoolingDown}
+            channelSettings={admin.channelSettings}
+            onChannelSettingChange={admin.updateChannelSetting}
+            onProbeAndAdd={admin.handleProbeAndAdd}
+            onProbeContactSyncs={admin.handleProbeContactSyncs}
+            onToggleDiscoveredDrop={admin.handleToggleDiscoveredDrop}
+            onTogglePublicDrop={admin.handleTogglePublicDrop}
+            onMoveSync={admin.handleMoveSync}
+            onToggleSyncPause={admin.handleToggleSyncPause}
+            onResetSyncPriority={admin.handleResetSyncPriority}
+            onRemovePublicSync={admin.handleRemovePublicSync}
+            onCheckPublicDropAuth={admin.handleCheckPublicDropAuth}
+            onFeedback={admin.setFeedback}
+            checkingPublicUrl={admin.checkingPublicUrl}
+            isDeletingPublicDrop={admin.isDeletingPublicDrop}
+            deletePublicDropError={admin.deletePublicDropError}
+            onClearDeletePublicDropError={admin.clearDeletePublicDropError}
+        />
+    );
 
     return (
         <Card
@@ -85,100 +118,73 @@ export const SyncServiceSettingsCard: React.FC<SyncServiceSettingsCardProps> = (
                     </div>
                 )}
 
-                <SegmentedTabs
-                    activeTab={activeTab}
-                    onChange={(id) => setActiveTab(id as 'connected' | 'host')}
-                    tabs={[
-                        {
-                            id: 'connected',
-                            label: t('settings.syncTabConnected'),
-                            icon: <Users size={16} />,
-                        },
-                        {
-                            id: 'host',
-                            label: t('settings.syncTabHost'),
-                            icon: <Server size={16} />,
-                        },
-                    ]}
-                />
-
-                {activeTab === 'connected' && (
-                    <ConnectedSyncsCard
-                        discoveredDrops={admin.discoveredDrops}
-                        configuredPublicDrops={admin.configuredPublicDrops}
-                        unifiedSyncs={admin.unifiedSyncs}
-                        hasCustomPriority={admin.hasCustomPriority}
-                        inputUrl={admin.inputUrl}
-                        onInputUrlChange={admin.setInputUrl}
-                        isProbing={admin.isProbing}
-                        isProbingContacts={admin.isProbingContacts}
-                        probeResult={admin.probeResult}
-                        cooldownSeconds={admin.cooldownSeconds}
-                        isCoolingDown={admin.isCoolingDown}
-                        channelSettings={admin.channelSettings}
-                        onChannelSettingChange={admin.updateChannelSetting}
-                        onProbeAndAdd={admin.handleProbeAndAdd}
-                        onProbeContactSyncs={admin.handleProbeContactSyncs}
-                        onToggleDiscoveredDrop={admin.handleToggleDiscoveredDrop}
-                        onTogglePublicDrop={admin.handleTogglePublicDrop}
-                        onMoveSync={admin.handleMoveSync}
-                        onToggleSyncPause={admin.handleToggleSyncPause}
-                        onResetSyncPriority={admin.handleResetSyncPriority}
-                        onRemovePublicSync={admin.handleRemovePublicSync}
-                        onCheckPublicDropAuth={admin.handleCheckPublicDropAuth}
-                        onAdoptReplacementUrl={admin.handleAdoptReplacementUrl}
-                        onFeedback={admin.setFeedback}
-                        checkingPublicUrl={admin.checkingPublicUrl}
-                        isDeletingPublicDrop={admin.isDeletingPublicDrop}
-                        deletePublicDropError={admin.deletePublicDropError}
-                        onClearDeletePublicDropError={admin.clearDeletePublicDropError}
+                <Advanced>
+                    <SegmentedTabs
+                        activeTab={activeTab}
+                        onChange={(id) => setActiveTab(id as 'connected' | 'host')}
+                        tabs={[
+                            {
+                                id: 'connected',
+                                label: t('settings.syncTabConnected'),
+                                icon: <Users size={16} />,
+                            },
+                            {
+                                id: 'host',
+                                label: t('settings.syncTabHost'),
+                                icon: <Server size={16} />,
+                            },
+                        ]}
                     />
-                )}
+                </Advanced>
 
-                {activeTab === 'host' && (
-                    <div className="space-y-6 animate-in fade-in duration-200">
-                        <div className="p-4 bg-emerald-500/10 dark:bg-emerald-950/20 rounded-2xl border border-emerald-500/20 space-y-1.5 text-xs text-theme-secondary">
-                            <h4 className="font-bold text-emerald-800 dark:text-emerald-300 text-sm flex items-center gap-1.5">
-                                <HeartHandshake size={16} />
-                                <span>{t('settings.syncHostCommunityTitle')}</span>
-                            </h4>
-                            <p className="leading-relaxed text-emerald-900/90 dark:text-emerald-200/90 font-medium">
-                                {t('settings.syncHostCommunityDesc')}
-                            </p>
+                <Advanced fallback={connectedCard}>
+                    {activeTab === 'connected' && connectedCard}
+
+                    {activeTab === 'host' && (
+                        <div className="space-y-6 animate-in fade-in duration-200">
+                            <div className="p-4 bg-emerald-500/10 dark:bg-emerald-950/20 rounded-2xl border border-emerald-500/20 space-y-1.5 text-xs text-theme-secondary">
+                                <h4 className="font-bold text-emerald-800 dark:text-emerald-300 text-sm flex items-center gap-1.5">
+                                    <HeartHandshake size={16} />
+                                    <span>{t('settings.syncHostCommunityTitle')}</span>
+                                </h4>
+                                <p className="leading-relaxed text-emerald-900/90 dark:text-emerald-200/90 font-medium">
+                                    {t('settings.syncHostCommunityDesc')}
+                                </p>
+                            </div>
+
+                            {admin.adminStatus == null ? (
+                                <HostSyncSetupWizard
+                                    hostPolicy={admin.hostPolicy}
+                                    onHostPolicyChange={admin.setHostPolicy}
+                                    hostQuotas={admin.hostQuotas}
+                                    onHostQuotasChange={admin.setHostQuotas}
+                                    hostWebspaceUrl={admin.hostWebspaceUrl}
+                                    onHostWebspaceUrlChange={admin.setHostWebspaceUrl}
+                                    isCopyingRustConfig={admin.isCopyingRustConfig}
+                                    onCopyRustConfig={admin.handleCopyRustConfig}
+                                    onFeedback={admin.setFeedback}
+                                    onActivated={admin.setAdminStatus}
+                                />
+                            ) : (
+                                <HostSyncAdminPanel
+                                    adminStatus={admin.adminStatus}
+                                    hostPolicy={admin.hostPolicy}
+                                    onHostPolicyChange={admin.setHostPolicy}
+                                    hostQuotas={admin.hostQuotas}
+                                    onHostQuotasChange={admin.setHostQuotas}
+                                    isUpdatingPolicy={admin.isUpdatingPolicy}
+                                    isCopyingRustConfig={admin.isCopyingRustConfig}
+                                    isRevokingServer={admin.isRevokingServer}
+                                    isDeletingAdmin={admin.isDeletingAdmin}
+                                    onUpdateHostPolicy={admin.handleUpdateHostPolicy}
+                                    onCopyRustConfig={admin.handleCopyRustConfig}
+                                    onRevokeServer={admin.handleRevokeServer}
+                                    onDeleteHost={admin.handleDeleteHost}
+                                />
+                            )}
                         </div>
-
-                        {admin.adminStatus == null ? (
-                            <HostSyncSetupWizard
-                                hostPolicy={admin.hostPolicy}
-                                onHostPolicyChange={admin.setHostPolicy}
-                                hostQuotas={admin.hostQuotas}
-                                onHostQuotasChange={admin.setHostQuotas}
-                                hostWebspaceUrl={admin.hostWebspaceUrl}
-                                onHostWebspaceUrlChange={admin.setHostWebspaceUrl}
-                                isCopyingRustConfig={admin.isCopyingRustConfig}
-                                onCopyRustConfig={admin.handleCopyRustConfig}
-                                onFeedback={admin.setFeedback}
-                                onActivated={admin.setAdminStatus}
-                            />
-                        ) : (
-                            <HostSyncAdminPanel
-                                adminStatus={admin.adminStatus}
-                                hostPolicy={admin.hostPolicy}
-                                onHostPolicyChange={admin.setHostPolicy}
-                                hostQuotas={admin.hostQuotas}
-                                onHostQuotasChange={admin.setHostQuotas}
-                                isUpdatingPolicy={admin.isUpdatingPolicy}
-                                isCopyingRustConfig={admin.isCopyingRustConfig}
-                                isRevokingServer={admin.isRevokingServer}
-                                isDeletingAdmin={admin.isDeletingAdmin}
-                                onUpdateHostPolicy={admin.handleUpdateHostPolicy}
-                                onCopyRustConfig={admin.handleCopyRustConfig}
-                                onRevokeServer={admin.handleRevokeServer}
-                                onDeleteHost={admin.handleDeleteHost}
-                            />
-                        )}
-                    </div>
-                )}
+                    )}
+                </Advanced>
             </div>
         </Card>
     );
