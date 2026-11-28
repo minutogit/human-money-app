@@ -90,11 +90,11 @@ describe('Conflict Views (.hmcproof export and import)', () => {
 
       render(<ConflictDetailsView proofId={mockProofId} onBack={mockOnBack} />);
 
-      await waitFor(() => {
-        expect(screen.getByRole('button', { name: /Save Fraud Proof \(\.hmcproof\)/i })).toBeInTheDocument();
-      });
-
-      const exportBtn = screen.getByRole('button', { name: /Save Fraud Proof \(\.hmcproof\)/i });
+      const moreActionsBtn = await screen.findByTestId('page-header-more-actions');
+      expect(screen.queryByRole('button', { name: /Save Fraud Proof \(\.hmcproof\)/i })).not.toBeInTheDocument();
+      fireEvent.click(moreActionsBtn);
+      const exportBtn = await screen.findByRole('button', { name: /Save Fraud Proof \(\.hmcproof\)/i });
+      expect(exportBtn).toBeInTheDocument();
       fireEvent.click(exportBtn);
 
       await waitFor(() => {
@@ -143,7 +143,11 @@ describe('Conflict Views (.hmcproof export and import)', () => {
 
       render(<ConflictDetailsView proofId={mockProofId} onBack={mockOnBack} />);
 
+      const moreActionsBtn = await screen.findByTestId('page-header-more-actions');
+      expect(screen.queryByRole('button', { name: /Save Fraud Proof \(\.hmcproof\)/i })).not.toBeInTheDocument();
+      fireEvent.click(moreActionsBtn);
       const exportBtn = await screen.findByRole('button', { name: /Save Fraud Proof \(\.hmcproof\)/i });
+      expect(exportBtn).toBeInTheDocument();
       fireEvent.click(exportBtn);
 
       await screen.findByText(contentUri);
@@ -197,6 +201,53 @@ describe('Conflict Views (.hmcproof export and import)', () => {
       expect(screen.queryByTestId('conflict-evidence-section')).not.toBeInTheDocument();
       expect(screen.queryByText(/SST V4/i)).not.toBeInTheDocument();
       expect(screen.queryByText(mockProofId)).not.toBeInTheDocument();
+    });
+
+    it('resolves offender contact name in simple mode even without trust rating and renders without empty grid gap', async () => {
+      (invoke as Mock).mockImplementation((cmd: string) => {
+        if (cmd === 'get_proof_of_double_spend') {
+          return Promise.resolve({
+            proof: {
+              proofId: mockProofId,
+              offenderId: 'did:key:z6MkKnownPersonOnly',
+              reportTimestamp: '2024-01-01T00:00:00Z',
+              affectedVoucherName: 'Minuto Test',
+              conflictingTransactions: [],
+              isCryptographicallyAttributed: true,
+              resolutions: [],
+            },
+            localOverride: false,
+            conflictRole: 'witness',
+            canEndorse: false,
+            hasOwnEndorsement: false,
+          });
+        }
+        if (cmd === 'get_contacts') {
+          return Promise.resolve([
+            {
+              did: 'did:key:z6MkKnownPersonOnly',
+              profile: { id: 'did:key:z6MkKnownPersonOnly', firstName: 'Erika', lastName: 'Mustermann' },
+              tags: [],
+              trustLevel: null,
+              desiredHops: null,
+              addedAt: '2024-01-01T00:00:00Z',
+            },
+          ]);
+        }
+        return Promise.resolve(undefined);
+      });
+
+      const { container } = render(
+        <UiModeProvider initialMode="simple">
+          <ConflictDetailsView proofId={mockProofId} onBack={mockOnBack} />
+        </UiModeProvider>
+      );
+
+      expect(await screen.findByTestId('conflict-offender-contact-name')).toHaveTextContent('Erika Mustermann');
+      expect(screen.getByTestId('conflict-columns-row')).toHaveClass('md:flex-row');
+      expect(container.textContent).not.toContain('did:key:z6MkKnownPersonOnly');
+      expect(screen.queryByTestId('tech-id-copy')).not.toBeInTheDocument();
+      expect(screen.queryByText('This person is currently rated as trusted in your address book')).not.toBeInTheDocument();
     });
 
     it('reveals SST attribution, evidence portfolio, and proofId in expert mode', async () => {
@@ -351,6 +402,7 @@ describe('Conflict Views (.hmcproof export and import)', () => {
       expect(warningBanner).toHaveTextContent(
         'This decision applies strictly locally on this device and never reactivates quarantined vouchers.'
       );
+      expect(screen.queryByTestId('tech-id-copy')).not.toBeInTheDocument();
     });
 
     it('shows strong 0-trusted warning when only unknown identities have endorsed', async () => {
@@ -618,11 +670,12 @@ describe('Conflict Views (.hmcproof export and import)', () => {
 
       render(<ConflictDetailsView proofId={mockProofId} onBack={mockOnBack} />);
 
-      await waitFor(() => {
-        expect(screen.getByRole('button', { name: /Import Updated Proof \(\.hmcproof\)/i })).toBeInTheDocument();
-      });
-
-      fireEvent.click(screen.getByRole('button', { name: /Import Updated Proof \(\.hmcproof\)/i }));
+      const moreActionsBtn = await screen.findByTestId('page-header-more-actions');
+      expect(screen.queryByRole('button', { name: /Import Updated Proof \(\.hmcproof\)/i })).not.toBeInTheDocument();
+      fireEvent.click(moreActionsBtn);
+      const importBtn = await screen.findByRole('button', { name: /Import Updated Proof \(\.hmcproof\)/i });
+      expect(importBtn).toBeInTheDocument();
+      fireEvent.click(importBtn);
 
       await waitFor(() => {
         expect(invoke).toHaveBeenCalledWith('import_double_spend_proof', {
@@ -945,11 +998,11 @@ describe('Conflict Views (.hmcproof export and import)', () => {
 
       render(<ConflictListView onBack={mockOnBack} onViewConflict={mockOnViewConflict} />);
 
-      await waitFor(() => {
-        expect(screen.getByRole('button', { name: /Import Fraud Proof \(\.hmcproof\)/i })).toBeInTheDocument();
-      });
-
-      const importBtn = screen.getByRole('button', { name: /Import Fraud Proof \(\.hmcproof\)/i });
+      const moreActionsBtn = await screen.findByTestId('page-header-more-actions');
+      expect(screen.queryByRole('button', { name: /Import Fraud Proof \(\.hmcproof\)/i })).not.toBeInTheDocument();
+      fireEvent.click(moreActionsBtn);
+      const importBtn = await screen.findByRole('button', { name: /Import Fraud Proof \(\.hmcproof\)/i });
+      expect(importBtn).toBeInTheDocument();
       fireEvent.click(importBtn);
 
       await waitFor(() => {
@@ -1001,6 +1054,7 @@ describe('Conflict Views (.hmcproof export and import)', () => {
       expect(mockOnViewConflict).toHaveBeenCalledTimes(1);
       expect(mockOnViewConflict).toHaveBeenCalledWith('witness-proof-1');
 
+      fireEvent.click(screen.getByTestId('page-header-more-actions'));
       fireEvent.click(screen.getByRole('button', { name: /Import Fraud Proof \(\.hmcproof\)/i }));
 
       await waitFor(() => {

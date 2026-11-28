@@ -36,6 +36,7 @@ export function CreatorSection({
             variant="outline" 
             size="xs" 
             data-testid="creator-manage-contact-btn"
+            aria-label={isContact ? t('contacts.editContact') : t('history.saveAsContact')}
             className="h-8 rounded-lg"
             onClick={onManageContact}
           >
@@ -47,15 +48,19 @@ export function CreatorSection({
           <div className="space-y-6">
             <InfoRow label={t('voucher.legalNameLabel')} icon={User}>{creator.firstName} {creator.lastName}</InfoRow>
             {creator.id && (
-              <InfoRow label={t('voucher.accountIdLabel')} icon={Shield}>
-                <TechId value={creator.id} kind="did" />
+              <Advanced>
+                <InfoRow label={t('voucher.accountIdLabel')} icon={Shield}>
+                  <TechId value={creator.id} kind="did" />
+                </InfoRow>
+              </Advanced>
+            )}
+            {[creator.address?.street, creator.address?.houseNumber, creator.address?.zipCode, creator.address?.city, creator.address?.country].some((v) => Boolean(v?.trim())) && (
+              <InfoRow label={t('voucher.postalAddressLabel')} icon={MapPin}>
+                {creator.address?.street} {creator.address?.houseNumber}<br/>
+                {creator.address?.zipCode} {creator.address?.city}
+                {creator.address?.country && <><br/>{creator.address.country}</>}
               </InfoRow>
             )}
-            <InfoRow label={t('voucher.postalAddressLabel')} icon={MapPin}>
-              {creator.address?.street} {creator.address?.houseNumber}<br/>
-              {creator.address?.zipCode} {creator.address?.city}
-              {creator.address?.country && <><br/>{creator.address.country}</>}
-            </InfoRow>
             <Advanced>
               <InfoRow label={t('voucher.geoLabel', 'Einlöse-Region (Geohash)')} icon={MapPin}>
                 {creator.geo && creator.geo.length > 0 ? creator.geo.join(', ') : '—'}
@@ -64,24 +69,26 @@ export function CreatorSection({
           </div>
           <div className="space-y-6">
             <InfoRow label={t('voucher.orgCommunityLabel')} icon={Building2}>{creator.organization || creator.community || t('voucher.independent')}</InfoRow>
-            <InfoRow label={t('voucher.contactChannelsLabel')} icon={ExternalLink}>
-              {creator.email && <div className="text-theme-accent">{creator.email}</div>}
-              {creator.phone && <div>{creator.phone}</div>}
-              {creator.url && (() => {
-                let isSafeHttpUrl = false;
-                try {
-                  const parsed = new URL(creator.url);
-                  isSafeHttpUrl = parsed.protocol === 'http:' || parsed.protocol === 'https:';
-                } catch {
-                  isSafeHttpUrl = false;
-                }
-                return isSafeHttpUrl ? (
-                  <a href={creator.url} target="_blank" rel="noopener noreferrer" className="text-theme-primary hover:underline block">{creator.url}</a>
-                ) : (
-                  <span className="block">{creator.url}</span>
-                );
-              })()}
-            </InfoRow>
+            {(creator.email?.trim() || creator.phone?.trim() || creator.url?.trim()) && (
+              <InfoRow label={t('voucher.contactChannelsLabel')} icon={ExternalLink}>
+                {creator.email && <div className="text-theme-accent">{creator.email}</div>}
+                {creator.phone && <div>{creator.phone}</div>}
+                {creator.url && (() => {
+                  let isSafeHttpUrl = false;
+                  try {
+                    const parsed = new URL(creator.url);
+                    isSafeHttpUrl = parsed.protocol === 'http:' || parsed.protocol === 'https:';
+                  } catch {
+                    isSafeHttpUrl = false;
+                  }
+                  return isSafeHttpUrl ? (
+                    <a href={creator.url} target="_blank" rel="noopener noreferrer" className="text-theme-primary hover:underline block">{creator.url}</a>
+                  ) : (
+                    <span className="block">{creator.url}</span>
+                  );
+                })()}
+              </InfoRow>
+            )}
             {(creator.gender === "1" || creator.gender === "2") && (
               <InfoRow label={t('voucher.genderOrientationLabel')}>
                 {creator.gender === "1" ? t('gender.male') : t('gender.female')}

@@ -24,6 +24,11 @@ export function TimelineSection({
 }: TimelineSectionProps) {
   const { t } = useTranslation();
   const formatDateTime = (iso?: string) => iso ? new Date(iso).toLocaleString() : t('common.na');
+  const normalizedStatus = (
+    typeof voucherStatus === 'string'
+      ? voucherStatus
+      : Object.keys(voucherStatus || {})[0] || ''
+  ).toLowerCase();
 
   return (
     <div className="space-y-6">
@@ -64,14 +69,20 @@ export function TimelineSection({
                         &ldquo;{sig.statement}&rdquo;
                       </p>
                     )}
-                    {sig.signerId && <TechId value={sig.signerId} kind="did" />}
+                    {sig.signerId && (
+                      <Advanced>
+                        <TechId value={sig.signerId} kind="did" />
+                      </Advanced>
+                    )}
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="text-[10px] font-bold text-theme-light opacity-60">{formatDateTime(sig.signatureTime)}</span>
-                    {voucherStatus === "incomplete" && !isCreator && (
+                    {normalizedStatus === "incomplete" && !isCreator && (
                       <button 
-                        className="p-1.5 rounded-lg opacity-0 group-hover:opacity-100 hover:bg-rose-50 text-rose-500 transition-all"
+                        type="button"
+                        className="p-1.5 rounded-lg opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 hover:bg-rose-50 text-rose-500 transition-all"
                         onClick={() => onRemoveSignature(sig.signatureId)}
+                        aria-label={t('voucher.removeSignatureTitle', 'Unterschrift entfernen')}
                         data-testid="remove-signature"
                       >
                         <Trash2 size={14} />

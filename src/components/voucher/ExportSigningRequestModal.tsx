@@ -322,14 +322,13 @@ export function ExportSigningRequestModal({
                                     }}
                                     placeholder={t('contacts.didPlaceholder')}
                                     className="w-full px-4 py-3 border border-theme-subtle rounded-xl bg-bg-input text-theme-primary focus:outline-none focus:ring-2 focus:ring-theme-primary/20 focus:border-theme-primary shadow-inner-soft transition-all"
-                                    autoFocus
                                 />
                             </div>
 
                             <div className="pt-2">
                                 <Button
                                     type="button"
-                                    variant="primary"
+                                    variant={recipientId.trim() ? 'primary' : 'outline'}
                                     disabled={!recipientId.trim() || isResolvingCard || isSendingViaPost || isExporting}
                                     onClick={handleSendSigningRequestViaPost}
                                     data-testid="send-signing-request-post-button"
@@ -405,6 +404,7 @@ export function ExportSigningRequestModal({
                 </div>
             }
             confirmText={t('voucher.export.exportRequest')}
+            confirmVariant={encryptToDid && recipientId.trim() ? 'secondary' : 'primary'}
             onConfirm={handleExportSigningRequest}
             onCancel={resetAndClose}
             isProcessing={isExporting}

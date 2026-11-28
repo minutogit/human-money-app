@@ -175,30 +175,39 @@ describe('TransactionHistoryView', () => {
         });
     });
 
-    it('shows compact TechId fingerprints and copies full transaction ID and DID to clipboard in simple mode', async () => {
-        renderWithMode('simple');
+    it('hides transaction and counterparty IDs in simple mode while keeping TechIds available in expert mode', async () => {
+        const { unmount } = renderWithMode('simple');
 
         await waitFor(() => {
             expect(screen.getByText('Alice Wonder')).toBeInTheDocument();
         });
 
-        // Open Alice's row
+        // Open Alice's row in simple mode
         const aliceRow = screen.getByText('Alice Wonder').closest('.p-4');
         expect(aliceRow).toBeInstanceOf(HTMLElement);
         fireEvent.click(aliceRow as HTMLElement);
 
         await waitFor(() => {
-            expect(screen.getAllByTestId('tech-id-copy')).toHaveLength(2);
+            expect(screen.getByText('history.txStatus')).toBeInTheDocument();
         });
 
-        // Raw DID is not exposed directly in simple mode
+        // Neither full IDs nor truncated TechId fingerprints should leak in simple mode
+        expect(screen.queryByTestId('tech-id-copy')).not.toBeInTheDocument();
+        expect(screen.queryByText('bundle-alice-1111')).not.toBeInTheDocument();
         expect(screen.queryByText('did:key:z6MkhaXG')).not.toBeInTheDocument();
-        expect(screen.getByText('…MkhaXG')).toBeInTheDocument();
+        expect(screen.queryByText('…MkhaXG')).not.toBeInTheDocument();
+        unmount();
 
+        // Expert mode exposes both TechId values and copy actions
+        renderWithMode('expert');
+        const expertRow = (await screen.findByText('Alice Wonder')).closest('.p-4') as HTMLElement;
+        fireEvent.click(expertRow);
+        await waitFor(() => {
+            expect(screen.getAllByTestId('tech-id-copy')).toHaveLength(2);
+        });
         const [copyTxBtn, copyDidBtn] = screen.getAllByTestId('tech-id-copy');
         fireEvent.click(copyTxBtn);
         expect(writeText).toHaveBeenCalledWith('bundle-alice-1111');
-
         fireEvent.click(copyDidBtn);
         expect(writeText).toHaveBeenCalledWith('did:key:z6MkhaXG');
     });
@@ -271,7 +280,7 @@ describe('TransactionHistoryView', () => {
         fireEvent.click(bobRow as HTMLElement);
 
         await waitFor(() => {
-            expect(screen.getByText('…b-2222')).toBeInTheDocument();
+            expect(screen.getByText('history.txStatus')).toBeInTheDocument();
         });
         // Bob is known -> no save contact button
         expect(screen.queryByText('history.saveAsContact')).not.toBeInTheDocument();

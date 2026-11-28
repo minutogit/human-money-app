@@ -115,6 +115,9 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
     const offlineOnlyConfirmRef = useRef<HTMLInputElement>(null);
 
     const requiresGender = standardRequiresCreatorGender(parsedStandard);
+    const requiresAdditionalSignatures =
+        (parsedStandard?.immutable?.issuance?.additionalSignaturesRange?.[0] ?? 0) > 0 ||
+        Object.values(requiredSignatures).some((count) => count > 0);
 
     const handleCreateClick = (event: FormEvent) => {
         event.preventDefault();
@@ -275,13 +278,15 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
                         genderRef={genderRef}
                     />
 
-                    <AlertBanner 
-                        variant="warning" 
-                        icon={<Info size={20} className="text-amber-600" />} 
-                        title={t('voucher.create.publicDataNotice')}
-                    >
-                        {t('voucher.create.publicDataNoticeDesc')}
-                    </AlertBanner>
+                    {!nonRedeemable && (
+                        <AlertBanner 
+                            variant="warning" 
+                            icon={<Info size={20} className="text-amber-600" />} 
+                            title={t('voucher.create.publicDataNotice')}
+                        >
+                            {t('voucher.create.publicDataNoticeDesc')}
+                        </AlertBanner>
+                    )}
 
                     <div className="flex flex-col items-center gap-4 py-4">
                         {Object.values(errors).some(v => v) && (
@@ -290,13 +295,15 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
                                 <span className="text-xs font-bold">{t('voucher.create.missingPrefix')}{getMissingFieldNames(errors)}</span>
                             </div>
                         )}
-                        <Button type="submit" disabled={isLoading} className="w-full sm:w-auto sm:min-w-[320px] py-5 rounded-3xl shadow-premium-lg text-lg gap-3">
+                        <Button type="submit" disabled={isLoading || isParsingStandard} className="w-full sm:w-auto sm:min-w-[320px] py-5 rounded-3xl shadow-premium-lg text-lg gap-3">
                             {isLoading ? <Clock className="animate-spin" size={24} /> : <PlusCircle size={24} />}
                             {isLoading ? t('voucher.create.creating') : t('voucher.create')}
                         </Button>
+                        {requiresAdditionalSignatures && (
                             <p className="text-[10px] font-bold text-theme-light flex items-center gap-2">
                                 <Lock size={12} /> {t('voucher.create.nextStepSign')}
                             </p>
+                        )}
                     </div>
                 </form>
             </div>

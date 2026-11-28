@@ -1,10 +1,11 @@
 import { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { integrityService } from "../../services/integrityService";
+import { contactService } from "../../services/contactService";
 import { useSession } from "../../context/SessionContext";
 import { logger } from "../../utils/log";
 import { translateError, stringifyError } from "../../utils/errorHelper";
-import { ProofOfDoubleSpendSummary } from "../../types";
+import { ProofOfDoubleSpendSummary, Contact } from "../../types";
 import { PageLayout } from "../ui/PageLayout";
 import { Button } from "../ui/Button";
 import { AlertBanner } from "../ui/AlertBanner";
@@ -15,86 +16,32 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { readFile } from "@tauri-apps/plugin-fs";
 import { Upload } from "lucide-react";
 
-interface ConflictListViewProps {
-    onBack: () => void;
+function formatConflictTimestamp(isoString: string): string {
+    return new Date(isoString).toLocaleString();
+}
+
+function resolveContactDisplayName(contacts: Contact[] | undefined, did?: string): string | null {
+    if (!did || !Array.isArray(contacts)) return null;
+    const bare = did.split('@').pop();
+    const match = contacts.find((c) => c.did === did || (bare && c.did.split('@').pop() === bare));
+    if (!match) return null;
+    const name = `${match.profile?.firstName || ''} ${match.profile?.lastName || ''}`.trim();
+    return name || match.profile?.organization || null;
+}
+
+interface ConflictCardProps {
+    conflict: ProofOfDoubleSpendSummary;
+    offenderName: string | null;
     onViewConflict: (proofId: string) => void;
 }
 
-export function ConflictListView({ onBack, onViewConflict }: ConflictListViewProps) {
+function ConflictCard({ conflict, offenderName, onViewConflict }: ConflictCardProps) {
     const { t } = useTranslation();
-    const { protectAction } = useSession();
-    const [conflicts, setConflicts] = useState<ProofOfDoubleSpendSummary[]>([]);
-    const [isLoading, setIsLoading] = useState(true);
-    const [isImporting, setIsImporting] = useState(false);
-    const [errorMsg, setErrorMsg] = useState("");
-
-    const handleImportProof = async () => {
-        setIsImporting(true);
-        setErrorMsg("");
-        try {
-            const selected = await open({
-                multiple: false,
-                filters: [
-                    { name: t('conflict.filterName'), extensions: ['hmcproof'] },
-                    { name: t('voucher.export.allFiles'), extensions: ['*'] }
-                ]
-            });
-            if (!selected || typeof selected !== 'string') return;
-
-            const fileBytes = await readFile(selected);
-            const importResult = await protectAction(async (password) => {
-                return await integrityService.importDoubleSpendProof(Array.from(fileBytes), password || undefined);
-            });
-
-            if (importResult?.proofId) {
-                onViewConflict(importResult.proofId);
-            }
-        } catch (e) {
-            logger.error(`Failed to import double spend proof: ${stringifyError(e)}`);
-            setErrorMsg(t('conflict.importProofFailed', { error: translateError(e, t) }));
-        } finally {
-            setIsImporting(false);
-        }
-    };
-
-    useEffect(() => {
-        let active = true;
-        logger.info("ConflictListView: Loading conflicts");
-        async function fetchConflicts() {
-            setIsLoading(true);
-            setErrorMsg("");
-            try {
-                const result = await integrityService.getDoubleSpendConflicts();
-                if (active) setConflicts(result);
-            } catch (e) {
-                if (active) {
-                    const msg = t('conflict.fetchFailed', { error: translateError(e, t) });
-                    logger.error(`Failed to fetch conflicts: ${stringifyError(e)}`);
-                    setErrorMsg(msg);
-                }
-            } finally {
-                if (active) setIsLoading(false);
-            }
-        }
-        fetchConflicts();
-        return () => {
-            active = false;
-        };
-    }, [t]);
-
-    function formatTimestamp(isoString: string): string {
-        return new Date(isoString).toLocaleString();
-    }
-
-    const victimConflicts = conflicts.filter(c => c.conflictRole === "victim");
-    const witnessConflicts = conflicts.filter(c => c.conflictRole === "witness");
-
-    const ConflictCard = ({ conflict }: { conflict: ProofOfDoubleSpendSummary }) => (
+    return (
         <div
-            key={conflict.proofId}
             className={`border rounded-lg shadow-sm hover:shadow-md transition-all ${
-                conflict.conflictRole === 'victim' 
-                    ? 'bg-red-50 border-red-200 hover:border-red-400' 
+                conflict.conflictRole === 'victim'
+                    ? 'bg-red-50 border-red-200 hover:border-red-400'
                     : 'bg-bg-card-alternate border-theme-subtle hover:border-theme-primary'
             }`}
         >
@@ -151,10 +98,15 @@ export function ConflictListView({ onBack, onViewConflict }: ConflictListViewPro
                         </Advanced>
                         <div className="text-sm text-theme-light flex items-center gap-1.5 flex-wrap mt-1">
                             <span>{t('conflict.offenderLabel')}</span>
-                            <TechId value={conflict.offenderId} kind="did" />
+                            {offenderName && (
+                                <span className="font-semibold text-theme-primary">{offenderName}</span>
+                            )}
+                            <Advanced fallback={!offenderName ? <span>{t('contacts.unknownPerson', 'Unbekannte Person')}</span> : null}>
+                                <TechId value={conflict.offenderId} kind="did" />
+                            </Advanced>
                         </div>
                         <p className="text-sm text-theme-light mt-1">
-                            {t('conflict.reportedLabel', { date: formatTimestamp(conflict.reportTimestamp) })}
+                            {t('conflict.reportedLabel', { date: formatConflictTimestamp(conflict.reportTimestamp) })}
                         </p>
                     </div>
                     <Button
@@ -177,6 +129,84 @@ export function ConflictListView({ onBack, onViewConflict }: ConflictListViewPro
             </div>
         </div>
     );
+}
+
+interface ConflictListViewProps {
+    onBack: () => void;
+    onViewConflict: (proofId: string) => void;
+}
+
+export function ConflictListView({ onBack, onViewConflict }: ConflictListViewProps) {
+    const { t } = useTranslation();
+    const { protectAction } = useSession();
+    const [conflicts, setConflicts] = useState<ProofOfDoubleSpendSummary[]>([]);
+    const [contacts, setContacts] = useState<Contact[]>([]);
+    const [isLoading, setIsLoading] = useState(true);
+    const [isImporting, setIsImporting] = useState(false);
+    const [errorMsg, setErrorMsg] = useState("");
+
+    const handleImportProof = async () => {
+        setIsImporting(true);
+        setErrorMsg("");
+        try {
+            const selected = await open({
+                multiple: false,
+                filters: [
+                    { name: t('conflict.filterName'), extensions: ['hmcproof'] },
+                    { name: t('voucher.export.allFiles'), extensions: ['*'] }
+                ]
+            });
+            if (!selected || typeof selected !== 'string') return;
+
+            const fileBytes = await readFile(selected);
+            const importResult = await protectAction(async (password) => {
+                return await integrityService.importDoubleSpendProof(Array.from(fileBytes), password || undefined);
+            });
+
+            if (importResult?.proofId) {
+                onViewConflict(importResult.proofId);
+            }
+        } catch (e) {
+            logger.error(`Failed to import double spend proof: ${stringifyError(e)}`);
+            setErrorMsg(t('conflict.importProofFailed', { error: translateError(e, t) }));
+        } finally {
+            setIsImporting(false);
+        }
+    };
+
+    useEffect(() => {
+        let active = true;
+        logger.info("ConflictListView: Loading conflicts");
+        async function fetchConflicts() {
+            setIsLoading(true);
+            setErrorMsg("");
+            try {
+                const [result, loadedContacts] = await Promise.all([
+                    integrityService.getDoubleSpendConflicts(),
+                    contactService.getContacts().catch(() => [] as Contact[]),
+                ]);
+                if (active) {
+                    setConflicts(Array.isArray(result) ? result : []);
+                    setContacts(Array.isArray(loadedContacts) ? loadedContacts : []);
+                }
+            } catch (e) {
+                if (active) {
+                    const msg = t('conflict.fetchFailed', { error: translateError(e, t) });
+                    logger.error(`Failed to fetch conflicts: ${stringifyError(e)}`);
+                    setErrorMsg(msg);
+                }
+            } finally {
+                if (active) setIsLoading(false);
+            }
+        }
+        fetchConflicts();
+        return () => {
+            active = false;
+        };
+    }, [t]);
+
+    const victimConflicts = conflicts.filter(c => c.conflictRole === "victim");
+    const witnessConflicts = conflicts.filter(c => c.conflictRole === "witness");
 
     return (
         <PageLayout
@@ -184,25 +214,25 @@ export function ConflictListView({ onBack, onViewConflict }: ConflictListViewPro
             onBack={onBack}
             maxWidth="4xl"
             actions={
-                <>
-                    <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={handleImportProof}
-                        disabled={isImporting}
-                        className="gap-1.5 text-xs font-bold"
-                    >
-                        <Upload size={14} />
-                        {isImporting ? t('common.loading') : t('conflict.importProofBtn')}
-                    </Button>
-                    {!isLoading && !errorMsg && (
-                        <span className="text-xs font-semibold text-theme-light px-2">
-                            {conflicts.length === 1
-                                ? t('conflict.reportTotalCount', { count: conflicts.length })
-                                : t('conflict.reportsTotalCount', { count: conflicts.length })}
-                        </span>
-                    )}
-                </>
+                !isLoading && !errorMsg ? (
+                    <span className="text-xs font-semibold text-theme-light px-2">
+                        {conflicts.length === 1
+                            ? t('conflict.reportTotalCount', { count: conflicts.length })
+                            : t('conflict.reportsTotalCount', { count: conflicts.length })}
+                    </span>
+                ) : undefined
+            }
+            advancedActions={
+                <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={handleImportProof}
+                    disabled={isImporting}
+                    className="gap-1.5 text-xs font-bold"
+                >
+                    <Upload size={14} />
+                    {isImporting ? t('common.loading') : t('conflict.importProofBtn')}
+                </Button>
             }
         >
             {isLoading ? (
@@ -232,7 +262,14 @@ export function ConflictListView({ onBack, onViewConflict }: ConflictListViewPro
                                         {t('conflict.victimConflictsHeader', { count: victimConflicts.length })}
                                     </h2>
                                     <div className="space-y-4">
-                                        {victimConflicts.map(c => <ConflictCard key={c.proofId} conflict={c} />)}
+                                        {victimConflicts.map(c => (
+                                            <ConflictCard
+                                                key={c.proofId}
+                                                conflict={c}
+                                                offenderName={resolveContactDisplayName(contacts, c.offenderId)}
+                                                onViewConflict={onViewConflict}
+                                            />
+                                        ))}
                                     </div>
                                 </section>
                             )}
@@ -250,7 +287,14 @@ export function ConflictListView({ onBack, onViewConflict }: ConflictListViewPro
                                             {t('conflict.showWitnessConflicts')}
                                         </summary>
                                         <div className="space-y-4 mt-4 pt-4 border-t border-theme-subtle">
-                                            {witnessConflicts.map(c => <ConflictCard key={c.proofId} conflict={c} />)}
+                                            {witnessConflicts.map(c => (
+                                                <ConflictCard
+                                                    key={c.proofId}
+                                                    conflict={c}
+                                                    offenderName={resolveContactDisplayName(contacts, c.offenderId)}
+                                                    onViewConflict={onViewConflict}
+                                                />
+                                            ))}
                                         </div>
                                     </details>
                                 </section>

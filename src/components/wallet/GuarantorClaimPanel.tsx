@@ -72,13 +72,21 @@ export function GuarantorClaimPanel({
         setClaimAmount(details.currentAmount ?? voucher.nominalValue.amount);
     }, [details.localInstanceId, details.currentAmount, voucher.nominalValue.amount]);
 
-    const formatSignerLabel = (sig?: VoucherSignature) => {
+    const formatSignerLabel = (sig?: VoucherSignature, fallbackIndex?: number) => {
         if (!sig) return '';
         const fullName = `${sig.details?.firstName || ''} ${sig.details?.lastName || ''}`.trim();
-        return fullName ? `${fullName} (${sig.signerId.slice(0, 12)}…)` : sig.signerId.slice(0, 22);
+        if (fullName) return fullName;
+        const orgOrCommunity = (sig.details?.organization || sig.details?.community || '').trim();
+        if (orgOrCommunity) return orgOrCommunity;
+        return fallbackIndex !== undefined
+            ? `${t('voucher.role.guarantor', 'Bürge')} #${fallbackIndex + 1}`
+            : t('voucher.role.guarantor', 'Bürge');
     };
 
-    const selectedSigner = guarantorSignatures.find((s) => s.signerId === (selectedGuarantorId || guarantorSignatures[0]?.signerId));
+    const selectedIndex = guarantorSignatures.findIndex(
+        (s) => s.signerId === (selectedGuarantorId || guarantorSignatures[0]?.signerId),
+    );
+    const selectedSigner = selectedIndex >= 0 ? guarantorSignatures[selectedIndex] : undefined;
     const normalizedAmount = (claimAmount.trim() || (details.currentAmount ?? voucher.nominalValue.amount)).replace(',', '.');
 
     const handleSavePendingBundle = async () => {
@@ -94,6 +102,7 @@ export function GuarantorClaimPanel({
         if (saved) {
             setPendingBundle(null);
             setSaveRequiredWarning(false);
+            await onRefreshDetails();
             onFeedback({ type: 'success', msg: t('voucher.claimBundleSaved') });
             onClose();
         }
@@ -141,8 +150,18 @@ export function GuarantorClaimPanel({
             const res = bundleRes;
             const postRes = bundleRes?.postDeposit ?? null;
             if (res) {
+                const deliveredToPost = postRes?.recipientDepositedTo ?? 0;
+                if (deliveredToPost > 0) {
+                    setPendingBundle(null);
+                    await onRefreshDetails();
+                    onFeedback({
+                        type: 'success',
+                        msg: t('voucher.claimSentViaPostOnly', { count: deliveredToPost }),
+                    });
+                    onClose();
+                    return;
+                }
                 setPendingBundle(res);
-                await onRefreshDetails();
                 const saved = await saveBytesToFile(res.bundleData, {
                     defaultFilename: `claim-${voucher.voucherId.slice(0, 8)}.hmcbundle`,
                     filters: [
@@ -151,24 +170,10 @@ export function GuarantorClaimPanel({
                     uiPreferences: config?.uiPreferences,
                     protectAction,
                 });
-                const deliveredToPost = postRes?.recipientDepositedTo ?? 0;
-                if (saved && deliveredToPost > 0) {
+                if (saved) {
                     setPendingBundle(null);
-                    onFeedback({
-                        type: 'success',
-                        msg: t('voucher.claimBundleSavedAndSent', { count: deliveredToPost }),
-                    });
-                    onClose();
-                } else if (saved) {
-                    setPendingBundle(null);
+                    await onRefreshDetails();
                     onFeedback({ type: 'success', msg: t('voucher.claimBundleSaved') });
-                    onClose();
-                } else if (deliveredToPost > 0) {
-                    setPendingBundle(null);
-                    onFeedback({
-                        type: 'success',
-                        msg: t('voucher.claimSentViaPostOnly', { count: deliveredToPost }),
-                    });
                     onClose();
                 } else {
                     setSaveRequiredWarning(true);
@@ -211,13 +216,11 @@ export function GuarantorClaimPanel({
                         <select
                             value={selectedGuarantorId || guarantorSignatures[0]?.signerId || ''}
                             onChange={(e) => setSelectedGuarantorId(e.target.value)}
-                            className="w-full px-3 py-2 text-xs font-mono rounded-xl border border-amber-300 bg-white"
+                            className="w-full px-3 py-2 text-xs font-medium rounded-xl border border-amber-300 bg-white"
                         >
-                            {guarantorSignatures.map((sig) => (
+                            {guarantorSignatures.map((sig, idx) => (
                                 <option key={sig.signerId} value={sig.signerId}>
-                                    {sig.details?.firstName || sig.details?.lastName
-                                        ? `${sig.details.firstName || ''} ${sig.details.lastName || ''}`.trim()
-                                        : sig.signerId.slice(0, 22)}
+                                    {formatSignerLabel(sig, idx)}
                                 </option>
                             ))}
                         </select>
@@ -301,7 +304,7 @@ export function GuarantorClaimPanel({
                 confirmVariant="danger"
                 description={t('voucher.claimConfirmDesc', {
                     amount: `${normalizedAmount} ${details.displayCurrency}`,
-                    guarantor: formatSignerLabel(selectedSigner) || selectedGuarantorId,
+                    guarantor: formatSignerLabel(selectedSigner, selectedIndex >= 0 ? selectedIndex : undefined),
                 })}
                 confirmText={t('voucher.claimExportBtn')}
                 onConfirm={handleCreateGuarantorClaim}

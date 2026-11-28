@@ -23,7 +23,7 @@ import { Button } from '../ui/Button';
 import { Advanced } from '../ui/Advanced';
 import { Disclosure } from '../ui/Disclosure';
 import { TechId } from '../ui/TechId';
-import { formatDateTime } from '../../utils/format';
+import { formatAmount, formatDateTime, getDecimalFractionLength } from '../../utils/format';
 import {
     getWalletEventPresentation,
     matchEventsForTransactionRecord,
@@ -91,47 +91,80 @@ export function TransactionDetailsModal({
                 </div>
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-3" onClick={(e) => e.stopPropagation()}>
-                    <div className="p-3 bg-white border border-theme-subtle rounded-xl space-y-1.5">
-                        <p className="text-[10px] font-bold text-theme-light uppercase tracking-wider flex items-center gap-1">
-                            <Hash size={12} /> {t('history.txId')}
-                        </p>
-                        <TechId value={fullTxId} kind="bundle" />
-                    </div>
-
-                    {counterpartyDid && (
-                        <div className="p-3 bg-white border border-theme-subtle rounded-xl space-y-1.5">
-                            <div className="flex items-center justify-between gap-2">
-                                <p className="text-[10px] font-bold text-theme-light uppercase tracking-wider flex items-center gap-1">
-                                    <User size={12} />{' '}
-                                    {isSent ? t('history.recipientDid') : t('history.senderDid')}
-                                </p>
-                                {canSaveAsContact && (
-                                    <button
-                                        type="button"
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            onOpenContactDialog({
-                                                did: counterpartyDid,
-                                                name: isSent ? undefined : record.senderProfileName,
-                                            });
-                                        }}
-                                        className="text-xs font-bold text-theme-primary hover:text-theme-accent transition-colors flex items-center gap-1"
-                                    >
-                                        <UserPlus size={12} />
-                                        <span className="text-[10px]">
-                                            {t('history.saveAsContact')}
+            <div className="flex flex-col md:flex-row gap-4">
+                {(canSaveAsContact || counterpartyDid || fullTxId) && (
+                    <Advanced
+                        fallback={
+                            canSaveAsContact && counterpartyDid ? (
+                                <div className="flex-1 min-w-0 space-y-3" onClick={(e) => e.stopPropagation()}>
+                                    <div className="p-3 bg-white border border-theme-subtle rounded-xl flex items-center justify-between gap-2">
+                                        <span className="text-xs font-bold text-theme-secondary flex items-center gap-1.5">
+                                            <User size={13} className="text-theme-light" />
+                                            {resolveIdentity(counterpartyDid, isSent ? null : record.senderProfileName)}
                                         </span>
-                                    </button>
-                                )}
+                                        <button
+                                            type="button"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                onOpenContactDialog({
+                                                    did: counterpartyDid,
+                                                    name: isSent ? undefined : record.senderProfileName,
+                                                });
+                                            }}
+                                            className="text-xs font-bold text-theme-primary hover:text-theme-accent transition-colors flex items-center gap-1 shrink-0"
+                                        >
+                                            <UserPlus size={12} />
+                                            <span className="text-[10px]">
+                                                {t('history.saveAsContact')}
+                                            </span>
+                                        </button>
+                                    </div>
+                                </div>
+                            ) : null
+                        }
+                    >
+                        <div className="flex-1 min-w-0 space-y-3" onClick={(e) => e.stopPropagation()}>
+                            <div className="p-3 bg-white border border-theme-subtle rounded-xl space-y-1.5">
+                                <p className="text-[10px] font-bold text-theme-light uppercase tracking-wider flex items-center gap-1">
+                                    <Hash size={12} /> {t('history.txId')}
+                                </p>
+                                <TechId value={fullTxId} kind="bundle" />
                             </div>
-                            <TechId value={counterpartyDid} kind="did" />
-                        </div>
-                    )}
-                </div>
 
-                <div className="flex flex-col justify-between space-y-3">
+                            {counterpartyDid && (
+                                <div className="p-3 bg-white border border-theme-subtle rounded-xl space-y-1.5">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <p className="text-[10px] font-bold text-theme-light uppercase tracking-wider flex items-center gap-1">
+                                            <User size={12} />{' '}
+                                            {isSent ? t('history.recipientDid') : t('history.senderDid')}
+                                        </p>
+                                        {canSaveAsContact && (
+                                            <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    onOpenContactDialog({
+                                                        did: counterpartyDid,
+                                                        name: isSent ? undefined : record.senderProfileName,
+                                                    });
+                                                }}
+                                                className="text-xs font-bold text-theme-primary hover:text-theme-accent transition-colors flex items-center gap-1"
+                                            >
+                                                <UserPlus size={12} />
+                                                <span className="text-[10px]">
+                                                    {t('history.saveAsContact')}
+                                                </span>
+                                            </button>
+                                        )}
+                                    </div>
+                                    <TechId value={counterpartyDid} kind="did" />
+                                </div>
+                            )}
+                        </div>
+                    </Advanced>
+                )}
+
+                <div className="flex-1 min-w-0 flex flex-col justify-between space-y-3">
                     <div className="p-3.5 bg-emerald-50/70 border border-emerald-200/80 rounded-xl">
                         <p className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider mb-1">
                             {t('history.txStatus')}
@@ -244,7 +277,7 @@ export function TransactionDetailsModal({
                                             {detail.standardName}
                                         </td>
                                         <td className="px-3.5 py-2 font-mono font-bold text-theme-primary text-right">
-                                            {detail.amount} {detail.displayCurrency}
+                                            {formatAmount(detail.amount, getDecimalFractionLength(detail.amount, false))} {detail.displayCurrency}
                                         </td>
                                         <Advanced>
                                             <td

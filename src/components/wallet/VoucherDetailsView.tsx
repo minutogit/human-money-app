@@ -6,7 +6,6 @@ import {
     History,
     FileSignature,
     AlertCircle,
-    AlertTriangle,
     Info,
     CheckCircle2,
     Clock,
@@ -20,7 +19,6 @@ import { getMissingProfileHint, getRequiredSignatureProgress } from '../../utils
 import { findContactByDid, isExactSameUserId, isSameIdentity, isSameRootIdentity } from '../../utils/userIdHelper';
 import { resolveStandardLocale } from '../../utils/standardI18n';
 import { Card } from '../ui/Card';
-import { TrustBadge } from '../ui/TrustBadge';
 import { HelpIcon } from '../ui/HelpIcon';
 import { PageLayout } from '../ui/PageLayout';
 import { PageLoadingState, PageErrorState } from '../ui/PageState';
@@ -200,7 +198,6 @@ export function VoucherDetailsView() {
                         state.setClaimPanelOpen((prev) => !prev);
                     }}
                     onCheckL2Status={state.handleCheckL2Status}
-                    onOpenExportModal={() => state.setShowExportModal(true)}
                     onToggleJson={() => state.setShowJson((prev) => !prev)}
                 />
             }
@@ -355,75 +352,59 @@ export function VoucherDetailsView() {
                     </div>
 
                     <div className="space-y-6">
-                        <Card
-                            className="border-none shadow-premium"
-                            header={
-                                <div className="flex items-center justify-between w-full">
-                                    <div className="flex items-center gap-2">
-                                        <Shield size={16} className="text-theme-primary" />
-                                        <span className="font-black text-xs uppercase tracking-widest">
-                                            {t('voucher.trustCardTitle')}
-                                        </span>
+                        {!isOwnVoucher && !details.trust?.blockedByOffender && (
+                            <Card
+                                className="border-none shadow-premium"
+                                header={
+                                    <div className="flex items-center justify-between w-full">
+                                        <div className="flex items-center gap-2">
+                                            <Shield size={16} className="text-theme-primary" />
+                                            <span className="font-black text-xs uppercase tracking-widest">
+                                                {t('voucher.trustCardTitle')}
+                                            </span>
+                                        </div>
+                                        <HelpIcon topic="voucherTrust" size={13} />
                                     </div>
-                                    <HelpIcon topic="voucherTrust" size={13} />
-                                </div>
-                            }
-                        >
-                            <div className="space-y-4">
-                                <div>
-                                    <TrustBadge trust={details.trust} size="md" />
-                                    {(details.reducedGuarantorProtection ||
-                                        state.l2Status?.reducedGuarantorProtection) && (
-                                        <span
-                                            data-testid="reduced-guarantor-protection-badge"
-                                            title={t('voucher.reducedGuarantorProtectionHint')}
-                                            className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300"
-                                        >
-                                            <AlertTriangle size={12} />
-                                            {t('voucher.reducedGuarantorProtectionBadge')}
-                                        </span>
+                                }
+                            >
+                                <div className="text-xs">
+                                    {details.trust &&
+                                    details.trust.shortestHops != null &&
+                                    details.trust.trustPercent > 0 ? (
+                                        <div>
+                                            <p className="text-[10px] font-black uppercase text-theme-light mb-1.5">
+                                                {t('voucher.trustPathLabel')}
+                                            </p>
+                                            <p className="font-medium text-theme-secondary flex items-center flex-wrap gap-1 leading-relaxed">
+                                                {[
+                                                    t('voucher.trustPathYou'),
+                                                    ...(details.trust.bestPathNames || []),
+                                                    `${voucher.creator.firstName || ''} ${voucher.creator.lastName || ''}`.trim() ||
+                                                        t('voucher.trustPathIssuer'),
+                                                ].map((entry, idx) => (
+                                                    <Fragment key={`${idx}-${entry}`}>
+                                                        {idx > 0 ? ' → ' : null}
+                                                        {entry.startsWith('did:') || entry.includes('@did:') ? (
+                                                            <Advanced
+                                                                fallback={t('contacts.unknownPerson', 'Unbekannte Person')}
+                                                            >
+                                                                {entry}
+                                                            </Advanced>
+                                                        ) : (
+                                                            entry
+                                                        )}
+                                                    </Fragment>
+                                                ))}
+                                            </p>
+                                        </div>
+                                    ) : (
+                                        <p className="text-theme-light italic text-xs leading-relaxed">
+                                            {t('voucher.trustNoPathHint')}
+                                        </p>
                                     )}
                                 </div>
-                                {!isOwnVoucher && !details.trust?.blockedByOffender && (
-                                    <div className="pt-3 border-t border-theme-subtle/30 text-xs">
-                                        {details.trust &&
-                                        details.trust.shortestHops != null &&
-                                        details.trust.trustPercent > 0 ? (
-                                            <div>
-                                                <p className="text-[10px] font-black uppercase text-theme-light mb-1.5">
-                                                    {t('voucher.trustPathLabel')}
-                                                </p>
-                                                <p className="font-medium text-theme-secondary flex items-center flex-wrap gap-1 leading-relaxed">
-                                                    {[
-                                                        t('voucher.trustPathYou'),
-                                                        ...(details.trust.bestPathNames || []),
-                                                        `${voucher.creator.firstName || ''} ${voucher.creator.lastName || ''}`.trim() ||
-                                                            t('voucher.trustPathIssuer'),
-                                                    ].map((entry, idx) => (
-                                                        <Fragment key={`${idx}-${entry}`}>
-                                                            {idx > 0 ? ' → ' : null}
-                                                            {entry.startsWith('did:') || entry.includes('@did:') ? (
-                                                                <Advanced
-                                                                    fallback={t('contacts.unknownPerson', 'Unbekannte Person')}
-                                                                >
-                                                                    {entry}
-                                                                </Advanced>
-                                                            ) : (
-                                                                entry
-                                                            )}
-                                                        </Fragment>
-                                                    ))}
-                                                </p>
-                                            </div>
-                                        ) : (
-                                            <p className="text-theme-light italic text-xs leading-relaxed">
-                                                {t('voucher.trustNoPathHint')}
-                                            </p>
-                                        )}
-                                    </div>
-                                )}
-                            </div>
-                        </Card>
+                            </Card>
+                        )}
 
                         <Card
                             className="border-none shadow-premium"

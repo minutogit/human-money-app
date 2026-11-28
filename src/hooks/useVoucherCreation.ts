@@ -132,6 +132,7 @@ export function useVoucherCreation() {
     const isMountedRef = useRef(true);
     const standardParseSeqRef = useRef(0);
     const overviewSeqRef = useRef(0);
+    const hasAutoSelectedStandardRef = useRef(false);
 
     useEffect(() => {
         isMountedRef.current = true;
@@ -219,6 +220,13 @@ export function useVoucherCreation() {
             setParsedStandard(null);
         }
     }, [standards]);
+
+    useEffect(() => {
+        if (!hasAutoSelectedStandardRef.current && standards.length > 0 && !selectedStandardId) {
+            hasAutoSelectedStandardRef.current = true;
+            void handleStandardChange(standards[0].id);
+        }
+    }, [standards, selectedStandardId, handleStandardChange]);
 
     const syncProfileIdentity = useCallback(async (isActive: () => boolean) => {
         try {

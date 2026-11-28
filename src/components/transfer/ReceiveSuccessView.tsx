@@ -15,6 +15,7 @@ import { L2QuorumBadge } from "../ui/L2QuorumBadge";
 import { TrustBadge } from "../ui/TrustBadge";
 import { Advanced } from "../ui/Advanced";
 import { TechId } from "../ui/TechId";
+import { formatAmount as formatNumberAmount } from "../../utils/format";
 import { useContactResolver } from "../../hooks/useContactResolver";
 import { ToleranceConfirmationModal } from "./receive/ToleranceConfirmationModal";
 import {
@@ -90,11 +91,8 @@ export function ReceiveSuccessView({ payload, pendingCommit, launchItem, onFinis
     }, [activePayload.involvedVouchers]);
 
     function formatAmount(amountStr: string): string {
-        const num = parseFloat(amountStr);
-        if (isNaN(num)) return amountStr;
         const fracLen = amountStr.includes('.') ? (amountStr.split('.')[1]?.length ?? 2) : 2;
-        const decimals = Math.max(2, fracLen);
-        return num.toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+        return formatNumberAmount(amountStr, Math.max(2, fracLen));
     }
 
     const summable = Object.entries(activePayload.transferSummary.summableAmounts)

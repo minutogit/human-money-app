@@ -44,6 +44,7 @@ vi.mock('../../../services/voucherService', () => ({
         getDetails: vi.fn(),
         checkReputation: vi.fn(),
         getProofId: vi.fn(),
+        createGuarantorClaimBundle: vi.fn(),
     },
 }));
 
@@ -779,5 +780,62 @@ describe('VoucherDetailsView L2 unreachable holder guidance (S04-Q2)', () => {
         const firstNameInput = await screen.findByDisplayValue('Alice');
         expect(firstNameInput).toBeInTheDocument();
         expect(screen.getByDisplayValue('Issuer')).toBeInTheDocument();
+    });
+
+    it('claims at guarantor via post without forcing file download and uses role fallback without raw signerId slice', async () => {
+        const { save } = await import('@tauri-apps/plugin-dialog');
+        vi.mocked(voucherService.createGuarantorClaimBundle).mockResolvedValue({
+            bundleId: 'claim-1',
+            guarantorId: 'did:key:z6MkNamelessGuarantor123456',
+            claimedAmount: '100',
+            bundleData: [1, 2, 3],
+            postDeposit: {
+                depositedTo: 1,
+                recipientDepositedTo: 1,
+                msgId: 'msg-claim-1',
+                errors: [],
+            },
+        });
+
+        vi.mocked(voucherService.getDetails).mockResolvedValue({
+            ...mockAnchoredDetails,
+            status: 'active',
+            isExpired: false,
+            voucher: {
+                ...mockAnchoredDetails.voucher,
+                signatures: [
+                    {
+                        voucherId: 'v-12345678-abcd',
+                        signatureId: 'sig-nameless',
+                        signerId: 'did:key:z6MkNamelessGuarantor123456',
+                        signature: 'sig-val',
+                        signatureTime: '2026-01-01T00:01:00Z',
+                        role: 'guarantor',
+                    },
+                ],
+            },
+        });
+
+        render(
+            <UiModeProvider initialMode="simple">
+                <VoucherDetailsView />
+            </UiModeProvider>,
+        );
+
+        fireEvent.click(await screen.findByTestId('claim-at-guarantor-btn'));
+        expect(screen.getByRole('option', { name: 'Guarantor #1' })).toBeInTheDocument();
+        expect(screen.queryByText(/did:key:z6MkNameless/)).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: /Create Claim Package/i }));
+        const confirmDialog = await screen.findByRole('dialog');
+        fireEvent.click(within(confirmDialog).getByRole('button', { name: /Create Claim Package/i }));
+
+        await waitFor(() => {
+            expect(voucherService.createGuarantorClaimBundle).toHaveBeenCalledTimes(1);
+        });
+        expect(save).not.toHaveBeenCalled();
+        expect(
+            await screen.findByText(/Guarantor claim sent successfully to 1 recipient inbox/i),
+        ).toBeInTheDocument();
     });
 });

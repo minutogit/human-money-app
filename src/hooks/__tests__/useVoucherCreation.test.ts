@@ -204,6 +204,12 @@ describe('useVoucherCreation', () => {
 
         const { result } = renderHook(() => useVoucherCreation());
         await waitFor(() => expect(result.current.standards).toHaveLength(2));
+        await waitFor(() => expect(result.current.selectedStandardId).toBe('std-a'));
+
+        // Clearing the preselected standard triggers missing standard validation cleanly
+        await act(async () => {
+            await result.current.handleStandardChange('');
+        });
 
         act(() => {
             result.current.setNonRedeemable(false);
@@ -250,9 +256,10 @@ describe('useVoucherCreation', () => {
 
     it('prepares voucher payload with decimal normalization, live committee, and clears state on empty or failed standard parse', async () => {
         const defA = makeDefinition('uuid-a', 'Standard A', 'P2Y');
-        vi.mocked(standardsService.parseStandard)
-            .mockResolvedValueOnce(defA)
-            .mockRejectedValueOnce(new Error('invalid toml'));
+        vi.mocked(standardsService.parseStandard).mockImplementation(async (content) => {
+            if (content === 'toml-a') return defA;
+            throw new Error('invalid toml');
+        });
 
         vi.mocked(settingsService.getLockProtectionOverview).mockResolvedValue({
             status: 'ok',
@@ -332,8 +339,12 @@ describe('useVoucherCreation', () => {
 
         const { result } = renderHook(() => useVoucherCreation());
         await waitFor(() => expect(result.current.standards).toHaveLength(2));
+        await waitFor(() => expect(result.current.parsedStandard?.immutable.identity.uuid).toBe('uuid-ft'));
 
-        // User opts into real voucher first while non-test standard is inactive
+        // Deselect standard to verify test mode can unlock for non-test-locked state
+        await act(async () => {
+            await result.current.handleStandardChange('');
+        });
         act(() => {
             result.current.setNonRedeemable(false);
         });

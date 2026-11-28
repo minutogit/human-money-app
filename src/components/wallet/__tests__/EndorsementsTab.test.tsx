@@ -398,6 +398,9 @@ describe('EndorsementsTab', () => {
 
         await screen.findByTestId('endorsement-summary-received');
         expect(screen.getByTestId('endorsement-summary-received')).toHaveTextContent('100 MIN');
+        // Single standard & single role hide redundant filter pills
+        expect(screen.queryByTestId('endorsement-std-minuto-uuid::real')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('endorsement-role-guarantor')).not.toBeInTheDocument();
 
         // Turning off active-only still deduplicates v-shared to 100 MIN (not 200 MIN)
         fireEvent.click(screen.getByTestId('endorsements-active-toggle'));

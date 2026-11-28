@@ -1,6 +1,6 @@
 // src/components/voucher/CreatorIdentityForm.tsx
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { UserCircle, Mail, Phone, Globe, Briefcase, Heart, ChevronDown, ChevronUp, Info, Edit3, MapPin, Plus, X } from "lucide-react";
 import { Card } from "../ui/Card";
@@ -46,6 +46,30 @@ export function CreatorIdentityForm({
     const [isNeedsExpanded, setIsNeedsExpanded] = useState(false);
     const [isEditingSimple, setIsEditingSimple] = useState(false);
     const [manualGeoInput, setManualGeoInput] = useState("");
+    const geoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const isMountedRef = useRef(true);
+
+    useEffect(() => {
+        isMountedRef.current = true;
+        return () => {
+            isMountedRef.current = false;
+            if (geoTimerRef.current) {
+                clearTimeout(geoTimerRef.current);
+                geoTimerRef.current = null;
+            }
+        };
+    }, []);
+
+    const scheduleClearGeoFeedback = (delayMs: number) => {
+        if (geoTimerRef.current) {
+            clearTimeout(geoTimerRef.current);
+        }
+        geoTimerRef.current = setTimeout(() => {
+            if (!isMountedRef.current) return;
+            setGeoFeedback("");
+            geoTimerRef.current = null;
+        }, delayMs);
+    };
 
     const applyDerivedGeo = (coords: string, successKey: string) => {
         const hash = coordsStringToGeohash(coords, 4);
@@ -65,15 +89,17 @@ export function CreatorIdentityForm({
         setGeoFeedbackError(false);
         try {
             const coords = await getCurrentLocation();
+            if (!isMountedRef.current) return;
             applyDerivedGeo(coords, 'profile.locationDetected');
-            setTimeout(() => setGeoFeedback(""), 3000);
+            scheduleClearGeoFeedback(3000);
         } catch (e) {
+            if (!isMountedRef.current) return;
             const msg = e instanceof Error ? e.message : t('profile.gpsFailed');
             setGeoFeedback(msg);
             setGeoFeedbackError(true);
-            setTimeout(() => setGeoFeedback(""), 5000);
+            scheduleClearGeoFeedback(5000);
         } finally {
-            setIsLocating(false);
+            if (isMountedRef.current) setIsLocating(false);
         }
     };
 
@@ -84,15 +110,17 @@ export function CreatorIdentityForm({
         setGeoFeedbackError(false);
         try {
             const coords = await geocodeAddress(identity.address);
+            if (!isMountedRef.current) return;
             applyDerivedGeo(coords, 'profile.coordinatesResolved');
-            setTimeout(() => setGeoFeedback(""), 3000);
+            scheduleClearGeoFeedback(3000);
         } catch (e) {
+            if (!isMountedRef.current) return;
             const msg = e instanceof Error ? e.message : t('profile.lookupFailed');
             setGeoFeedback(msg);
             setGeoFeedbackError(true);
-            setTimeout(() => setGeoFeedback(""), 5000);
+            scheduleClearGeoFeedback(5000);
         } finally {
-            setIsGeocoding(false);
+            if (isMountedRef.current) setIsGeocoding(false);
         }
     };
     const handleChange = (field: string, value: string) => {
@@ -263,6 +291,14 @@ export function CreatorIdentityForm({
                             )}
                         </div>
                     </div>
+                )}
+                {geoFeedback && (
+                    <p
+                        data-testid="creator-geo-feedback"
+                        className={`text-xs font-semibold px-1 ${geoFeedbackError ? 'text-rose-600' : 'text-emerald-700'}`}
+                    >
+                        {geoFeedback}
+                    </p>
                 )}
             </div>
         </Card>

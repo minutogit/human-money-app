@@ -25,6 +25,7 @@ import { stringifyError, translateError } from "../../utils/errorHelper";
 import { AlertBanner } from "../ui/AlertBanner";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
+import { Advanced } from "../ui/Advanced";
 import { TechId } from "../ui/TechId";
 
 type PillTone = "success" | "warning" | "info" | "neutral";
@@ -311,73 +312,82 @@ export function EndorsementsTab({ externalState, onOpenVoucherDetails }: Endorse
                 </AlertBanner>
             )}
 
-            {/* Filter Header: Standard & Role strictly separated */}
-            <Card className="p-4 space-y-3">
-                <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[11px] font-black uppercase tracking-wider text-theme-light mr-1">
-                        {t("voucher.standardLabel")}:
-                    </span>
-                    {uniqueStandards.map((std) => {
-                        const isSelected = std.key === effectiveStandardKey;
-                        return (
-                            <button
-                                key={std.key}
-                                type="button"
-                                data-testid={`endorsement-std-${std.key}`}
-                                onClick={() => {
-                                    setSelectedStandardKey(std.key);
-                                    setSelectedRole(std.roles[0] ?? "");
-                                }}
-                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all border ${
-                                    isSelected
-                                        ? "bg-theme-primary text-white border-theme-primary shadow-sm"
-                                        : "bg-white text-theme-secondary border-theme-subtle hover:border-theme-primary/40"
-                                }`}
-                            >
-                                <span>{std.displayStandardName}</span>
-                                {std.isTestVoucher && (
-                                    <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-black uppercase">
-                                        {t("voucher.mode.test")}
-                                    </span>
-                                )}
-                                {std.roles.length > 1 && !isSelected && (
-                                    <span className="text-[10px] opacity-75">
-                                        {t("wallet.endorsements.otherRoleCount", { count: std.roles.length - 1 })}
-                                    </span>
-                                )}
-                            </button>
-                        );
-                    })}
-                </div>
-
-                {groupsForStandard.length > 0 && (
-                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-theme-subtle/40">
+            {(uniqueStandards.length > 1 || groupsForStandard.length > 0) && (
+                <Card className="p-4 space-y-3">
+                    {uniqueStandards.length > 1 && (
                         <div className="flex flex-wrap items-center gap-2">
                             <span className="text-[11px] font-black uppercase tracking-wider text-theme-light mr-1">
-                                {t("wallet.endorsements.roleFilterLabel")}
+                                {t("voucher.standardLabel")}:
                             </span>
-                            {groupsForStandard.map((g) => {
-                                const isSelected = selectedGroup?.role === g.role;
+                            {uniqueStandards.map((std) => {
+                                const isSelected = std.key === effectiveStandardKey;
                                 return (
                                     <button
-                                        key={g.role}
+                                        key={std.key}
                                         type="button"
-                                        data-testid={`endorsement-role-${g.role}`}
-                                        onClick={() => setSelectedRole(g.role)}
+                                        data-testid={`endorsement-std-${std.key}`}
+                                        onClick={() => {
+                                            setSelectedStandardKey(std.key);
+                                            setSelectedRole(std.roles[0] ?? "");
+                                        }}
                                         className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all border ${
                                             isSelected
-                                                ? g.carriesLiability
-                                                    ? "bg-amber-600 text-white border-amber-600 shadow-sm"
-                                                    : "bg-sky-700 text-white border-sky-700 shadow-sm"
+                                                ? "bg-theme-primary text-white border-theme-primary shadow-sm"
                                                 : "bg-white text-theme-secondary border-theme-subtle hover:border-theme-primary/40"
                                         }`}
                                     >
-                                        <ShieldCheck size={12} />
-                                        <span>{translateSignatureRole(g.role, t)}</span>
+                                        <span>{std.displayStandardName}</span>
+                                        {std.isTestVoucher && (
+                                            <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-black uppercase">
+                                                {t("voucher.mode.test")}
+                                            </span>
+                                        )}
+                                        {std.roles.length > 1 && !isSelected && (
+                                            <span className="text-[10px] opacity-75">
+                                                {t("wallet.endorsements.otherRoleCount", { count: std.roles.length - 1 })}
+                                            </span>
+                                        )}
                                     </button>
                                 );
                             })}
                         </div>
+                    )}
+
+                    {groupsForStandard.length > 0 && (
+                        <div className={`flex flex-wrap items-center justify-between gap-3 ${uniqueStandards.length > 1 ? 'pt-2 border-t border-theme-subtle/40' : ''}`}>
+                            {groupsForStandard.length > 1 ? (
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-[11px] font-black uppercase tracking-wider text-theme-light mr-1">
+                                        {t("wallet.endorsements.roleFilterLabel")}
+                                    </span>
+                                    {groupsForStandard.map((g) => {
+                                        const isSelected = selectedGroup?.role === g.role;
+                                        return (
+                                            <button
+                                                key={g.role}
+                                                type="button"
+                                                data-testid={`endorsement-role-${g.role}`}
+                                                onClick={() => setSelectedRole(g.role)}
+                                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all border ${
+                                                    isSelected
+                                                        ? g.carriesLiability
+                                                            ? "bg-amber-600 text-white border-amber-600 shadow-sm"
+                                                            : "bg-sky-700 text-white border-sky-700 shadow-sm"
+                                                        : "bg-white text-theme-secondary border-theme-subtle hover:border-theme-primary/40"
+                                                }`}
+                                            >
+                                                <ShieldCheck size={12} />
+                                                <span>{translateSignatureRole(g.role, t)}</span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            ) : (
+                                <div className="flex items-center gap-2 text-xs font-bold text-theme-secondary">
+                                    <ShieldCheck size={13} className="text-theme-primary" />
+                                    <span>{translateSignatureRole(groupsForStandard[0].role, t)}</span>
+                                </div>
+                            )}
 
                         <div className="flex flex-wrap items-center gap-2">
                             <button
@@ -425,8 +435,9 @@ export function EndorsementsTab({ externalState, onOpenVoucherDetails }: Endorse
                             </div>
                         </div>
                     </div>
-                )}
-            </Card>
+                    )}
+                </Card>
+            )}
 
             {/* 2-Card Reciprocity Scale */}
             {selectedGroup && (
@@ -566,7 +577,9 @@ export function EndorsementsTab({ externalState, onOpenVoucherDetails }: Endorse
                                                         {cp.counterpartyName || t("wallet.endorsements.unknownPerson")}
                                                     </span>
                                                 </button>
-                                                <TechId value={cp.counterpartyDid} kind="did" />
+                                                <Advanced>
+                                                    <TechId value={cp.counterpartyDid} kind="did" />
+                                                </Advanced>
                                             </div>
                                             {reciprocityBadge}
                                         </div>

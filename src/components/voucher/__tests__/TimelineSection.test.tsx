@@ -187,4 +187,45 @@ describe('TimelineSection', () => {
         );
         expect(screen.getByText('SYSTEM')).toBeInTheDocument();
     });
+
+    it('supports enum-object incomplete status, keeps remove-signature visible on touch, and hides raw TechId in simple mode', () => {
+        const onRemoveSignature = vi.fn();
+        const objectStatus = { incomplete: { missing: 1 } } as unknown as React.ComponentProps<typeof TimelineSection>['voucherStatus'];
+
+        const { unmount } = render(
+            <UiModeProvider initialMode="simple">
+                <TimelineSection
+                    signatures={mockSignatures}
+                    transactions={mockTransactions}
+                    displayCurrency="Minutos"
+                    onRemoveSignature={onRemoveSignature}
+                    voucherStatus={objectStatus}
+                />
+            </UiModeProvider>,
+        );
+
+        const btn = screen.getByTestId('remove-signature');
+        expect(btn).toHaveAttribute('aria-label', 'Remove Signature');
+        expect(btn.className).toContain('opacity-100');
+        expect(btn.className).toContain('sm:opacity-0');
+        expect(screen.queryByTestId('tech-id-copy')).not.toBeInTheDocument();
+
+        fireEvent.click(btn);
+        expect(onRemoveSignature).toHaveBeenCalledWith('sig-guarantor-2');
+        unmount();
+
+        // Expert mode exposes signer TechId
+        render(
+            <UiModeProvider initialMode="expert">
+                <TimelineSection
+                    signatures={mockSignatures}
+                    transactions={mockTransactions}
+                    displayCurrency="Minutos"
+                    onRemoveSignature={onRemoveSignature}
+                    voucherStatus={objectStatus}
+                />
+            </UiModeProvider>,
+        );
+        expect(screen.getAllByTestId('tech-id-copy').length).toBeGreaterThan(0);
+    });
 });

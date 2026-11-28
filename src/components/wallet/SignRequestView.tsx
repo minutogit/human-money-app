@@ -18,6 +18,8 @@ import { Card } from '../ui/Card';
 import { PageLayout } from '../ui/PageLayout';
 import { AlertBanner } from '../ui/AlertBanner';
 import { TrustBadge } from '../ui/TrustBadge';
+import { Advanced } from '../ui/Advanced';
+import { formatAmount, getDecimalFractionLength } from '../../utils/format';
 import { useTranslation } from 'react-i18next';
 import { useSession } from '../../context/SessionContext';
 import { 
@@ -313,7 +315,10 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
             (!standardContent && Boolean(voucherData.voucher.layer2Anchor)) ||
             Boolean(guarantorCheck?.required && !guarantorCheck.passed));
 
-    async function handleSign() {
+    async function handleSign(
+        serversToTrustBeforeSign?: Array<{ adminPub: string }>,
+        onServerTrusted?: (adminPub: string) => void,
+    ) {
         if (!selectedRole) {
             setFeedbackMsg(t('voucher.signRequest.pleaseSelectRole'));
             setFeedbackType('error');
@@ -323,6 +328,7 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
         setIsSigning(true);
         setFeedbackMsg('');
         setFeedbackType(null);
+        let trustSetupFailed = false;
         try {
             const targetCreatorDid = senderDid || voucherData.voucher?.creator?.id;
             const trimmedStatement = statement.trim();
@@ -334,9 +340,24 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
             let capturedPassword: string | undefined;
             let postDeposited = false;
 
-            if (!bundleBytes || needsPostReply) {
+            if (!bundleBytes || needsPostReply || Boolean(serversToTrustBeforeSign?.length)) {
                 const outcome = await protectAction(async (password) => {
                     capturedPassword = password || undefined;
+                    if (serversToTrustBeforeSign && serversToTrustBeforeSign.length > 0) {
+                        try {
+                            for (const s of serversToTrustBeforeSign) {
+                                await settingsService.setLockServerTrust(
+                                    s.adminPub,
+                                    true,
+                                    password ?? null
+                                );
+                                onServerTrusted?.(s.adminPub);
+                            }
+                        } catch (setupErr) {
+                            trustSetupFailed = true;
+                            throw setupErr;
+                        }
+                    }
                     let signedBytes = bundleBytes;
                     if (!signedBytes) {
                         const generatedBytes = await voucherService.createDetachedSignatureResponseBundle({
@@ -429,7 +450,11 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                 }
             }
         } catch (e) {
-            setFeedbackMsg(t('voucher.signRequest.signFailed', { error: translateError(e, t) }));
+            setFeedbackMsg(
+                trustSetupFailed
+                    ? translateError(e, t)
+                    : t('voucher.signRequest.signFailed', { error: translateError(e, t) })
+            );
             setFeedbackType('error');
         } finally {
             setIsSigning(false);
@@ -544,7 +569,12 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                                     <div className="bg-emerald-500 text-white px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-widest">{t('voucher.signRequest.validAsset')}</div>
                                 </div>
                                 <p className="text-2xl font-black text-theme-primary tracking-tight">
-                                    {voucherData.voucher.nominalValue.amount} <span className="text-theme-secondary opacity-60 font-medium">{voucherData.displayCurrency}</span>
+                                    {formatAmount(
+                                        voucherData.voucher.nominalValue.amount,
+                                        parsedStandard?.immutable?.features?.amountDecimalPlaces ??
+                                            getDecimalFractionLength(voucherData.voucher.nominalValue.amount, false),
+                                    )}{' '}
+                                    <span className="text-theme-secondary opacity-60 font-medium">{voucherData.displayCurrency}</span>
                                 </p>
                             </div>
                             
@@ -774,7 +804,13 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                                     className="p-4 rounded-2xl border border-theme-subtle bg-theme-subtle/10 flex items-center gap-2.5 text-xs font-semibold text-theme-secondary"
                                 >
                                     <ShieldCheck size={16} className="text-theme-primary animate-pulse shrink-0" />
-                                    <span>{t('voucher.signRequest.guarantorAnchorChecking', 'L2-Anker-Prüfung läuft…')}</span>
+                                    <Advanced
+                                        fallback={
+                                            <span>{t('voucher.signRequest.guarantorAnchorCheckingSimple', 'Online-Schutz wird geprüft…')}</span>
+                                        }
+                                    >
+                                        <span>{t('voucher.signRequest.guarantorAnchorChecking', 'L2-Anker-Prüfung läuft…')}</span>
+                                    </Advanced>
                                 </div>
                             )}
 
@@ -784,7 +820,13 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                                     className="p-4 rounded-2xl border border-rose-200 bg-rose-50 text-rose-900 flex items-start gap-2.5 text-xs font-semibold"
                                 >
                                     <ShieldAlert size={16} className="text-rose-600 shrink-0 mt-0.5" />
-                                    <span>{guarantorCheckError}</span>
+                                    <Advanced
+                                        fallback={
+                                            <span>{t('voucher.signRequest.guarantorAnchorCheckFailedSimple', 'Online-Schutz-Prüfung fehlgeschlagen. Signieren vorerst gesperrt.')}</span>
+                                        }
+                                    >
+                                        <span>{guarantorCheckError}</span>
+                                    </Advanced>
                                 </div>
                             )}
 
@@ -804,23 +846,45 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                                             ) : (
                                                 <ShieldAlert size={16} className="text-rose-600" />
                                             )}
-                                            {t('voucher.signRequest.guarantorAnchorTitle', 'L2 Anchor Verification')}
+                                            <Advanced
+                                                fallback={t('voucher.signRequest.guarantorAnchorTitleSimple', 'Online protection check')}
+                                            >
+                                                {t('voucher.signRequest.guarantorAnchorTitle', 'L2 Anchor Verification')}
+                                            </Advanced>
                                         </span>
-                                        <span className="text-[11px] font-mono font-bold">
-                                            Sybil: {guarantorCheck.sybilIndependentCount}/{guarantorCheck.threshold}
-                                        </span>
+                                        <Advanced>
+                                            <span className="text-[11px] font-mono font-bold">
+                                                Sybil: {guarantorCheck.sybilIndependentCount}/{guarantorCheck.threshold}
+                                            </span>
+                                        </Advanced>
                                     </div>
-                                    <div className="flex flex-wrap gap-2 text-[11px]">
-                                        <span>Anchor: {guarantorCheck.hasLayer2Anchor ? '✓' : '✕'}</span>
-                                        {guarantorCheck.retentionOk !== null && guarantorCheck.retentionOk !== undefined && (
-                                            <span>Retention: {guarantorCheck.retentionOk ? '✓' : '✕'}</span>
-                                        )}
-                                        <span>
-                                            {t('voucher.signRequest.serversCount', '{{count}} Services', {
-                                                count: guarantorCheck.serverCount,
-                                            })}
-                                        </span>
-                                    </div>
+                                    <Advanced
+                                        fallback={
+                                            <p className="text-[11px] font-medium">
+                                                {guarantorCheck.passed
+                                                    ? t(
+                                                          'voucher.signRequest.guarantorAnchorSimpleOk',
+                                                          'Online protection requirements are satisfied.'
+                                                      )
+                                                    : t(
+                                                          'voucher.signRequest.guarantorAnchorSimpleFail',
+                                                          'Online protection requirements are incomplete for guarantor signing.'
+                                                      )}
+                                            </p>
+                                        }
+                                    >
+                                        <div className="flex flex-wrap gap-2 text-[11px]">
+                                            <span>Anchor: {guarantorCheck.hasLayer2Anchor ? '✓' : '✕'}</span>
+                                            {guarantorCheck.retentionOk !== null && guarantorCheck.retentionOk !== undefined && (
+                                                <span>Retention: {guarantorCheck.retentionOk ? '✓' : '✕'}</span>
+                                            )}
+                                            <span>
+                                                {t('voucher.signRequest.serversCount', '{{count}} Services', {
+                                                    count: guarantorCheck.serverCount,
+                                                })}
+                                            </span>
+                                        </div>
+                                    </Advanced>
                                     {guarantorCheck.passed && guarantorCheck.untrustedServersCount > 0 && (
                                         <div className="mt-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 space-y-2">
                                             <p className="text-[11px] font-semibold">
@@ -830,46 +894,38 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                                                     { count: guarantorCheck.untrustedServersCount }
                                                 )}
                                             </p>
-                                            <ul className="text-[10px] font-mono space-y-0.5 text-amber-800">
-                                                {guarantorCheck.servers
-                                                    .filter((s) => !s.trusted)
-                                                    .map((s) => (
-                                                        <li key={s.lockPub} className="truncate">
-                                                            • {s.writeUrl}
-                                                        </li>
-                                                    ))}
-                                            </ul>
+                                            <Advanced>
+                                                <ul className="text-[10px] font-mono space-y-0.5 text-amber-800">
+                                                    {guarantorCheck.servers
+                                                        .filter((s) => !s.trusted)
+                                                        .map((s) => (
+                                                            <li key={s.lockPub} className="truncate">
+                                                                • {s.writeUrl}
+                                                            </li>
+                                                        ))}
+                                                </ul>
+                                            </Advanced>
                                             <Button
                                                 type="button"
                                                 size="xs"
                                                 variant="primary"
-                                                disabled={isTrustingServers || isSigning}
+                                                disabled={
+                                                    isTrustingServers ||
+                                                    isSigning ||
+                                                    !selectedRole ||
+                                                    isGuarantorAnchorBlocked ||
+                                                    isImpactLoading ||
+                                                    (impact !== null && (!impact.isAllowedRole || impact.fatalConflicts.length > 0))
+                                                }
                                                 onClick={async () => {
                                                     const untrusted = guarantorCheck.servers.filter((s) => !s.trusted);
                                                     if (untrusted.length === 0) return;
                                                     setIsTrustingServers(true);
                                                     const succeededAdminPubs = new Set<string>();
                                                     try {
-                                                        const trustedAll = await protectAction(
-                                                            async (password) => {
-                                                                for (const s of untrusted) {
-                                                                    await settingsService.setLockServerTrust(
-                                                                        s.adminPub,
-                                                                        true,
-                                                                        password ?? null
-                                                                    );
-                                                                    succeededAdminPubs.add(s.adminPub);
-                                                                }
-                                                                return true;
-                                                            },
-                                                            { requireFullAccess: true }
-                                                        );
-                                                        if (trustedAll) {
-                                                            await handleSign();
-                                                        }
-                                                    } catch (e) {
-                                                        setFeedbackMsg(translateError(e, t));
-                                                        setFeedbackType('error');
+                                                        await handleSign(untrusted, (adminPub) => {
+                                                            succeededAdminPubs.add(adminPub);
+                                                        });
                                                     } finally {
                                                         if (succeededAdminPubs.size > 0) {
                                                             setGuarantorCheck((prev) => {
@@ -898,11 +954,13 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                                         </div>
                                     )}
                                     {guarantorCheck.issues.length > 0 && (
-                                        <ul className="list-disc list-inside text-[11px] font-semibold space-y-0.5">
-                                            {guarantorCheck.issues.map((issue) => (
-                                                <li key={issue}>{t(`voucher.signRequest.anchorIssue.${issue}`, issue)}</li>
-                                            ))}
-                                        </ul>
+                                        <Advanced>
+                                            <ul className="list-disc list-inside text-[11px] font-semibold space-y-0.5">
+                                                {guarantorCheck.issues.map((issue) => (
+                                                    <li key={issue}>{t(`voucher.signRequest.anchorIssue.${issue}`, issue)}</li>
+                                                ))}
+                                            </ul>
+                                        </Advanced>
                                     )}
                                 </div>
                             )}
@@ -999,7 +1057,9 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                 <div className="flex flex-col gap-4">
                     <Button
                         size="lg"
-                        onClick={handleSign}
+                        onClick={() => {
+                            void handleSign();
+                        }}
                         disabled={
                             !selectedRole ||
                             isSigning ||

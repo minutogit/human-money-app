@@ -1,6 +1,7 @@
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi, Mock } from 'vitest';
 import { SignRequestView } from '../SignRequestView';
+import { UiModeProvider } from '../../../context/UiModeContext';
 import { invoke } from '@tauri-apps/api/core';
 import { save } from '@tauri-apps/plugin-dialog';
 import { writeFile } from '@tauri-apps/plugin-fs';
@@ -40,6 +41,7 @@ vi.mock('../../../context/SessionContext', () => ({
   useSession: () => ({
     protectAction: mockProtectAction,
   }),
+  useOptionalSession: () => null,
 }));
 
 vi.mock('../../../services/postService', () => ({
@@ -405,11 +407,73 @@ uuid = "minuto-uuid-123"`,
       return baseImpl ? baseImpl(cmd, args) : Promise.resolve(undefined);
     });
 
-    render(<SignRequestView voucherData={mockVoucherDetails} onBack={mockOnBack} />);
+    const { unmount } = render(
+      <UiModeProvider initialMode="simple">
+        <SignRequestView voucherData={mockVoucherDetails} onBack={mockOnBack} />
+      </UiModeProvider>
+    );
 
+    const simpleCard = await screen.findByTestId('guarantor-anchor-check');
+    expect(simpleCard).toHaveTextContent('Online protection requirements are incomplete for guarantor signing.');
+    expect(simpleCard).not.toHaveTextContent(/Sybil|L2|Anchor|Quorum/i);
+    expect(screen.getByRole('button', { name: /Sign Now/i })).toBeDisabled();
+    unmount();
+
+    // Expert mode shows detailed Sybil/Anchor/Retention counters
+    render(
+      <UiModeProvider initialMode="expert">
+        <SignRequestView voucherData={mockVoucherDetails} onBack={mockOnBack} />
+      </UiModeProvider>
+    );
     const anchorCard = await screen.findByTestId('guarantor-anchor-check');
     expect(anchorCard).toHaveTextContent(/Sybil: 1\/2/);
     expect(screen.getByRole('button', { name: /Sign Now/i })).toBeDisabled();
+  });
+
+  it('disables trust-and-sign button when signature impact reports fatal conflicts', async () => {
+    const baseImpl = (invoke as Mock).getMockImplementation();
+    (invoke as Mock).mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'evaluate_signature_suitability') {
+        return Promise.resolve({
+          isAllowedRole: true,
+          fatalConflicts: ['Missing guarantor gender'],
+          resolvedRules: [],
+          gentleHints: [],
+        });
+      }
+      if (cmd === 'evaluate_guarantor_anchor_check') {
+        return Promise.resolve({
+          required: true,
+          passed: true,
+          hasLayer2Anchor: true,
+          retentionOk: true,
+          sybilIndependentCount: 2,
+          threshold: 2,
+          serverCount: 2,
+          untrustedServersCount: 1,
+          servers: [
+            {
+              lockPub: '11'.repeat(32),
+              adminPub: 'aa'.repeat(32),
+              writeUrl: 'https://s1.example/sync.php',
+              trusted: false,
+            },
+          ],
+          issues: [],
+        });
+      }
+      return baseImpl ? baseImpl(cmd, args) : Promise.resolve(undefined);
+    });
+
+    render(
+      <UiModeProvider initialMode="simple">
+        <SignRequestView voucherData={mockVoucherDetails} onBack={mockOnBack} />
+      </UiModeProvider>
+    );
+
+    const trustBtn = await screen.findByRole('button', { name: /Trust these services & sign/i });
+    expect(trustBtn).toBeDisabled();
+    expect(screen.queryByText('https://s1.example/sync.php')).not.toBeInTheDocument();
   });
 
   it('offers 1-click trust-and-sign when anchor has untrusted protection services', async () => {
@@ -469,6 +533,7 @@ uuid = "minuto-uuid-123"`,
       });
       expect(invoke).toHaveBeenCalledWith('create_detached_signature_response_bundle', expect.anything());
     });
+    expect(mockProtectAction).toHaveBeenCalledTimes(1);
   });
 
   it('blocks guarantor signing while anchor check is pending or when anchor check rejects', async () => {

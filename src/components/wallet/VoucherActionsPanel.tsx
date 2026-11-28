@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import {
     Shield,
-    FileSignature,
     AlertTriangle,
     Info,
     Terminal as Json,
@@ -41,7 +40,6 @@ interface VoucherHeaderActionsProps {
     onRedeemAtIssuer: () => void;
     onToggleClaimPanel: () => void;
     onCheckL2Status: () => void;
-    onOpenExportModal: () => void;
     onToggleJson: () => void;
 }
 
@@ -54,7 +52,6 @@ export function VoucherHeaderActions({
     onRedeemAtIssuer,
     onToggleClaimPanel,
     onCheckL2Status,
-    onOpenExportModal,
     onToggleJson,
 }: VoucherHeaderActionsProps) {
     const { t } = useTranslation();
@@ -101,11 +98,6 @@ export function VoucherHeaderActions({
                         {isCheckingL2 ? t('voucher.checkingL2Status') : t('voucher.checkL2Status')}
                     </Button>
                 </Advanced>
-            )}
-            {statusId === 'incomplete' && (
-                <Button variant="primary" size="sm" onClick={onOpenExportModal} className="gap-2">
-                    <FileSignature size={16} /> {t('voucher.signButton')}
-                </Button>
             )}
             <Advanced>
                 <button

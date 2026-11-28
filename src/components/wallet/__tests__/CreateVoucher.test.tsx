@@ -133,28 +133,60 @@ amount_decimal_places = 4`,
     expect(await screen.findByText(/FreeTaler/i)).toBeInTheDocument();
   });
 
-  it('validates required fields when form is submitted without data', async () => {
+  it('auto-selects first standard and validates remaining required fields on submit', async () => {
     render(
       <CreateVoucher onVoucherCreated={mockOnVoucherCreated} onCancel={mockOnCancel} />
     );
 
+    const voucherTypeSelect = await screen.findByLabelText(/Voucher Type/i) as HTMLSelectElement;
+    await waitFor(() => {
+      expect(voucherTypeSelect.value).toBe('freetaler_v1');
+    });
+
     const createButton = await screen.findByRole('button', { name: /Create Voucher/i });
+    await waitFor(() => {
+      expect(createButton).not.toBeDisabled();
+    });
     await userEvent.click(createButton);
 
-    // Should not show confirmation modal or invoke backend creation
     await waitFor(() => {
       expect(screen.queryByText(/Create Voucher\?/i)).not.toBeInTheDocument();
       const missingBanner = screen.getByText(/Missing:/i);
-      expect(missingBanner).toHaveTextContent('Voucher Type');
+      expect(missingBanner).not.toHaveTextContent('Voucher Type');
       expect(missingBanner).toHaveTextContent('Amount');
     });
     expect(invoke).not.toHaveBeenCalledWith('create_new_voucher', expect.anything());
+
+    // Explicitly clearing standard triggers Voucher Type validation
+    await userEvent.selectOptions(voucherTypeSelect, '');
+    await userEvent.click(createButton);
+    await waitFor(() => {
+      const missingBanner = screen.getByText(/Missing:/i);
+      expect(missingBanner).toHaveTextContent('Voucher Type');
+    });
   });
 
-  it('focuses the first invalid field when form is submitted without data', async () => {
+  it('focuses the first invalid field when form is submitted with missing creator/amount fields', async () => {
     (invoke as Mock).mockImplementation((cmd: string) => {
       if (cmd === 'get_voucher_standards') return Promise.resolve(mockStandards);
       if (cmd === 'get_user_profile') return Promise.resolve({});
+      if (cmd === 'parse_standard_toml') {
+        return Promise.resolve({
+          immutable: {
+            identity: { uuid: 'freetaler-uuid', name: 'FreeTaler', issuerId: '0:is@did:key:z6Mkexample' },
+            blueprint: { unit: 'Taler', abbreviation: 'Taler', collateralType: 'personal_guarantee' },
+            features: { allowPartialTransfers: true, balancesAreSummable: true, testOnly: false, amountDecimalPlaces: 4, privacyMode: 'public', allowedTTypes: [] },
+            issuance: { validityDurationRange: [], issuanceMinimumValidityDuration: 'P1Y', additionalSignaturesRange: [], allowedSignatureRoles: [] },
+            customRules: {},
+          },
+          mutable: {
+            revision: 1,
+            metadata: { issuerName: 'Human Money Project', keywords: [] },
+            appConfig: { defaultValidityDuration: 'P1Y' },
+            i18n: {},
+          },
+        });
+      }
       return Promise.resolve(undefined);
     });
 
@@ -163,15 +195,16 @@ amount_decimal_places = 4`,
     );
 
     const createButton = await screen.findByRole('button', { name: /Create Voucher/i });
+    await waitFor(() => {
+      expect(createButton).not.toBeDisabled();
+    });
     await userEvent.click(createButton);
 
-    // First required field is "Voucher Type"
-    const voucherTypeSelect = await screen.findByLabelText(/Voucher Type/i);
-    expect(document.activeElement).toBe(voucherTypeSelect);
-    expect(voucherTypeSelect).toHaveClass('border-rose-500');
+    const amountInput = await screen.findByLabelText(/Amount \(e\.g\., 60\)/i);
+    expect(document.activeElement).toBe(amountInput);
+    expect(amountInput).toHaveClass('border-rose-500');
 
     // Other required fields should also be highlighted
-    const amountInput = await screen.findByLabelText(/Amount \(e\.g\., 60\)/i);
     const firstNameInput = await screen.findByLabelText(/First Name \(Required\)/i);
     const lastNameInput = await screen.findByLabelText(/Last Name \(Required\)/i);
 
@@ -209,23 +242,14 @@ amount_decimal_places = 4`,
       </UiModeProvider>
     );
 
-    // Wait for standards to load
-    const select = await screen.findByLabelText(/Voucher Type/i) as HTMLSelectElement;
-
-    // Expand expert validity disclosure
+    // Initial preselected standard updates validity to 1 year (replacing default 3 years)
     await userEvent.click(await screen.findByTestId('voucher-validity-toggle'));
 
-    // Initial validity is 3 years
-    const validityInput = screen.getByDisplayValue('3') as HTMLInputElement;
-    expect(validityInput).toBeInTheDocument();
-
-    // Select the standard
-    await userEvent.selectOptions(select, 'freetaler_v1');
-
-    // It should update to 1 year (from the mock parsed standard)
     await waitFor(() => {
       expect(screen.getByDisplayValue('1')).toBeInTheDocument();
     });
+    expect(screen.queryByDisplayValue('3')).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Voucher Type/i)).toHaveValue('freetaler_v1');
   });
 
   it('does not display empty "Missing:" text when selecting a standard before validation', async () => {
@@ -970,5 +994,99 @@ amount_decimal_places = 4`,
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     }
     expect(invoke).not.toHaveBeenCalledWith('create_new_voucher', expect.anything());
+  });
+
+  it('disables submit during standard parsing, hides public notice on test vouchers, and displays geo feedback in simple mode', async () => {
+    let parseCount = 0;
+    let resolveSecondParse!: (val: unknown) => void;
+    const secondParseDeferred = new Promise((res) => {
+      resolveSecondParse = res;
+    });
+    const baseImpl = (invoke as Mock).getMockImplementation();
+    (invoke as Mock).mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'get_voucher_standards') {
+        return Promise.resolve([
+          ...mockStandards,
+          { id: 'minuto_v2', displayName: 'Minuto V2', content: 'uuid = "minuto-v2"' },
+        ]);
+      }
+      if (cmd === 'parse_standard_toml') {
+        parseCount += 1;
+        if (parseCount >= 2) return secondParseDeferred;
+        return Promise.resolve({
+          immutable: {
+            identity: { uuid: 'freetaler-uuid', name: 'FreeTaler', issuerId: '0:is@did:key:z6Mkexample' },
+            blueprint: { unit: 'Taler', abbreviation: 'Taler', collateralType: 'personal_guarantee' },
+            features: { allowPartialTransfers: true, balancesAreSummable: true, testOnly: false, amountDecimalPlaces: 4, privacyMode: 'public', allowedTTypes: [] },
+            issuance: { validityDurationRange: [], issuanceMinimumValidityDuration: 'P1Y', additionalSignaturesRange: [], allowedSignatureRoles: [] },
+            customRules: {},
+          },
+          mutable: {
+            revision: 1,
+            metadata: { issuerName: 'Human Money Project', keywords: [] },
+            appConfig: { defaultValidityDuration: 'P1Y' },
+            i18n: {},
+          },
+        });
+      }
+      if (cmd === 'get_user_profile') {
+        return Promise.resolve({
+          firstName: 'Geo',
+          lastName: 'User',
+          geo: [],
+          address: { city: 'Berlin', country: 'DE' },
+        });
+      }
+      return baseImpl ? baseImpl(cmd, args) : Promise.resolve(undefined);
+    });
+
+    const { container } = render(
+      <CreateVoucher onVoucherCreated={mockOnVoucherCreated} onCancel={mockOnCancel} />
+    );
+
+    const submitButton = container.querySelector('form button[type="submit"]') as HTMLButtonElement;
+    // Wait until initial load + 1st standard parse complete -> submit enabled (isLoading=false)
+    await waitFor(() => {
+      expect(submitButton).not.toBeDisabled();
+    });
+
+    // Public data notice is hidden while issuing a test voucher (default mode)
+    expect(screen.queryByText(/Your creator data will be embedded publicly/i)).not.toBeInTheDocument();
+
+    // Switching to 2nd standard triggers async parse while isLoading=false -> submit disables cleanly
+    await userEvent.selectOptions(screen.getByLabelText(/Voucher Type/i), 'minuto_v2');
+    await waitFor(() => {
+      expect(submitButton).toBeDisabled();
+    });
+
+    resolveSecondParse({
+      immutable: {
+        identity: { uuid: 'minuto-v2', name: 'Minuto V2', issuerId: '0:is@did:key:z6Mkexample' },
+        blueprint: { unit: 'Minuto', abbreviation: 'MIN', collateralType: 'personal_guarantee' },
+        features: { allowPartialTransfers: true, balancesAreSummable: true, testOnly: false, amountDecimalPlaces: 2, privacyMode: 'public', allowedTTypes: [] },
+        issuance: { validityDurationRange: [], issuanceMinimumValidityDuration: 'P1Y', additionalSignaturesRange: [], allowedSignatureRoles: [] },
+        customRules: {},
+      },
+      mutable: {
+        revision: 1,
+        metadata: { issuerName: 'Human Money Project', keywords: [] },
+        appConfig: { defaultValidityDuration: 'P1Y' },
+        i18n: {},
+      },
+    });
+
+    await waitFor(() => {
+      expect(submitButton).not.toBeDisabled();
+    });
+
+    // Trigger geocode error in simple mode and verify visible feedback
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('Offline geocode error'));
+    try {
+      const geocodeBtn = await screen.findByTestId('creator-simple-geocode-btn');
+      await userEvent.click(geocodeBtn);
+      expect(await screen.findByTestId('creator-geo-feedback')).toHaveTextContent('Offline geocode error');
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

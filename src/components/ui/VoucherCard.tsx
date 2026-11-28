@@ -8,11 +8,13 @@ import {
     WifiOff,
     History,
     ArrowUpRight,
+    FileSignature,
 } from "lucide-react";
 import { VoucherSummary, VoucherStatus } from "../../types";
 import { Card } from "./Card";
 import { Button } from "./Button";
 import { TrustBadge } from "./TrustBadge";
+import { Advanced } from "./Advanced";
 import { formatAmount, formatDate } from "../../utils/format";
 import { UserAvatar } from "./UserAvatar";
 
@@ -43,7 +45,11 @@ function getVoucherStatus(status: VoucherStatus | string): { name: string; color
         case 'quarantined':
             return { name: 'quarantined', color: 'text-rose-600', bgColor: 'bg-rose-50', icon: ShieldAlert };
         case 'archived':
-            return { name: 'archived', color: 'text-indigo-600', bgColor: 'bg-indigo-50', icon: History };
+            return { name: 'archived', color: 'text-gray-600', bgColor: 'bg-gray-100', icon: History };
+        case 'endorsed':
+            return { name: 'endorsed', color: 'text-indigo-600', bgColor: 'bg-indigo-50', icon: FileSignature };
+        case 'expired':
+            return { name: 'expired', color: 'text-orange-600', bgColor: 'bg-orange-50', icon: Clock };
         case 'incomplete':
             return { name: 'incomplete', color: 'text-amber-600', bgColor: 'bg-amber-50', icon: Clock };
         default:
@@ -136,33 +142,41 @@ export const VoucherCard = React.memo(({
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
                                 {!voucher.isTestVoucher && voucher.hasLayer2Anchor !== undefined && (
-                                    <span
-                                        data-testid="voucher-card-l2-badge"
-                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                            voucher.hasLayer2Anchor
-                                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                                : 'bg-slate-100 text-slate-600 border border-slate-200'
-                                        }`}
-                                    >
-                                        {voucher.hasLayer2Anchor ? (
-                                            <>
+                                    voucher.hasLayer2Anchor ? (
+                                        <Advanced>
+                                            <span
+                                                data-testid="voucher-card-l2-badge"
+                                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                            >
                                                 <ShieldCheck size={11} />
                                                 {t('voucher.card.onlineProtected', 'Online protection')}
-                                            </>
-                                        ) : (
-                                            <>
-                                                <WifiOff size={11} />
-                                                {t('voucher.card.offlineOnly', 'Offline only')}
-                                            </>
-                                        )}
-                                    </span>
+                                            </span>
+                                        </Advanced>
+                                    ) : (
+                                        <span
+                                            data-testid="voucher-card-l2-badge"
+                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200"
+                                        >
+                                            <WifiOff size={11} />
+                                            {t('voucher.card.offlineOnly', 'Offline only')}
+                                        </span>
+                                    )
                                 )}
                                 <TrustBadge trust={voucher.trust} size="sm" />
                                 {showStatus && (
-                                    <div className={`flex items-center gap-1.5 px-2 py-1 rounded-full text-[10px] font-black uppercase ${bgColor} ${color}`}>
-                                        <StatusIcon size={12} />
-                                        {getStatusLabel(statusName)}
-                                    </div>
+                                    statusName === 'active' ? (
+                                        <Advanced>
+                                            <div className={`flex items-center gap-1.5 px-2 py-1 rounded-full text-[10px] font-black uppercase ${bgColor} ${color}`}>
+                                                <StatusIcon size={12} />
+                                                {getStatusLabel(statusName)}
+                                            </div>
+                                        </Advanced>
+                                    ) : (
+                                        <div className={`flex items-center gap-1.5 px-2 py-1 rounded-full text-[10px] font-black uppercase ${bgColor} ${color}`}>
+                                            <StatusIcon size={12} />
+                                            {getStatusLabel(statusName)}
+                                        </div>
+                                    )
                                 )}
                                 {isSelected && (
                                     <div className="text-theme-primary">

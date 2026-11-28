@@ -124,33 +124,45 @@ export function VoucherBasicsForm({
     const hasLiveOnline = (lockOverview?.readyTrustedCount ?? 0) > 0;
     const hasOfflineCached = Boolean(lockOverview?.hasOfflineCachedAnchor);
     const anchorSelectorSection = !nonRedeemable ? (
-        <div className="space-y-2 p-4 rounded-3xl border border-theme-subtle bg-white/70">
-            <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-black text-theme-light uppercase tracking-widest">
-                    {t('voucher.basics.l2AnchorLabel', 'Online Lock Protection')}
-                </span>
-                <HelpIcon topic="l2Protection" size={14} />
-            </div>
-            {hasLiveOnline || hasOfflineCached ? (
-                <p
-                    data-testid="voucher-auto-lock-notice"
-                    className="text-[11px] text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 flex items-start gap-2 font-medium"
-                >
-                    <ShieldCheck size={14} className="shrink-0 mt-0.5 text-emerald-600" />
-                    <span>
-                        {hasLiveOnline
-                            ? t(
-                                  'voucher.basics.l2AutoProtectedLive',
-                                  'Automatic online double-spend protection is active ({{count}} trusted services).',
-                                  { count: lockOverview?.readyTrustedCount ?? 0 }
-                              )
-                            : t(
-                                  'voucher.basics.l2AutoProtectedCached',
-                                  'Automatic online double-spend protection will use your pre-warmed protection set.'
-                              )}
-                    </span>
-                </p>
-            ) : (
+        hasLiveOnline || hasOfflineCached ? (
+            <Advanced>
+                <div className="space-y-2 p-4 rounded-3xl border border-theme-subtle bg-white/70">
+                    <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-black text-theme-light uppercase tracking-widest">
+                            {t('voucher.basics.l2AnchorLabel', 'Online Lock Protection')}
+                        </span>
+                        <HelpIcon topic="l2Protection" size={14} />
+                    </div>
+                    <p
+                        data-testid="voucher-auto-lock-notice"
+                        className="text-[11px] text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 flex items-start gap-2 font-medium"
+                    >
+                        <ShieldCheck size={14} className="shrink-0 mt-0.5 text-emerald-600" />
+                        <span>
+                            {hasLiveOnline
+                                ? t(
+                                      'voucher.basics.l2AutoProtectedLive',
+                                      'Automatic online double-spend protection is active ({{count}} trusted services).',
+                                      { count: lockOverview?.readyTrustedCount ?? 0 }
+                                  )
+                                : t(
+                                      'voucher.basics.l2AutoProtectedCached',
+                                      'Automatic online double-spend protection will use your pre-warmed protection set.'
+                                  )}
+                        </span>
+                    </p>
+                </div>
+            </Advanced>
+        ) : (
+            <div className="space-y-2 p-4 rounded-3xl border border-theme-subtle bg-white/70">
+                <Advanced>
+                    <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-black text-theme-light uppercase tracking-widest">
+                            {t('voucher.basics.l2AnchorLabel', 'Online Lock Protection')}
+                        </span>
+                        <HelpIcon topic="l2Protection" size={14} />
+                    </div>
+                </Advanced>
                 <div
                     data-testid="voucher-offline-only-notice"
                     className={`text-[11px] rounded-xl p-2.5 space-y-2 border transition-all ${
@@ -166,12 +178,23 @@ export function VoucherBasicsForm({
                                 errors.offlineOnlyConfirm ? 'text-rose-600' : 'text-amber-600'
                             }`}
                         />
-                        <span>
-                            {t(
-                                'voucher.basics.l2AnchorOfflineOnlyWarning',
-                                'No lock servers selected (N = 0). Protected offline via SST V4 signatures, without live double-spend locks.'
-                            )}
-                        </span>
+                        <Advanced
+                            fallback={
+                                <span>
+                                    {t(
+                                        'voucher.basics.l2AnchorOfflineOnlySimple',
+                                        'No online protection services are available right now. This voucher will be issued offline-only.'
+                                    )}
+                                </span>
+                            }
+                        >
+                            <span>
+                                {t(
+                                    'voucher.basics.l2AnchorOfflineOnlyWarning',
+                                    'No lock servers selected (N = 0). Protected offline via SST V4 signatures, without live double-spend locks.'
+                                )}
+                            </span>
+                        </Advanced>
                     </p>
                     {onAllowOfflineOnlyChange && (
                         <label className="flex items-start gap-2 pt-1 border-t border-amber-200/70 cursor-pointer select-none">
@@ -184,17 +207,28 @@ export function VoucherBasicsForm({
                                 onChange={(e) => onAllowOfflineOnlyChange(e.target.checked)}
                                 className="mt-0.5 rounded border-amber-400 text-theme-primary focus:ring-theme-primary"
                             />
-                            <span className="font-semibold leading-snug">
-                                {t(
-                                    'voucher.basics.l2ConfirmOfflineOnly',
-                                    'I understand and want to issue this voucher offline-only (N = 0, without live double-spend protection).'
-                                )}
-                            </span>
+                            <Advanced
+                                fallback={
+                                    <span className="font-semibold leading-snug">
+                                        {t(
+                                            'voucher.basics.l2ConfirmOfflineOnlySimple',
+                                            'I understand and want to issue this voucher without live online protection.'
+                                        )}
+                                    </span>
+                                }
+                            >
+                                <span className="font-semibold leading-snug">
+                                    {t(
+                                        'voucher.basics.l2ConfirmOfflineOnly',
+                                        'I understand and want to issue this voucher offline-only (N = 0, without live double-spend protection).'
+                                    )}
+                                </span>
+                            </Advanced>
                         </label>
                     )}
                 </div>
-            )}
-        </div>
+            </div>
+        )
     ) : null;
 
     return (
