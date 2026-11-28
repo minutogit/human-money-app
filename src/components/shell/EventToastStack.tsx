@@ -25,7 +25,7 @@ interface ActiveToast {
 
 export const EventToastStack: React.FC = () => {
     const { t } = useTranslation();
-    const { isAuthenticated } = useSession();
+    const { isAuthenticated, protectAction } = useSession();
     const { navigate } = useNavigation();
 
     const [toasts, setToasts] = useState<ActiveToast[]>([]);
@@ -160,7 +160,9 @@ export const EventToastStack: React.FC = () => {
         dismissToast(toast.id);
         if (toast.noticeId && typeof marketService?.markAppNoticesRead === "function") {
             try {
-                await marketService.markAppNoticesRead(toast.noticeId);
+                await protectAction(async (pwd) => {
+                    await marketService.markAppNoticesRead(toast.noticeId, pwd || undefined);
+                });
                 notifyAppNoticesUpdated();
             } catch {
                 // ignore

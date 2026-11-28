@@ -1,5 +1,5 @@
 // src/components/settings/sync/QuotaPolicyEditors.tsx
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { HelpCircle } from 'lucide-react';
 import { FrontendMemberPolicyDto } from '../../../types';
@@ -53,27 +53,57 @@ const QuotaNumberField: React.FC<QuotaNumberFieldProps> = ({
     clampMax,
     value,
     onChange,
-}) => (
-    <div className="space-y-1">
-        <label htmlFor={id} className="font-bold text-theme-secondary block">
-            {label}
-        </label>
-        <input
-            id={id}
-            aria-label={label}
-            type="number"
-            min={min}
-            max={max}
-            value={value}
-            onChange={(e) => {
-                const parsed = Number(e.target.value) || min;
-                const bounded = clampMax !== undefined ? Math.min(clampMax, parsed) : parsed;
-                onChange(Math.max(min, bounded));
-            }}
-            className="w-full rounded-xl border border-theme-subtle bg-bg-app px-2.5 py-1.5 text-xs text-theme-secondary focus:outline-none focus:ring-1 focus:ring-theme-primary"
-        />
-    </div>
-);
+}) => {
+    const [localValue, setLocalValue] = useState(String(value));
+
+    useEffect(() => {
+        setLocalValue(String(value));
+    }, [value]);
+
+    const clampValue = (raw: string): number => {
+        const parsed = Number(raw);
+        if (!raw.trim() || !Number.isFinite(parsed)) {
+            return min;
+        }
+        const bounded = clampMax !== undefined ? Math.min(clampMax, parsed) : parsed;
+        return Math.max(min, bounded);
+    };
+
+    return (
+        <div className="space-y-1">
+            <label htmlFor={id} className="font-bold text-theme-secondary block">
+                {label}
+            </label>
+            <input
+                id={id}
+                aria-label={label}
+                type="number"
+                min={min}
+                max={max}
+                value={localValue}
+                onChange={(e) => {
+                    const nextRaw = e.target.value;
+                    setLocalValue(nextRaw);
+                    const parsed = Number(nextRaw);
+                    if (
+                        nextRaw.trim() !== '' &&
+                        Number.isFinite(parsed) &&
+                        parsed >= min &&
+                        (clampMax === undefined || parsed <= clampMax)
+                    ) {
+                        onChange(parsed);
+                    }
+                }}
+                onBlur={() => {
+                    const clamped = clampValue(localValue);
+                    setLocalValue(String(clamped));
+                    onChange(clamped);
+                }}
+                className="w-full rounded-xl border border-theme-subtle bg-bg-app px-2.5 py-1.5 text-xs text-theme-secondary focus:outline-none focus:ring-1 focus:ring-theme-primary"
+            />
+        </div>
+    );
+};
 
 export interface QuotaEditorProps {
     maxTotalStorageMb: number;

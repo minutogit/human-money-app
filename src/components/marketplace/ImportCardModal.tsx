@@ -46,6 +46,8 @@ export function ImportCardModal({ isOpen, onClose, onImportSuccess }: ImportCard
 
     const fileInputRef = useRef<HTMLInputElement>(null);
     const hadExistingContactRef = useRef<boolean>(false);
+    const importedSourceKindRef = useRef<'card' | 'contact' | null>(null);
+    const [importedSourceKind, setImportedSourceKind] = useState<'card' | 'contact' | null>(null);
     const lastImportedPayloadRef = useRef<string | null>(null);
     const importedCardDataRef = useRef<{
         profile?: Contact['profile'];
@@ -82,6 +84,8 @@ export function ImportCardModal({ isOpen, onClose, onImportSuccess }: ImportCard
         setPartnerName(null);
         setSiblingContactName(null);
         hadExistingContactRef.current = false;
+        importedSourceKindRef.current = null;
+        setImportedSourceKind(null);
         lastImportedPayloadRef.current = null;
         importedCardDataRef.current = null;
     };
@@ -171,7 +175,7 @@ export function ImportCardModal({ isOpen, onClose, onImportSuccess }: ImportCard
                 marketService.syncMarketChannels().catch(() => {});
             } else if (exactExisting) {
                 const preserveManualCard = Boolean(lastImportedPayloadRef.current);
-                if (!hadExistingContactRef.current) {
+                if (!hadExistingContactRef.current && importedSourceKindRef.current !== 'contact') {
                     await protectAction(async (pwd) => {
                         await contactService.deleteContact(exactExisting.did, pwd || undefined, {
                             preserveManualCard,
@@ -222,6 +226,8 @@ export function ImportCardModal({ isOpen, onClose, onImportSuccess }: ImportCard
             if (parsedInput?.kind === 'card') {
                 effectivePayload = parsedInput.payload;
             } else if (parsedInput?.kind === 'contact' || parsedInput?.kind === 'did') {
+                importedSourceKindRef.current = 'contact';
+                setImportedSourceKind('contact');
                 const parsedContact =
                     parsedInput.kind === 'contact' ? parsedInput.contact : { did: parsedInput.did };
                 if (parsedContact.did) {
@@ -303,6 +309,8 @@ export function ImportCardModal({ isOpen, onClose, onImportSuccess }: ImportCard
                 }
             }
 
+            importedSourceKindRef.current = 'card';
+            setImportedSourceKind('card');
             lastImportedPayloadRef.current = effectivePayload;
             const res = await protectAction(async (pwd) => {
                 return await marketService.importContactCard(effectivePayload, pwd || undefined);
@@ -560,17 +568,19 @@ export function ImportCardModal({ isOpen, onClose, onImportSuccess }: ImportCard
                                     {selectedTrustLevel === 1 && <Check size={13} />}
                                     <span>{t('marketplace.trustLevel1Btn', 'Bekannt (Stufe 1)')}</span>
                                 </Button>
-                                <Button
-                                    type="button"
-                                    variant={selectedTrustLevel === 0 ? 'secondary' : 'outline'}
-                                    size="sm"
-                                    onClick={() => handleSetTrustLevel(0)}
-                                    disabled={isSavingTrust}
-                                    className="text-xs text-theme-light gap-1.5"
-                                >
-                                    {selectedTrustLevel === 0 && <Check size={13} />}
-                                    <span>{t('marketplace.trustLevelNoneBtn', 'Nur im Marktplatz merken')}</span>
-                                </Button>
+                                {importedSourceKind !== 'contact' && (
+                                    <Button
+                                        type="button"
+                                        variant={selectedTrustLevel === 0 ? 'secondary' : 'outline'}
+                                        size="sm"
+                                        onClick={() => handleSetTrustLevel(0)}
+                                        disabled={isSavingTrust}
+                                        className="text-xs text-theme-light gap-1.5"
+                                    >
+                                        {selectedTrustLevel === 0 && <Check size={13} />}
+                                        <span>{t('marketplace.trustLevelNoneBtn', 'Nur im Marktplatz merken')}</span>
+                                    </Button>
+                                )}
                             </div>
                         </div>
 

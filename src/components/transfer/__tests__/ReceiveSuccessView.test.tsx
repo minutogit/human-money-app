@@ -459,8 +459,75 @@ describe('ReceiveSuccessView payment evidence', () => {
     expect(await screen.findByText(/storage write error/i)).toBeInTheDocument();
     expect(screen.queryByTestId('merchant-approved-badge')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Back to Dashboard|Zurück zur Übersicht/i }));
+    expect(screen.getByTestId('pending-commit-leave-warning')).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('button', { name: /Leave without accepting|Ohne Annahme verlassen/i }),
+    );
+    expect(onDone).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /Leave anyway|Trotzdem verlassen/i }));
     expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('ToleranceConfirmationModal trims whitespace around IMPORT confirmation', async () => {
+    let calls = 0;
+    (invoke as Mock).mockImplementation(async (cmd: string) => {
+      if (cmd === 'get_voucher_summaries') return [];
+      if (cmd === 'receive_bundle') {
+        calls += 1;
+        if (calls === 1) {
+          throw {
+            code: 'error.transfer.bundleRecoveryZone',
+            message: 'Recovery zone hard warning',
+          };
+        }
+        return {
+          ...payload,
+          newlyCommitted: true,
+          isReplay: false,
+          checkoutVerdict: {
+            outcome: 'OfflineOnly',
+            canReleaseGoodsAutomatically: false,
+            requiresMerchantApproval: false,
+            isGoodsReleaseAuthorized: true,
+          },
+        };
+      }
+      return undefined;
+    });
+
+    render(
+      <ReceiveSuccessView
+        payload={{
+          ...payload,
+          purchaseId: 'bundle-rec-1',
+          newlyCommitted: false,
+          isReplay: false,
+          checkoutVerdict: {
+            outcome: 'OfflineOnly',
+            canReleaseGoodsAutomatically: false,
+            requiresMerchantApproval: true,
+            isGoodsReleaseAuthorized: false,
+          },
+        }}
+        pendingCommit={{
+          bundleData: [1, 2, 3],
+          standardDefinitionsToml: { 'std-1': 'toml' },
+        }}
+        onDone={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('merchant-approve-btn'));
+
+    const dialog = await screen.findByRole('dialog');
+    const input = dialog.querySelector('input') as HTMLInputElement;
+    expect(input).toBeInTheDocument();
+    const importBtn = screen.getByRole('button', { name: /Import Anyway/i });
+    expect(importBtn).toBeDisabled();
+
+    fireEvent.change(input, { target: { value: '  import  ' } });
+    expect(importBtn).not.toBeDisabled();
   });
 
   it('renders expired-redeem courtesy notice with days and retention warning when hasExpiredRedeem is true', () => {

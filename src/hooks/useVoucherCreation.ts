@@ -258,7 +258,8 @@ export function useVoucherCreation() {
     }, [syncProfileIdentity]);
 
     useEffect(() => {
-        if (amount) {
+        const parsed = Number(amount.trim().replace(',', '.'));
+        if (amount.trim() && Number.isFinite(parsed) && parsed > 0) {
             setErrors(prev => prev.amount ? { ...prev, amount: false } : prev);
         }
     }, [amount]);
@@ -310,7 +311,10 @@ export function useVoucherCreation() {
     const validate = useCallback(() => {
         const newErrors: Record<string, boolean> = {};
         if (!selectedStandardId) newErrors.standard = true;
-        if (!amount) newErrors.amount = true;
+        const parsedAmount = Number(amount.trim().replace(',', '.'));
+        if (!amount.trim() || !Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+            newErrors.amount = true;
+        }
         if (!identity.firstName) newErrors.firstName = true;
         if (!identity.lastName) newErrors.lastName = true;
         if (standardRequiresCreatorGender(parsedStandard) && identity.gender !== "1" && identity.gender !== "2") {

@@ -376,7 +376,7 @@ describe('MarketPersonView Component', () => {
     });
   });
 
-  it('opens compose message modal, warns when sync is missing, submits via postService, and surfaces errors', async () => {
+  it('opens compose message modal, disables submit when sync is missing, submits when reachable, and surfaces errors', async () => {
     vi.mocked(postService.startMessageThreadViaPost)
       .mockRejectedValueOnce(new Error('Sync delivery failed'))
       .mockResolvedValueOnce({
@@ -392,14 +392,34 @@ describe('MarketPersonView Component', () => {
         isContact: false,
       });
 
-    render(<MarketPersonView person={{ ...basePerson, cardSyncs: [] }} onBack={vi.fn()} />);
+    const { rerender } = render(<MarketPersonView person={{ ...basePerson, cardSyncs: [] }} onBack={vi.fn()} />);
 
     fireEvent.click(screen.getByTestId('market-person-message-btn'));
 
     expect(screen.getByTestId('compose-no-sync-warning')).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId('compose-message-input'), {
+      target: { value: '  Hallo Bob, passt Samstag?  ' },
+    });
+    expect(screen.getByTestId('compose-message-submit')).toBeDisabled();
+    expect(postService.startMessageThreadViaPost).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Abbrechen$|^Cancel$|^Close$|^Schließen$/i }));
+
+    rerender(
+      <MarketPersonView
+        person={{
+          ...basePerson,
+          cardSyncs: [{ readUrl: 'https://bob.example/sync.php', writeUrl: 'https://bob.example/sync.php', dropPub: 'pub' }],
+        }}
+        onBack={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByTestId('market-person-message-btn'));
+    expect(screen.queryByTestId('compose-no-sync-warning')).not.toBeInTheDocument();
 
     const textarea = screen.getByTestId('compose-message-input');
     fireEvent.change(textarea, { target: { value: '  Hallo Bob, passt Samstag?  ' } });
+    expect(screen.getByTestId('compose-message-submit')).toBeEnabled();
 
     fireEvent.click(screen.getByTestId('compose-message-submit'));
 
@@ -408,7 +428,7 @@ describe('MarketPersonView Component', () => {
       basePerson.did,
       { kind: 'direct' },
       'Hallo Bob, passt Samstag?',
-      [],
+      [{ readUrl: 'https://bob.example/sync.php', writeUrl: 'https://bob.example/sync.php', dropPub: 'pub' }],
       'mock-password'
     );
 

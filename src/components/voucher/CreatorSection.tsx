@@ -35,6 +35,7 @@ export function CreatorSection({
           <Button 
             variant="outline" 
             size="xs" 
+            data-testid="creator-manage-contact-btn"
             className="h-8 rounded-lg"
             onClick={onManageContact}
           >

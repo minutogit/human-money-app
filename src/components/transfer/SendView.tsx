@@ -382,6 +382,7 @@ export function SendView({
                         privacyMode={state.privacyMode}
                         isProcessing={state.isProcessing}
                         isPreviewPending={flow.isPreviewPending}
+                        isSpendBlocked={flow.isSpendBlocked}
                         showConfirm={state.showConfirm}
                         confirmedSnapshot={flow.confirmedSnapshot}
                         courtesyRedeemMeta={flow.courtesyRedeemMeta}

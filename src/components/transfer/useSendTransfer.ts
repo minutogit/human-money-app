@@ -798,13 +798,30 @@ export function useSendTransfer({
         }
     };
 
+    const alertKind = appConfig?.lifecycle.walletSyncAlert?.kind;
+    const isSpendBlocked = Boolean(
+        appConfig?.lifecycle.pendingRestoreL2Reconciliation ||
+            alertKind === 'stale_local_backup' ||
+            alertKind === 'fork_detected',
+    );
+
     const handlePrepareTransfer = (e: FormEvent) => {
         e.preventDefault();
         if (isPreviewPending || isResolvingCard) {
             return;
         }
-        if (appConfig?.lifecycle.pendingRestoreL2Reconciliation) {
-            dispatch({ type: 'SET_FEEDBACK', msg: t('transfer.pendingL2ReconciliationBlocked', 'Ausgaben sind vorübergehend gesperrt, bis der Online-Sicherheitsabgleich durchgeführt wurde.') });
+        if (isSpendBlocked) {
+            const blockedMsg =
+                alertKind === 'fork_detected' || alertKind === 'stale_local_backup'
+                    ? t(
+                          'transfer.pendingL2ReconciliationStaleDesc',
+                          'Auf einem Sync-Dienst wurde ein neuerer oder abweichender Profilstand erkannt. Das Ausgeben von Gutscheinen ist gesperrt, bis du entweder die neuere Sicherung einspielst oder einen Online-Sicherheitsabgleich durchführst.',
+                      )
+                    : t(
+                          'transfer.pendingL2ReconciliationBlocked',
+                          'Ausgaben sind vorübergehend gesperrt, bis der Online-Sicherheitsabgleich durchgeführt wurde.',
+                      );
+            dispatch({ type: 'SET_FEEDBACK', msg: blockedMsg });
             return;
         }
         if (!state.recipientId) {
@@ -1050,7 +1067,7 @@ export function useSendTransfer({
         paymentRequestSuccessMsg, isEditingSender, setIsEditingSender,
         availableVouchers, filteredVouchers, activeAssetClasses, ownUserId, trustStatus,
         appConfig, contacts, standardIdToUuidMap, uuidToPrecisionMap,
-        isReconcilingL2, hasPublishedCard, sendCardOverride, setSendCardOverride,
+        isReconcilingL2, isSpendBlocked, hasPublishedCard, sendCardOverride, setSendCardOverride,
         selectedMap, selectionStats, currentPlan, detectedPrivacy,
         roundUpAnchor: activeRoundUpAnchor, activeRoundUpSummary, handleSelectRoundUp,
         isResolvingCard, isPreviewPending, confirmedSnapshot, closeConfirm,

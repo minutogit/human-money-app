@@ -77,6 +77,12 @@ vi.mock('../../../services/contactService', () => ({
 vi.mock('../../../services/marketService', () => ({
     marketService: {
         getMarketView: vi.fn(),
+        previewContactTrustChange: vi.fn().mockResolvedValue({
+            targetDid: 'did:key:zAliceIssuer',
+            willBecomeForwarder: false,
+            impactedContactsCount: 0,
+            warnings: [],
+        }),
     },
 }));
 
@@ -708,5 +714,70 @@ describe('VoucherDetailsView L2 unreachable holder guidance (S04-Q2)', () => {
         fireEvent.click(claimBtn);
         expect(screen.getByRole('option', { name: 'Other Guarantor' })).toBeInTheDocument();
         expect(screen.queryByRole('option', { name: /Self Signer/i })).not.toBeInTheDocument();
+    });
+
+    it('preserves entered partial claimAmount in GuarantorClaimPanel across VoucherDetailsView re-renders', async () => {
+        vi.mocked(voucherService.getDetails).mockResolvedValue({
+            ...mockAnchoredDetails,
+            status: 'active',
+            isExpired: false,
+            voucher: {
+                ...mockAnchoredDetails.voucher,
+                signatures: [
+                    {
+                        voucherId: 'v-12345678-abcd',
+                        signatureId: 'sig-other',
+                        signerId: 'did:key:zOtherGuarantor',
+                        signature: 'sig-other-val',
+                        signatureTime: '2026-01-01T00:01:00Z',
+                        role: 'guarantor',
+                        details: { id: 'did:key:zOtherGuarantor', firstName: 'Other', lastName: 'Guarantor' },
+                    },
+                ],
+            },
+        });
+
+        render(
+            <UiModeProvider initialMode="expert">
+                <VoucherDetailsView />
+            </UiModeProvider>,
+        );
+
+        const claimBtn = await screen.findByTestId('claim-at-guarantor-btn');
+        fireEvent.click(claimBtn);
+
+        const amountInput = (await screen.findByTestId('guarantor-claim-amount-input')) as HTMLInputElement;
+        fireEvent.change(amountInput, { target: { value: '12.5' } });
+        expect(amountInput.value).toBe('12.5');
+
+        const headerCheckBtn = screen.getByRole('button', { name: /Check online status/i });
+        fireEvent.click(headerCheckBtn);
+        await waitFor(() => {
+            expect(settingsService.checkVoucherL2Status).toHaveBeenCalled();
+        });
+        expect((screen.getByTestId('guarantor-claim-amount-input') as HTMLInputElement).value).toBe('12.5');
+    });
+
+    it('pre-fills creator profile in ContactDialog when creator signature has no details', async () => {
+        vi.mocked(voucherService.getDetails).mockResolvedValue({
+            ...mockAnchoredDetails,
+            voucher: {
+                ...mockAnchoredDetails.voucher,
+                signatures: [],
+            },
+        });
+
+        render(
+            <UiModeProvider initialMode="simple">
+                <VoucherDetailsView />
+            </UiModeProvider>,
+        );
+
+        const addCreatorBtn = await screen.findByTestId('creator-manage-contact-btn');
+        fireEvent.click(addCreatorBtn);
+
+        const firstNameInput = await screen.findByDisplayValue('Alice');
+        expect(firstNameInput).toBeInTheDocument();
+        expect(screen.getByDisplayValue('Issuer')).toBeInTheDocument();
     });
 });

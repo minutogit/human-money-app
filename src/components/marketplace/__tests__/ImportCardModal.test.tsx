@@ -521,4 +521,31 @@ describe('ImportCardModal Component', () => {
       );
     });
   });
+
+  it('keeps freshly imported humoco://contact contact and omits marketplace-only delete option', async () => {
+    const newDid = 'did:key:z6MkvFreshContact111111111111111111';
+    vi.mocked(contactService.getContacts).mockResolvedValue([]);
+
+    render(<ImportCardModal {...defaultProps} />);
+
+    fireEvent.change(screen.getByPlaceholderText(/humoco:\/\/card/i), {
+      target: { value: `humoco://contact?did=${encodeURIComponent(newDid)}&name=Clara+Neu` },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Import$/i }));
+
+    await waitFor(() => {
+      expect(contactService.saveContact).toHaveBeenCalledWith(
+        expect.objectContaining({
+          did: newDid,
+        }),
+        'mock-password',
+      );
+      expect(defaultProps.onImportSuccess).toHaveBeenCalledWith(newDid);
+    });
+
+    expect(
+      screen.queryByRole('button', { name: /Nur im Marktplatz merken|Keep in marketplace only/i }),
+    ).not.toBeInTheDocument();
+    expect(contactService.deleteContact).not.toHaveBeenCalled();
+  });
 });

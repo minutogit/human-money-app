@@ -1,5 +1,5 @@
 // src/components/wallet/VoucherDetailsView.tsx
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
     Shield,
@@ -113,6 +113,15 @@ export function VoucherDetailsView() {
         };
     }, [creatorIdForMarket, ownIdForMarket, trustIsOwnVoucher]);
 
+    const rawSignatures = state.details?.voucher?.signatures;
+    const guarantorSignatures = useMemo(
+        () =>
+            (rawSignatures || []).filter(
+                (s) => s.role === 'guarantor' && s.signerId && !isSameIdentity(s.signerId, state.ownUserId),
+            ),
+        [rawSignatures, state.ownUserId],
+    );
+
     if (state.isLoading) {
         return (
             <PageLayout title={t('voucher.detailsTitle')} onBack={state.goBack}>
@@ -160,9 +169,6 @@ export function VoucherDetailsView() {
         !isOwnVoucher &&
         !isEndorsed &&
         Boolean(voucher.creator.id);
-    const guarantorSignatures = (voucher.signatures || []).filter(
-        (s) => s.role === 'guarantor' && s.signerId && !isSameIdentity(s.signerId, state.ownUserId),
-    );
     const canClaimAtGuarantor =
         statusInfo.id === 'active' && !details.isExpired && !isOwnVoucher && guarantorSignatures.length > 0;
     const formatDateTime = (iso?: string) => (iso ? new Date(iso).toLocaleString() : t('common.na'));

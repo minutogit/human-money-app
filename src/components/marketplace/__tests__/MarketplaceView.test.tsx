@@ -17,6 +17,7 @@ import {
 const mockNavigate = vi.fn();
 const mockGoBack = vi.fn();
 const mockNavigateToSettingsSection = vi.fn();
+const mockProtectAction = vi.fn((action: (pw?: string) => Promise<unknown>) => action(undefined));
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(),
@@ -33,7 +34,7 @@ vi.mock('../../../context/NavigationContext', () => ({
 
 vi.mock('../../../context/SessionContext', () => ({
   useSession: () => ({
-    protectAction: vi.fn((action) => action(undefined)),
+    protectAction: mockProtectAction,
     isAuthenticated: true,
     hasCachedSession: true,
   }),
@@ -1170,5 +1171,40 @@ describe('MarketplaceView Component', () => {
     expect(within(bar).getByTestId('wot-trust-circle-direct')).toHaveTextContent(/4/);
     expect(within(bar).getByTestId('wot-trust-circle-hop2')).toHaveTextContent(/\+9/);
     expect(within(bar).getByTestId('wot-trust-circle-hop3')).toHaveTextContent(/\+6/);
+  });
+
+  it('MarketplaceOptionsPanel forwards protectAction to ReachPresetSelector on preset selection', async () => {
+    const baseImpl = (invoke as Mock).getMockImplementation()!;
+    (invoke as Mock).mockImplementation((cmd: string, args?: unknown) => {
+      if (cmd === 'apply_reach_preset') {
+        return Promise.resolve({
+          preset: 'near',
+          ownListMaxHops: 1,
+          cardMaxHops: 1,
+          shareMinLevel: 2,
+          mediaAutoLoadMaxHops: 1,
+        });
+      }
+      return baseImpl(cmd, args);
+    });
+
+    render(
+      <UiModeProvider initialMode="simple">
+        <MarketplaceView />
+      </UiModeProvider>
+    );
+
+    fireEvent.click(await screen.findByTestId('toggle-marketplace-options-button'));
+    const nearBtn = await screen.findByTestId('preset-option-near');
+
+    mockProtectAction.mockImplementationOnce(async (cb) => cb('mkt-pw'));
+    fireEvent.click(nearBtn);
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith('apply_reach_preset', {
+        preset: 'near',
+        password: 'mkt-pw',
+      });
+    });
   });
 });

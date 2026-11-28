@@ -1791,5 +1791,51 @@ amount_decimal_places = 4`,
     });
     expect(screen.getByTestId('confirm-round-up-hint')).toHaveTextContent(/18[.,]50.*\+1[.,]50/);
   });
+
+  it.each(['stale_local_backup', 'fork_detected'] as const)(
+    'blocks sending in UI when walletSyncAlert is %s',
+    async (alertKind) => {
+      const baseImpl = (invoke as Mock).getMockImplementation();
+      (invoke as Mock).mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+        if (cmd === 'get_app_config') {
+          return Promise.resolve({
+            ...mockConfig,
+            uiPreferences: { ...mockConfig.uiPreferences, uiMode: 'simple' },
+            lifecycle: {
+              ...mockConfig.lifecycle,
+              pendingRestoreL2Reconciliation: false,
+              walletSyncAlert: {
+                kind: alertKind,
+                mirrorWriteUrl: 'https://sync.example/sync.php',
+                localEpoch: 2,
+                localTxNonce: 4,
+                remoteEpoch: 3,
+                remoteTxNonce: 5,
+                detectedAt: '2026-11-28T00:00:00Z',
+                hasSignedAckProof: false,
+              },
+            },
+          });
+        }
+        return baseImpl ? baseImpl(cmd, args) : Promise.resolve(undefined);
+      });
+
+      render(
+        <UiModeProvider initialMode="simple">
+          <SendView initialRecipientId="did:key:z999999999999" />
+        </UiModeProvider>,
+      );
+
+      expect(
+        await screen.findByText(
+          alertKind === 'fork_detected'
+            ? /Abweichender Synchronisationsstand erkannt|Conflicting sync state detected/i
+            : /Veralteter Profilstand erkannt|Outdated local profile state detected/i,
+        ),
+      ).toBeInTheDocument();
+      const sendBtn = screen.getByRole('button', { name: /Send Vouchers|Gutscheine senden/i });
+      expect(sendBtn).toBeDisabled();
+    },
+  );
 });
 

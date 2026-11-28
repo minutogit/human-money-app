@@ -54,15 +54,23 @@ export function GuarantorClaimPanel({
     const [isReconcilingL2, setIsReconcilingL2] = useState(false);
     const [reconciledLocally, setReconciledLocally] = useState(false);
 
+    const alertKind = config?.lifecycle.walletSyncAlert?.kind;
     const needsL2Reconcile =
-        Boolean(config?.lifecycle.pendingRestoreL2Reconciliation) && !reconciledLocally;
+        Boolean(
+            config?.lifecycle.pendingRestoreL2Reconciliation ||
+                alertKind === 'stale_local_backup' ||
+                alertKind === 'fork_detected',
+        ) && !reconciledLocally;
 
     useEffect(() => {
         if (!selectedGuarantorId && guarantorSignatures.length > 0) {
             setSelectedGuarantorId(guarantorSignatures[0].signerId);
         }
+    }, [guarantorSignatures, selectedGuarantorId]);
+
+    useEffect(() => {
         setClaimAmount(details.currentAmount ?? voucher.nominalValue.amount);
-    }, [details.currentAmount, guarantorSignatures, selectedGuarantorId, voucher.nominalValue.amount]);
+    }, [details.localInstanceId, details.currentAmount, voucher.nominalValue.amount]);
 
     const formatSignerLabel = (sig?: VoucherSignature) => {
         if (!sig) return '';
@@ -220,6 +228,7 @@ export function GuarantorClaimPanel({
                         </label>
                         <input
                             type="text"
+                            data-testid="guarantor-claim-amount-input"
                             value={claimAmount}
                             onChange={(e) => setClaimAmount(e.target.value)}
                             disabled={!allowPartialTransfers}

@@ -4,9 +4,10 @@ import { describe, it, expect, beforeEach, vi, Mock, MockInstance } from 'vitest
 import { SettingsView } from '../SettingsView';
 import { UiModeProvider } from '../../../context/UiModeContext';
 import { settingsService } from '../../../services/settingsService';
+import { recoveryService } from '../../../services/recoveryService';
 import { authService } from '../../../services/authService';
 import { profileService } from '../../../services/profileService';
-import { AppConfigDto, UiMode } from '../../../types';
+import { AppConfigDto, RecoveryProtectionStatusDto, UiMode } from '../../../types';
 
 const { mockChangeLanguage, mockNavigate } = vi.hoisted(() => ({
   mockChangeLanguage: vi.fn(),
@@ -628,5 +629,53 @@ describe('SettingsView Component', () => {
     expect(mockProtectAction).not.toHaveBeenCalled();
     expect(screen.getByText('Delete Profile Permanently?')).toBeInTheDocument();
     expect(screen.getByText(/Incorrect password/i)).toBeInTheDocument();
+  });
+
+  it('IdentityRecoveryCard revoke modal displays revocation warning rather than household setup tip', async () => {
+    const user = userEvent.setup();
+    const statusWithGuardian: RecoveryProtectionStatusDto = {
+      hasVoucher: false,
+      confirmedGuardiansCount: 1,
+      requiredThreshold: 2,
+      guardians: [
+        {
+          userId: 'did:key:zGuardian1',
+          displayName: 'Bob Guardian',
+          shareIndex: 1,
+          status: { status: 'confirmed', ackedAt: 1700000000 },
+          assignedAt: 1700000000,
+          lastContactedAt: null,
+          isStale90d: false,
+          updatedAt: 1700000000,
+        },
+      ],
+      emergencySheetConfirmedAt: null,
+      hasIdentityRecovery: true,
+      syncBackupCount: 0,
+      hasSyncBackup: false,
+      hasLocalBackup: false,
+      hasVoucherBackup: false,
+      guardianWards: [],
+      questionIds: [0, 1, 2],
+    };
+    const spy = vi
+      .spyOn(recoveryService, 'getRecoveryProtectionStatus')
+      .mockResolvedValue(statusWithGuardian);
+
+    try {
+      renderSettingsView('simple');
+
+      const revokeBtn = await screen.findByTitle(/Revoke contacts|Kontakte zurückziehen/i);
+      await user.click(revokeBtn);
+
+      expect(
+        await screen.findByText(/lose their recovery approval permission|verlieren ihre Freigabe-Berechtigung/i)
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText(/different households|verschiedenen Haushalten/i)
+      ).not.toBeInTheDocument();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

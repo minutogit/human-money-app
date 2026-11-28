@@ -153,6 +153,7 @@ export function MarketplaceOptionsPanel({
                         <ReachPresetSelector
                             initialCardMaxHops={myProfile.maxHops || 2}
                             disabled={isSaving || isUpdatingProfile}
+                            protectAction={protectAction}
                             onCardMaxHopsChange={async (hops) => {
                                 await handleUpdateProfile({ maxHops: hops });
                             }}

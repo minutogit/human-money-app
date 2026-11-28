@@ -295,4 +295,54 @@ describe('UserAvatar, NotificationBell and EventToastStack', () => {
             initialThreadId: 'thr-berta-1',
         });
     });
+
+    it('EventToastStack marks notices read through protectAction on toast open', async () => {
+        const nowSecs = Math.floor(Date.now() / 1000);
+        vi.mocked(marketService.getAppNotices)
+            .mockResolvedValueOnce({ lastSyncAt: nowSecs - 60, notices: [] })
+            .mockResolvedValueOnce({
+                lastSyncAt: nowSecs - 10,
+                notices: [
+                    {
+                        id: 'n-toast-1',
+                        kind: 'payment',
+                        createdAt: nowSecs - 5,
+                        read: false,
+                        importedPayments: 1,
+                        importedReceipts: 0,
+                        importedSignatures: 0,
+                        newSignRequests: 0,
+                        newWotHandshakes: 0,
+                        newMessageThreads: 0,
+                        newThreadMessages: 0,
+                        importedCards: 0,
+                        newAds: 0,
+                    },
+                ],
+            });
+        vi.mocked(marketService.markAppNoticesRead).mockResolvedValue({
+            lastSyncAt: nowSecs - 5,
+            notices: [],
+        });
+
+        render(<EventToastStack />);
+
+        await waitFor(() => {
+            expect(marketService.getAppNotices).toHaveBeenCalledTimes(1);
+        });
+
+        await act(async () => {
+            notifyAppNoticesUpdated();
+        });
+
+        mockProtectAction.mockImplementationOnce(async (action) => action('toast-pw'));
+        const viewBtn = await screen.findByRole('button', { name: /Ansehen|View now/i });
+        fireEvent.click(viewBtn);
+
+        await waitFor(() => {
+            expect(mockProtectAction).toHaveBeenCalled();
+            expect(marketService.markAppNoticesRead).toHaveBeenCalledWith('n-toast-1', 'toast-pw');
+            expect(mockNavigate).toHaveBeenCalledWith({ view: 'wallet' });
+        });
+    });
 });

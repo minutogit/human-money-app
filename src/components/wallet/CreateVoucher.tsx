@@ -232,7 +232,7 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
                     <AlertBanner variant={feedback.type}>{feedback.msg}</AlertBanner>
                 )}
 
-                <form onSubmit={handleCreateClick} className="space-y-8">
+                <form onSubmit={handleCreateClick} noValidate className="space-y-8">
                     <VoucherBasicsForm 
                         standards={standards}
                         selectedStandardId={selectedStandardId}

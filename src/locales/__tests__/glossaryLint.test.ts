@@ -312,6 +312,7 @@ describe('UX Glossary Linting (docs/UX_GLOSSARY.md)', () => {
                 'standards.divisibleLabel',
                 'transfer.public',
                 'transfer.receiveSuccess.note',
+                'transfer.roundUpExactLabel',
                 'voucher.divisibleLabel',
                 'voucher.filter.byMode',
                 'voucher.mode.test',

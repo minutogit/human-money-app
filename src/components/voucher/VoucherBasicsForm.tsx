@@ -395,6 +395,7 @@ export function VoucherBasicsForm({
                                 id="voucher-amount"
                                 ref={amountRef}
                                 type="number"
+                                min="0"
                                 step="any"
                                 value={amount} 
                                 onChange={(e) => onAmountChange(e.target.value.replace(',', '.'))} 

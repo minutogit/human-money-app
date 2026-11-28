@@ -949,4 +949,26 @@ amount_decimal_places = 4`,
       );
     });
   });
+
+  it('rejects 0 and negative amounts during frontend validation before opening confirmation', async () => {
+    const { container } = render(
+      <CreateVoucher onVoucherCreated={mockOnVoucherCreated} onCancel={mockOnCancel} />
+    );
+
+    await userEvent.selectOptions(await screen.findByLabelText(/Voucher Type/i), 'freetaler_v1');
+    const amountInput = await screen.findByLabelText(/Amount \(e\.g\., 60\)/i);
+    const submitButton = container.querySelector('form button[type="submit"]') as HTMLButtonElement;
+
+    for (const invalidVal of ['0', '-5']) {
+      await userEvent.clear(amountInput);
+      await userEvent.type(amountInput, invalidVal);
+      await userEvent.click(submitButton);
+
+      await waitFor(() => {
+        expect(amountInput).toHaveClass('border-rose-500');
+      });
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    }
+    expect(invoke).not.toHaveBeenCalledWith('create_new_voucher', expect.anything());
+  });
 });

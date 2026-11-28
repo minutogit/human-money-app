@@ -82,7 +82,7 @@ export const ComposeMessageModal: React.FC<ComposeMessageModalProps> = ({
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         const trimmed = text.trim();
-        if (!trimmed || trimmed.length > MAX_COMPOSE_MESSAGE_CHARS || isSending) return;
+        if (!hasReachableSync || !trimmed || trimmed.length > MAX_COMPOSE_MESSAGE_CHARS || isSending) return;
 
         const seq = ++seqRef.current;
         setIsSending(true);
@@ -261,7 +261,7 @@ export const ComposeMessageModal: React.FC<ComposeMessageModalProps> = ({
                         variant="primary"
                         type="submit"
                         data-testid="compose-message-submit"
-                        disabled={isSending || trimmedLength === 0 || isOverLimit}
+                        disabled={isSending || !hasReachableSync || trimmedLength === 0 || isOverLimit}
                     >
                         {isSending
                             ? t("messages.sending", "Wird gesendet...")

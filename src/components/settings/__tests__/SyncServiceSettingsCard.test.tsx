@@ -1246,4 +1246,76 @@ describe('SyncServiceSettingsCard Component', () => {
         expect(screen.queryByTestId('export-sync-update-zip-button')).not.toBeInTheDocument();
         expect(screen.getByTestId('sync-host-rust-release-link')).toBeInTheDocument();
     });
+
+    it('QuotaNumberField allows typing multi-digit values like 50 without snapping to min=10 and guards zero division', async () => {
+        const cfg = createDefaultConfig();
+        const zeroQuotaStatus: FrontendSyncAdminStatus = {
+            descriptor: {
+                readUrl: 'https://sync.example/zero',
+                writeUrl: 'https://sync.example/zero',
+                dropPub: 'pub-zero',
+                status: 'active',
+                failCount: 0,
+            },
+            adminPubkey: 'a'.repeat(64),
+            dataDir: 'd-zero',
+            maxMembers: 0,
+            maxTotalStorageMb: 0,
+            maxUserStorageMb: 20,
+            usedBytes: 0,
+            maxBytes: 0,
+            softWarning: false,
+            cardPolicy: { directMin: 2, hop2Enabled: true, bridgeMin: 2, hop2Min: 2 },
+            allow: [],
+            totalMemberCount: 0,
+            revocation: null,
+        };
+        vi.mocked(marketService.getSyncAdminStatus).mockResolvedValue(zeroQuotaStatus);
+        vi.mocked(marketService.updateSyncAdminConfig).mockResolvedValue({
+            ...zeroQuotaStatus,
+            maxTotalStorageMb: 50,
+            maxUserStorageMb: 20,
+        });
+
+        const { container } = render(<SyncServiceSettingsCard config={cfg} onConfigUpdated={vi.fn()} />);
+
+        fireEvent.click(screen.getByText(/Eigenen Dienst bereitstellen|Host Own Service/i));
+        await screen.findByText(/0 \/ 0 MB/);
+        expect(container.innerHTML).not.toContain('NaN%');
+
+        const storageInput = document.getElementById('admin-maxTotalStorageMb') as HTMLInputElement;
+        expect(storageInput).toBeInTheDocument();
+
+        fireEvent.change(storageInput, { target: { value: '5' } });
+        expect(storageInput.value).toBe('5');
+
+        fireEvent.change(storageInput, { target: { value: '50' } });
+        expect(storageInput.value).toBe('50');
+
+        const updatePolicyBtn = screen.getByRole('button', {
+            name: /Update Access Rules on Server|Zugriffsregeln auf dem Server aktualisieren/i,
+        });
+        fireEvent.click(updatePolicyBtn);
+        await waitFor(() => {
+            expect(marketService.updateSyncAdminConfig).toHaveBeenCalledWith(
+                expect.objectContaining({ maxTotalStorageMb: 50 }),
+                true,
+                'mock-wallet-pw',
+            );
+        });
+
+        fireEvent.change(storageInput, { target: { value: '3' } });
+        fireEvent.blur(storageInput);
+        expect(storageInput.value).toBe('10');
+
+        fireEvent.click(updatePolicyBtn);
+        await waitFor(() => {
+            // Host policy clamps maxTotalStorageMb >= maxUserStorageMb (20), proving onBlur committed 10 instead of leaving 50
+            expect(marketService.updateSyncAdminConfig).toHaveBeenLastCalledWith(
+                expect.objectContaining({ maxTotalStorageMb: 20 }),
+                true,
+                'mock-wallet-pw',
+            );
+        });
+    });
 });

@@ -320,7 +320,10 @@ export const IdentityRecoveryCard: React.FC = () => {
             <ConfirmationModal
                 isOpen={isRevokeModalOpen}
                 title={t('backup.revokeGuardiansButton')}
-                description={t('backup.guardianHintHousehold')}
+                description={t(
+                    'backup.revokeGuardiansConfirmDesc',
+                    'Alle hinterlegten Vertrauenskontakte verlieren ihre Freigabe-Berechtigung für dieses Profil. Du kannst danach jederzeit neue Kontakte einrichten.',
+                )}
                 confirmVariant="danger"
                 confirmText={t('backup.revokeGuardiansButton')}
                 isProcessing={isRevokingGuardians}

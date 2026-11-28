@@ -89,7 +89,7 @@ export function ToleranceConfirmationModal({
             onCancel={onCancel}
             isProcessing={isProcessing}
             confirmDisabled={
-                isSoft ? confirmText !== 'checked' : confirmText.toUpperCase() !== 'IMPORT'
+                isSoft ? confirmText !== 'checked' : confirmText.trim().toUpperCase() !== 'IMPORT'
             }
         />
     );

@@ -10,6 +10,7 @@ import {
 } from "../../types";
 import { Button } from "../ui/Button";
 import { AlertBanner } from "../ui/AlertBanner";
+import { ConfirmationModal } from "../ui/ConfirmationModal";
 import { L2QuorumBadge } from "../ui/L2QuorumBadge";
 import { TrustBadge } from "../ui/TrustBadge";
 import { Advanced } from "../ui/Advanced";
@@ -60,6 +61,7 @@ export function ReceiveSuccessView({ payload, pendingCommit, launchItem, onFinis
     const [approvalError, setApprovalError] = useState<string | null>(null);
     const [toleranceModal, setToleranceModal] = useState<ToleranceReceiveConfirmation | null>(null);
     const [confirmText, setConfirmText] = useState('');
+    const [showLeavePendingConfirm, setShowLeavePendingConfirm] = useState(false);
 
     useEffect(() => {
         setActivePayload(payload);
@@ -472,11 +474,11 @@ export function ReceiveSuccessView({ payload, pendingCommit, launchItem, onFinis
                                     {approvalError && <AlertBanner variant="error">{approvalError}</AlertBanner>}
                                     <Button
                                         data-testid="merchant-approve-btn"
-                                        variant="secondary"
-                                        size="sm"
+                                        variant="primary"
+                                        size="md"
                                         disabled={isApprovingOnTrust}
                                         onClick={() => void handleApproveOnTrust()}
-                                        className="w-full py-2.5 rounded-2xl text-xs font-bold bg-amber-700 hover:bg-amber-800 text-white border-none shadow-sm cursor-pointer"
+                                        className="w-full py-3 rounded-2xl text-xs font-bold bg-amber-700 hover:bg-amber-800 text-white border-none shadow-sm cursor-pointer"
                                     >
                                         {isApprovingOnTrust
                                             ? t('transfer.checkout.approvingBtn', 'Wird verbucht...')
@@ -514,11 +516,11 @@ export function ReceiveSuccessView({ payload, pendingCommit, launchItem, onFinis
                                     {approvalError && <AlertBanner variant="error">{approvalError}</AlertBanner>}
                                     <Button
                                         data-testid="merchant-approve-btn"
-                                        variant="secondary"
-                                        size="sm"
+                                        variant="primary"
+                                        size="md"
                                         disabled={isApprovingOnTrust}
                                         onClick={() => void handleApproveOnTrust()}
-                                        className="w-full py-2.5 rounded-2xl text-xs font-bold bg-slate-700 hover:bg-slate-800 text-white border-none shadow-sm cursor-pointer"
+                                        className="w-full py-3 rounded-2xl text-xs font-bold bg-slate-800 hover:bg-slate-900 text-white border-none shadow-sm cursor-pointer"
                                     >
                                         {isApprovingOnTrust
                                             ? t('transfer.checkout.approvingBtn', 'Wird verbucht...')
@@ -671,21 +673,42 @@ export function ReceiveSuccessView({ payload, pendingCommit, launchItem, onFinis
                 </div>
 
                 {/* Footer Actions */}
-                <div className="flex flex-col items-center gap-4">
-                    <Button 
-                        size="lg" 
+                <div className="flex flex-col items-center gap-3">
+                    <Button
+                        size={isPendingCommit ? "md" : "lg"}
+                        variant={isPendingCommit ? "outline" : "primary"}
                         onClick={() => {
+                            if (isPendingCommit) {
+                                setShowLeavePendingConfirm(true);
+                                return;
+                            }
                             if (launchItem) {
                                 onFinishLaunchItem?.(launchItem);
                             }
                             onDone();
-                        }} 
-                        className="w-full max-w-sm py-4 rounded-3xl shadow-premium-lg text-lg gap-2 cursor-pointer"
+                        }}
+                        className={
+                            isPendingCommit
+                                ? "w-full max-w-sm py-3 rounded-2xl text-sm gap-2 cursor-pointer"
+                                : "w-full max-w-sm py-4 rounded-3xl shadow-premium-lg text-lg gap-2 cursor-pointer"
+                        }
                     >
-                        {t('transfer.receiveSuccess.backToDashboard')}
-                        <ArrowRight size={20} />
+                        {isPendingCommit
+                            ? t('transfer.receiveSuccess.leaveWithoutBooking', 'Ohne Annahme verlassen')
+                            : t('transfer.receiveSuccess.backToDashboard')}
+                        <ArrowRight size={isPendingCommit ? 16 : 20} />
                     </Button>
-                    {!isPendingCommit && (
+                    {isPendingCommit ? (
+                        <p
+                            data-testid="pending-commit-leave-warning"
+                            className="text-xs font-medium text-amber-800 text-center max-w-sm"
+                        >
+                            {t(
+                                'transfer.receiveSuccess.pendingCommitLeaveHint',
+                                'Diese Zahlung wurde noch nicht in deine Gutscheine übernommen.',
+                            )}
+                        </p>
+                    ) : (
                         <p className="text-[10px] font-black uppercase tracking-widest text-theme-light flex items-center gap-2">
                             <ShieldCheck size={12} />
                             {t('transfer.receiveSuccess.walletUpdated')}
@@ -693,6 +716,26 @@ export function ReceiveSuccessView({ payload, pendingCommit, launchItem, onFinis
                     )}
                 </div>
             </div>
+
+            <ConfirmationModal
+                isOpen={showLeavePendingConfirm}
+                title={t('transfer.receiveSuccess.leavePendingTitle', 'Zahlung noch nicht angenommen')}
+                description={t(
+                    'transfer.receiveSuccess.leavePendingDesc',
+                    'Wenn du jetzt gehst, wird diese Zahlung noch nicht in deinen Gutscheinen verbucht.',
+                )}
+                confirmVariant="danger"
+                confirmText={t('transfer.receiveSuccess.leavePendingConfirmBtn', 'Trotzdem verlassen')}
+                cancelText={t('common.cancel', 'Abbrechen')}
+                onConfirm={() => {
+                    setShowLeavePendingConfirm(false);
+                    if (launchItem) {
+                        onFinishLaunchItem?.(launchItem);
+                    }
+                    onDone();
+                }}
+                onCancel={() => setShowLeavePendingConfirm(false)}
+            />
 
             <ToleranceConfirmationModal
                 isOpen={toleranceModal !== null}

@@ -180,12 +180,15 @@ export const HostSyncAdminPanel: React.FC<HostSyncAdminPanelProps> = ({
     };
 
     const usedMb = Math.round(((adminStatus.usedBytes || 0) / 1024 / 1024) * 10) / 10;
-    const storageRatio = (adminStatus.usedBytes || 0) / (adminStatus.maxTotalStorageMb * 1024 * 1024);
+    const storageRatio =
+        adminStatus.maxTotalStorageMb > 0
+            ? (adminStatus.usedBytes || 0) / (adminStatus.maxTotalStorageMb * 1024 * 1024)
+            : 0;
     const storagePercent = Math.min(100, Math.round(storageRatio * 100));
-    const memberPercent = Math.min(
-        100,
-        Math.round(((adminStatus.totalMemberCount || 0) / adminStatus.maxMembers) * 100)
-    );
+    const memberPercent =
+        adminStatus.maxMembers > 0
+            ? Math.min(100, Math.round(((adminStatus.totalMemberCount || 0) / adminStatus.maxMembers) * 100))
+            : 0;
 
     const handleCopyFriendLink = async () => {
         const ok = await copyToClipboard(adminStatus.descriptor.readUrl);
