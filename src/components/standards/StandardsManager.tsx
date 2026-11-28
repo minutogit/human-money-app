@@ -8,11 +8,11 @@ import { ConfirmationModal } from '../ui/ConfirmationModal';
 import { ExportStandardModal } from './ExportStandardModal';
 import { ImportStandardModal } from './ImportStandardModal';
 import { StandardDetailsModal } from './StandardDetailsModal';
-import { open } from '@tauri-apps/plugin-dialog';
-import { readFile } from '@tauri-apps/plugin-fs';
 import { FileCode, Download, Trash2, Plus, ShieldCheck, CheckCircle2, Eye } from 'lucide-react';
 import { logger } from '../../utils/log';
 import { translateError } from '../../utils/errorHelper';
+import { openFileAsBytes } from '../../utils/fileIo';
+import { Advanced } from '../ui/Advanced';
 import { useOptionalSession } from '../../context/SessionContext';
 import { resolveStandardLocale } from '../../utils/standardI18n';
 
@@ -23,6 +23,7 @@ export function StandardsManager() {
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState('');
     const [successMsg, setSuccessMsg] = useState('');
+    const [lastImportedId, setLastImportedId] = useState<string | null>(null);
 
     // Modal States
     const [detailsTarget, setDetailsTarget] = useState<VoucherStandardInfo | null>(null);
@@ -98,15 +99,14 @@ export function StandardsManager() {
     const handleImportClick = async () => {
         setError('');
         setSuccessMsg('');
+        setLastImportedId(null);
         try {
-            const selectedPath = await open({
-                multiple: false,
-                filters: [{ name: t('standards.formatDesc'), extensions: ['standard', 'toml'] }]
+            const opened = await openFileAsBytes({
+                filters: [{ name: t('standards.formatDesc'), extensions: ['standard', 'toml'] }],
             });
 
-            if (typeof selectedPath === 'string') {
-                const fileUint8Array = await readFile(selectedPath);
-                const bytes = Array.from(fileUint8Array);
+            if (opened) {
+                const { bytes } = opened;
                 try {
                     const def = await standardsService.inspectStandardFile(bytes, null);
                     setImportModalData({ containerBytes: bytes, definition: def });
@@ -124,6 +124,7 @@ export function StandardsManager() {
         setIsDeleting(true);
         setError('');
         setSuccessMsg('');
+        setLastImportedId(null);
         try {
             if (session?.protectAction) {
                 await session.protectAction(
@@ -177,7 +178,15 @@ export function StandardsManager() {
             {successMsg && (
                 <div className="p-4 bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 rounded-2xl text-xs font-bold animate-fade-in flex items-center gap-2">
                     <CheckCircle2 size={16} />
-                    <span>{successMsg}</span>
+                    <span>
+                        {successMsg}
+                        {lastImportedId && (
+                            <Advanced>
+                                {' '}
+                                ({lastImportedId})
+                            </Advanced>
+                        )}
+                    </span>
                 </div>
             )}
 
@@ -215,9 +224,11 @@ export function StandardsManager() {
                                                 <h4 className="text-base font-black text-theme-primary tracking-tight truncate group-hover:text-theme-primary-hover transition-colors">
                                                     {std.displayName}
                                                 </h4>
-                                                <p className="text-[10px] font-mono text-theme-light truncate max-w-[180px]">
-                                                    {std.id}
-                                                </p>
+                                                <Advanced>
+                                                    <p className="text-[10px] font-mono text-theme-light truncate max-w-[180px]">
+                                                        {std.id}
+                                                    </p>
+                                                </Advanced>
                                             </div>
                                         </div>
                                         <div className="flex items-center gap-1.5 flex-wrap justify-end shrink-0">
@@ -236,9 +247,11 @@ export function StandardsManager() {
                                                     v{revision}
                                                 </span>
                                             )}
-                                            <span className="text-[10px] font-black uppercase tracking-wider bg-theme-primary/10 text-theme-primary px-2.5 py-1 rounded-full border border-theme-primary/20">
-                                                TOML
-                                            </span>
+                                            <Advanced>
+                                                <span className="text-[10px] font-black uppercase tracking-wider bg-theme-primary/10 text-theme-primary px-2.5 py-1 rounded-full border border-theme-primary/20">
+                                                    TOML
+                                                </span>
+                                            </Advanced>
                                         </div>
                                     </div>
                                     {previewDesc && (
@@ -300,6 +313,7 @@ export function StandardsManager() {
                     standardName={exportTarget.name}
                     onClose={() => setExportTarget(null)}
                     onSuccess={() => {
+                        setLastImportedId(null);
                         setSuccessMsg(t('standards.exportSuccess', 'Standard erfolgreich exportiert.'));
                         setExportTarget(null);
                     }}
@@ -314,7 +328,8 @@ export function StandardsManager() {
                     initialDefinition={importModalData.definition}
                     onClose={() => setImportModalData(null)}
                     onSuccess={(importedId) => {
-                        setSuccessMsg(`${t('standards.importSuccess')} (${importedId})`);
+                        setLastImportedId(importedId);
+                        setSuccessMsg(t('standards.importSuccess'));
                         setImportModalData(null);
                         loadStandards();
                     }}
@@ -331,7 +346,9 @@ export function StandardsManager() {
                             <p className="text-xs font-bold text-theme-primary">{t('standards.deleteConfirm')}</p>
                             <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs">
                                 <span className="font-bold text-theme-primary block">{deleteTarget.displayName}</span>
-                                <span className="text-[10px] font-mono text-theme-light">{deleteTarget.id}</span>
+                                <Advanced>
+                                    <span className="text-[10px] font-mono text-theme-light">{deleteTarget.id}</span>
+                                </Advanced>
                             </div>
                         </div>
                     }

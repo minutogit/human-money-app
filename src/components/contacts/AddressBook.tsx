@@ -18,6 +18,7 @@ import { QuickContactModal } from '../profile/QuickContactModal';
 import { WotNetworkOptionsPanel } from '../wot/WotNetworkOptionsPanel';
 import { WotTrustCircleCard } from '../wot/WotTrustCircleCard';
 import { ComposeMessageModal } from '../messages/ComposeMessageModal';
+import { localizeContactTag } from './contactTagUtils';
 import ContactDialog from './ContactDialog';
 import { AddContactModal } from './AddContactModal';
 import { ContactListItem } from './ContactListItem';
@@ -96,7 +97,7 @@ const AddressBook: React.FC<AddressBookProps> = ({
                             : 'bg-white border-theme-subtle text-theme-light hover:border-theme-primary/30'
                     }`}
                 >
-                    {tag}
+                    {localizeContactTag(tag, t)}
                 </button>
             ))}
         </div>

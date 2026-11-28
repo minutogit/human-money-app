@@ -64,7 +64,7 @@ describe('UX Glossary Linting (docs/UX_GLOSSARY.md)', () => {
         { name: 'Geldbörse', pattern: /Geldbörse/i },
         { name: 'Wallet', pattern: /\bWallet\b/i },
         { name: 'did:key', pattern: /did:key/i },
-        { name: 'DID', pattern: /\bDID\b/ },
+        { name: 'DID', pattern: /\bDIDs?\b/ },
         { name: 'Hop/Hops', pattern: /\bHops?\b/i },
         { name: 'Betrugsmeldung', pattern: /Betrugsmeldung/i },
         { name: 'Feed', pattern: /\bFeed\b/i },
@@ -127,7 +127,7 @@ describe('UX Glossary Linting (docs/UX_GLOSSARY.md)', () => {
 
         const EN_FORBIDDEN_PATTERNS: Array<{ name: string; pattern: RegExp }> = [
             { name: 'did:key', pattern: /did:key/i },
-            { name: 'DID', pattern: /\bDID\b/ },
+            { name: 'DID', pattern: /\bDIDs?\b/ },
             { name: 'Hop/Hops', pattern: /\bHops?\b/i },
             { name: 'Wallet', pattern: /\bWallet\b/i },
             { name: 'Listing', pattern: /\bListing\b/i },
@@ -356,7 +356,7 @@ describe('UX Glossary Linting (docs/UX_GLOSSARY.md)', () => {
     it('F3: ensures es/fr/it respect UX glossary, localized wallet/hop prohibitions, and Italian WoT guarantor prohibition', () => {
         const FORBIDDEN_INTL_PATTERNS: Array<{ name: string; pattern: RegExp }> = [
             { name: 'did:key', pattern: /did:key/i },
-            { name: 'DID', pattern: /\bDID\b/ },
+            { name: 'DID', pattern: /\bDIDs?\b/ },
             { name: 'Hop/Hops', pattern: /\bHops?\b/i },
             { name: 'Wallet', pattern: /\bWallet\b/i },
             { name: 'Listing', pattern: /\bListing\b/i },

@@ -26,6 +26,7 @@ export interface ProfileCardContactSectionProps {
     onWideGeoPrecisionChange?: (precision: 2 | 3) => void;
     onAddGeoFromCityOrInput?: (rawHash?: string) => void;
     onRemoveGeo?: (hash: string) => void;
+    onCoordinatesChange?: (coordinates: string) => void;
     onFetchGps: () => void;
     onGeocodeAddress: () => void;
     onHideCityAndZip?: () => void;
@@ -51,6 +52,7 @@ export const ProfileCardContactSection: React.FC<ProfileCardContactSectionProps>
     onWideGeoPrecisionChange,
     onAddGeoFromCityOrInput,
     onRemoveGeo,
+    onCoordinatesChange,
     onFetchGps,
     onGeocodeAddress,
     onHideCityAndZip,
@@ -147,9 +149,18 @@ export const ProfileCardContactSection: React.FC<ProfileCardContactSectionProps>
                             {t('profile.geo.title', 'Einlöse-Regionen für Zahlungen')}
                         </span>
                         <span className="text-[10px] text-theme-light">
-                            {profile.geo && profile.geo.length > 0
-                                ? profile.geo.join(', ')
-                                : t('profile.geo.noneSelectedShort', 'Keine Region')}
+                            {profile.geo && profile.geo.length > 0 ? (
+                                <>
+                                    {t('profile.geo.selectedCount', '{{count}} Region(en)', {
+                                        count: profile.geo.length,
+                                    })}
+                                    <Advanced>
+                                        <span className="font-mono"> ({profile.geo.join(', ')})</span>
+                                    </Advanced>
+                                </>
+                            ) : (
+                                t('profile.geo.noneSelectedShort', 'Keine Region')
+                            )}
                         </span>
                     </div>
                     <p className="text-[11px] text-theme-light leading-snug">
@@ -208,12 +219,19 @@ export const ProfileCardContactSection: React.FC<ProfileCardContactSectionProps>
 
                             {profile.geo && profile.geo.length > 0 && (
                                 <div className="flex flex-wrap gap-1.5" data-testid="profile-geo-chips">
-                                    {profile.geo.map((hash) => (
+                                    {profile.geo.map((hash, idx) => (
                                         <span
                                             key={hash}
-                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-theme-primary/10 text-theme-primary text-[11px] font-mono font-bold"
+                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-theme-primary/10 text-theme-primary text-[11px] font-bold"
                                         >
-                                            <span>{hash}</span>
+                                            <span>
+                                                {t('profile.geo.regionChipLabel', 'Region {{index}}', {
+                                                    index: idx + 1,
+                                                })}
+                                            </span>
+                                            <Advanced>
+                                                <span className="font-mono opacity-80">({hash})</span>
+                                            </Advanced>
                                             {onRemoveGeo && (
                                                 <button
                                                     type="button"
@@ -283,9 +301,45 @@ export const ProfileCardContactSection: React.FC<ProfileCardContactSectionProps>
                                     </div>
                                 </Advanced>
                             </div>
+
+                            {isLocating && (
+                                <p
+                                    data-testid="profile-geo-locating"
+                                    className="text-[11px] text-theme-light italic"
+                                >
+                                    {t('profile.locatingInProgress', 'Wird ermittelt...')}
+                                </p>
+                            )}
+
+                            {geoError && (
+                                <p
+                                    data-testid="profile-geo-error"
+                                    className="text-xs text-rose-600 bg-rose-50 p-2 rounded-lg border border-rose-200"
+                                >
+                                    {geoError}
+                                </p>
+                            )}
                         </div>
                     )}
                 </div>
+
+                {geoMode === 'none' && isLocating && (
+                    <p
+                        data-testid="profile-geo-locating"
+                        className="text-[11px] text-theme-light italic"
+                    >
+                        {t('profile.locatingInProgress', 'Wird ermittelt...')}
+                    </p>
+                )}
+
+                {geoMode === 'none' && geoError && (
+                    <p
+                        data-testid="profile-geo-error"
+                        className="text-xs text-rose-600 bg-rose-50 p-2 rounded-lg border border-rose-200"
+                    >
+                        {geoError}
+                    </p>
+                )}
 
                 <Advanced>
                     <div className="space-y-2">
@@ -302,7 +356,14 @@ export const ProfileCardContactSection: React.FC<ProfileCardContactSectionProps>
                                     placeholder="z. B. 48.14, 11.58"
                                     value={profile.coordinates || ''}
                                     maxLength={60}
-                                    onChange={(e) => onProfileChange({ ...profile, coordinates: e.target.value })}
+                                    onChange={(e) =>
+                                        onCoordinatesChange
+                                            ? onCoordinatesChange(e.target.value)
+                                            : onProfileChange({
+                                                  ...profile,
+                                                  coordinates: e.target.value,
+                                              })
+                                    }
                                     data-testid="profile-coordinates-input"
                                 />
                             </div>
@@ -349,19 +410,7 @@ export const ProfileCardContactSection: React.FC<ProfileCardContactSectionProps>
                                 <Search size={12} className="text-theme-primary" />
                                 <span>{t('profile.autoAddressButton', 'Aus Ort ermitteln')}</span>
                             </Button>
-
-                            {isLocating && (
-                                <span className="text-[11px] text-theme-light italic">
-                                    {t('profile.locatingInProgress', 'Wird ermittelt...')}
-                                </span>
-                            )}
                         </div>
-
-                        {geoError && (
-                            <p className="text-xs text-rose-600 bg-rose-50 p-2 rounded-lg border border-rose-200">
-                                {geoError}
-                            </p>
-                        )}
 
                         {coordPrecision === 2 ? (
                             <div className="space-y-1.5">
@@ -481,28 +530,26 @@ export const ProfileCardContactSection: React.FC<ProfileCardContactSectionProps>
                     />
                 </div>
 
-                <Advanced>
-                    <label className="flex items-start gap-3 p-3 rounded-xl bg-bg-app/50 border border-theme-subtle cursor-pointer hover:bg-bg-app transition-colors">
-                        <input
-                            type="checkbox"
-                            checked={allowInquiries}
-                            onChange={(e) => onAllowInquiriesChange(e.target.checked)}
-                            className="mt-0.5 rounded text-theme-primary focus:ring-theme-primary cursor-pointer"
-                            data-testid="profile-allow-inquiries-checkbox"
-                        />
-                        <div className="min-w-0">
-                            <span className="text-xs font-bold text-theme-secondary block">
-                                {t('marketplace.allowInquiriesLabel', 'Anfragen erlauben')}
-                            </span>
-                            <span className="text-[11px] text-theme-light block mt-0.5 leading-snug">
-                                {t(
-                                    'marketplace.profileAllowInquiriesDesc',
-                                    'Andere können dir über ihren Sync-Dienst eine Nachricht oder Reservierungsanfrage senden (gilt für alle deine Inserate).',
-                                )}
-                            </span>
-                        </div>
-                    </label>
-                </Advanced>
+                <label className="flex items-start gap-3 p-3 rounded-xl bg-bg-app/50 border border-theme-subtle cursor-pointer hover:bg-bg-app transition-colors">
+                    <input
+                        type="checkbox"
+                        checked={allowInquiries}
+                        onChange={(e) => onAllowInquiriesChange(e.target.checked)}
+                        className="mt-0.5 rounded text-theme-primary focus:ring-theme-primary cursor-pointer"
+                        data-testid="profile-allow-inquiries-checkbox"
+                    />
+                    <div className="min-w-0">
+                        <span className="text-xs font-bold text-theme-secondary block">
+                            {t('marketplace.allowInquiriesLabel', 'Anfragen erlauben')}
+                        </span>
+                        <span className="text-[11px] text-theme-light block mt-0.5 leading-snug">
+                            {t(
+                                'marketplace.profileAllowInquiriesDesc',
+                                'Andere können dir über ihren Sync-Dienst eine Nachricht oder Reservierungsanfrage senden (gilt für alle deine Inserate).',
+                            )}
+                        </span>
+                    </div>
+                </label>
             </div>
         </>
     );

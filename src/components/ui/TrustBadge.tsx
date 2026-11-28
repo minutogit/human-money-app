@@ -27,6 +27,7 @@ export const TrustBadge: React.FC<TrustBadgeProps> = ({
     isAbove: false,
   });
   const badgeRef = useRef<HTMLSpanElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const closeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const updateCoords = useCallback(() => {
@@ -45,9 +46,43 @@ export const TrustBadge: React.FC<TrustBadgeProps> = ({
     updateCoords();
     window.addEventListener('resize', updateCoords);
     window.addEventListener('scroll', updateCoords, true);
+
+    const clearCloseTimeout = () => {
+      if (closeTimeoutRef.current) {
+        clearTimeout(closeTimeoutRef.current);
+        closeTimeoutRef.current = null;
+      }
+    };
+
+    const handleDocKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        clearCloseTimeout();
+        setShowPopover(false);
+        badgeRef.current?.focus();
+      }
+    };
+
+    const handleDocPointerDown = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (badgeRef.current?.contains(target) || popoverRef.current?.contains(target)) {
+        return;
+      }
+      clearCloseTimeout();
+      setShowPopover(false);
+    };
+
+    document.addEventListener('keydown', handleDocKeyDown);
+    document.addEventListener('mousedown', handleDocPointerDown);
+    document.addEventListener('touchstart', handleDocPointerDown);
+
     return () => {
       window.removeEventListener('resize', updateCoords);
       window.removeEventListener('scroll', updateCoords, true);
+      document.removeEventListener('keydown', handleDocKeyDown);
+      document.removeEventListener('mousedown', handleDocPointerDown);
+      document.removeEventListener('touchstart', handleDocPointerDown);
     };
   }, [showPopover, updateCoords]);
 
@@ -87,6 +122,27 @@ export const TrustBadge: React.FC<TrustBadgeProps> = ({
       updateCoords();
       setShowPopover(true);
     } else {
+      setShowPopover(false);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLSpanElement>) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (closeTimeoutRef.current) {
+        clearTimeout(closeTimeoutRef.current);
+        closeTimeoutRef.current = null;
+      }
+      if (!showPopover) {
+        updateCoords();
+        setShowPopover(true);
+      } else {
+        setShowPopover(false);
+      }
+    } else if (e.key === 'Escape' && showPopover) {
+      e.preventDefault();
+      e.stopPropagation();
       setShowPopover(false);
     }
   };
@@ -181,11 +237,13 @@ export const TrustBadge: React.FC<TrustBadgeProps> = ({
         ref={badgeRef}
         data-testid="trust-badge"
         onClick={binaryTrust ? undefined : handleClick}
+        onKeyDown={binaryTrust ? undefined : handleKeyDown}
         onMouseEnter={binaryTrust ? undefined : handleMouseEnter}
         onMouseLeave={binaryTrust ? undefined : handleMouseLeave}
         className={`inline-flex items-center font-bold rounded-full border select-none transition-colors ${binaryTrust ? '' : 'cursor-pointer '} ${sizeClasses} ${colorClasses} ${className}`}
         role={binaryTrust ? undefined : "button"}
         tabIndex={binaryTrust ? undefined : 0}
+        aria-expanded={binaryTrust ? undefined : showPopover}
       >
         <Icon size={iconSize} className="shrink-0" />
         <span className="truncate">{label}</span>
@@ -193,6 +251,7 @@ export const TrustBadge: React.FC<TrustBadgeProps> = ({
 
       {!binaryTrust && showPopover && createPortal(
         <div
+          ref={popoverRef}
           data-testid="trust-badge-popover"
           onClick={(e) => e.stopPropagation()}
           onMouseEnter={handleMouseEnter}

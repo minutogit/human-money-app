@@ -393,7 +393,20 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
                 <ExpertTabsLayout
                     simpleContent={
                         <div className="space-y-4 py-1" data-testid="smart-add-contact-panel">
-                            <div className="space-y-2">
+                            <div>
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    onClick={() => setView('qr_scanner')}
+                                    className="w-full gap-2 py-2.5"
+                                    data-testid="smart-add-qr-btn"
+                                >
+                                    <QrCode size={18} />
+                                    <span>{t('contacts.addTileQrTitle', 'QR scannen')}</span>
+                                </Button>
+                            </div>
+
+                            <div className="space-y-2 pt-2 border-t border-theme-subtle/60">
                                 <label
                                     htmlFor="smart-contact-input"
                                     className="block text-xs font-bold text-theme-secondary"
@@ -408,7 +421,7 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
                                         setPasteText(e.target.value);
                                         if (smartError) setSmartError(null);
                                     }}
-                                    placeholder={t('contacts.smartAddPlaceholder', 'humoco://..., Benutzer-ID oder .hmcard Text hier einfügen...')}
+                                    placeholder={t('contacts.smartAddPlaceholder', 'humoco://..., Benutzer-ID oder Visitenkartentext hier einfügen...')}
                                     data-testid="smart-contact-input"
                                 />
                                 {smartError && (
@@ -441,19 +454,6 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
                                         <span>{isProcessing ? t('common.importing', 'Wird übernommen...') : t('contacts.smartSubmitBtn', 'Übernehmen')}</span>
                                     </Button>
                                 </div>
-                            </div>
-
-                            <div className="pt-2 border-t border-theme-subtle/60">
-                                <Button
-                                    type="button"
-                                    variant="secondary"
-                                    onClick={() => setView('qr_scanner')}
-                                    className="w-full gap-2 py-2.5"
-                                    data-testid="smart-add-qr-btn"
-                                >
-                                    <QrCode size={18} />
-                                    <span>{t('contacts.addTileQrTitle', 'QR scannen')}</span>
-                                </Button>
                             </div>
 
                             <Disclosure

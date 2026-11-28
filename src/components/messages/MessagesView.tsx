@@ -53,6 +53,10 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
     const [error, setError] = useState<string | null>(null);
     const [categoryFilter, setCategoryFilter] = useState<MessagesCategoryFilter>("all");
     const [adIdFilter, setAdIdFilter] = useState<string | null>(initialFilterAdId || null);
+    const [expandedThreadIds, setExpandedThreadIds] = useState<Set<string>>(() =>
+        initialThreadId ? new Set([initialThreadId]) : new Set()
+    );
+    const didInitDefaultExpandRef = useRef(Boolean(initialThreadId));
     const [addContactTarget, setAddContactTarget] = useState<{
         did: string;
         suggestedName?: string | null;
@@ -62,6 +66,8 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
 
     const mountedRef = useRef(true);
     const loadSeqRef = useRef(0);
+    const initialThreadIdRef = useRef(initialThreadId);
+    initialThreadIdRef.current = initialThreadId;
 
     useEffect(() => {
         mountedRef.current = true;
@@ -87,7 +93,19 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
             if (!mountedRef.current || seq !== loadSeqRef.current) return;
 
             if (inboxRes.status === "fulfilled") {
-                setInbox(inboxRes.value);
+                const nextInbox = inboxRes.value;
+                setInbox(nextInbox);
+                if (
+                    !initialThreadIdRef.current &&
+                    !didInitDefaultExpandRef.current &&
+                    nextInbox.messageThreads.length > 0
+                ) {
+                    didInitDefaultExpandRef.current = true;
+                    const firstUnread = nextInbox.messageThreads.find((tItem) => tItem.unread);
+                    if (firstUnread) {
+                        setExpandedThreadIds(new Set([firstUnread.threadId]));
+                    }
+                }
                 setError(null);
             } else {
                 setError(translateError(inboxRes.reason, t));
@@ -197,6 +215,30 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
     };
 
     const scrolledThreadRef = useRef<string | null>(null);
+    useEffect(() => {
+        if (initialThreadId) {
+            setExpandedThreadIds((prev) => {
+                if (prev.has(initialThreadId)) return prev;
+                const next = new Set(prev);
+                next.add(initialThreadId);
+                return next;
+            });
+            didInitDefaultExpandRef.current = true;
+        }
+    }, [initialThreadId]);
+
+    const handleToggleThreadExpand = useCallback((threadId: string) => {
+        setExpandedThreadIds((prev) => {
+            const next = new Set(prev);
+            if (next.has(threadId)) {
+                next.delete(threadId);
+            } else {
+                next.add(threadId);
+            }
+            return next;
+        });
+    }, []);
+
     useEffect(() => {
         if (!initialThreadId || isLoading || scrolledThreadRef.current === initialThreadId) {
             return;
@@ -526,6 +568,8 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                                     isOwnAd={adMeta.isOwnAd}
                                     adStatus={adMeta.adStatus}
                                     highlighted={initialThreadId === thread.threadId}
+                                    expanded={expandedThreadIds.has(thread.threadId)}
+                                    onToggleExpand={() => handleToggleThreadExpand(thread.threadId)}
                                     onSendReply={handleSendReply}
                                     onMarkRead={handleMarkRead}
                                     onPay={(did) =>

@@ -106,7 +106,10 @@ export const ContactBadge: React.FC<ContactBadgeProps> = ({
                 {onViewCard && (
                     <button
                         type="button"
-                        onClick={() => onViewCard(contact.did)}
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            onViewCard(contact.did);
+                        }}
                         className="shrink-0 p-1.5 rounded-xl hover:bg-theme-primary/10 text-theme-light hover:text-theme-primary transition-all cursor-pointer"
                         title={t("marketplace.viewPersonCard", "Visitenkarte ansehen")}
                         aria-label={t("marketplace.viewPersonCard", "Visitenkarte ansehen")}
@@ -117,7 +120,10 @@ export const ContactBadge: React.FC<ContactBadgeProps> = ({
                 {onEdit && (
                     <button
                         type="button"
-                        onClick={onEdit}
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            onEdit();
+                        }}
                         className="flex-shrink-0 p-1.5 rounded-xl hover:bg-theme-primary/10 text-theme-light hover:text-theme-primary transition-all cursor-pointer"
                         title={t("contacts.editContact", "Edit contact")}
                         aria-label={t("contacts.editContact", "Edit contact")}
@@ -164,7 +170,10 @@ export const ContactBadge: React.FC<ContactBadgeProps> = ({
                     {onViewCard && (
                         <button
                             type="button"
-                            onClick={() => onViewCard(did)}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                onViewCard(did);
+                            }}
                             className="inline-flex items-center gap-1 px-2 py-1 rounded-xl text-[11px] font-semibold bg-white border border-slate-200 text-theme-secondary hover:border-theme-primary/40 hover:text-theme-primary transition-colors cursor-pointer"
                             title={t("marketplace.viewPersonCard", "Visitenkarte ansehen")}
                         >
@@ -175,7 +184,10 @@ export const ContactBadge: React.FC<ContactBadgeProps> = ({
                     {onAddContact && (
                         <button
                             type="button"
-                            onClick={() => onAddContact(did, displayFallback)}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                onAddContact(did, displayFallback);
+                            }}
                             className="inline-flex items-center gap-1 px-2 py-1 rounded-xl text-[11px] font-semibold bg-theme-primary/10 text-theme-primary hover:bg-theme-primary/20 transition-colors cursor-pointer"
                             title={t("contacts.addContactBtn", "Als Kontakt hinzufügen")}
                         >

@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ProfileCardEditor, detectCardPreset } from '../ProfileCardEditor';
 import { UiModeProvider } from '../../../context/UiModeContext';
 import { FrontendMyMarketProfile } from '../../../types';
+import { geocodeAddress } from '../../../utils/geoUtils';
 
 vi.mock('../../../utils/geoUtils', async () => {
   const actual = await vi.importActual<typeof import('../../../utils/geoUtils')>('../../../utils/geoUtils');
@@ -547,7 +548,7 @@ describe('ProfileCardEditor Component', () => {
     const titleInput = screen.getByTestId('skill-title-0');
     const textInput = screen.getByTestId('skill-text-0');
     const pricingInput = screen.getByTestId('skill-pricing-0');
-    const form = screen.getByTestId('save-profile-card-button').closest('form')!;
+    const form = document.getElementById('profile-card-editor-form')!;
 
     fireEvent.change(titleInput, { target: { value: '   ' } });
     fireEvent.submit(form);
@@ -816,20 +817,46 @@ describe('ProfileCardEditor Component', () => {
 
     unmount();
     onSave.mockClear();
+
+    // Simple Mode masks raw geohashes behind friendly region labels
+    const { unmount: unmountSimple } = render(
+      <UiModeProvider initialMode="simple">
+        <ProfileCardEditor
+          isOpen={true}
+          onClose={vi.fn()}
+          myProfile={{
+            ...mockMyProfile,
+            profile: {
+              ...mockMyProfile.profile,
+              coordinates: '52.52, 13.40',
+              geo: ['u33d'],
+            },
+          }}
+          onSave={onSave}
+        />
+      </UiModeProvider>,
+    );
+    expect(screen.getByTestId('profile-geo-chips')).toHaveTextContent('Region 1');
+    expect(screen.getByTestId('profile-geo-chips')).not.toHaveTextContent('u33d');
+    unmountSimple();
+
+    // Expert Mode exposes raw geohash chips
     render(
-      <ProfileCardEditor
-        isOpen={true}
-        onClose={vi.fn()}
-        myProfile={{
-          ...mockMyProfile,
-          profile: {
-            ...mockMyProfile.profile,
-            coordinates: '52.52, 13.40',
-            geo: ['u33d'],
-          },
-        }}
-        onSave={onSave}
-      />,
+      <UiModeProvider initialMode="expert">
+        <ProfileCardEditor
+          isOpen={true}
+          onClose={vi.fn()}
+          myProfile={{
+            ...mockMyProfile,
+            profile: {
+              ...mockMyProfile.profile,
+              coordinates: '52.52, 13.40',
+              geo: ['u33d'],
+            },
+          }}
+          onSave={onSave}
+        />
+      </UiModeProvider>,
     );
 
     expect(screen.getByTestId('profile-geo-chips')).toHaveTextContent('u33d');
@@ -849,6 +876,140 @@ describe('ProfileCardEditor Component', () => {
         expect.objectContaining({
           profile: expect.objectContaining({
             coordinates: '52.52, 13.40',
+            geo: [],
+          }),
+        }),
+      );
+    });
+  });
+
+  it('shows geo locating/error feedback in Simple mode and updates stale coordinates when city changes', async () => {
+    let rejectGeocode!: (err: Error) => void;
+    vi.mocked(geocodeAddress).mockImplementationOnce(
+      () => new Promise((_, reject) => { rejectGeocode = reject; }),
+    );
+
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(
+      <UiModeProvider initialMode="simple">
+        <ProfileCardEditor
+          isOpen={true}
+          onClose={vi.fn()}
+          myProfile={{
+            ...mockMyProfile,
+            profile: {
+              ...mockMyProfile.profile,
+              coordinates: '52.52, 13.40',
+              geo: ['u33d'],
+              address: { zipCode: '10115', city: 'Berlin', country: 'DE' },
+            },
+          }}
+          onSave={onSave}
+        />
+      </UiModeProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId('geo-derive-city-btn'));
+    expect(screen.getByTestId('profile-geo-locating')).toBeInTheDocument();
+
+    rejectGeocode(new Error('geocode failed'));
+    await waitFor(() => {
+      expect(screen.getByTestId('profile-geo-error')).toBeInTheDocument();
+    });
+
+    // Updating city without manual coordinate edit re-geocodes stale coordinates on submit
+    vi.mocked(geocodeAddress).mockResolvedValueOnce('48.137154, 11.576124');
+    fireEvent.change(screen.getByPlaceholderText(/Ort|City/i), {
+      target: { value: 'München' },
+    });
+
+    // Triggering form submit while save is already in flight must not double-submit
+    let resolveSave: (() => void) | undefined;
+    onSave.mockImplementationOnce(() => new Promise<void>((resolve) => { resolveSave = resolve; }));
+    fireEvent.click(screen.getByTestId('save-profile-card-button'));
+    fireEvent.submit(document.getElementById('profile-card-editor-form')!);
+    await waitFor(() => {
+      expect(onSave).toHaveBeenCalledTimes(1);
+    });
+    resolveSave?.();
+
+    await waitFor(() => {
+      expect(onSave).toHaveBeenCalledTimes(1);
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          profile: expect.objectContaining({
+            coordinates: '48.14, 11.58',
+            geo: ['u281'],
+          }),
+        }),
+      );
+    });
+  });
+
+  it('clears stale coordinates and geo when city and zip are emptied or re-geocode fails', async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const { unmount } = render(
+      <UiModeProvider initialMode="simple">
+        <ProfileCardEditor
+          isOpen={true}
+          onClose={vi.fn()}
+          myProfile={{
+            ...mockMyProfile,
+            profile: {
+              id: 'did:key:z6MkuSelf',
+              coordinates: '52.52, 13.40',
+              geo: ['u33d'],
+              address: { zipCode: '10115', city: 'Berlin' },
+            },
+            skills: [],
+            ads: [],
+            published: true,
+          }}
+          onSave={onSave}
+        />
+      </UiModeProvider>,
+    );
+
+    // Emptying city and zip removes stale coordinates and geo so empty-card publish guard blocks saving
+    fireEvent.change(screen.getByPlaceholderText(/Ort|City/i), { target: { value: '' } });
+    fireEvent.change(screen.getByPlaceholderText(/PLZ|ZIP/i), { target: { value: '' } });
+    fireEvent.click(screen.getByTestId('save-profile-card-button'));
+
+    await waitFor(() => {
+      expect(onSave).not.toHaveBeenCalled();
+      expect(screen.getByText(/mindestens ein sichtbares Profilfeld|before publishing/i)).toBeInTheDocument();
+    });
+    unmount();
+
+    // Changing city with failing re-geocode clears old Berlin coordinates and geo instead of saving stale values
+    vi.mocked(geocodeAddress).mockRejectedValueOnce(new Error('offline'));
+    render(
+      <UiModeProvider initialMode="simple">
+        <ProfileCardEditor
+          isOpen={true}
+          onClose={vi.fn()}
+          myProfile={{
+            ...mockMyProfile,
+            profile: {
+              ...mockMyProfile.profile,
+              coordinates: '52.52, 13.40',
+              geo: ['u33d'],
+              address: { zipCode: '10115', city: 'Berlin', country: 'DE' },
+            },
+          }}
+          onSave={onSave}
+        />
+      </UiModeProvider>,
+    );
+
+    fireEvent.change(screen.getByPlaceholderText(/Ort|City/i), { target: { value: 'Hamburg' } });
+    fireEvent.click(screen.getByTestId('save-profile-card-button'));
+
+    await waitFor(() => {
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          profile: expect.objectContaining({
+            coordinates: undefined,
             geo: [],
           }),
         }),

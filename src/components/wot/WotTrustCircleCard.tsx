@@ -109,26 +109,30 @@ export const WotTrustCircleCard: React.FC<WotTrustCircleCardProps> = ({
                     defaultValue: `${directTrusted} direkt vertraut`,
                 })}
             </span>
-            {hasTierSplit && (extendedReachable > 0 || compact) ? (
+            {hasTierSplit && extendedReachable > 0 ? (
                 <>
-                    <span
-                        data-testid="wot-trust-circle-hop2"
-                        className="inline-flex items-center px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200/80 font-semibold"
-                    >
-                        {t('contacts.trustCircleFriendsOfFriends', {
-                            count: friendsOfFriends,
-                            defaultValue: `+${friendsOfFriends} Freundesfreunde`,
-                        })}
-                    </span>
-                    <span
-                        data-testid="wot-trust-circle-hop3"
-                        className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-semibold"
-                    >
-                        {t('contacts.trustCircleFurtherReach', {
-                            count: furtherReachable,
-                            defaultValue: `+${furtherReachable} 3.+ Stufe`,
-                        })}
-                    </span>
+                    {friendsOfFriends > 0 && (
+                        <span
+                            data-testid="wot-trust-circle-hop2"
+                            className="inline-flex items-center px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200/80 font-semibold"
+                        >
+                            {t('contacts.trustCircleFriendsOfFriends', {
+                                count: friendsOfFriends,
+                                defaultValue: `+${friendsOfFriends} Freundesfreunde`,
+                            })}
+                        </span>
+                    )}
+                    {furtherReachable > 0 && (
+                        <span
+                            data-testid="wot-trust-circle-hop3"
+                            className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-semibold"
+                        >
+                            {t('contacts.trustCircleFurtherReach', {
+                                count: furtherReachable,
+                                defaultValue: `+${furtherReachable} 3.+ Stufe`,
+                            })}
+                        </span>
+                    )}
                 </>
             ) : extendedReachable > 0 ? (
                 <span

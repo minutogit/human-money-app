@@ -106,7 +106,7 @@ describe('ImportCardModal Component', () => {
   it('renders file upload button and textarea for card input', () => {
     render(<ImportCardModal {...defaultProps} />);
 
-    expect(screen.getByRole('button', { name: /Select \.hmcard file|hmcard.*Datei auswählen/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Select business card file|Visitenkarte auswählen/i })).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/humoco:\/\/card/i)).toBeInTheDocument();
   });
 

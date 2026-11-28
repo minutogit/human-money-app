@@ -2,8 +2,9 @@ import { render, screen, waitFor, fireEvent, within } from '@testing-library/rea
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { StandardsManager } from '../StandardsManager';
 import { standardsService } from '../../../services/standardsService';
-import { save } from '@tauri-apps/plugin-dialog';
-import { writeFile } from '@tauri-apps/plugin-fs';
+import { UiModeProvider } from '../../../context/UiModeContext';
+import { open, save } from '@tauri-apps/plugin-dialog';
+import { readFile, writeFile } from '@tauri-apps/plugin-fs';
 import * as clipboardUtils from '../../../utils/clipboard';
 import { VoucherStandardInfo, VoucherStandardDefinition } from '../../../types';
 
@@ -214,26 +215,68 @@ description = "Ein Minuto-Gutschein für eine Minute Arbeit."
         vi.mocked(standardsService.parseStandard).mockResolvedValue(mockParsedDefinition);
     });
 
-    it('renders standards list with unit badge and description preview', async () => {
-        render(<StandardsManager />);
+    it('renders standards list in Simple mode without TOML or raw UUID badges and exposes them in Expert mode', async () => {
+        render(
+            <UiModeProvider initialMode="simple">
+                <StandardsManager />
+            </UiModeProvider>
+        );
 
         await waitFor(() => {
             expect(screen.getByText('Minuto Standard')).toBeInTheDocument();
         });
 
-        // Unit badge, revision badge and TOML badge
+        // Unit badge and revision badge visible; TOML & raw UUID stay behind Expert mode
         expect(screen.getByText('Minuto')).toBeInTheDocument();
         expect(screen.getByText('v1')).toBeInTheDocument();
-        expect(screen.getByText('TOML')).toBeInTheDocument();
+        expect(screen.queryByText('TOML')).not.toBeInTheDocument();
+        expect(screen.queryByText('minuto-standard-uuid-1234')).not.toBeInTheDocument();
 
         // Localized preview text
         expect(
             screen.getByText('A human-backed time currency standard based on 1 minute of work.')
         ).toBeInTheDocument();
 
-        // Details button and Export button
+        // Details button and clean Export button without (.standard) jargon
         expect(screen.getByText('Details')).toBeInTheDocument();
-        expect(screen.getByText('Export (.standard)')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /^Export$/i })).toBeInTheDocument();
+    });
+
+    it('shows TOML badge and standard UUID in Expert mode and imports standards via openFileAsBytes', async () => {
+        const fakeBytes = new Uint8Array([10, 20, 30]);
+        vi.mocked(open).mockResolvedValueOnce('/tmp/incoming.standard');
+        vi.mocked(readFile).mockResolvedValueOnce(fakeBytes);
+        vi.mocked(standardsService.inspectStandardFile).mockResolvedValueOnce(mockParsedDefinition);
+
+        render(
+            <UiModeProvider initialMode="expert">
+                <StandardsManager />
+            </UiModeProvider>
+        );
+
+        await waitFor(() => {
+            expect(screen.getByText('Minuto Standard')).toBeInTheDocument();
+        });
+        expect(screen.getByText('TOML')).toBeInTheDocument();
+        expect(screen.getByText('minuto-standard-uuid-1234')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: /Import Standard/i }));
+
+        await waitFor(() => {
+            expect(open).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    multiple: false,
+                    filters: [
+                        expect.objectContaining({ extensions: ['standard', 'toml'] }),
+                    ],
+                })
+            );
+            expect(readFile).toHaveBeenCalledWith('/tmp/incoming.standard');
+            expect(standardsService.inspectStandardFile).toHaveBeenCalledWith(
+                [10, 20, 30],
+                null,
+            );
+        });
     });
 
     it('clicking Details button opens StandardDetailsModal with metadata, rules, and localized description', async () => {
@@ -415,9 +458,9 @@ description = "Ein Minuto-Gutschein für eine Minute Arbeit."
             expect(screen.getByText('Minuto Standard')).toBeInTheDocument();
         });
 
-        fireEvent.click(screen.getByRole('button', { name: /Export \(\.standard\)/i }));
+        fireEvent.click(screen.getByRole('button', { name: /^Export$/i }));
         const modal = screen.getByRole('dialog');
-        fireEvent.click(within(modal).getByRole('button', { name: /Export \(\.standard\)/i }));
+        fireEvent.click(within(modal).getByRole('button', { name: /^Export$/i }));
 
         await waitFor(() => {
             expect(standardsService.exportStandard).toHaveBeenCalledWith(

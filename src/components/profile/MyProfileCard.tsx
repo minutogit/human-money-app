@@ -1,7 +1,7 @@
 // src/components/profile/MyProfileCard.tsx
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Edit3, Share2, Tag } from "lucide-react";
+import { AlertCircle, Edit3, RefreshCw, Share2, Tag } from "lucide-react";
 import { FrontendMyMarketProfile } from "../../types";
 import { marketService } from "../../services/marketService";
 import { useSession, SessionContextType } from "../../context/SessionContext";
@@ -38,31 +38,54 @@ export const MyProfileCard: React.FC<MyProfileCardProps> = ({
     }
     const [internalProfile, setInternalProfile] = useState<FrontendMyMarketProfile | null>(null);
     const [loadFailed, setLoadFailed] = useState(false);
+    const [isRetrying, setIsRetrying] = useState(false);
     const [isTogglingPublish, setIsTogglingPublish] = useState(false);
     const [publishError, setPublishError] = useState<string | null>(null);
+    const mountedRef = useRef(true);
+    const loadSeqRef = useRef(0);
 
-    const loadOwnProfile = useCallback(async () => {
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+        };
+    }, []);
+
+    const loadOwnProfile = useCallback(async (isRetryAttempt = false) => {
         if (externalProfile !== undefined) return;
         if (typeof marketService?.getMyMarketProfile !== "function") return;
+        const seq = ++loadSeqRef.current;
+        if (isRetryAttempt) {
+            setIsRetrying(true);
+        }
         try {
             const p = await marketService.getMyMarketProfile();
+            if (!mountedRef.current || seq !== loadSeqRef.current) return;
             setInternalProfile(p);
             setLoadFailed(false);
         } catch {
+            if (!mountedRef.current || seq !== loadSeqRef.current) return;
             setLoadFailed(true);
+        } finally {
+            if (isRetryAttempt && mountedRef.current && seq === loadSeqRef.current) {
+                setIsRetrying(false);
+            }
         }
     }, [externalProfile]);
 
     useEffect(() => {
         if (externalProfile !== undefined) return;
-        void loadOwnProfile();
+        void loadOwnProfile(false);
 
         const handleProfileUpdated = (e: Event) => {
             const custom = e as CustomEvent<FrontendMyMarketProfile | undefined>;
             if (custom.detail?.profile) {
+                loadSeqRef.current += 1;
                 setInternalProfile(custom.detail);
+                setLoadFailed(false);
+                setIsRetrying(false);
             } else {
-                void loadOwnProfile();
+                void loadOwnProfile(false);
             }
         };
 
@@ -120,34 +143,61 @@ export const MyProfileCard: React.FC<MyProfileCardProps> = ({
 
     if (!effectiveProfile) {
         return (
-            <div className="p-4 rounded-2xl bg-bg-app border border-theme-subtle flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                    <UserAvatar
-                        size={42}
-                        pictureUrl={session?.userAvatarUrl}
-                        name={session?.displayProfileName || session?.profileName}
-                    />
-                    <div className="min-w-0">
-                        <p className="text-sm font-bold text-theme-secondary truncate">
-                            {session?.displayProfileName || session?.profileName || t("marketplace.anonymousUser", "Mein Profil")}
-                        </p>
-                        <p className="text-xs text-theme-light">
-                            {t("profile.localProfileHint", "Profil & Visitenkarte einrichten")}
-                        </p>
+            <div className="p-4 rounded-2xl bg-bg-app border border-theme-subtle space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                        <UserAvatar
+                            size={42}
+                            pictureUrl={session?.userAvatarUrl}
+                            name={session?.displayProfileName || session?.profileName}
+                        />
+                        <div className="min-w-0">
+                            <p className="text-sm font-bold text-theme-secondary truncate">
+                                {session?.displayProfileName || session?.profileName || t("marketplace.anonymousUser", "Mein Profil")}
+                            </p>
+                            <p className="text-xs text-theme-light">
+                                {t("profile.localProfileHint", "Profil & Visitenkarte einrichten")}
+                            </p>
+                        </div>
                     </div>
+                    {loadFailed ? (
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            disabled={isRetrying}
+                            onClick={() => void loadOwnProfile(true)}
+                            data-testid="my-profile-card-retry-btn"
+                            className="flex items-center gap-1.5 shrink-0"
+                        >
+                            <RefreshCw size={14} className={isRetrying ? "animate-spin" : ""} />
+                            <span>{t("common.retry", "Erneut versuchen")}</span>
+                        </Button>
+                    ) : (
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="primary"
+                            onClick={handleEditClick}
+                            disabled={externalProfile === undefined && typeof marketService?.getMyMarketProfile === "function"}
+                            aria-label={t("marketplace.editProfileCardBtn", "Visitenkarte bearbeiten")}
+                            className="flex items-center gap-1.5 shrink-0"
+                        >
+                            <Edit3 size={14} />
+                            <span>{t("marketplace.editCardBtn", "Bearbeiten")}</span>
+                        </Button>
+                    )}
                 </div>
-                <Button
-                    type="button"
-                    size="sm"
-                    variant="primary"
-                    onClick={handleEditClick}
-                    disabled={loadFailed || (externalProfile === undefined && typeof marketService?.getMyMarketProfile === "function")}
-                    aria-label={t("marketplace.editProfileCardBtn", "Visitenkarte bearbeiten")}
-                    className="flex items-center gap-1.5 shrink-0"
-                >
-                    <Edit3 size={14} />
-                    <span>{t("marketplace.editCardBtn", "Bearbeiten")}</span>
-                </Button>
+                {loadFailed && (
+                    <div
+                        role="alert"
+                        data-testid="my-profile-card-error"
+                        className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
+                    >
+                        <AlertCircle size={14} className="shrink-0" />
+                        <span>{t("marketplace.loadCardError", "Profilkarte konnte nicht geladen werden.")}</span>
+                    </div>
+                )}
             </div>
         );
     }

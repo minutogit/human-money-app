@@ -1,5 +1,5 @@
 // src/components/marketplace/ProfileCardEditor.tsx
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { User } from 'lucide-react';
 import {
@@ -7,6 +7,7 @@ import {
     FrontendSaveMyMarketProfileRequest,
 } from '../../types';
 import { ModalShell } from '../ui/ModalShell';
+import { Disclosure } from '../ui/Disclosure';
 import { Button } from '../ui/Button';
 import {
     CARD_VISIBILITY_PRESETS,
@@ -38,6 +39,12 @@ export const ProfileCardEditor: React.FC<ProfileCardEditorProps> = ({
     onSave,
 }) => {
     const { t } = useTranslation();
+    const [showMobilePreview, setShowMobilePreview] = useState(false);
+    useEffect(() => {
+        if (!isOpen) {
+            setShowMobilePreview(false);
+        }
+    }, [isOpen]);
     const {
         profile,
         setProfile,
@@ -63,6 +70,7 @@ export const ProfileCardEditor: React.FC<ProfileCardEditorProps> = ({
         handleWideGeoPrecisionChange,
         handleAddGeoFromCityOrInput,
         handleRemoveGeo,
+        handleCoordinatesChange,
         handleFetchGps,
         handleGeocodeAddress,
         handleHideCityAndZip,
@@ -97,8 +105,24 @@ export const ProfileCardEditor: React.FC<ProfileCardEditorProps> = ({
                     </div>
                 </div>
             }
+            footer={
+                <div className="flex items-center justify-end gap-3">
+                    <Button variant="secondary" type="button" onClick={onClose} disabled={isSaving}>
+                        {t('common.cancel', 'Abbrechen')}
+                    </Button>
+                    <Button
+                        variant="primary"
+                        type="button"
+                        onClick={() => void handleSubmit()}
+                        data-testid="save-profile-card-button"
+                        disabled={isSaving}
+                    >
+                        {isSaving ? t('common.saving', 'Speichern...') : t('common.save', 'Speichern')}
+                    </Button>
+                </div>
+            }
         >
-            <form onSubmit={handleSubmit} className="space-y-8 pt-2">
+            <form id="profile-card-editor-form" onSubmit={handleSubmit} className="space-y-6 pt-2">
                 {error && (
                     <div className="text-xs p-3 rounded-xl bg-rose-50 text-rose-800 border border-rose-200">
                         {error}
@@ -113,8 +137,35 @@ export const ProfileCardEditor: React.FC<ProfileCardEditorProps> = ({
                     activePrefix={activePrefix}
                 />
 
+                <div className="flex lg:hidden bg-bg-app p-1 rounded-xl border border-theme-subtle">
+                    <button
+                        type="button"
+                        data-testid="mobile-editor-tab"
+                        onClick={() => setShowMobilePreview(false)}
+                        className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                            !showMobilePreview
+                                ? 'bg-white text-theme-secondary shadow-xs'
+                                : 'text-theme-light hover:text-theme-secondary'
+                        }`}
+                    >
+                        {t('marketplace.editCardBtn', 'Bearbeiten')}
+                    </button>
+                    <button
+                        type="button"
+                        data-testid="mobile-preview-toggle"
+                        onClick={() => setShowMobilePreview(true)}
+                        className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                            showMobilePreview
+                                ? 'bg-white text-theme-secondary shadow-xs'
+                                : 'text-theme-light hover:text-theme-secondary'
+                        }`}
+                    >
+                        {t('marketplace.mobilePreviewTab', 'Vorschau')}
+                    </button>
+                </div>
+
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-                    <div className="lg:col-span-7 space-y-6">
+                    <div className={`${showMobilePreview ? 'hidden lg:block' : 'block'} lg:col-span-7 space-y-6`}>
                         <ProfileCardMediaSection
                             profile={profile}
                             visibility={visibility}
@@ -139,37 +190,41 @@ export const ProfileCardEditor: React.FC<ProfileCardEditorProps> = ({
                             onWideGeoPrecisionChange={handleWideGeoPrecisionChange}
                             onAddGeoFromCityOrInput={handleAddGeoFromCityOrInput}
                             onRemoveGeo={handleRemoveGeo}
+                            onCoordinatesChange={handleCoordinatesChange}
                             onFetchGps={handleFetchGps}
                             onGeocodeAddress={handleGeocodeAddress}
                             onHideCityAndZip={handleHideCityAndZip}
                             onAllowInquiriesChange={setAllowInquiries}
                         />
 
-                        <ProfileCardBioSkillsSection
-                            skills={skills}
-                            onAddSkill={handleAddSkill}
-                            onRemoveSkill={handleRemoveSkill}
-                            onMoveSkill={handleMoveSkill}
-                            onSkillChange={handleSkillChange}
-                        />
+                        <Disclosure
+                            title={t('marketplace.sectionSkills', 'Fähigkeiten & Angebote')}
+                            badge={skills.length > 0 ? String(skills.length) : undefined}
+                            defaultOpen={skills.length > 0}
+                            toggleTestId="profile-skills-disclosure-toggle"
+                            className="border border-theme-subtle rounded-2xl bg-white/50 overflow-hidden"
+                            buttonClassName="px-4 py-3 text-xs font-black uppercase tracking-wider text-theme-secondary"
+                            contentClassName="px-4 pb-4"
+                        >
+                            <ProfileCardBioSkillsSection
+                                skills={skills}
+                                onAddSkill={handleAddSkill}
+                                onRemoveSkill={handleRemoveSkill}
+                                onMoveSkill={handleMoveSkill}
+                                onSkillChange={handleSkillChange}
+                            />
+                        </Disclosure>
                     </div>
 
-                    <ProfileCardPreview
-                        profile={profile}
-                        visibility={visibility}
-                        skills={skills}
-                        previewPerspective={previewPerspective}
-                        onPerspectiveChange={setPreviewPerspective}
-                    />
-                </div>
-
-                <div className="flex items-center justify-end gap-3 pt-4 border-t border-theme-subtle/60">
-                    <Button variant="secondary" type="button" onClick={onClose} disabled={isSaving}>
-                        {t('common.cancel', 'Abbrechen')}
-                    </Button>
-                    <Button variant="primary" type="submit" data-testid="save-profile-card-button" disabled={isSaving}>
-                        {isSaving ? t('common.saving', 'Speichern...') : t('common.save', 'Speichern')}
-                    </Button>
+                    <div className={`${showMobilePreview ? 'block' : 'hidden lg:block'} lg:col-span-5 lg:sticky lg:top-2 lg:self-start`}>
+                        <ProfileCardPreview
+                            profile={profile}
+                            visibility={visibility}
+                            skills={skills}
+                            previewPerspective={previewPerspective}
+                            onPerspectiveChange={setPreviewPerspective}
+                        />
+                    </div>
                 </div>
             </form>
         </ModalShell>

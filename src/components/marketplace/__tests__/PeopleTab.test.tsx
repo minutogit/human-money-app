@@ -151,7 +151,7 @@ describe('PeopleTab Component', () => {
     expect(screen.getByText('Charlie Online')).toBeInTheDocument();
     expect(screen.queryByText('Bob Builder')).not.toBeInTheDocument();
 
-    // When myCoordinates is missing and radius is selected, show warning
+    // When myCoordinates is missing and radius is active, show warning with working Reset action
     rerender(
       <PeopleTab
         people={peopleWithCoords}
@@ -161,9 +161,11 @@ describe('PeopleTab Component', () => {
     );
 
     expect(screen.getByTestId('missing-coordinates-hint')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('people-reset-distance-btn'));
+    expect(screen.queryByTestId('missing-coordinates-hint')).not.toBeInTheDocument();
   });
 
-  it('does not hide non-remote people when myCoordinates is whitespace or unparseable while maxDistanceKm is set', () => {
+  it('hides radius select and keeps non-remote people visible with resettable hint when myCoordinates is invalid while maxDistanceKm is set', () => {
     const peopleWithCoords: FrontendMarketPerson[] = [
       {
         ...mockPeople[0],
@@ -184,7 +186,7 @@ describe('PeopleTab Component', () => {
       />
     );
 
-    expect(screen.getByTestId('people-radius-select')).toBeDisabled();
+    expect(screen.queryByTestId('people-radius-select')).not.toBeInTheDocument();
     expect(screen.getByTestId('missing-coordinates-hint')).toBeInTheDocument();
     expect(screen.getByText('Alice Wonderland')).toBeInTheDocument();
     expect(screen.getByText('Bob Builder')).toBeInTheDocument();
@@ -198,7 +200,7 @@ describe('PeopleTab Component', () => {
       />
     );
 
-    expect(screen.getByTestId('people-radius-select')).toBeDisabled();
+    expect(screen.queryByTestId('people-radius-select')).not.toBeInTheDocument();
     expect(screen.getByTestId('missing-coordinates-hint')).toBeInTheDocument();
     expect(screen.getByText('Alice Wonderland')).toBeInTheDocument();
     expect(screen.getByText('Bob Builder')).toBeInTheDocument();
@@ -349,7 +351,8 @@ describe('PeopleTab Component', () => {
       />
     );
 
-    expect(screen.getByTestId('people-radius-select')).toBeDisabled();
+    expect(screen.queryByTestId('people-radius-select')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('missing-coordinates-hint')).not.toBeInTheDocument();
 
     rerender(
       <PeopleTab

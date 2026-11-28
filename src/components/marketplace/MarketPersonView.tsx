@@ -305,7 +305,7 @@ export const MarketPersonView: React.FC<MarketPersonViewProps> = ({
     return (
         <div className="max-w-4xl mx-auto space-y-6">
             {/* Header row with navigation & primary actions */}
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
                 <Button
                     variant="outline"
                     size="sm"
@@ -316,7 +316,7 @@ export const MarketPersonView: React.FC<MarketPersonViewProps> = ({
                     <span>{t('common.back', 'Zurück')}</span>
                 </Button>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                     {/* Send Payment */}
                     <Button onClick={handlePay} size="sm" className="gap-2 shadow-sm font-semibold">
                         <Send size={15} />

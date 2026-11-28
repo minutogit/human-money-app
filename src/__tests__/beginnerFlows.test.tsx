@@ -365,7 +365,8 @@ describe('Beginner User Tasks (Integration Flows)', () => {
         expect(screen.getByTestId('preset-option-local')).toBeInTheDocument();
         expect(screen.queryByTestId('visibility-btn-name')).not.toBeInTheDocument();
 
-        // Click "Fähigkeit hinzufügen"
+        // Expand collapsed Skills section when starting with 0 skills, then click "Fähigkeit hinzufügen"
+        fireEvent.click(screen.getByTestId('profile-skills-disclosure-toggle'));
         const addSkillBtn = screen.getByTestId('add-skill-button');
         fireEvent.click(addSkillBtn);
 

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrontendMessageThread, FrontendPostInboxSummary } from "../../../types";
 import { MessagesView } from "../MessagesView";
@@ -179,6 +179,12 @@ describe("MessagesView", () => {
         render(<MessagesView />);
         expect(await screen.findByTestId("message-thread-thr_direct_1")).toBeInTheDocument();
 
+        // Topmost unread thread (thr_ad_1) starts expanded while read thr_direct_1 starts collapsed
+        expect(screen.getByTestId("message-input-thr_ad_1")).toBeInTheDocument();
+        expect(screen.queryByTestId("message-input-thr_direct_1")).not.toBeInTheDocument();
+        expect(screen.getByTestId("message-thread-preview-thr_direct_1")).toBeInTheDocument();
+
+        fireEvent.click(screen.getByTestId("message-thread-toggle-thr_direct_1"));
         fireEvent.change(screen.getByTestId("message-input-thr_direct_1"), {
             target: { value: "Alles klar!" },
         });
@@ -253,5 +259,41 @@ describe("MessagesView", () => {
                 undefined,
             );
         });
+    });
+
+    it("auto-expands initialThreadId deep-link and collapses all threads when none are unread", async () => {
+        const readAdThread: FrontendMessageThread = { ...adThread, unread: false };
+
+        // Deep-link to read directThread even when unread adThread exists
+        const { unmount } = render(<MessagesView initialThreadId="thr_direct_1" />);
+        await screen.findByTestId("message-thread-thr_direct_1");
+        expect(screen.getByTestId("message-input-thr_direct_1")).toBeInTheDocument();
+        expect(screen.queryByTestId("message-input-thr_ad_1")).not.toBeInTheDocument();
+        unmount();
+
+        // When all threads are read without a deep-link, every thread starts collapsed
+        vi.mocked(postService.getPostInboxSummary).mockResolvedValue(
+            makeInbox([readAdThread, directThread]),
+        );
+        render(<MessagesView />);
+        await screen.findByTestId("message-thread-thr_direct_1");
+
+        expect(screen.queryByTestId("message-input-thr_ad_1")).not.toBeInTheDocument();
+        expect(screen.queryByTestId("message-input-thr_direct_1")).not.toBeInTheDocument();
+        expect(screen.getByTestId("message-thread-preview-thr_ad_1")).toBeInTheDocument();
+        expect(screen.getByTestId("message-thread-preview-thr_direct_1")).toBeInTheDocument();
+
+        // Clicking collapsed card expands it; clicking ContactBadge Add button must not expand/mark read
+        vi.mocked(postService.markMessageThreadRead).mockClear();
+        fireEvent.click(
+            within(screen.getByTestId("message-thread-thr_ad_1")).getByTitle(
+                /Als Kontakt hinzufügen|Add as contact/i,
+            ),
+        );
+        expect(screen.queryByTestId("message-input-thr_ad_1")).not.toBeInTheDocument();
+        expect(postService.markMessageThreadRead).not.toHaveBeenCalled();
+
+        fireEvent.click(screen.getByTestId("message-thread-thr_ad_1"));
+        expect(screen.getByTestId("message-input-thr_ad_1")).toBeInTheDocument();
     });
 });

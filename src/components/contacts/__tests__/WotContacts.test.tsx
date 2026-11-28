@@ -34,7 +34,7 @@ describe('WoT Contacts & Trust Ratings', () => {
   });
 
   describe('ContactDialog', () => {
-    it('removes "Trusted" from predefined tags for new contacts, but includes Friends, Business, Favorites', () => {
+    it('collapses empty Tags & Notes for new contacts and localizes Friends, Business, Favorites without Trusted', () => {
       render(
         <ContactDialog
           isOpen={true}
@@ -43,16 +43,19 @@ describe('WoT Contacts & Trust Ratings', () => {
         />
       );
 
-      // Standard tags should be visible
-      expect(screen.getByText('Friends')).toBeInTheDocument();
-      expect(screen.getByText('Business')).toBeInTheDocument();
-      expect(screen.getByText('Favorites')).toBeInTheDocument();
+      // Tags & Notes section starts collapsed when contact has no tags or notes
+      expect(screen.queryByTestId('contact-tags-notes-content')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('contact-tags-notes-toggle'));
+      expect(screen.getByTestId('contact-tags-notes-content')).toBeInTheDocument();
 
-      // "Trusted" should NOT be in predefined tags for new contacts
+      // Predefined tags are localized without "Trusted"
+      expect(screen.getByRole('button', { name: /^(Freunde|Friends)$/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^(Geschäftlich|Business)$/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^(Favoriten|Favorites)$/i })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /^Trusted$/i })).not.toBeInTheDocument();
     });
 
-    it('preserves "Trusted" tag if already present in an existing contact', () => {
+    it('auto-opens Tags & Notes and preserves "Trusted" tag when present in an existing contact', () => {
       const existing: Contact = {
         did: 'did:key:zTrustedUser',
         profile: { id: 'did:key:zTrustedUser', firstName: 'Alice' },
@@ -69,7 +72,8 @@ describe('WoT Contacts & Trust Ratings', () => {
         />
       );
 
-      // "Trusted" should still show up because existingContact had it in its tags
+      // Auto-opened because existingContact already has tags, keeping "Trusted" accessible
+      expect(screen.getByTestId('contact-tags-notes-content')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /^Trusted$/i })).toBeInTheDocument();
     });
 

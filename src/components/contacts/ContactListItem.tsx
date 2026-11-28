@@ -18,6 +18,7 @@ import type { ResolvedCreatorBalance } from '../../hooks/useCreatorBalances';
 import { CreatorBalanceBadge } from '../common/CreatorBalanceBadge';
 import { Advanced } from '../ui/Advanced';
 import { TechId } from '../ui/TechId';
+import { localizeContactTag } from './contactTagUtils';
 import { UserAvatar } from '../ui/UserAvatar';
 
 export interface ContactListItemProps {
@@ -160,12 +161,9 @@ export const ContactListItem: React.FC<ContactListItemProps> = ({
                                 }
                             />
                         </div>
-                        <div className="absolute -bottom-1 -right-1 bg-white p-1 rounded-full shadow-sm border border-theme-subtle">
-                            <div className="bg-emerald-500 w-3 h-3 rounded-full border-2 border-white"></div>
-                        </div>
                     </div>
 
-                    <div className="flex gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 transition-opacity">
+                    <div className="flex gap-1 opacity-100 transition-opacity">
                         <Advanced>
                             <button
                                 onClick={() => onShareWot(contact)}
@@ -323,7 +321,7 @@ export const ContactListItem: React.FC<ContactListItemProps> = ({
                                 className="flex items-center gap-1 px-2.5 py-1 bg-white border border-theme-subtle/50 rounded-lg text-[9px] uppercase tracking-widest font-black text-theme-light shadow-sm"
                             >
                                 <Tag size={8} />
-                                {tag}
+                                {localizeContactTag(tag, t)}
                             </span>
                         ))}
                         <Advanced>
@@ -333,7 +331,7 @@ export const ContactListItem: React.FC<ContactListItemProps> = ({
                                     className="flex items-center gap-1 px-2.5 py-1 bg-white border border-theme-subtle/50 rounded-lg text-[9px] uppercase tracking-widest font-black text-theme-light shadow-sm"
                                 >
                                     <Tag size={8} />
-                                    {tag}
+                                    {localizeContactTag(tag, t)}
                                 </span>
                             ))}
                             {contact.tags.length === 0 && (

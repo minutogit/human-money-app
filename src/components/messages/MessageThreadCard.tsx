@@ -4,6 +4,8 @@ import { useTranslation } from "react-i18next";
 import {
     AlertCircle,
     ArrowUpRight,
+    ChevronDown,
+    ChevronUp,
     CreditCard,
     MessageSquare,
     Send,
@@ -26,6 +28,8 @@ export interface MessageThreadCardProps {
     adStatus?: "active" | "ended" | null;
     isOwnAd?: boolean;
     highlighted?: boolean;
+    expanded?: boolean;
+    onToggleExpand?: () => void;
     onSendReply?: (threadId: string, text: string) => Promise<void>;
     onMarkRead?: (threadId: string) => Promise<void> | void;
     onPay?: (counterpartyDid: string) => void;
@@ -55,6 +59,8 @@ export const MessageThreadCard: React.FC<MessageThreadCardProps> = ({
     adStatus = null,
     isOwnAd = false,
     highlighted = false,
+    expanded = true,
+    onToggleExpand,
     onSendReply,
     onMarkRead,
     onPay,
@@ -73,6 +79,7 @@ export const MessageThreadCard: React.FC<MessageThreadCardProps> = ({
     const isThreadFull = thread.messages.length >= MAX_MESSAGES_PER_THREAD;
     const trimmedDraft = draftText.trim();
     const groupedMessages = groupThreadMessages(thread.messages);
+    const lastMessage = thread.messages[thread.messages.length - 1] ?? null;
 
     const markReadIfNeeded = () => {
         if (thread.unread && onMarkRead) {
@@ -184,8 +191,15 @@ export const MessageThreadCard: React.FC<MessageThreadCardProps> = ({
     return (
         <div
             data-testid={`message-thread-${thread.threadId}`}
-            onClick={markReadIfNeeded}
+            onClick={() => {
+                markReadIfNeeded();
+                if (!expanded && onToggleExpand) {
+                    onToggleExpand();
+                }
+            }}
             className={`p-4 rounded-2xl bg-white border space-y-3 shadow-xs transition-colors ${
+                !expanded && onToggleExpand ? "cursor-pointer hover:border-theme-primary/40" : ""
+            } ${
                 highlighted
                     ? "border-theme-primary ring-2 ring-theme-primary/25"
                     : thread.unread
@@ -248,6 +262,33 @@ export const MessageThreadCard: React.FC<MessageThreadCardProps> = ({
                             <Trash2 size={13} />
                         </button>
                     )}
+                    {onToggleExpand && (
+                        <button
+                            type="button"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                if (!expanded) {
+                                    markReadIfNeeded();
+                                }
+                                onToggleExpand();
+                            }}
+                            aria-expanded={expanded}
+                            aria-label={
+                                expanded
+                                    ? t("messages.collapseThread", "Gespräch einklappen")
+                                    : t("messages.expandThread", "Gespräch ausklappen")
+                            }
+                            title={
+                                expanded
+                                    ? t("messages.collapseThread", "Gespräch einklappen")
+                                    : t("messages.expandThread", "Gespräch ausklappen")
+                            }
+                            data-testid={`message-thread-toggle-${thread.threadId}`}
+                            className="p-1 rounded-lg text-theme-light hover:text-theme-primary hover:bg-bg-app transition-colors cursor-pointer"
+                        >
+                            {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                        </button>
+                    )}
                 </div>
             </div>
 
@@ -266,127 +307,140 @@ export const MessageThreadCard: React.FC<MessageThreadCardProps> = ({
                 onViewCard={onViewCard}
             />
 
-            {/* Compact grouped message bubbles */}
-            <div className="max-h-72 overflow-y-auto px-1 py-1">
-                {groupedMessages.map((entry, idx) => {
-                    const { message, position, showTimestamp, isGroupStart } = entry;
-                    const isMe = message.sender === "me";
-                    const topSpacing = idx === 0 ? "" : isGroupStart ? "mt-2.5" : "mt-0.5";
+            {!expanded ? (
+                lastMessage && (
+                    <p
+                        className="text-xs text-theme-light truncate px-1"
+                        data-testid={`message-thread-preview-${thread.threadId}`}
+                    >
+                        {lastMessage.text}
+                    </p>
+                )
+            ) : (
+                <>
+                    {/* Compact grouped message bubbles */}
+                    <div className="max-h-72 overflow-y-auto px-1 py-1">
+                        {groupedMessages.map((entry, idx) => {
+                            const { message, position, showTimestamp, isGroupStart } = entry;
+                            const isMe = message.sender === "me";
+                            const topSpacing = idx === 0 ? "" : isGroupStart ? "mt-2.5" : "mt-0.5";
 
-                    return (
-                        <div
-                            key={message.msgId}
-                            className={`flex flex-col ${isMe ? "items-end" : "items-start"} ${topSpacing}`}
-                            data-testid={`message-bubble-${message.msgId}`}
-                            data-position={position}
-                        >
-                            <div
-                                className={`max-w-[85%] px-3 py-1.5 text-xs shadow-2xs ${bubbleRadiusClass(
-                                    isMe,
-                                    position
-                                )} ${
-                                    isMe
-                                        ? "bg-theme-primary text-white"
-                                        : "bg-bg-app text-theme-secondary border border-theme-subtle"
-                                }`}
-                            >
-                                <p className="whitespace-pre-wrap wrap-break-word">{message.text}</p>
-                            </div>
-                            {showTimestamp && (
-                                <span
-                                    className={`mt-1 text-[9px] px-1 ${
-                                        isMe ? "text-theme-light text-right" : "text-theme-light"
-                                    }`}
-                                    data-testid={`message-timestamp-${message.msgId}`}
+                            return (
+                                <div
+                                    key={message.msgId}
+                                    className={`flex flex-col ${isMe ? "items-end" : "items-start"} ${topSpacing}`}
+                                    data-testid={`message-bubble-${message.msgId}`}
+                                    data-position={position}
                                 >
-                                    {new Date(message.createdAt * 1000).toLocaleTimeString([], {
-                                        hour: "2-digit",
-                                        minute: "2-digit",
-                                    })}
-                                </span>
-                            )}
-                        </div>
-                    );
-                })}
-            </div>
-
-            {/* Honest reply controls */}
-            {onSendReply && (
-                <div className="space-y-2 pt-2 border-t border-theme-subtle/50">
-                    {!hasReplyChannel && (
-                        <div className="flex items-start gap-2 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2.5">
-                            <AlertCircle size={14} className="shrink-0 mt-0.5 text-amber-600" />
-                            <span>
-                                {t(
-                                    "messages.noReplyChannel",
-                                    "Kein Rückkanal: Diese Person hat keinen Sync-Dienst für Antworten hinterlegt."
-                                )}
-                            </span>
-                        </div>
-                    )}
-
-                    {isThreadFull && (
-                        <div
-                            data-testid={`message-cap-notice-${thread.threadId}`}
-                            className="flex items-start gap-2 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2.5"
-                        >
-                            <AlertCircle size={14} className="shrink-0 mt-0.5 text-amber-600" />
-                            <span>
-                                {t(
-                                    "messages.threadLimitReached",
-                                    "Maximale Länge dieses Gesprächs erreicht (200 Nachrichten). Bitte starte bei Bedarf ein neues Gespräch."
-                                )}
-                            </span>
-                        </div>
-                    )}
-
-                    {hasReplyChannel && !isThreadFull && (
-                        <div className="space-y-1.5">
-                            <div className="flex items-center gap-2">
-                                <input
-                                    type="text"
-                                    value={draftText}
-                                    onChange={(e) => setDraftText(e.target.value)}
-                                    onFocus={markReadIfNeeded}
-                                    onKeyDown={(e) => {
-                                        if (e.key === "Enter" && !e.shiftKey) {
-                                            e.preventDefault();
-                                            void handleSend();
-                                        }
-                                    }}
-                                    maxLength={MAX_THREAD_MESSAGE_CHARS}
-                                    placeholder={t(
-                                        "messages.replyPlaceholder",
-                                        "Nachricht schreiben..."
+                                    <div
+                                        className={`max-w-[85%] px-3 py-1.5 text-xs shadow-2xs ${bubbleRadiusClass(
+                                            isMe,
+                                            position
+                                        )} ${
+                                            isMe
+                                                ? "bg-theme-primary text-white"
+                                                : "bg-bg-app text-theme-secondary border border-theme-subtle"
+                                        }`}
+                                    >
+                                        <p className="whitespace-pre-wrap wrap-break-word">{message.text}</p>
+                                    </div>
+                                    {showTimestamp && (
+                                        <span
+                                            className={`mt-1 text-[9px] px-1 ${
+                                                isMe ? "text-theme-light text-right" : "text-theme-light"
+                                            }`}
+                                            data-testid={`message-timestamp-${message.msgId}`}
+                                        >
+                                            {new Date(message.createdAt * 1000).toLocaleTimeString([], {
+                                                hour: "2-digit",
+                                                minute: "2-digit",
+                                            })}
+                                        </span>
                                     )}
-                                    className="flex-1 bg-bg-app border border-theme-subtle rounded-xl px-3 py-1.5 text-xs text-theme-secondary focus:ring-2 focus:ring-theme-primary/15 outline-none"
-                                    data-testid={`message-input-${thread.threadId}`}
-                                />
-                                <Button
-                                    size="xs"
-                                    variant="primary"
-                                    disabled={isSubmitting || trimmedDraft.length === 0}
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        void handleSend();
-                                    }}
-                                    data-testid={`message-send-btn-${thread.threadId}`}
-                                >
-                                    <Send size={13} />
-                                </Button>
-                            </div>
-                            {trimmedDraft.length >= 400 && (
-                                <div className="flex justify-end">
-                                    <span className="text-[10px] text-theme-light">
-                                        {trimmedDraft.length} / {MAX_THREAD_MESSAGE_CHARS}
+                                </div>
+                            );
+                        })}
+                    </div>
+
+                    {/* Honest reply controls */}
+                    {onSendReply && (
+                        <div className="space-y-2 pt-2 border-t border-theme-subtle/50">
+                            {!hasReplyChannel && (
+                                <div className="flex items-start gap-2 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2.5">
+                                    <AlertCircle size={14} className="shrink-0 mt-0.5 text-amber-600" />
+                                    <span>
+                                        {t(
+                                            "messages.noReplyChannel",
+                                            "Kein Rückkanal: Diese Person hat keinen Sync-Dienst für Antworten hinterlegt."
+                                        )}
                                     </span>
                                 </div>
                             )}
+
+                            {isThreadFull && (
+                                <div
+                                    data-testid={`message-cap-notice-${thread.threadId}`}
+                                    className="flex items-start gap-2 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2.5"
+                                >
+                                    <AlertCircle size={14} className="shrink-0 mt-0.5 text-amber-600" />
+                                    <span>
+                                        {t(
+                                            "messages.threadLimitReached",
+                                            "Maximale Länge dieses Gesprächs erreicht (200 Nachrichten). Bitte starte bei Bedarf ein neues Gespräch."
+                                        )}
+                                    </span>
+                                </div>
+                            )}
+
+                            {hasReplyChannel && !isThreadFull && (
+                                <div className="space-y-1.5">
+                                    <div className="flex items-center gap-2">
+                                        <input
+                                            type="text"
+                                            value={draftText}
+                                            onChange={(e) => setDraftText(e.target.value)}
+                                            onFocus={markReadIfNeeded}
+                                            onKeyDown={(e) => {
+                                                if (e.key === "Enter" && !e.shiftKey) {
+                                                    e.preventDefault();
+                                                    void handleSend();
+                                                }
+                                            }}
+                                            maxLength={MAX_THREAD_MESSAGE_CHARS}
+                                            placeholder={t(
+                                                "messages.replyPlaceholder",
+                                                "Nachricht schreiben..."
+                                            )}
+                                            className="flex-1 bg-bg-app border border-theme-subtle rounded-xl px-3 py-1.5 text-xs text-theme-secondary focus:ring-2 focus:ring-theme-primary/15 outline-none"
+                                            data-testid={`message-input-${thread.threadId}`}
+                                        />
+                                        <Button
+                                            size="xs"
+                                            variant="primary"
+                                            disabled={isSubmitting || trimmedDraft.length === 0}
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                void handleSend();
+                                            }}
+                                            data-testid={`message-send-btn-${thread.threadId}`}
+                                        >
+                                            <Send size={13} />
+                                        </Button>
+                                    </div>
+                                    {trimmedDraft.length >= 400 && (
+                                        <div className="flex justify-end">
+                                            <span className="text-[10px] text-theme-light">
+                                                {trimmedDraft.length} / {MAX_THREAD_MESSAGE_CHARS}
+                                            </span>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+
+                            {sendError && <p className="text-[11px] text-rose-600 font-medium">{sendError}</p>}
                         </div>
                     )}
-
-                    {sendError && <p className="text-[11px] text-rose-600 font-medium">{sendError}</p>}
-                </div>
+                </>
             )}
         </div>
     );

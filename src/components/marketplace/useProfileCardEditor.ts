@@ -197,6 +197,14 @@ export function useProfileCardEditor({
     const [geoError, setGeoError] = useState<string | null>(null);
     const wasOpenRef = useRef(false);
     const loadedDidRef = useRef<string | null>(null);
+    const initialAddressKeyRef = useRef<string>('');
+    const coordsManuallyEditedRef = useRef(false);
+    const isSavingRef = useRef(false);
+
+    const normalizeAddressKey = (addr?: FrontendUserProfile['address']): string =>
+        [addr?.zipCode?.trim() || '', addr?.city?.trim() || '', addr?.country?.trim() || '']
+            .join('|')
+            .toLowerCase();
 
     // Synchronize initial state only on open transition or DID switch so background syncs do not wipe edits.
     useEffect(() => {
@@ -215,6 +223,8 @@ export function useProfileCardEditor({
             { ...myProfile.profile, geo: normalizeGeoList(myProfile.profile.geo) },
             clampedVis.coordinates,
         );
+        initialAddressKeyRef.current = normalizeAddressKey(initialProfile.address);
+        coordsManuallyEditedRef.current = false;
         setProfile(initialProfile);
         setGeoMode(inferGeoLifeMode(myProfile.profile.geo, myProfile.profile.coordinates));
         setWideGeoPrecision(myProfile.profile.geo?.[0]?.length === 3 ? 3 : 2);
@@ -280,6 +290,7 @@ export function useProfileCardEditor({
             targetVisibility === 'contacts' ? coordPrecision : 2;
         try {
             const rawCoords = await fetcher();
+            coordsManuallyEditedRef.current = true;
             const rounded = roundCoordinates(rawCoords, effectivePrecision) || rawCoords;
             setProfile((prev) => {
                 let nextGeo = normalizeGeoList(prev.geo);
@@ -384,7 +395,14 @@ export function useProfileCardEditor({
         }));
     };
 
-    const handleFetchGps = () => resolveCoordinatesWith(() => getCurrentLocation(6));
+    const handleCoordinatesChange = (nextCoords: string) => {
+        coordsManuallyEditedRef.current = true;
+        setProfile((prev) => ({ ...prev, coordinates: nextCoords }));
+    };
+
+    const handleFetchGps = () => {
+        return resolveCoordinatesWith(() => getCurrentLocation(6));
+    };
 
     const handleGeocodeAddress = () => {
         const effectivePrecision: CoordinatePrecision =
@@ -435,8 +453,9 @@ export function useProfileCardEditor({
         setSkills(skills.map((s, i) => (i === index ? { ...s, [field]: value } : s)));
     };
 
-    const handleSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
+    const handleSubmit = async (e?: React.FormEvent) => {
+        e?.preventDefault();
+        if (isSavingRef.current) return;
         setError(null);
 
         for (const s of skills) {
@@ -458,26 +477,29 @@ export function useProfileCardEditor({
             }
         }
 
-        const finalVisibilityPreview = clampStreetVisibility(visibility);
-        if (published && !hasPublicCardContent(profile, finalVisibilityPreview, skills, myProfile.ads)) {
-            setError(
-                t(
-                    'error.market.emptyCard',
-                    'Bitte trage zuerst mindestens ein sichtbares Profilfeld, eine Fähigkeit oder ein aktives Inserat ein, bevor du die Visitenkarte veröffentlichst.',
-                ),
-            );
-            return;
-        }
-
+        isSavingRef.current = true;
         setIsSaving(true);
         try {
             let finalProfile: FrontendUserProfile = { ...profile };
             const finalVisibility = clampStreetVisibility(visibility);
+            const currentAddrKey = normalizeAddressKey(finalProfile.address);
+            const hasCityOrZip = Boolean(
+                finalProfile.address?.city?.trim() || finalProfile.address?.zipCode?.trim(),
+            );
+            const addressChanged = currentAddrKey !== initialAddressKeyRef.current;
+
+            if (addressChanged && !coordsManuallyEditedRef.current) {
+                finalProfile = {
+                    ...finalProfile,
+                    coordinates: undefined,
+                    ...(geoMode !== 'commuter' ? { geo: [] } : {}),
+                };
+            }
 
             if (
                 finalVisibility.coordinates !== 'nobody' &&
-                !finalProfile.coordinates?.trim() &&
-                (finalProfile.address?.city?.trim() || finalProfile.address?.zipCode?.trim())
+                hasCityOrZip &&
+                !finalProfile.coordinates?.trim()
             ) {
                 const autoCoords = await geocodeAddress(
                     {
@@ -489,11 +511,29 @@ export function useProfileCardEditor({
                     { coarseOnly: true },
                 ).catch(() => null);
                 if (autoCoords) {
+                    const nextRounded = roundCoordinates(autoCoords, 2) || autoCoords;
+                    const derivedFromNewCoords =
+                        geoMode === 'single'
+                            ? coordsStringToGeohash(nextRounded, 4)
+                            : geoMode === 'wide'
+                              ? coordsStringToGeohash(nextRounded, wideGeoPrecision)
+                              : null;
                     finalProfile = {
                         ...finalProfile,
-                        coordinates: roundCoordinates(autoCoords, 2) || autoCoords,
+                        coordinates: nextRounded,
+                        ...(derivedFromNewCoords ? { geo: [derivedFromNewCoords] } : {}),
                     };
                 }
+            }
+
+            if (published && !hasPublicCardContent(finalProfile, finalVisibility, skills, myProfile.ads)) {
+                setError(
+                    t(
+                        'error.market.emptyCard',
+                        'Bitte trage zuerst mindestens ein sichtbares Profilfeld, eine Fähigkeit oder ein aktives Inserat ein, bevor du die Visitenkarte veröffentlichst.',
+                    ),
+                );
+                return;
             }
 
             finalProfile = roundProfileCoordinatesIfPublic(finalProfile, finalVisibility.coordinates);
@@ -540,6 +580,7 @@ export function useProfileCardEditor({
         } catch (err) {
             setError(translateError(err, t));
         } finally {
+            isSavingRef.current = false;
             setIsSaving(false);
         }
     };
@@ -569,6 +610,7 @@ export function useProfileCardEditor({
         handleWideGeoPrecisionChange,
         handleAddGeoFromCityOrInput,
         handleRemoveGeo,
+        handleCoordinatesChange,
         handleFetchGps,
         handleGeocodeAddress,
         handleHideCityAndZip,

@@ -13,7 +13,9 @@ import { logger } from '../../utils/log';
 import { Advanced } from '../ui/Advanced';
 import { TechId } from '../ui/TechId';
 import { ModalShell } from '../ui/ModalShell';
+import { Disclosure } from '../ui/Disclosure';
 import { TrustLevelRadioCards } from './TrustLevelRadioCards';
+import { localizeContactTag } from './contactTagUtils';
 import { readFromClipboard } from '../../utils/clipboard';
 import { parseContactCard, parseHumocoInput, normalizeSyncUrlInput } from '../../utils/humocoUri';
 import { isExactSameUserId, isSameRootIdentity } from '../../utils/userIdHelper';
@@ -53,6 +55,7 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
     const [tags, setTags] = useState<string[]>([]);
     const [notes, setNotes] = useState('');
     const [newTag, setNewTag] = useState('');
+    const [showTagsNotes, setShowTagsNotes] = useState(false);
     const [trustLevel, setTrustLevel] = useState<number | null>(existingContact?.trustLevel ?? null);
     const [trustImpact, setTrustImpact] = useState<FrontendTrustChangeImpact | null>(null);
     const [syncs, setSyncs] = useState<FrontendSyncDescriptor[]>(existingContact?.syncs || []);
@@ -176,9 +179,13 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
             setOrganization(existingContact.profile.organization || '');
             setTags(existingContact.tags);
             setNotes(existingContact.notes || '');
+            setShowTagsNotes(
+                existingContact.tags.length > 0 || (existingContact.notes || '').trim().length > 0,
+            );
             setTrustLevel(existingContact.trustLevel ?? null);
             setSyncs(existingContact.syncs ? [...existingContact.syncs].slice(0, 3) : []);
         } else {
+            setShowTagsNotes(false);
             const initSyncs: FrontendSyncDescriptor[] =
                 initialSyncs && initialSyncs.length > 0
                     ? initialSyncs.slice(0, 3)
@@ -942,53 +949,64 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
                     </div>
 
 
-                    <div>
-                        <label className="block text-xs font-bold text-theme-light uppercase tracking-widest mb-1.5">{t('contacts.tags')}</label>
-                        <div className="flex flex-wrap gap-2 mb-3">
-                            {availableTags.map(tag => (
-                                <button
-                                    key={tag}
-                                    onClick={() => toggleTag(tag)}
-                                    className={`px-3 py-1 rounded-full text-xs font-bold border transition-all ${
-                                        tags.includes(tag)
-                                            ? 'bg-theme-secondary border-theme-secondary text-white shadow-md'
-                                            : 'bg-white border-theme-subtle text-theme-light hover:border-theme-light-border'
-                                    }`}
-                                >
-                                    {tag}
-                                </button>
-                            ))}
-                        </div>
-                        <div className="flex gap-2">
-                            <input
-                                type="text"
-                                value={newTag}
-                                onChange={(e) => setNewTag(e.target.value)}
-                                placeholder={t('contacts.addCustomTagPlaceholder')}
-                                className="flex-1 bg-white border border-theme-subtle rounded-lg px-3 py-1.5 text-xs text-theme-secondary placeholder:text-theme-placeholder focus:outline-none focus:ring-1 focus:ring-theme-primary/30 shadow-sm"
-                            />
-                            <button
-                                type="button"
-                                onClick={handleAddNewTag}
-                                className="bg-theme-light hover:bg-theme-secondary-accent text-white p-1.5 rounded-lg transition-colors shadow-sm"
-                            >
-                                <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                                </svg>
-                            </button>
-                        </div>
-                    </div>
+                    <Disclosure
+                        title={t('contacts.tagsAndNotesLabel', 'Tags & Notizen')}
+                        open={showTagsNotes}
+                        onOpenChange={setShowTagsNotes}
+                        toggleTestId="contact-tags-notes-toggle"
+                        contentTestId="contact-tags-notes-content"
+                    >
+                        <div className="space-y-4">
+                            <div>
+                                <label className="block text-xs font-bold text-theme-light uppercase tracking-widest mb-1.5">{t('contacts.tags')}</label>
+                                <div className="flex flex-wrap gap-2 mb-3">
+                                    {availableTags.map(tag => (
+                                        <button
+                                            key={tag}
+                                            type="button"
+                                            onClick={() => toggleTag(tag)}
+                                            className={`px-3 py-1 rounded-full text-xs font-bold border transition-all ${
+                                                tags.includes(tag)
+                                                    ? 'bg-theme-secondary border-theme-secondary text-white shadow-md'
+                                                    : 'bg-white border-theme-subtle text-theme-light hover:border-theme-light-border'
+                                            }`}
+                                        >
+                                            {localizeContactTag(tag, t)}
+                                        </button>
+                                    ))}
+                                </div>
+                                <div className="flex gap-2">
+                                    <input
+                                        type="text"
+                                        value={newTag}
+                                        onChange={(e) => setNewTag(e.target.value)}
+                                        placeholder={t('contacts.addCustomTagPlaceholder')}
+                                        className="flex-1 bg-white border border-theme-subtle rounded-lg px-3 py-1.5 text-xs text-theme-secondary placeholder:text-theme-placeholder focus:outline-none focus:ring-1 focus:ring-theme-primary/30 shadow-sm"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={handleAddNewTag}
+                                        className="bg-theme-light hover:bg-theme-secondary-accent text-white p-1.5 rounded-lg transition-colors shadow-sm"
+                                    >
+                                        <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                                        </svg>
+                                    </button>
+                                </div>
+                            </div>
 
-                    <div>
-                        <label className="block text-xs font-bold text-theme-light uppercase tracking-widest mb-1.5">{t('contacts.notes')}</label>
-                        <textarea
-                            value={notes}
-                            onChange={(e) => setNotes(e.target.value)}
-                            placeholder={t('contacts.notesPlaceholder')}
-                            rows={3}
-                            className="w-full bg-white border border-theme-subtle rounded-xl px-4 py-2.5 text-theme-secondary placeholder:text-theme-placeholder focus:outline-none focus:ring-2 focus:ring-theme-primary/20 resize-none shadow-sm"
-                        />
-                    </div>
+                            <div>
+                                <label className="block text-xs font-bold text-theme-light uppercase tracking-widest mb-1.5">{t('contacts.notes')}</label>
+                                <textarea
+                                    value={notes}
+                                    onChange={(e) => setNotes(e.target.value)}
+                                    placeholder={t('contacts.notesPlaceholder')}
+                                    rows={3}
+                                    className="w-full bg-white border border-theme-subtle rounded-xl px-4 py-2.5 text-theme-secondary placeholder:text-theme-placeholder focus:outline-none focus:ring-2 focus:ring-theme-primary/20 resize-none shadow-sm"
+                                />
+                            </div>
+                        </div>
+                    </Disclosure>
 
                     {error && (
                         <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-3 animate-in slide-in-from-top-1">

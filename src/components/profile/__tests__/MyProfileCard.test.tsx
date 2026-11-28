@@ -1,8 +1,9 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MyProfileCard } from '../MyProfileCard';
 import { FrontendMyMarketProfile } from '../../../types';
 import { useSession } from '../../../context/SessionContext';
+import { marketService } from '../../../services/marketService';
 
 vi.mock('../../../context/SessionContext', () => ({
   useSession: vi.fn(),
@@ -61,5 +62,41 @@ describe('MyProfileCard Component', () => {
     fireEvent.click(screen.getByTestId('my-card-publish-checkbox'));
     expect(onTogglePublished).not.toHaveBeenCalled();
     expect(onEdit).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows visible error alert and working Retry button when loading own profile card fails', async () => {
+    const recoveredProfile: FrontendMyMarketProfile = {
+      profile: { id: 'did:key:z6MkAlice', firstName: 'Alice' },
+      visibility: baseVisibility,
+      skills: [],
+      maxHops: 2,
+      validityYears: 2,
+      allowInquiries: true,
+      published: false,
+      qrIsPartial: false,
+      ads: [],
+    };
+    const spy = vi
+      .spyOn(marketService, 'getMyMarketProfile')
+      .mockRejectedValueOnce(new Error('backend read failed'))
+      .mockResolvedValueOnce(recoveredProfile);
+
+    try {
+      render(<MyProfileCard />);
+
+      const errorAlert = await screen.findByTestId('my-profile-card-error');
+      expect(errorAlert).toBeInTheDocument();
+
+      const retryBtn = screen.getByTestId('my-profile-card-retry-btn');
+      fireEvent.click(retryBtn);
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('my-profile-card-error')).not.toBeInTheDocument();
+        expect(screen.getByText('Alice')).toBeInTheDocument();
+      });
+      expect(spy).toHaveBeenCalledTimes(2);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import {
     ChevronDown,
     ChevronUp,
-    Edit3,
     LayoutGrid,
     Plus,
     RefreshCw,
@@ -124,30 +123,16 @@ export function MarketplaceView({
                         <span>{t('marketplace.optionsBtn', 'Optionen')}</span>
                         {view.isOptionsOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                     </Button>
-                    {view.activeTab === 'mine' && (
+                    {view.activeTab !== 'mine' && (
                         <Button
                             size="sm"
-                            variant="outline"
-                            onClick={() => {
-                                if (view.myProfile) view.setIsProfileEditorOpen(true);
-                            }}
-                            disabled={!view.myProfile}
-                            className="flex items-center gap-1.5"
+                            onClick={view.handleCreateAdClick}
+                            className="flex items-center gap-1.5 shadow-sm"
                         >
-                            <Edit3 size={15} />
-                            <span>
-                                {t('marketplace.editProfileCardBtn', 'Visitenkarte bearbeiten')}
-                            </span>
+                            <Plus size={15} />
+                            <span>{t('marketplace.createAdBtn', 'Inserat aufgeben')}</span>
                         </Button>
                     )}
-                    <Button
-                        size="sm"
-                        onClick={view.handleCreateAdClick}
-                        className="flex items-center gap-1.5 shadow-sm"
-                    >
-                        <Plus size={15} />
-                        <span>{t('marketplace.createAdBtn', 'Inserat aufgeben')}</span>
-                    </Button>
                 </div>
             }
         >

@@ -258,7 +258,7 @@ describe('BoardTab Component', () => {
     expect(screen.getByTestId('ad-own-badge')).toBeInTheDocument();
   });
 
-  it('disables board radius select and shows missing-coordinates hint when myCoordinates is missing', () => {
+  it('hides board radius select and permanent missing-coordinates banner when myCoordinates is missing and radius filter is off', () => {
     render(
       <BoardTab
         items={mockItems}
@@ -270,8 +270,8 @@ describe('BoardTab Component', () => {
       />
     );
 
-    expect(screen.getByTestId('board-radius-select')).toBeDisabled();
-    expect(screen.getByTestId('missing-coordinates-hint')).toBeInTheDocument();
+    expect(screen.queryByTestId('board-radius-select')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('missing-coordinates-hint')).not.toBeInTheDocument();
   });
 
   it('filters by Events chip and sorts events chronologically ascending by eventAt', () => {
@@ -375,7 +375,7 @@ describe('BoardTab Component', () => {
       />
     );
 
-    expect(screen.getByTestId('board-radius-select')).toBeDisabled();
+    expect(screen.queryByTestId('board-radius-select')).not.toBeInTheDocument();
     expect(screen.getByTestId('missing-coordinates-hint')).toBeInTheDocument();
     expect(screen.getByText('Bio-Honig 500g')).toBeInTheDocument();
     expect(screen.getByText('Suche Balken')).toBeInTheDocument();
@@ -393,7 +393,7 @@ describe('BoardTab Component', () => {
       />
     );
 
-    expect(screen.getByTestId('board-radius-select')).toBeDisabled();
+    expect(screen.queryByTestId('board-radius-select')).not.toBeInTheDocument();
     expect(screen.getByTestId('missing-coordinates-hint')).toBeInTheDocument();
     expect(screen.getByText('Bio-Honig 500g')).toBeInTheDocument();
     expect(screen.getByText('Suche Balken')).toBeInTheDocument();
