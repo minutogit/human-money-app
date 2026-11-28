@@ -611,6 +611,7 @@ impl TryFrom<FrontendVoucher> for human_money_core::models::voucher::Voucher {
             None => None,
         };
         Ok(Self {
+            schema_version: human_money_core::models::voucher::CURRENT_VOUCHER_SCHEMA_VERSION,
             voucher_standard: v.voucher_standard.into(),
             voucher_id: v.voucher_id,
             voucher_nonce: v.voucher_nonce,
@@ -766,6 +767,7 @@ mod tests {
             assert!(!fe_sum.has_layer2_anchor);
 
             let core_voucher = Voucher {
+                schema_version: 1,
                 voucher_standard: VoucherStandard {
                     name: "FreeTaler".into(),
                     uuid: "uuid-ft".into(),

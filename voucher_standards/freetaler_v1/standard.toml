@@ -1,4 +1,6 @@
 # voucher_standards/freetaler_v1/standard.toml
+schema_version = 1
+
 # ==============================================================================
 # IMMUTABLE ZONE (Consensus Core)
 # All parameters in this zone determine the SHA-256 logic_hash of the standard.
@@ -6,7 +8,7 @@
 [immutable.identity]
 uuid = "b8f3c6a2-4d91-4f7a-9b2e-1c5d8a3f6e90"
 name = "FreeTaler"
-issuer_id = "issuer:Kod@did:key:z6Mkea1UhGgahJn59UEhv6CvYDPzYTofk32wbQcGjnDsNBsE"
+issuer_id = "0:8mp@did:key:z6Mkea1UhGgahJn59UEhv6CvYDPzYTofk32wbQcGjnDsNBsE"
 [immutable.blueprint]
 unit = "Taler"
 abbreviation = "Taler"
@@ -79,4 +81,4 @@ unit_plural = "Taler"
 
 [signature]
 # The final Base58-encoded Ed25519 signature bound to immutable.identity.issuer_id.
-signature = "5fakrNBt8zALvZaJoFUxndnCYrs3RL7RUckpyRTvUVGfVMD7CR2HQ8qhsVc1vCk5gC8ZtS5CCUe1uQjR3eMhpHrS"
+signature = "8rQVhEEEDhCFLojee4h96W9oNrYC47cPYFDiragPvSwjkg2NEuGCHXx9Boqgw8qXTWAiEY5DbbJdMrJ4fqRb1FE"

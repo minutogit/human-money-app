@@ -81,6 +81,7 @@ fn synthetic_voucher(
         });
     }
     Voucher {
+        schema_version: 1,
         voucher_id: voucher_id.to_string(),
         voucher_nonce: format!("nonce-{}", voucher_id),
         creation_date: "2024-01-01T00:00:00Z".to_string(),

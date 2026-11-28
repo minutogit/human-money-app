@@ -72,7 +72,7 @@ fn verify_outgoing_post_container(
     expected_sender_did: &str,
     label: &str,
 ) -> Result<(), FrontendError> {
-    let container: SecureContainer = serde_json::from_slice(container_bytes)
+    let container: SecureContainer = SecureContainer::from_json_bytes(container_bytes)
         .map_err(|e| FrontendError::from(format!("Invalid {} container JSON: {}", label, e)))?;
     if container.et != EncryptionType::Asymmetric || container.c != expected_payload {
         return Err(FrontendError::from(format!(

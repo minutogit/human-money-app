@@ -28,6 +28,8 @@ pub async fn fetch_sync_info(
     )
     .await?;
 
+    validate_sync_protocol_version(info.protocol_version)?;
+
     info.register_url = info
         .register_url
         .take()
@@ -260,13 +262,15 @@ pub async fn fetch_admin_status(
     let url = append_sync_query(write_url, "status")?;
     let req = apply_admin_headers(client.get(&url), admin_sk, "STATUS", "", b"");
     let resp = send_sync_request(req, "fetching admin status").await?;
-    read_response_json_bounded(
+    let status: SyncServerAdminStatus = read_response_json_bounded(
         resp,
         MAX_JSON_META_BODY_BYTES,
         "fetching admin status",
         "Failed to parse admin status JSON",
     )
-    .await
+    .await?;
+    validate_sync_protocol_version(status.protocol_version)?;
+    Ok(status)
 }
 
 pub async fn put_admin_config(
@@ -298,13 +302,15 @@ pub async fn put_admin_config(
     .body(body_json);
 
     let resp = send_sync_request(req, "pushing admin_config").await?;
-    read_response_json_bounded(
+    let status: SyncServerAdminStatus = read_response_json_bounded(
         resp,
         MAX_JSON_META_BODY_BYTES,
         "pushing admin_config",
         "Failed to parse admin_config response JSON",
     )
-    .await
+    .await?;
+    validate_sync_protocol_version(status.protocol_version)?;
+    Ok(status)
 }
 
 pub async fn list_index(

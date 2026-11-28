@@ -18,4 +18,12 @@ pub enum MarketError {
     Slot(String),
     #[error("Payload too large: {0}")]
     PayloadTooLarge(String),
+    #[error(
+        "Unsupported future {component} format version {found} (max supported: {max_supported}). Please update the app."
+    )]
+    UnsupportedFutureFormat {
+        component: String,
+        found: u32,
+        max_supported: u32,
+    },
 }

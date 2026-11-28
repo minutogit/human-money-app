@@ -22,6 +22,21 @@ impl FrontendError {
             details: HashMap::new(),
         }
     }
+
+    pub fn unsupported_future_format(component: &str, found: u32, max_supported: u32) -> Self {
+        let mut details = HashMap::new();
+        details.insert("component".to_string(), component.to_string());
+        details.insert("found".to_string(), found.to_string());
+        details.insert("maxSupported".to_string(), max_supported.to_string());
+        Self {
+            code: "error.storage.unsupportedFutureFormat".to_string(),
+            message: format!(
+                "Unsupported future {} format version {} (max supported: {}). Please update the app.",
+                component, found, max_supported
+            ),
+            details,
+        }
+    }
 }
 
 impl From<String> for FrontendError {
@@ -38,6 +53,16 @@ impl From<String> for FrontendError {
 impl From<humoco_market::MarketError> for FrontendError {
     fn from(error: humoco_market::MarketError) -> Self {
         let message = error.to_string();
+        if let humoco_market::MarketError::UnsupportedFutureFormat {
+            component,
+            found,
+            max_supported,
+        } = &error
+        {
+            let mut err = Self::unsupported_future_format(component, *found, *max_supported);
+            err.message = message;
+            return err;
+        }
         let code = match &error {
             humoco_market::MarketError::Validation(_) => "error.market.validation",
             humoco_market::MarketError::Identity(_) => "error.market.identity",
@@ -47,6 +72,9 @@ impl From<humoco_market::MarketError> for FrontendError {
             humoco_market::MarketError::InvalidJws(_) => "error.market.invalidCard",
             humoco_market::MarketError::Slot(_) => "error.market.slot",
             humoco_market::MarketError::PayloadTooLarge(_) => "error.market.payloadTooLarge",
+            humoco_market::MarketError::UnsupportedFutureFormat { .. } => {
+                "error.storage.unsupportedFutureFormat"
+            }
         };
         FrontendError::with_code(code, message)
     }
@@ -61,6 +89,16 @@ impl From<human_money_core::crypto::GetPubkeyError> for FrontendError {
 impl From<humoco_wot::WotError> for FrontendError {
     fn from(error: humoco_wot::WotError) -> Self {
         let message = error.to_string();
+        if let humoco_wot::WotError::UnsupportedFutureFormat {
+            component,
+            found,
+            max_supported,
+        } = &error
+        {
+            let mut err = Self::unsupported_future_format(component, *found, *max_supported);
+            err.message = message;
+            return err;
+        }
         let code = match &error {
             humoco_wot::WotError::InvalidDid(_) => "error.wot.invalidDid",
             humoco_wot::WotError::WeakPublicKey
@@ -74,6 +112,9 @@ impl From<humoco_wot::WotError> for FrontendError {
             humoco_wot::WotError::EquivocationDetected { .. } => "error.wot.equivocation",
             humoco_wot::WotError::LimitExceeded(_) => "error.wot.limitExceeded",
             humoco_wot::WotError::Serialization(_) => "error.wot.serialization",
+            humoco_wot::WotError::UnsupportedFutureFormat { .. } => {
+                "error.storage.unsupportedFutureFormat"
+            }
         };
         FrontendError::with_code(code, message)
     }
@@ -111,6 +152,16 @@ impl From<crate::sync_client::SyncClientError> for FrontendError {
                 "error.sync.responseTooLarge"
             }
             crate::sync_client::SyncClientError::InvalidPayload(_) => "error.sync.invalidPayload",
+            crate::sync_client::SyncClientError::UnsupportedFutureFormat {
+                component,
+                found,
+                max_supported,
+            } => {
+                details.insert("component".to_string(), component.clone());
+                details.insert("found".to_string(), found.to_string());
+                details.insert("maxSupported".to_string(), max_supported.to_string());
+                "error.storage.unsupportedFutureFormat"
+            }
         };
         FrontendError {
             code: code.to_string(),

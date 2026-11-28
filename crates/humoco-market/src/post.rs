@@ -451,6 +451,19 @@ pub fn decode_post_slot(slot_bytes: &[u8]) -> Result<Vec<PostBoxEntry>, MarketEr
     }
 
     if &slot_bytes[0..8] != POST_SLOT_MAGIC {
+        if &slot_bytes[0..6] == b"HMPOST"
+            && slot_bytes[6].is_ascii_digit()
+            && slot_bytes[7].is_ascii_digit()
+        {
+            let ver = ((slot_bytes[6] - b'0') as u32) * 10 + ((slot_bytes[7] - b'0') as u32);
+            if ver > 1 {
+                return Err(MarketError::UnsupportedFutureFormat {
+                    component: "PostSlot".to_string(),
+                    found: ver,
+                    max_supported: 1,
+                });
+            }
+        }
         return Err(MarketError::Slot(
             "Invalid post slot magic header".to_string(),
         ));

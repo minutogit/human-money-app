@@ -410,9 +410,14 @@ fn s01_f5_unseal_recovery_master_payload_rejects_bad_version_entropy_and_trailin
     bad_ver.version = 2;
     let r_bad_ver = seal_recovery_master_payload(&bad_ver, &s).unwrap();
     let bad_ver_err = unseal_recovery_master_payload(&r_bad_ver, &s).unwrap_err();
-    assert!(
-        matches!(bad_ver_err, MarketError::Validation(ref msg) if msg.contains("Unsupported RecoveryMasterPayload version: 2")),
-        "expected unsupported version error, got: {:?}",
+    assert_eq!(
+        bad_ver_err,
+        MarketError::UnsupportedFutureFormat {
+            component: "RecoveryMasterPayload".to_string(),
+            found: 2,
+            max_supported: 1,
+        },
+        "expected unsupported future format error, got: {:?}",
         bad_ver_err
     );
 

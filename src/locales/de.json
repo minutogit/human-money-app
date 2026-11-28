@@ -910,7 +910,7 @@
   "error.security.walletLockedDueToFork": "Sicherheitssperre: Profil aufgrund eines erkannten Forks gesperrt. Wiederherstellung erforderlich.",
   "error.standards.immutableConflict": "Die unveränderlichen Regeln dieses Standards weichen von der installierten Version ({{uuid}}) ab und können nicht überschrieben werden.",
   "error.standards.revisionDowngrade": "Dieser Standard ({{uuid}}) liegt bereits in Revision {{installedRevision}} vor; Revision {{incomingRevision}} ist kein Update.",
-  "error.storage.unsupportedFutureFormat": "Die gespeicherten Daten ({{component}}) nutzen Version {{found}} (unterstützt bis {{maxSupported}}). Bitte aktualisiere die App.",
+  "error.storage.unsupportedFutureFormat": "Diese Daten bzw. dieses Protokoll ({{component}}) nutzen Formatversion {{found}} (unterstützt bis {{maxSupported}}). Bitte aktualisiere die App.",
   "error.sync.httpStatus": "Sync-Dienst meldete HTTP {{status}}.",
   "error.sync.invalidPayload": "Sync-Dienst hat eine ungültige oder unerwartete Antwort geliefert.",
   "error.sync.localValidation": "Sync-URL oder lokale Anfrageprüfung fehlgeschlagen.",

@@ -910,7 +910,7 @@
   "error.security.walletLockedDueToFork": "Verrouillage de sécurité : Le profil est bloqué en raison d'une divergence détectée. Récupération requise.",
   "error.standards.immutableConflict": "Les règles immuables de ce standard diffèrent de la version installée ({{uuid}}) et ne peuvent pas être écrasées.",
   "error.standards.revisionDowngrade": "Ce standard ({{uuid}}) est déjà installé en révision {{installedRevision}} ; la révision {{incomingRevision}} n'est pas une mise à jour.",
-  "error.storage.unsupportedFutureFormat": "Les données enregistrées ({{component}}) utilisent la version {{found}} (prise en charge jusqu’à {{maxSupported}}). Veuillez mettre à jour l’application.",
+  "error.storage.unsupportedFutureFormat": "Ces données ou ce protocole ({{component}}) utilisent le format version {{found}} (pris en charge jusqu’à {{maxSupported}}). Veuillez mettre à jour l’application.",
   "error.sync.httpStatus": "Le service de synchronisation a renvoyé HTTP {{status}}.",
   "error.sync.invalidPayload": "Le service de synchronisation a renvoyé une réponse invalide ou inattendue.",
   "error.sync.localValidation": "La validation locale de l’URL ou de la requête de synchronisation a échoué.",

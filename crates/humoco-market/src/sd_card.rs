@@ -608,6 +608,85 @@ fn validate_card_item_fields(item: &CardItem, valid_until: u64) -> Result<(), Ma
     Ok(())
 }
 
+struct DecodedDisclosure {
+    salt_b64: String,
+    max_distance: u8,
+    item: Option<CardItem>,
+}
+
+fn is_known_card_item_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "name"
+            | "organization"
+            | "community"
+            | "city"
+            | "street"
+            | "coordinates"
+            | "email"
+            | "phone"
+            | "url"
+            | "picture"
+            | "gender"
+            | "skill"
+            | "ad"
+    )
+}
+
+fn decode_disclosure_envelope(raw_b64: &str) -> Result<DecodedDisclosure, MarketError> {
+    let disc_bytes = URL_SAFE_NO_PAD
+        .decode(raw_b64)
+        .map_err(|e| MarketError::Validation(format!("Disclosure base64 decode failed: {e}")))?;
+
+    let (salt_b64, max_distance, item_val): (String, u8, serde_json::Value) =
+        serde_json::from_slice(&disc_bytes)
+            .map_err(|e| MarketError::Validation(format!("Disclosure JSON parse failed: {e}")))?;
+
+    let Some(obj) = item_val.as_object() else {
+        return Err(MarketError::Validation(
+            "Disclosure item must be a JSON object".to_string(),
+        ));
+    };
+    let Some(kind) = obj.get("k").and_then(|v| v.as_str()) else {
+        return Err(MarketError::Validation(
+            "Disclosure item must contain string field 'k'".to_string(),
+        ));
+    };
+    if kind.is_empty()
+        || kind.len() > 64
+        || !kind
+            .bytes()
+            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_'))
+    {
+        return Err(MarketError::Validation(format!(
+            "Invalid disclosure item kind '{}'",
+            kind
+        )));
+    }
+    if !obj.contains_key("v") || obj.len() != 2 {
+        return Err(MarketError::Validation(
+            "Disclosure item must have exactly keys 'k' and 'v'".to_string(),
+        ));
+    }
+
+    let item = if is_known_card_item_kind(kind) {
+        Some(
+            serde_json::from_value::<CardItem>(item_val).map_err(|e| {
+                MarketError::Validation(format!("Disclosure JSON parse failed: {e}"))
+            })?,
+        )
+    } else {
+        // Unknown v1.x disclosure kind: keep opaque raw token intact for forwarding/filtering.
+        None
+    };
+
+    Ok(DecodedDisclosure {
+        salt_b64,
+        max_distance,
+        item,
+    })
+}
+
 pub fn validate_sd_card(card: &SdCard, wire_len: usize) -> Result<(), MarketError> {
     if wire_len > MAX_CARD_WIRE_BYTES {
         return Err(MarketError::Validation(format!(
@@ -687,14 +766,11 @@ pub fn validate_sd_card(card: &SdCard, wire_len: usize) -> Result<(), MarketErro
             )));
         }
 
-        let disc_bytes = URL_SAFE_NO_PAD.decode(raw_b64).map_err(|e| {
-            MarketError::Validation(format!("Disclosure base64 decode failed: {e}"))
-        })?;
-
-        let (salt_b64, max_distance, item): (String, u8, CardItem) =
-            serde_json::from_slice(&disc_bytes).map_err(|e| {
-                MarketError::Validation(format!("Disclosure JSON parse failed: {e}"))
-            })?;
+        let DecodedDisclosure {
+            salt_b64,
+            max_distance,
+            item,
+        } = decode_disclosure_envelope(raw_b64)?;
 
         let salt_bytes = URL_SAFE_NO_PAD
             .decode(&salt_b64)
@@ -713,44 +789,46 @@ pub fn validate_sd_card(card: &SdCard, wire_len: usize) -> Result<(), MarketErro
             )));
         }
 
-        if let Some(kind) = item.singleton_kind() {
-            if !seen_kinds.insert(kind) {
-                return Err(MarketError::Validation(format!(
-                    "Duplicate singleton profile item kind {:?}",
-                    kind
-                )));
+        if let Some(item) = item {
+            if let Some(kind) = item.singleton_kind() {
+                if !seen_kinds.insert(kind) {
+                    return Err(MarketError::Validation(format!(
+                        "Duplicate singleton profile item kind {:?}",
+                        kind
+                    )));
+                }
             }
-        }
 
-        match &item {
-            CardItem::Skill(_) => {
-                skill_count += 1;
-                if skill_count > MAX_SKILLS_PER_CARD {
-                    return Err(MarketError::Validation(format!(
-                        "Skill count exceeds MAX_SKILLS_PER_CARD {}",
-                        MAX_SKILLS_PER_CARD
-                    )));
+            match &item {
+                CardItem::Skill(_) => {
+                    skill_count += 1;
+                    if skill_count > MAX_SKILLS_PER_CARD {
+                        return Err(MarketError::Validation(format!(
+                            "Skill count exceeds MAX_SKILLS_PER_CARD {}",
+                            MAX_SKILLS_PER_CARD
+                        )));
+                    }
                 }
+                CardItem::Ad(ad) => {
+                    ad_count += 1;
+                    if ad_count > MAX_ADS_PER_CARD {
+                        return Err(MarketError::Validation(format!(
+                            "Ad count exceeds MAX_ADS_PER_CARD {}",
+                            MAX_ADS_PER_CARD
+                        )));
+                    }
+                    if !seen_ad_ids.insert(ad.id.clone()) {
+                        return Err(MarketError::Validation(format!(
+                            "Duplicate Ad id on card: {}",
+                            ad.id
+                        )));
+                    }
+                }
+                _ => {}
             }
-            CardItem::Ad(ad) => {
-                ad_count += 1;
-                if ad_count > MAX_ADS_PER_CARD {
-                    return Err(MarketError::Validation(format!(
-                        "Ad count exceeds MAX_ADS_PER_CARD {}",
-                        MAX_ADS_PER_CARD
-                    )));
-                }
-                if !seen_ad_ids.insert(ad.id.clone()) {
-                    return Err(MarketError::Validation(format!(
-                        "Duplicate Ad id on card: {}",
-                        ad.id
-                    )));
-                }
-            }
-            _ => {}
-        }
 
-        validate_card_item_fields(&item, card.payload.valid_until)?;
+            validate_card_item_fields(&item, card.payload.valid_until)?;
+        }
     }
 
     Ok(())
@@ -937,6 +1015,29 @@ pub fn verify_sd_card(wire: &str) -> Result<SdCard, MarketError> {
     let header: CardJwsHeader = serde_json::from_slice(&header_bytes)
         .map_err(|e| MarketError::InvalidJws(format!("Header JSON invalid: {}", e)))?;
 
+    if header.typ.starts_with("humoco-card") && header.typ != SD_CARD_TYP {
+        let ver = header
+            .typ
+            .rsplit_once('v')
+            .and_then(|(_, v)| v.parse::<u32>().ok())
+            .filter(|&v| v > 1)
+            .unwrap_or(2);
+        return Err(MarketError::UnsupportedFutureFormat {
+            component: "SdCard".to_string(),
+            found: ver,
+            max_supported: 1,
+        });
+    }
+    if header.typ == SD_CARD_TYP
+        && header.alg != SD_CARD_ALG
+        && !matches!(header.alg.as_str(), "" | "none" | "HS256" | "HS384" | "HS512")
+    {
+        return Err(MarketError::UnsupportedFutureFormat {
+            component: "SdCardAlg".to_string(),
+            found: 2,
+            max_supported: 1,
+        });
+    }
     if header.alg != SD_CARD_ALG || header.typ != SD_CARD_TYP {
         return Err(MarketError::InvalidJws(format!(
             "Invalid JWS header alg/typ: expected {} / {}, got {} / {}",
@@ -1041,11 +1142,9 @@ pub fn verify_sd_card(wire: &str) -> Result<SdCard, MarketError> {
 pub fn decoded_items(card: &SdCard) -> Vec<(CardItem, u8)> {
     let mut items = Vec::new();
     for raw_b64 in card.disclosures.values() {
-        if let Ok(bytes) = URL_SAFE_NO_PAD.decode(raw_b64) {
-            if let Ok((_salt, max_distance, item)) =
-                serde_json::from_slice::<(String, u8, CardItem)>(&bytes)
-            {
-                items.push((item, max_distance));
+        if let Ok(decoded) = decode_disclosure_envelope(raw_b64) {
+            if let Some(item) = decoded.item {
+                items.push((item, decoded.max_distance));
             }
         }
     }
@@ -1176,15 +1275,11 @@ pub fn render_wire(card: &SdCard, target_distance: u8, filter: WireFilter) -> Op
     // Bare wire with zero disclosures is `<jws>~`
     let bare_wire = format!("{}~", card.jws);
 
-    let mut eligible: Vec<(&str, CardItem)> = Vec::new();
+    let mut eligible: Vec<(&str, Option<CardItem>)> = Vec::new();
     for raw_b64 in card.disclosures.values() {
-        if let Ok(bytes) = URL_SAFE_NO_PAD.decode(raw_b64) {
-            if let Ok((_salt, max_distance, item)) =
-                serde_json::from_slice::<(String, u8, CardItem)>(&bytes)
-            {
-                if max_distance >= target_distance {
-                    eligible.push((raw_b64.as_str(), item));
-                }
+        if let Ok(decoded) = decode_disclosure_envelope(raw_b64) {
+            if decoded.max_distance >= target_distance {
+                eligible.push((raw_b64.as_str(), decoded.item));
             }
         }
     }
@@ -1202,7 +1297,7 @@ pub fn render_wire(card: &SdCard, target_distance: u8, filter: WireFilter) -> Op
         WireFilter::NoAds => {
             let mut discs: Vec<&str> = eligible
                 .into_iter()
-                .filter(|(_, item)| !matches!(item, CardItem::Ad(_)))
+                .filter(|(_, item)| !matches!(item, Some(CardItem::Ad(_))))
                 .map(|(r, _)| r)
                 .collect();
             if discs.is_empty() {
@@ -1217,10 +1312,15 @@ pub fn render_wire(card: &SdCard, target_distance: u8, filter: WireFilter) -> Op
                 return None;
             }
 
-            // Exclude Picture and Ad items so QR codes remain 100% image-free and ad-free
+            // Exclude Picture, Ad, and unknown future items when fitting tight QR byte budgets
             let mut eligible: Vec<(&str, CardItem)> = eligible
                 .into_iter()
-                .filter(|(_, item)| !matches!(item, CardItem::Picture(_) | CardItem::Ad(_)))
+                .filter_map(|(raw, item_opt)| match item_opt {
+                    Some(item) if !matches!(item, CardItem::Picture(_) | CardItem::Ad(_)) => {
+                        Some((raw, item))
+                    }
+                    _ => None,
+                })
                 .collect();
 
             // Sort eligible disclosures by item priority_rank ascending
@@ -1268,12 +1368,8 @@ pub fn merge(stored: &mut SdCard, incoming: SdCard) -> bool {
 
 pub fn strip_disclosures_beyond_distance(card: &mut SdCard, hops: u8) {
     card.disclosures.retain(|_, raw_b64| {
-        if let Ok(bytes) = URL_SAFE_NO_PAD.decode(raw_b64) {
-            if let Ok((_salt, max_distance, _item)) =
-                serde_json::from_slice::<(String, u8, CardItem)>(&bytes)
-            {
-                return max_distance >= hops;
-            }
+        if let Ok(decoded) = decode_disclosure_envelope(raw_b64) {
+            return decoded.max_distance >= hops;
         }
         false
     });

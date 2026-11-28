@@ -1,4 +1,6 @@
 # voucher_standards/minuto_v1/standard.toml
+schema_version = 1
+
 # ==============================================================================
 # IMMUTABLE ZONE (Consensus Core)
 # All parameters in this zone determine the SHA-256 logic_hash of the standard.
@@ -6,7 +8,7 @@
 [immutable.identity]
 uuid = "MINUTO-V1-2025-09"
 name = "Minuto"
-issuer_id = "issuer:Kod@did:key:z6Mkea1UhGgahJn59UEhv6CvYDPzYTofk32wbQcGjnDsNBsE"
+issuer_id = "0:8mp@did:key:z6Mkea1UhGgahJn59UEhv6CvYDPzYTofk32wbQcGjnDsNBsE"
 [immutable.blueprint]
 unit = "Minuto"
 abbreviation = "Minuto"
@@ -110,4 +112,4 @@ gender_balance_female = "Secondo la norma ISO 5218, è richiesta esattamente una
 
 [signature]
 # The final Base58-encoded Ed25519 signature bound to immutable.identity.issuer_id.
-signature = "gf6VeCeonCnyeTtTRtET9TfdiV99iLohSRXHd6hqSy8quK7w48QmKtmS735cQcUQExujj9tucUsvK9jw9pbdc5P"
+signature = "2QVX6cbw9oKZAkL9PaY2miGih7Hjed1YHtpZsZUziPVkMV2rhj4rVgXQh4kZafJoEkCmG95XZxq1mzb4vQZrBdYR"

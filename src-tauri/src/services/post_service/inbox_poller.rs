@@ -1535,7 +1535,7 @@ pub async fn sync_post_channels_with_options_impl(
                 }
 
                 let container: SecureContainer =
-                    match serde_json::from_slice(&envelope.container_bytes) {
+                    match SecureContainer::from_json_bytes(&envelope.container_bytes) {
                         Ok(c) => c,
                         Err(e) => {
                             stats

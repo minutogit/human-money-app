@@ -2152,17 +2152,13 @@ mod tests {
             serde_json::Value::String("[{\"bogus\":true}]".to_string()),
         );
         let tampered_bytes = serde_json::to_vec(&outer_tampered).unwrap();
-        let opened_tampered =
-            open_voucher_signing_request_impl(&tampered_bytes, None, &svc_guarantor).expect(
-                "extra outer JSON keys must be ignored without breaking container decryption",
-            );
-        assert_eq!(
-            opened_tampered.anchor_manifest_json,
-            opened_target.anchor_manifest_json
-        );
-        assert_eq!(
-            opened_tampered.anchor_delegations_json,
-            opened_target.anchor_delegations_json
+        let err_tampered =
+            open_voucher_signing_request_impl(&tampered_bytes, None, &svc_guarantor)
+                .expect_err("extra outer JSON keys must fail closed under strict v1 SecureContainer");
+        assert!(
+            err_tampered.message.contains("unknown field"),
+            "Expected unknown field rejection, got: {:?}",
+            err_tampered
         );
 
         let guar_state = AppState::new(svc_guarantor);

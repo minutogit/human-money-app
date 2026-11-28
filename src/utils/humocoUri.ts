@@ -323,6 +323,7 @@ export function buildPaymentRequestUri(params: PaymentRequestParams): string {
   if (params.isTest) searchParams.set('test', 'true');
   const validGeo = normalizeGeoList(params.geo);
   if (validGeo.length > 0) searchParams.set('geo', validGeo.join(','));
+  searchParams.set('v', '1');
 
   return `humoco://pay?${searchParams.toString().replace(/\+/g, '%20').replace(/\(/g, '%28').replace(/\)/g, '%29')}`;
 }
@@ -380,6 +381,29 @@ export function buildPaymentRequestText(params: PaymentRequestParams, t?: TFunct
 }
 
 /**
+ * Returns the requested major `v=` version number if the payment URI explicitly
+ * specifies an unsupported future version (`> 1`), or `null` otherwise.
+ */
+export function getUnsupportedPaymentRequestVersion(input: string): number | null {
+  if (!input || typeof input !== 'string') return null;
+
+  const unwrapped = unwrapHumocoUriLines(input, 'humoco://pay?');
+  const match = unwrapped.match(PAY_URI_REGEX);
+  if (!match || !match[1]) return null;
+
+  try {
+    const searchParams = new URLSearchParams(stripTrailingPunctuation(match[1]));
+    const rawV = searchParams.get('v')?.trim();
+    if (!rawV) return null;
+    if (!/^\d+$/.test(rawV)) return null;
+    const v = Number(rawV);
+    return Number.isSafeInteger(v) && v > 1 ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Parses a payment request from arbitrary chat/email text.
  * 
  * Extracts humoco://pay?... and ensures 'to' starts with 'did:'.
@@ -393,6 +417,14 @@ export function parsePaymentRequest(input: string): ParsedPaymentRequest | null 
 
   try {
     const searchParams = new URLSearchParams(stripTrailingPunctuation(match[1]));
+    const rawV = searchParams.get('v')?.trim();
+    if (rawV !== undefined) {
+      if (!/^\d+$/.test(rawV)) return null;
+      const v = Number(rawV);
+      if (!Number.isSafeInteger(v) || v !== 1) {
+        return null;
+      }
+    }
     const rawTo = searchParams.get('to');
     const to = rawTo ? canonicalizeUserIdCandidate(rawTo) : '';
 

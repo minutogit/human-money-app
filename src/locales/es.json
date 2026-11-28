@@ -910,7 +910,7 @@
   "error.security.walletLockedDueToFork": "Bloqueo de seguridad: El perfil está bloqueado debido a una bifurcación detectada. Se requiere recuperación.",
   "error.standards.immutableConflict": "Las reglas inmutables de este estándar difieren de la versión instalada ({{uuid}}) y no se pueden sobrescribir.",
   "error.standards.revisionDowngrade": "Este estándar ({{uuid}}) ya está instalado en la revisión {{installedRevision}}; la revisión {{incomingRevision}} no es una actualización.",
-  "error.storage.unsupportedFutureFormat": "Los datos guardados ({{component}}) usan la versión {{found}} (compatible hasta {{maxSupported}}). Por favor, actualiza la aplicación.",
+  "error.storage.unsupportedFutureFormat": "Estos datos o protocolo ({{component}}) usan la versión de formato {{found}} (compatible hasta {{maxSupported}}). Por favor, actualiza la aplicación.",
   "error.sync.httpStatus": "El servicio Sync devolvió HTTP {{status}}.",
   "error.sync.invalidPayload": "El servicio Sync devolvió una respuesta no válida o inesperada.",
   "error.sync.localValidation": "Error de validación local de la URL o solicitud Sync.",

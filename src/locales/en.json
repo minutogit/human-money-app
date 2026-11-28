@@ -910,7 +910,7 @@
   "error.security.walletLockedDueToFork": "Security Lockdown: Profile is locked due to a detected fork. Recovery required.",
   "error.standards.immutableConflict": "The immutable rules of this standard differ from the installed version ({{uuid}}) and cannot be overwritten.",
   "error.standards.revisionDowngrade": "This standard ({{uuid}}) is already installed at revision {{installedRevision}}; revision {{incomingRevision}} is not an update.",
-  "error.storage.unsupportedFutureFormat": "Stored data ({{component}}) uses format version {{found}} (supported up to {{maxSupported}}). Please update the app.",
+  "error.storage.unsupportedFutureFormat": "This data or protocol ({{component}}) uses format version {{found}} (supported up to {{maxSupported}}). Please update the app.",
   "error.sync.httpStatus": "Sync service returned HTTP {{status}}.",
   "error.sync.invalidPayload": "Sync service returned an invalid or unexpected response.",
   "error.sync.localValidation": "Sync URL or local request validation failed.",

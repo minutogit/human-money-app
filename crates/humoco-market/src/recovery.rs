@@ -721,6 +721,13 @@ pub fn unseal_recovery_master_payload(
         .deserialize(&plaintext)
         .map_err(|e| MarketError::Serialization(format!("AEAD master unsealing failed: {}", e)))?;
 
+    if payload.version > 1 {
+        return Err(MarketError::UnsupportedFutureFormat {
+            component: "RecoveryMasterPayload".to_string(),
+            found: u32::from(payload.version),
+            max_supported: 1,
+        });
+    }
     if payload.version != 1 {
         return Err(MarketError::Validation(format!(
             "Unsupported RecoveryMasterPayload version: {}",
@@ -1380,6 +1387,13 @@ pub fn parse_recovery_request_uri(uri: &str) -> Result<RecoveryRequestLink, Mark
     let version = v.ok_or_else(|| {
         MarketError::Validation("Missing 'v' in recovery request URI".to_string())
     })?;
+    if version > 1 {
+        return Err(MarketError::UnsupportedFutureFormat {
+            component: "RecoveryRequestUri".to_string(),
+            found: u32::from(version),
+            max_supported: 1,
+        });
+    }
     if version != 1 {
         return Err(MarketError::Validation(format!(
             "Unsupported recovery request version: {}",
@@ -1505,6 +1519,13 @@ pub fn open_and_verify_guardian_release_reply(
 
     let version =
         v.ok_or_else(|| MarketError::Validation("Missing 'v' in recovery reply URI".to_string()))?;
+    if version > 1 {
+        return Err(MarketError::UnsupportedFutureFormat {
+            component: "RecoveryReplyUri".to_string(),
+            found: u32::from(version),
+            max_supported: 1,
+        });
+    }
     if version != 1 {
         return Err(MarketError::Validation(format!(
             "Unsupported recovery reply version: {}",
@@ -1808,6 +1829,13 @@ pub struct EmergencyKitData {
 
 /// Builds `humoco://kit?v=1&ent=<hex>&lang=<code>&prefix=...&pass=<0|1>&sync=<base64url_json>`
 pub fn build_emergency_kit_uri(kit: &EmergencyKitData) -> Result<String, MarketError> {
+    if kit.version > 1 {
+        return Err(MarketError::UnsupportedFutureFormat {
+            component: "EmergencyKitUri".to_string(),
+            found: u32::from(kit.version),
+            max_supported: 1,
+        });
+    }
     if kit.version != 1 {
         return Err(MarketError::Validation(format!(
             "Unsupported emergency kit version: {}",
@@ -1899,7 +1927,14 @@ pub fn parse_emergency_kit_uri(uri: &str) -> Result<EmergencyKitData, MarketErro
                 let code: u8 = val.parse().map_err(|_| {
                     MarketError::Validation("Invalid language code in kit".to_string())
                 })?;
-                if !(1..=11).contains(&code) {
+                if code > 11 {
+                    return Err(MarketError::UnsupportedFutureFormat {
+                        component: "EmergencyKitLanguage".to_string(),
+                        found: u32::from(code),
+                        max_supported: 11,
+                    });
+                }
+                if code == 0 {
                     return Err(MarketError::Validation(format!(
                         "Language code out of range: {}",
                         code
@@ -1946,6 +1981,13 @@ pub fn parse_emergency_kit_uri(uri: &str) -> Result<EmergencyKitData, MarketErro
 
     let version =
         v.ok_or_else(|| MarketError::Validation("Missing 'v' in emergency kit URI".to_string()))?;
+    if version > 1 {
+        return Err(MarketError::UnsupportedFutureFormat {
+            component: "EmergencyKitUri".to_string(),
+            found: u32::from(version),
+            max_supported: 1,
+        });
+    }
     if version != 1 {
         return Err(MarketError::Validation(format!(
             "Unsupported emergency kit version: {}",

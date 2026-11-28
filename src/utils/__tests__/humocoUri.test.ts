@@ -6,6 +6,8 @@ import {
   parseContactCard,
   buildPaymentRequestUri,
   buildPaymentRequestText,
+  extractHumocoDeepLink,
+  getUnsupportedPaymentRequestVersion,
   parsePaymentRequest,
   parseCardUri,
   parseHumocoInput,
@@ -13,7 +15,6 @@ import {
   normalizeSyncUrlInput,
   extractCardPayload,
   isValidUserIdFormat,
-  extractHumocoDeepLink,
 } from '../humocoUri';
 
 describe('humocoUri Utilities', () => {
@@ -250,6 +251,20 @@ describe('humocoUri Utilities', () => {
       expect(parsePaymentRequest('humoco://pay?amount=50')).toBeNull();
       expect(parsePaymentRequest('humoco://pay?to=invalid-recipient&amount=50')).toBeNull();
       expect(parsePaymentRequest('Just text without uri')).toBeNull();
+    });
+
+    it('rejects unsupported future v= versions and v=0 while preserving v=1 and omitted v', () => {
+      const v2Uri = `humoco://pay?to=${encodeURIComponent(sampleDid)}&amount=10&unit=Minuto&v=2`;
+      expect(getUnsupportedPaymentRequestVersion(v2Uri)).toBe(2);
+      expect(parsePaymentRequest(v2Uri)).toBeNull();
+
+      const v0Uri = `humoco://pay?to=${encodeURIComponent(sampleDid)}&amount=10&unit=Minuto&v=0`;
+      expect(getUnsupportedPaymentRequestVersion(v0Uri)).toBeNull();
+      expect(parsePaymentRequest(v0Uri)).toBeNull();
+
+      const v1Uri = `humoco://pay?to=${encodeURIComponent(sampleDid)}&amount=10&unit=Minuto&v=1`;
+      expect(getUnsupportedPaymentRequestVersion(v1Uri)).toBeNull();
+      expect(parsePaymentRequest(v1Uri)?.amount).toBe('10');
     });
   });
 
@@ -513,7 +528,7 @@ describe('humocoUri Utilities', () => {
 
     it('covers payment text formatting variants, test flag parsing, contact sync capping, and additional deep-link schemes', () => {
       const uriOnly = buildPaymentRequestUri({ to: sampleDid, amount: '7', unit: 'Minuto', isTest: true });
-      expect(uriOnly).toBe(`humoco://pay?to=${encodeURIComponent(sampleDid)}&amount=7&unit=Minuto&test=true`);
+      expect(uriOnly).toBe(`humoco://pay?to=${encodeURIComponent(sampleDid)}&amount=7&unit=Minuto&test=true&v=1`);
 
       const fakeT = ((_k: string, opts?: { defaultValue?: string }) => {
         const map: Record<string, string> = {
@@ -533,7 +548,7 @@ describe('humocoUri Utilities', () => {
 
       const unitlessAmountUri = buildPaymentRequestUri({ to: sampleDid, amount: 42, note: 'Spende' });
       expect(unitlessAmountUri).toBe(
-        `humoco://pay?to=${encodeURIComponent(sampleDid)}&note=Spende`
+        `humoco://pay?to=${encodeURIComponent(sampleDid)}&note=Spende&v=1`
       );
       expect(unitlessAmountUri).not.toContain('amount=');
 

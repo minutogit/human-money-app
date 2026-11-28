@@ -513,6 +513,43 @@ pub fn seal_slot_blob(
     seal_slot_payload(&payload_bytes, readers, max_bytes)
 }
 
+fn check_future_magic_2digit(
+    header: &[u8],
+    prefix: &[u8; 6],
+    max_supported: u32,
+    component: &str,
+) -> Result<(), MarketError> {
+    if header.len() >= 8
+        && &header[0..6] == prefix
+        && header[6].is_ascii_digit()
+        && header[7].is_ascii_digit()
+    {
+        let ver = ((header[6] - b'0') as u32) * 10 + ((header[7] - b'0') as u32);
+        if ver > max_supported {
+            return Err(MarketError::UnsupportedFutureFormat {
+                component: component.to_string(),
+                found: ver,
+                max_supported,
+            });
+        }
+    }
+    Ok(())
+}
+
+fn check_future_multi_magic(header: &[u8]) -> Result<(), MarketError> {
+    if header.len() >= 8 && &header[0..7] == b"HMSLOTM" && header[7].is_ascii_digit() {
+        let ver = (header[7] - b'0') as u32;
+        if ver > 2 {
+            return Err(MarketError::UnsupportedFutureFormat {
+                component: "MultiClassSlotBlob".to_string(),
+                found: ver,
+                max_supported: 2,
+            });
+        }
+    }
+    Ok(())
+}
+
 fn open_single_class_slot_payload(
     blob: &[u8],
     my_x25519_secret: &StaticSecret,
@@ -522,6 +559,8 @@ fn open_single_class_slot_payload(
     }
 
     if &blob[0..8] != SLOT_MAGIC {
+        check_future_magic_2digit(&blob[0..8], b"HMSLOT", 2, "SlotBlob")?;
+        check_future_multi_magic(&blob[0..8])?;
         return Err(MarketError::Slot(
             "Invalid SlotBlob magic header".to_string(),
         ));
@@ -696,6 +735,7 @@ pub fn open_multi_class_slot_blob(
     }
 
     if &blob[0..8] != SLOT_MULTI_MAGIC {
+        check_future_multi_magic(&blob[0..8])?;
         return Err(MarketError::Slot(
             "Invalid multi-class SlotBlob magic header".to_string(),
         ));
@@ -817,6 +857,9 @@ pub fn pad_backup_slot_bytes(
 
 /// Unpads and decompresses a 64-KB-multiple `HMBKP002` backup slot blob, returning the original container bytes.
 pub fn unpad_backup_slot_bytes(slot_bytes: &[u8]) -> Result<Vec<u8>, MarketError> {
+    if slot_bytes.len() >= 8 {
+        check_future_magic_2digit(&slot_bytes[0..8], b"HMBKP0", 2, "BackupSlot")?;
+    }
     if slot_bytes.len() < BACKUP_PAD_BLOCK_BYTES
         || !slot_bytes.len().is_multiple_of(BACKUP_PAD_BLOCK_BYTES)
     {

@@ -415,17 +415,33 @@ pub fn import_wot_package_impl(
             if let Some(raw_json) = looks_like_provider_filter(bytes) {
                 let now_secs = Utc::now().timestamp().max(0) as u64;
                 let parsed = humoco_wot::parse_and_verify_provider_filter(raw_json, now_secs)
-                    .map_err(|e| {
-                        human_money_core::Error::Validation(
+                    .map_err(|e| match e {
+                        humoco_wot::WotError::UnsupportedFutureFormat {
+                            component,
+                            found,
+                            max_supported,
+                        } => human_money_core::Error::UnsupportedFutureFormat {
+                            component,
+                            found,
+                            max_supported,
+                        },
+                        other => human_money_core::Error::Validation(
                             human_money_core::error::ValidationError::InvalidTransaction(
-                                e.to_string(),
+                                other.to_string(),
                             ),
-                        )
+                        ),
                     })?;
                 Ok(parsed.payload.iss)
             } else {
                 let env: WotFileEnvelope = serde_json::from_slice(bytes)
                     .map_err(|e| human_money_core::Error::Json(e.to_string()))?;
+                if env.format_version > 1 {
+                    return Err(human_money_core::Error::UnsupportedFutureFormat {
+                        component: "WotFileEnvelope".to_string(),
+                        found: u32::from(env.format_version),
+                        max_supported: 1,
+                    });
+                }
                 if env.format_version != 1 {
                     return Err(human_money_core::Error::Validation(
                         human_money_core::error::ValidationError::InvalidTransaction(format!(
@@ -453,6 +469,13 @@ pub fn import_wot_package_impl(
 
     let envelope: WotFileEnvelope = serde_json::from_slice(&plaintext)
         .map_err(|e| FrontendError::from(format!("Failed to parse envelope: {}", e)))?;
+    if envelope.format_version > 1 {
+        return Err(FrontendError::unsupported_future_format(
+            "WotFileEnvelope",
+            u32::from(envelope.format_version),
+            1,
+        ));
+    }
     if envelope.format_version != 1 {
         return Err(FrontendError::from(format!(
             "Unsupported WoT file envelope version: {}",
@@ -1741,12 +1764,27 @@ mod tests {
         let v2_err =
             import_wot_package_impl(seal_for_alice(2), None, Some(pw.to_string()), &alice_state)
                 .expect_err("format_version=2 envelope must be rejected");
+        assert_eq!(v2_err.code, "error.storage.unsupportedFutureFormat");
+        assert_eq!(
+            v2_err.details.get("component").map(String::as_str),
+            Some("WotFileEnvelope")
+        );
+        assert_eq!(v2_err.details.get("found").map(String::as_str), Some("2"));
+        assert_eq!(
+            v2_err.details.get("maxSupported").map(String::as_str),
+            Some("1")
+        );
+
+        let v0_err =
+            import_wot_package_impl(seal_for_alice(0), None, Some(pw.to_string()), &alice_state)
+                .expect_err("format_version=0 envelope must be rejected");
+        assert_ne!(v0_err.code, "error.storage.unsupportedFutureFormat");
         assert!(
-            v2_err
+            v0_err
                 .message
-                .contains("Unsupported WoT file envelope version: 2"),
-            "unexpected error for unsupported envelope version: {}",
-            v2_err.message
+                .contains("Unsupported WoT file envelope version: 0"),
+            "unexpected error for version 0 envelope: {}",
+            v0_err.message
         );
     }
 
