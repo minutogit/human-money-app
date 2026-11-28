@@ -27,6 +27,7 @@ import {
     buildSendDraftKey,
     commitAndDepositTransfer,
     type ConfirmedTransferSnapshot,
+    type RoundUpSummary,
     initialSendState,
     resolvePaymentRequestInput,
     sendReducer,
@@ -49,11 +50,7 @@ export interface RoundUpAnchor {
     options: RoundUpOption[];
 }
 
-export interface RoundUpSummary {
-    baseAmount: string;
-    delta: string;
-    amount: string;
-}
+export type { RoundUpSummary };
 
 function decimalsEqual(a: string, b: string): boolean {
     const scale = Math.max(getDecimalFractionLength(a, false), getDecimalFractionLength(b, false));
@@ -206,6 +203,7 @@ export function useSendTransfer({
         selectAmount,
         clearSelection,
         invalidatePreview,
+        previewRevision,
         resolvedDraftKey,
         selectionStats,
         currentPlan,
@@ -551,6 +549,7 @@ export function useSendTransfer({
         recipientGeo,
         ephemeralWotList,
         standardDefinitionsToml,
+        previewRevision,
         autoSelectGravitational,
         clearSelection,
         t,
@@ -895,6 +894,7 @@ export function useSendTransfer({
             customSenderName: state.customSenderName,
             privacyMode: state.privacyMode,
             sendCardOverride,
+            roundUpSummary: activeRoundUpSummary ? { ...activeRoundUpSummary } : null,
         });
         dispatch({ type: 'TOGGLE_CONFIRM', value: true });
     };

@@ -385,7 +385,6 @@ export function SendView({
                         showConfirm={state.showConfirm}
                         confirmedSnapshot={flow.confirmedSnapshot}
                         courtesyRedeemMeta={flow.courtesyRedeemMeta}
-                        roundUpSummary={flow.activeRoundUpSummary}
                         onPrepareTransfer={flow.handlePrepareTransfer}
                         onConfirmExecute={flow.executeTransfer}
                         onCancelConfirm={flow.closeConfirm}

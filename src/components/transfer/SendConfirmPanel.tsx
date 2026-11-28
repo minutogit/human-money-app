@@ -30,11 +30,6 @@ interface SendConfirmPanelProps {
         pastL2Retention: boolean;
         creatorId: string;
     } | null;
-    roundUpSummary?: {
-        baseAmount: string;
-        delta: string;
-        amount: string;
-    } | null;
     onPrepareTransfer: (e: React.FormEvent) => void;
     onConfirmExecute: () => void;
     onCancelConfirm: () => void;
@@ -53,7 +48,6 @@ export function SendConfirmPanel({
     showConfirm,
     confirmedSnapshot,
     courtesyRedeemMeta,
-    roundUpSummary,
     onPrepareTransfer,
     onConfirmExecute,
     onCancelConfirm,
@@ -63,6 +57,7 @@ export function SendConfirmPanel({
     const modalRecipientId = confirmedSnapshot?.recipientId ?? recipientId;
     const modalStats = confirmedSnapshot?.selectionStats ?? selectionStats;
     const modalPrivacyMode = confirmedSnapshot?.privacyMode ?? privacyMode;
+    const modalRoundUpSummary = confirmedSnapshot?.roundUpSummary ?? null;
     const matched = findContactByDid(contacts, modalRecipientId);
     const matchedName = matched
         ? [`${matched.profile.firstName || ''}`, `${matched.profile.lastName || ''}`]
@@ -160,7 +155,7 @@ export function SendConfirmPanel({
                                     })
                                     .join(', ')}
                             </div>
-                            {roundUpSummary && (() => {
+                            {modalRoundUpSummary && (() => {
                                 const firstEntry = Object.entries(modalStats)[0];
                                 const unit = firstEntry?.[0] ?? '';
                                 const voucher = unit
@@ -173,14 +168,14 @@ export function SendConfirmPanel({
                                     18,
                                     Math.max(
                                         stdPrecision,
-                                        getDecimalFractionLength(roundUpSummary.baseAmount, true),
+                                        getDecimalFractionLength(modalRoundUpSummary.baseAmount, true),
                                     ),
                                 );
                                 const deltaPrecision = Math.min(
                                     18,
                                     Math.max(
                                         stdPrecision,
-                                        getDecimalFractionLength(roundUpSummary.delta, true),
+                                        getDecimalFractionLength(modalRoundUpSummary.delta, true),
                                     ),
                                 );
                                 return (
@@ -190,10 +185,10 @@ export function SendConfirmPanel({
                                     >
                                         {t('transfer.confirmRoundUpHint', {
                                             baseAmount: formatAmount(
-                                                roundUpSummary.baseAmount,
+                                                modalRoundUpSummary.baseAmount,
                                                 basePrecision,
                                             ),
-                                            delta: formatAmount(roundUpSummary.delta, deltaPrecision),
+                                            delta: formatAmount(modalRoundUpSummary.delta, deltaPrecision),
                                             unit,
                                         })}
                                     </p>

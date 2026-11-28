@@ -234,6 +234,12 @@ export function buildSendDraftKey({
     return parts.join('|');
 }
 
+export interface RoundUpSummary {
+    baseAmount: string;
+    delta: string;
+    amount: string;
+}
+
 export interface ConfirmedTransferSnapshot {
     draftKey: string;
     recipientId: string;
@@ -244,6 +250,7 @@ export interface ConfirmedTransferSnapshot {
     customSenderName: string;
     privacyMode: 'public' | 'stealth' | null;
     sendCardOverride: boolean | null;
+    roundUpSummary: RoundUpSummary | null;
 }
 
 export interface CommitTransferParams {

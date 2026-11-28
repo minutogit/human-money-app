@@ -31,6 +31,7 @@ export function useVoucherSelection(vouchers: VoucherSummary[]) {
   const [selectedMap, setSelectedMap] = useState<Map<string, string>>(new Map());
   const [currentPlan, setCurrentPlan] = useState<TransferPlan | null>(null);
   const [resolvedDraftKey, setResolvedDraftKey] = useState<string | null>(null);
+  const [previewRevision, setPreviewRevision] = useState(0);
   const latestRequestId = useRef(0);
   const vouchersRef = useRef(vouchers);
   vouchersRef.current = vouchers;
@@ -39,6 +40,7 @@ export function useVoucherSelection(vouchers: VoucherSummary[]) {
     latestRequestId.current += 1;
     setResolvedDraftKey(null);
     setCurrentPlan(null);
+    setPreviewRevision((r) => r + 1);
   }, []);
 
   const toggleVoucher = useCallback((localInstanceId: string, amount: string) => {
@@ -306,6 +308,7 @@ export function useVoucherSelection(vouchers: VoucherSummary[]) {
     selectAmount,
     clearSelection,
     invalidatePreview,
+    previewRevision,
     resolvedDraftKey,
     selectionStats,
     currentPlan,
