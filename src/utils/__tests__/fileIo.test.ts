@@ -4,7 +4,14 @@ import { readFile, writeFile } from '@tauri-apps/plugin-fs';
 
 vi.unmock('../settingsUtils');
 
-import { canRevealInDir, openFileAsBytes, pickDirectoryPath, saveBytesToFile } from '../fileIo';
+import {
+    canRevealInDir,
+    openFileAsBytes,
+    pickDirectoryPath,
+    pickFileOrDirectoryPath,
+    saveBytesToFile,
+} from '../fileIo';
+import { copyToClipboard, readFromClipboard } from '../clipboard';
 import { getDirectoryFromPath, isContentUri, updateLastUsedDirectory } from '../settingsUtils';
 import { authService } from '../../services/authService';
 import { settingsService } from '../../services/settingsService';
@@ -184,5 +191,56 @@ describe('fileIo & settingsUtils Android content:// safety', () => {
             defaultPath: undefined,
         });
         expect(dir).toBe('/tmp/chosen');
+    });
+
+    it('routes E2E dialog overrides by kind without invoking native dialogs while still reading/writing files', async () => {
+        window.__HUMOCO_E2E_DIALOG_QUEUE__ = [
+            { kind: 'save', path: '/tmp/humoco-sim/exchange/out.transfer' },
+            { kind: 'open', path: '/tmp/humoco-sim/exchange/in.transfer' },
+            { kind: 'open', path: null },
+        ];
+        try {
+            vi.mocked(writeFile).mockResolvedValueOnce(undefined);
+            vi.mocked(readFile).mockResolvedValueOnce(new Uint8Array([9, 8, 7]));
+
+            // Open skips ahead past the queued 'save' entry and consumes only the matching 'open' entry
+            const opened = await openFileAsBytes();
+            expect(open).not.toHaveBeenCalled();
+            expect(readFile).toHaveBeenCalledWith('/tmp/humoco-sim/exchange/in.transfer');
+            expect(opened).toEqual({
+                path: '/tmp/humoco-sim/exchange/in.transfer',
+                bytes: [9, 8, 7],
+            });
+
+            // Queued 'save' entry is still intact and consumed by saveBytesToFile
+            const saved = await saveBytesToFile([1, 2, 3], { defaultFilename: 'out.transfer' });
+            expect(save).not.toHaveBeenCalled();
+            expect(writeFile).toHaveBeenCalledWith(
+                '/tmp/humoco-sim/exchange/out.transfer',
+                new Uint8Array([1, 2, 3]),
+            );
+            expect(saved).toEqual({ path: '/tmp/humoco-sim/exchange/out.transfer', downloaded: false });
+
+            // Explicit null override simulates user cancelling the open picker
+            const cancelled = await pickFileOrDirectoryPath({ directory: false });
+            expect(open).not.toHaveBeenCalled();
+            expect(cancelled).toBeNull();
+            expect(window.__HUMOCO_E2E_DIALOG_QUEUE__).toEqual([]);
+        } finally {
+            delete window.__HUMOCO_E2E_DIALOG_QUEUE__;
+        }
+    });
+
+    it('isolates virtual E2E clipboard reads and writes from system clipboard plugins', async () => {
+        window.__HUMOCO_E2E_CLIPBOARD__ = { enabled: true, text: '' };
+        try {
+            expect(await copyToClipboard('humoco://quick-contact?id=alice')).toBe(true);
+            expect(await readFromClipboard()).toEqual({
+                text: 'humoco://quick-contact?id=alice',
+                error: false,
+            });
+        } finally {
+            delete window.__HUMOCO_E2E_CLIPBOARD__;
+        }
     });
 });

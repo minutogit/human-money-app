@@ -12,8 +12,7 @@ import { AlertBanner } from "../ui/AlertBanner";
 import { Advanced } from "../ui/Advanced";
 import { TechId } from "../ui/TechId";
 import { PageLoadingState, PageEmptyState, PageErrorState } from "../ui/PageState";
-import { open } from "@tauri-apps/plugin-dialog";
-import { readFile } from "@tauri-apps/plugin-fs";
+import { openFileAsBytes } from "../../utils/fileIo";
 import { Upload } from "lucide-react";
 
 function formatConflictTimestamp(isoString: string): string {
@@ -149,18 +148,16 @@ export function ConflictListView({ onBack, onViewConflict }: ConflictListViewPro
         setIsImporting(true);
         setErrorMsg("");
         try {
-            const selected = await open({
-                multiple: false,
+            const opened = await openFileAsBytes({
                 filters: [
                     { name: t('conflict.filterName'), extensions: ['hmcproof'] },
                     { name: t('voucher.export.allFiles'), extensions: ['*'] }
                 ]
             });
-            if (!selected || typeof selected !== 'string') return;
+            if (!opened) return;
 
-            const fileBytes = await readFile(selected);
             const importResult = await protectAction(async (password) => {
-                return await integrityService.importDoubleSpendProof(Array.from(fileBytes), password || undefined);
+                return await integrityService.importDoubleSpendProof(opened.bytes, password || undefined);
             });
 
             if (importResult?.proofId) {

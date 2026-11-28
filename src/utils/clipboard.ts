@@ -3,11 +3,34 @@ import {
     writeText as tauriWriteText,
 } from '@tauri-apps/plugin-clipboard-manager';
 
+interface E2eVirtualClipboard {
+    enabled: boolean;
+    text: string;
+}
+
+declare global {
+    interface Window {
+        __HUMOCO_E2E_CLIPBOARD__?: E2eVirtualClipboard;
+    }
+}
+
+function getE2eClipboard(): E2eVirtualClipboard | null {
+    if (typeof window !== 'undefined' && window.__HUMOCO_E2E_CLIPBOARD__?.enabled) {
+        return window.__HUMOCO_E2E_CLIPBOARD__;
+    }
+    return null;
+}
+
 /**
  * Copies text to the system clipboard using the Tauri clipboard plugin
  * with a fallback to the browser Clipboard API.
  */
 export async function copyToClipboard(text: string): Promise<boolean> {
+    const virtualClipboard = getE2eClipboard();
+    if (virtualClipboard) {
+        virtualClipboard.text = text;
+        return true;
+    }
     try {
         await tauriWriteText(text);
         return true;
@@ -34,6 +57,10 @@ export interface ClipboardReadResult {
  * with a fallback to the browser Clipboard API.
  */
 export async function readFromClipboard(): Promise<ClipboardReadResult> {
+    const virtualClipboard = getE2eClipboard();
+    if (virtualClipboard) {
+        return { text: virtualClipboard.text, error: false };
+    }
     try {
         const text = await tauriReadText();
         if (text && text.length > 0) {

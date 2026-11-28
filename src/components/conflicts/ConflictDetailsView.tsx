@@ -14,7 +14,7 @@ import { TechId } from "../ui/TechId";
 import { PageLoadingState, PageEmptyState, PageErrorState } from "../ui/PageState";
 import { FullProofDetails, Contact } from "../../types";
 import { translateError, stringifyError } from "../../utils/errorHelper";
-import { canRevealInDir, saveBytesToFile } from "../../utils/fileIo";
+import { canRevealInDir, openFileAsBytes, saveBytesToFile } from "../../utils/fileIo";
 import { formatAmount, getDecimalFractionLength } from "../../utils/format";
 import {
     ShieldAlert,
@@ -25,8 +25,6 @@ import {
     FileSignature,
     Shield,
 } from "lucide-react";
-import { open } from "@tauri-apps/plugin-dialog";
-import { readFile } from "@tauri-apps/plugin-fs";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
 const MAX_ENDORSEMENT_NOTES_BYTES = 512;
@@ -227,18 +225,16 @@ export function ConflictDetailsView({ proofId, onBack }: ConflictDetailsViewProp
         setErrorMsg("");
         setImportFeedback(null);
         try {
-            const selected = await open({
-                multiple: false,
+            const opened = await openFileAsBytes({
                 filters: [
                     { name: t('conflict.filterName'), extensions: ['hmcproof'] },
                     { name: t('voucher.export.allFiles'), extensions: ['*'] }
                 ]
             });
-            if (!selected || typeof selected !== 'string') return;
-            const fileBytes = await readFile(selected);
+            if (!opened) return;
             const res = await protectAction(async (pwd) => {
                 return await integrityService.importDoubleSpendProof(
-                    Array.from(fileBytes),
+                    opened.bytes,
                     pwd || undefined
                 );
             });

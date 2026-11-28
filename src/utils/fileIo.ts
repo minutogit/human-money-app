@@ -14,6 +14,30 @@ function isTauriRuntime(): boolean {
     return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
+interface E2eDialogOverrideItem {
+    kind: 'open' | 'save';
+    path: string | null;
+}
+
+declare global {
+    interface Window {
+        __HUMOCO_E2E_DIALOG_QUEUE__?: E2eDialogOverrideItem[];
+    }
+}
+
+function consumeE2eDialogOverride(kind: 'open' | 'save'): { matched: boolean; path: string | null } {
+    if (typeof window === 'undefined' || !Array.isArray(window.__HUMOCO_E2E_DIALOG_QUEUE__)) {
+        return { matched: false, path: null };
+    }
+    const queue = window.__HUMOCO_E2E_DIALOG_QUEUE__;
+    const idx = queue.findIndex((item) => item && item.kind === kind);
+    if (idx < 0) {
+        return { matched: false, path: null };
+    }
+    const [item] = queue.splice(idx, 1);
+    return { matched: true, path: item.path ?? null };
+}
+
 /**
  * Returns true when `path` is a non-empty local filesystem path that can be
  * safely revealed in the OS file manager (excludes Android `content://` URIs).
@@ -106,10 +130,41 @@ async function persistLastUsedDirectory(
 }
 
 /**
+ * Prompts the user to select a file or directory path using Tauri's open dialog.
+ * Returns `null` when cancelled.
+ */
+export async function pickFileOrDirectoryPath(options: {
+    directory?: boolean;
+    defaultPath?: string;
+    filters?: FileDialogFilter[];
+} = {}): Promise<string | null> {
+    const override = consumeE2eDialogOverride('open');
+    if (override.matched) {
+        return override.path && override.path.length > 0 ? override.path : null;
+    }
+    const safeDefaultPath =
+        options.defaultPath && !isContentUri(options.defaultPath) ? options.defaultPath : undefined;
+    const dialogOpts: Parameters<typeof open>[0] = {
+        multiple: false,
+        ...(options.directory ? { directory: true } : {}),
+        ...(safeDefaultPath ? { defaultPath: safeDefaultPath } : {}),
+        ...(options.filters ? { filters: options.filters } : {}),
+    };
+    const selected = await open(dialogOpts);
+    if (!selected) return null;
+    const resolved = typeof selected === 'string' ? selected : selected[0];
+    return typeof resolved === 'string' && resolved.length > 0 ? resolved : null;
+}
+
+/**
  * Prompts the user to select a directory using Tauri's open dialog.
  * Returns `null` when cancelled.
  */
 export async function pickDirectoryPath(defaultPath?: string): Promise<string | null> {
+    const override = consumeE2eDialogOverride('open');
+    if (override.matched) {
+        return override.path && override.path.length > 0 ? override.path : null;
+    }
     const safeDefaultPath = defaultPath && !isContentUri(defaultPath) ? defaultPath : undefined;
     const selected = await open({
         directory: true,
@@ -133,19 +188,24 @@ export async function saveBytesToFile(
     let dialogUnavailable = false;
     let saveError: unknown = null;
 
-    try {
-        const selected = await save({
-            defaultPath: buildDefaultPath(options.defaultFilename, options.uiPreferences),
-            filters: options.filters,
-        });
-        filePath = typeof selected === 'string' && selected.length > 0 ? selected : null;
-    } catch (err) {
-        if (isTauriRuntime()) {
-            throw err;
+    const override = consumeE2eDialogOverride('save');
+    if (override.matched) {
+        filePath = override.path && override.path.length > 0 ? override.path : null;
+    } else {
+        try {
+            const selected = await save({
+                defaultPath: buildDefaultPath(options.defaultFilename, options.uiPreferences),
+                filters: options.filters,
+            });
+            filePath = typeof selected === 'string' && selected.length > 0 ? selected : null;
+        } catch (err) {
+            if (isTauriRuntime()) {
+                throw err;
+            }
+            dialogUnavailable = true;
+            saveError = err;
+            logger.info(`Tauri save dialog not available, trying browser download: ${stringifyError(err)}`);
         }
-        dialogUnavailable = true;
-        saveError = err;
-        logger.info(`Tauri save dialog not available, trying browser download: ${stringifyError(err)}`);
     }
 
     if (filePath) {
@@ -171,14 +231,22 @@ export async function saveBytesToFile(
  * Returns `null` when cancelled.
  */
 export async function openFileAsBytes(options: OpenFileOptions = {}): Promise<OpenFileResult | null> {
-    const lastDir = options.uiPreferences?.lastUsedDirectory;
-    const defaultPath = lastDir && !isContentUri(lastDir) ? lastDir : undefined;
-    const selectedPath = await open({
-        multiple: false,
-        defaultPath,
-        filters: options.filters,
-    });
-    if (typeof selectedPath !== 'string' || selectedPath.length === 0) {
+    const override = consumeE2eDialogOverride('open');
+    let selectedPath: string | null;
+    if (override.matched) {
+        selectedPath = override.path && override.path.length > 0 ? override.path : null;
+    } else {
+        const lastDir = options.uiPreferences?.lastUsedDirectory;
+        const defaultPath = lastDir && !isContentUri(lastDir) ? lastDir : undefined;
+        const dialogOpts: Parameters<typeof open>[0] = {
+            multiple: false,
+            ...(defaultPath !== undefined ? { defaultPath } : {}),
+            ...(options.filters !== undefined ? { filters: options.filters } : {}),
+        };
+        const selected = await open(dialogOpts);
+        selectedPath = typeof selected === 'string' && selected.length > 0 ? selected : null;
+    }
+    if (!selectedPath) {
         return null;
     }
     await persistLastUsedDirectory(selectedPath, options.uiPreferences, options.protectAction);

@@ -3,6 +3,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 pub mod commands;
+#[cfg(feature = "e2e-pilot")]
+mod e2e_pilot;
 mod gateway_resolver;
 pub(crate) mod intent_reconciliation;
 pub mod l2_lifecycle;
@@ -482,6 +484,15 @@ pub fn run() {
             startup_items.truncate(MAX_STARTUP_LAUNCH_ITEMS);
 
             // Get the application's data directory
+            #[cfg(feature = "e2e-pilot")]
+            let data_dir = match std::env::var("HUMOCO_DATA_DIR") {
+                Ok(custom) if !custom.trim().is_empty() => std::path::PathBuf::from(custom.trim()),
+                _ => app
+                    .path()
+                    .app_data_dir()
+                    .expect("Failed to find app data directory"),
+            };
+            #[cfg(not(feature = "e2e-pilot"))]
             let data_dir = app
                 .path()
                 .app_data_dir()
@@ -531,6 +542,8 @@ pub fn run() {
             }
             crate::intent_reconciliation::spawn_intent_reconciliation_worker(app.handle().clone());
             crate::services::sync_coordinator::spawn_background_sync_coordinator(app.handle().clone());
+            #[cfg(feature = "e2e-pilot")]
+            crate::e2e_pilot::maybe_start(app.handle());
 
             Ok(())
         })
