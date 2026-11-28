@@ -28,7 +28,7 @@ export const StartRecoveryStep: React.FC<StartRecoveryStepProps> = ({
                 </AlertBanner>
             )}
             <p className="text-xs text-theme-light leading-relaxed">
-                {t('backup.socialRecoveryDesc')}
+                {t('backup.socialRecoveryStartDesc')}
             </p>
             <div className="p-4 bg-bg-surface border border-theme-subtle rounded-2xl space-y-2 text-xs text-theme-secondary">
                 <p className="font-bold text-theme-secondary">{t('backup.socialOverviewTitle')}</p>

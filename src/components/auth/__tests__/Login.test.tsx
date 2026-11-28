@@ -99,7 +99,7 @@ describe('Login Component', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/\[\+\] CREATE NEW (PROFILE|WALLET)/i)).toBeInTheDocument();
+      expect(screen.getByText(/CREATE NEW (PROFILE|WALLET)/i)).toBeInTheDocument();
       expect(screen.getByText(/OPEN \/ RESTORE EXISTING PROFILE/i)).toBeInTheDocument();
       expect(screen.getByText(/Forgot password\?/i)).toBeInTheDocument();
     });
@@ -427,5 +427,121 @@ describe('Login Component', () => {
       expect(screen.getByLabelText(/Password/i)).toBeInTheDocument();
       expect(mockOnLoginSuccess).not.toHaveBeenCalled();
     });
+  });
+
+  it('keeps reclaim modal open and displays inline reclaimError when handover fails, then closes on success', async () => {
+    let handoverCalls = 0;
+    (invoke as Mock).mockImplementation((cmd: string) => {
+      if (cmd === 'list_profiles') return Promise.resolve(mockProfiles);
+      if (cmd === 'get_local_instance_id') return Promise.resolve('test-instance-id');
+      if (cmd === 'login') {
+        return Promise.reject({
+          code: 'error.security.supersededByHandover',
+          message: 'Superseded',
+          details: { targetEpoch: '5' },
+        });
+      }
+      if (cmd === 'handover_to_this_device') {
+        handoverCalls += 1;
+        if (handoverCalls === 1) {
+          return Promise.reject(new Error('Wrong reclaim password'));
+        }
+        return Promise.resolve(undefined);
+      }
+      if (cmd === 'get_user_id') return Promise.resolve('did:key:z6MkRecoveredUser');
+      return Promise.resolve(undefined);
+    });
+
+    render(
+      <Login
+        onLoginSuccess={mockOnLoginSuccess}
+        onSwitchToCreate={mockOnSwitchToCreate}
+        onSwitchToRestoreBackup={mockOnSwitchToRestoreBackup}
+        onSwitchToReset={mockOnSwitchToReset}
+      />
+    );
+
+    const passwordInput = await screen.findByLabelText(/Password/i);
+    fireEvent.change(passwordInput, { target: { value: 'InitialPass1' } });
+    fireEvent.click(screen.getByRole('button', { name: /Login/i }));
+
+    // Superseded modal opens
+    const toggleBtn = await screen.findByText(/Reactivate Profile on This Device/i);
+    fireEvent.click(toggleBtn);
+
+    const reclaimInputs = await screen.findAllByPlaceholderText('Enter Access Password');
+    const reclaimInput = reclaimInputs[reclaimInputs.length - 1];
+    fireEvent.change(reclaimInput, { target: { value: 'WrongReclaimPass1' } });
+
+    const reclaimBtn = await screen.findByRole('button', { name: /Reclaim Profile on This Device/i });
+    expect(reclaimBtn).not.toBeDisabled();
+    fireEvent.click(reclaimBtn);
+
+    // On failure, modal must remain open and display inline reclaimError inside modal
+    await waitFor(() => {
+      expect(handoverCalls).toBe(1);
+      expect(screen.getByRole('button', { name: /Reclaim Profile on This Device/i })).toBeInTheDocument();
+      expect(screen.getByTestId('reclaim-error-banner')).toHaveTextContent(/Wrong reclaim password/i);
+    });
+
+    // Positive baseline: second attempt succeeds, closes reclaim modal and displays PostHandoverSuccessModal
+    fireEvent.click(screen.getByRole('button', { name: /Reclaim Profile on This Device/i }));
+    await waitFor(() => {
+      expect(handoverCalls).toBe(2);
+      expect(screen.queryByRole('button', { name: /Reclaim Profile on This Device/i })).toBeNull();
+      expect(screen.getByText('did:key:z6MkRecoveredUser')).toBeInTheDocument();
+    });
+  });
+
+  it('routes form Enter submit to handoverToThisDevice instead of login when showHandoverUI is active', async () => {
+    let loginCount = 0;
+    (invoke as Mock).mockImplementation((cmd: string) => {
+      if (cmd === 'list_profiles') return Promise.resolve(mockProfiles);
+      if (cmd === 'get_local_instance_id') return Promise.resolve('test-instance-id');
+      if (cmd === 'login') {
+        loginCount += 1;
+        return Promise.reject({
+          code: 'error.auth.deviceMismatch',
+          message: 'Device Mismatch',
+        });
+      }
+      if (cmd === 'handover_to_this_device') return Promise.resolve(undefined);
+      if (cmd === 'get_user_id') return Promise.resolve('did:key:z6MkHandoverUser');
+      return Promise.resolve(undefined);
+    });
+
+    const { container } = render(
+      <Login
+        onLoginSuccess={mockOnLoginSuccess}
+        onSwitchToCreate={mockOnSwitchToCreate}
+        onSwitchToRestoreBackup={mockOnSwitchToRestoreBackup}
+        onSwitchToReset={mockOnSwitchToReset}
+      />
+    );
+
+    const passwordInput = await screen.findByLabelText(/Password/i);
+    fireEvent.change(passwordInput, { target: { value: 'SecretPass123' } });
+    fireEvent.click(screen.getByRole('button', { name: /Login/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: /Perform Device Handover|Geräteübergabe durchführen/i })
+      ).toBeInTheDocument();
+    });
+
+    // Submitting form via Enter key while handover UI is active must call handover_to_this_device, not login
+    const form = container.querySelector('form');
+    expect(form).not.toBeNull();
+    fireEvent.submit(form!);
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith('handover_to_this_device', {
+        folderName: 'profile1',
+        password: 'SecretPass123',
+        localInstanceId: 'test-instance-id',
+      });
+      expect(screen.getByText('did:key:z6MkHandoverUser')).toBeInTheDocument();
+    });
+    expect(loginCount).toBe(1);
   });
 });

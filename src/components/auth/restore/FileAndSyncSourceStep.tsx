@@ -201,7 +201,7 @@ export const FileSourceDropzoneStep: React.FC<FileSourceDropzoneStepProps> = ({
                     onDragChange(false);
                 }}
                 onDrop={onDrop}
-                className={`p-8 border-2 border-dashed rounded-3xl text-center space-y-3 transition-all ${
+                className={`hidden sm:block p-8 border-2 border-dashed rounded-3xl text-center space-y-3 transition-all ${
                     isDragging
                         ? 'border-theme-primary bg-theme-primary/10'
                         : 'border-theme-subtle bg-slate-50/70'

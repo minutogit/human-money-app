@@ -1,7 +1,7 @@
 // src/components/auth/CreateNewProfile.tsx
 import { useState, useEffect, useRef, FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, ArrowLeft, Fingerprint, Lock, RefreshCw } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, Fingerprint, Lock, RefreshCw } from 'lucide-react';
 import logo from '../../assets/logo.png';
 import { profileService } from '../../services/profileService';
 import { authService } from '../../services/authService';
@@ -43,7 +43,6 @@ export function CreateNewProfile({
     const { t, i18n } = useTranslation();
     const [isExpertMode, setIsExpertMode] = useState<boolean>(defaultExpertMode ?? false);
     const [retainMnemonic, setRetainMnemonic] = useState<boolean>(true);
-    const [profilesCount, setProfilesCount] = useState<number | null>(null);
     const [activeSocialSession, setActiveSocialSession] =
         useState<ActiveRecoverySessionDto | null>(null);
 
@@ -58,9 +57,10 @@ export function CreateNewProfile({
           ? '13th'
           : '25th';
     const [selectedLanguage, setSelectedLanguage] = useState<MnemonicLanguage>(() =>
-        detectSystemMnemonicLanguage()
+        detectSystemMnemonicLanguage(i18n.language)
     );
     const [feedbackMsg, setFeedbackMsg] = useState('');
+    const [feedbackType, setFeedbackType] = useState<'error' | 'success'>('error');
     const [isLoading, setIsLoading] = useState(false);
 
     const [confirmationWords, setConfirmationWords] = useState<ConfirmationWord[]>([]);
@@ -78,13 +78,18 @@ export function CreateNewProfile({
     const [confirmPassword, setConfirmPassword] = useState('');
     const [showPrefixInfo, setShowPrefixInfo] = useState(false);
     const passwordInputRef = useRef<HTMLInputElement>(null);
+    const confirmTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const createTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    useEffect(() => {
+        return () => {
+            if (confirmTimeoutRef.current) clearTimeout(confirmTimeoutRef.current);
+            if (createTimeoutRef.current) clearTimeout(createTimeoutRef.current);
+        };
+    }, []);
 
     useEffect(() => {
         void logger.debug('CreateNewProfile component displayed');
-        authService
-            .listProfiles()
-            .then((list) => setProfilesCount(list.length))
-            .catch(() => setProfilesCount(null));
         recoveryService
             .getActiveRecoverySession?.()
             ?.then((session) =>
@@ -108,6 +113,7 @@ export function CreateNewProfile({
                 setGeneratedSeed(newSeed.split(' '));
             } catch (e) {
                 if (!active) return;
+                setFeedbackType('error');
                 setFeedbackMsg(`${t('profile.errorPrefix')}: ${translateError(e, t)}`);
             } finally {
                 if (active) setIsLoading(false);
@@ -148,25 +154,30 @@ export function CreateNewProfile({
         e.preventDefault();
 
         if (passphrase !== confirmPassphrase) {
+            setFeedbackType('error');
             setFeedbackMsg(t('profile.passphraseMismatch'));
             return;
         }
 
         if (isBulkMode) {
             if (cleanSeedText(bulkSeedInput) !== generatedSeed.join(' ')) {
+                setFeedbackType('error');
                 setFeedbackMsg(t('profile.seedMismatch'));
                 return;
             }
         } else {
             for (const word of confirmationWords) {
                 if (userConfirmationInput[word.index] !== generatedSeed[word.index]) {
+                    setFeedbackType('error');
                     setFeedbackMsg(t('profile.seedWordsIncorrect'));
                     return;
                 }
             }
         }
+        setFeedbackType('success');
         setFeedbackMsg(t('profile.seedConfirmed'));
-        setTimeout(() => {
+        if (confirmTimeoutRef.current) clearTimeout(confirmTimeoutRef.current);
+        confirmTimeoutRef.current = setTimeout(() => {
             setFeedbackMsg('');
             setWizardStep('set_password');
         }, 1000);
@@ -176,25 +187,30 @@ export function CreateNewProfile({
         e?.preventDefault();
         const trimmedName = profileName.trim();
         if (!trimmedName) {
+            setFeedbackType('error');
             setFeedbackMsg(t('profile.profileNameRequired'));
             return;
         }
         if (password !== confirmPassword) {
+            setFeedbackType('error');
             setFeedbackMsg(t('profile.passwordMismatch'));
             return;
         }
         if (password.length < 8) {
+            setFeedbackType('error');
             setFeedbackMsg(t('profile.passwordMinLength'));
             return;
         }
         if (isExpertMode && passphrase !== confirmPassphrase) {
+            setFeedbackType('error');
             setFeedbackMsg(t('profile.passphraseMismatch'));
             return;
         }
 
         setIsLoading(true);
         setFeedbackMsg(t('profile.creatingProgress'));
-        setTimeout(async () => {
+        if (createTimeoutRef.current) clearTimeout(createTimeoutRef.current);
+        createTimeoutRef.current = setTimeout(async () => {
             try {
                 let mnemonic = generatedSeed.join(' ');
                 if (!isExpertMode && (!mnemonic.trim() || generatedSeed.length < 12)) {
@@ -217,8 +233,10 @@ export function CreateNewProfile({
                 const created = Array.isArray(listed)
                     ? listed.find((p) => p.profileName === trimmedName)
                     : undefined;
+                setFeedbackMsg('');
                 onProfileCreated(trimmedName, created?.folderName);
             } catch (err) {
+                setFeedbackType('error');
                 setFeedbackMsg(`${t('profile.errorPrefix')}: ${translateError(err, t)}`);
             } finally {
                 setIsLoading(false);
@@ -230,7 +248,6 @@ export function CreateNewProfile({
         if (!isExpertMode) {
             return (
                 <StandardQuickCreateStep
-                    profilesCount={profilesCount}
                     profileName={profileName}
                     password={password}
                     confirmPassword={confirmPassword}
@@ -241,7 +258,6 @@ export function CreateNewProfile({
                     onSubmit={handleFinalizeProfile}
                     onEnterExpertMode={() => setIsExpertMode(true)}
                     onSwitchToLogin={onSwitchToLogin}
-                    onSwitchToRestore={onSwitchToRestore}
                 />
             );
         }
@@ -250,7 +266,6 @@ export function CreateNewProfile({
             case 'display_seed':
                 return (
                     <DisplaySeedStep
-                        profilesCount={profilesCount}
                         generatedSeed={generatedSeed}
                         selectedLanguage={selectedLanguage}
                         wordCount={wordCount}
@@ -258,7 +273,6 @@ export function CreateNewProfile({
                         passphraseOrdinal={passphraseOrdinal}
                         showPassphraseAccordion={showPassphraseAccordion}
                         isLoading={isLoading}
-                        onSwitchToRestore={onSwitchToRestore}
                         onHideExpertMode={() => setIsExpertMode(false)}
                         onLanguageChange={setSelectedLanguage}
                         onWordCountChange={setWordCount}
@@ -292,7 +306,14 @@ export function CreateNewProfile({
                             }))
                         }
                         onConfirmPassphraseChange={setConfirmPassphrase}
-                        onBack={() => setWizardStep('display_seed')}
+                        onBack={() => {
+                            if (confirmTimeoutRef.current) {
+                                clearTimeout(confirmTimeoutRef.current);
+                                confirmTimeoutRef.current = null;
+                            }
+                            setFeedbackMsg('');
+                            setWizardStep('display_seed');
+                        }}
                         onSubmit={handleConfirmSeedSubmit}
                     />
                 );
@@ -404,9 +425,26 @@ export function CreateNewProfile({
             {renderContent()}
 
             {feedbackMsg && !isLoading && (
-                <div className="p-4 bg-rose-50 border border-rose-100 rounded-2xl flex items-center gap-3 animate-in shake duration-500">
-                    <AlertTriangle className="text-rose-500 shrink-0" size={18} />
-                    <p className="text-sm font-bold text-rose-800 leading-tight">{feedbackMsg}</p>
+                <div
+                    data-testid="create-profile-feedback"
+                    className={`p-4 rounded-2xl border flex items-center gap-3 ${
+                        feedbackType === 'success'
+                            ? 'bg-emerald-50 border-emerald-200 animate-in fade-in duration-300'
+                            : 'bg-rose-50 border-rose-100 animate-in shake duration-500'
+                    }`}
+                >
+                    {feedbackType === 'success' ? (
+                        <CheckCircle2 className="text-emerald-600 shrink-0" size={18} />
+                    ) : (
+                        <AlertTriangle className="text-rose-500 shrink-0" size={18} />
+                    )}
+                    <p
+                        className={`text-sm font-bold leading-tight ${
+                            feedbackType === 'success' ? 'text-emerald-800' : 'text-rose-800'
+                        }`}
+                    >
+                        {feedbackMsg}
+                    </p>
                 </div>
             )}
         </AuthLayout>

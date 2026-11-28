@@ -29,6 +29,16 @@ interface EmergencyKitModalProps {
 
 type ModalStep = 'unlock' | 'view_sheet' | 'confirm_word' | 'success';
 
+function formatPassphraseWordOrdinal(wordCount: number, lang: string): string {
+    const next = wordCount === 12 ? 13 : 25;
+    const base = (lang || 'en').split('-')[0].toLowerCase();
+    if (base === 'de') return `${next}.`;
+    if (base === 'es') return `${next}.º`;
+    if (base === 'fr') return `${next}e`;
+    if (base === 'it') return `${next}ª`;
+    return next === 13 ? '13th' : '25th';
+}
+
 export const EmergencyKitModal: React.FC<EmergencyKitModalProps> = ({
     isOpen,
     onClose,
@@ -113,6 +123,7 @@ export const EmergencyKitModal: React.FC<EmergencyKitModalProps> = ({
     const handleDownloadHtml = async () => {
         if (!kitData || isSavingHtml) return;
         const words = kitData.phrase.split(' ');
+        const wordNumber = formatPassphraseWordOrdinal(words.length, i18n.language);
         const wordsHtml = words
             .map(
                 (w, i) =>
@@ -135,8 +146,8 @@ export const EmergencyKitModal: React.FC<EmergencyKitModalProps> = ({
             : '';
 
         const passphraseNote = kitData.hasBip39Passphrase
-            ? `<div class="warn"><b>${escapeHtml(t('backup.emergencyKitPassphraseActiveTitle'))}</b> ${escapeHtml(t('backup.emergencyKitPassphraseActiveNote'))}</div>`
-            : `<p style="font-size:13px;color:#444;">${escapeHtml(t('backup.emergencyKitPassphraseNoneNote'))}</p>`;
+            ? `<div class="warn"><b>${escapeHtml(t('backup.emergencyKitPassphraseActiveTitle', { wordNumber }))}</b> ${escapeHtml(t('backup.emergencyKitPassphraseActiveNote', { wordNumber }))}</div>`
+            : `<p style="font-size:13px;color:#444;">${escapeHtml(t('backup.emergencyKitPassphraseNoneNote', { wordNumber }))}</p>`;
 
         const safeQrSvg = sanitizeQrSvg(kitData.qrSvg);
         const qrHtml = safeQrSvg
@@ -282,13 +293,14 @@ ${qrHtml}
                         <div className="space-y-1.5">
                             <label className="text-xs font-bold text-theme-secondary uppercase tracking-wider flex items-center gap-1.5">
                                 <KeyRound size={15} className="text-theme-primary" />
-                                {t('auth.password')}
+                                {t('profile.accessPassword')}
                             </label>
                             <Input
                                 type="password"
+                                showToggle
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
-                                placeholder={t('auth.passwordPlaceholder')}
+                                placeholder={t('auth.enterAccessPassword')}
                                 className="text-xs"
                             />
                         </div>
@@ -314,11 +326,6 @@ ${qrHtml}
                 {/* Step 2: View Printable Sheet */}
                 {!isNotRetained && step === 'view_sheet' && kitData && (
                     <div className="space-y-6 animate-in fade-in duration-300">
-                        {/* Red warning alert */}
-                        <div className="p-4 bg-rose-600 text-white rounded-2xl font-black text-xs text-center tracking-wide uppercase shadow-sm">
-                            {t('backup.emergencyKitRedAlert')}
-                        </div>
-
                         {/* Top action row */}
                         <div className="flex flex-wrap gap-2 justify-end">
                             <Button
@@ -349,6 +356,11 @@ ${qrHtml}
                             id="emergency-sheet-printable"
                             className="p-5 bg-white text-slate-900 rounded-2xl border border-slate-200 shadow-sm space-y-5"
                         >
+                            {/* Red warning alert */}
+                            <div className="p-3.5 bg-rose-600 text-white rounded-xl font-black text-xs text-center tracking-wide uppercase shadow-sm">
+                                {t('backup.emergencyKitRedAlert')}
+                            </div>
+
                             {/* QR and Title */}
                             <div className="flex flex-col sm:flex-row items-center gap-4 justify-between border-b border-slate-100 pb-4">
                                 <div>
@@ -363,7 +375,7 @@ ${qrHtml}
                                     <QrCodeDisplay
                                         svg={kitData.qrSvg}
                                         value={kitData.kitUri}
-                                        size={96}
+                                        size={176}
                                         includeMargin={false}
                                         ariaLabel={t('backup.emergencyKitQrHeading')}
                                         className="shrink-0"
@@ -395,17 +407,19 @@ ${qrHtml}
                                     {kitData.userPrefix && (
                                         <p>
                                             <span className="font-bold">
-                                                {t('backup.kitSubaccountPrefixLabel', 'Profil-Kennung (Unterkonto-Präfix)')}:
+                                                {t('backup.kitSubaccountPrefixLabel')}:
                                             </span>{' '}
                                             <code className="font-mono font-bold">{kitData.userPrefix}</code>
                                         </p>
                                     )}
                                     {kitData.hasBip39Passphrase && (
                                         <p className="font-medium">
-                                            {t(
-                                                'backup.kitPassphraseOmittedHint',
-                                                'Wichtig – 25. Passwort-Wort: Dieses Profil nutzt ein zusätzliches 25. Passwort-Wort. Es wird aus Sicherheitsgründen nicht abgedruckt.'
-                                            )}
+                                            {t('backup.kitPassphraseOmittedHint', {
+                                                wordNumber: formatPassphraseWordOrdinal(
+                                                    words.length,
+                                                    i18n.language
+                                                ),
+                                            })}
                                         </p>
                                     )}
                                 </div>
@@ -419,7 +433,11 @@ ${qrHtml}
                                     </span>
                                     <ul className="space-y-0.5 text-slate-600 font-mono text-[11px]">
                                         {kitData.syncUrls && kitData.syncUrls.length > 0 ? (
-                                            kitData.syncUrls.map((s, i) => <li key={i} className="truncate">{s}</li>)
+                                            kitData.syncUrls.map((s, i) => (
+                                                <li key={i} className="break-all">
+                                                    {s}
+                                                </li>
+                                            ))
                                         ) : (
                                             <li className="italic text-slate-400">-</li>
                                         )}
@@ -431,12 +449,28 @@ ${qrHtml}
                                     </span>
                                     <ul className="space-y-0.5 text-slate-600 text-[11px]">
                                         {kitData.guardianNames && kitData.guardianNames.length > 0 ? (
-                                            kitData.guardianNames.map((g, i) => <li key={i}>{g}</li>)
+                                            kitData.guardianNames.map((g, i) => (
+                                                <li key={i} className="break-words">
+                                                    {g}
+                                                </li>
+                                            ))
                                         ) : (
                                             <li className="italic text-slate-400">-</li>
                                         )}
                                     </ul>
                                 </div>
+                            </div>
+
+                            {/* Recovery Instructions (included in print view too) */}
+                            <div className="pt-3 border-t border-slate-100 space-y-1.5 text-xs text-slate-700">
+                                <span className="font-bold text-slate-800 block">
+                                    {t('backup.emergencyKitInstructionsHeading')}
+                                </span>
+                                <ol className="list-decimal list-inside space-y-1 text-[11px] text-slate-600">
+                                    <li>{t('backup.emergencyKitInstructions1').replace(/^\d+\.\s*/, '')}</li>
+                                    <li>{t('backup.emergencyKitInstructions2').replace(/^\d+\.\s*/, '')}</li>
+                                    <li>{t('backup.emergencyKitInstructions3').replace(/^\d+\.\s*/, '')}</li>
+                                </ol>
                             </div>
                         </div>
 

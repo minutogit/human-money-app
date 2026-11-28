@@ -63,7 +63,7 @@ describe('SeedPhraseInput Component', () => {
         await waitFor(() => {
             expect(profileService.validateMnemonic).toHaveBeenCalledWith(SEED_24, expect.any(String));
             expect(screen.getByTestId('seed-validation-status')).toHaveTextContent(
-                'Seed phrase is valid.'
+                'Recovery words are valid.'
             );
             const calls = onChange.mock.calls;
             const lastCall = calls[calls.length - 1]?.[0];
@@ -128,7 +128,7 @@ describe('SeedPhraseInput Component', () => {
 
         await waitFor(() => {
             expect(screen.getByTestId('seed-validation-status')).toHaveTextContent(
-                'Seed phrase is valid.'
+                'Recovery words are valid.'
             );
             const calls = onChange.mock.calls;
             const lastCall = calls[calls.length - 1]?.[0];
@@ -185,7 +185,7 @@ describe('SeedPhraseInput Component', () => {
         );
 
         expect(profileService.validateMnemonic).toHaveBeenCalledTimes(11);
-        expect(screen.queryByText('Seed phrase is valid.')).toBeNull();
+        expect(screen.queryByText('Recovery words are valid.')).toBeNull();
         const calls = onChange.mock.calls;
         const lastCall = calls[calls.length - 1]?.[0];
         expect(lastCall).toEqual(
@@ -235,5 +235,21 @@ describe('SeedPhraseInput Component', () => {
 
         expect(recoveryService.inspectEmergencyKitUri).not.toHaveBeenCalled();
         expect(screen.queryByTestId('detected-kit-banner')).toBeNull();
+    });
+
+    it('applies BIP-39 suggestion pill via keyboard click without prematurely closing on focus move and advances focus', async () => {
+        render(<SeedPhraseInput onChange={onChange} idPrefix="sug" />);
+
+        const word0 = screen.getByTestId('sug-word-0');
+        fireEvent.focus(word0);
+        fireEvent.change(word0, { target: { value: 'ap' } });
+
+        const applePill = await screen.findByRole('button', { name: 'apple' });
+        fireEvent.blur(word0);
+        fireEvent.focus(applePill);
+        fireEvent.click(applePill);
+
+        expect(word0).toHaveValue('apple');
+        expect(document.activeElement).toBe(screen.getByTestId('sug-word-1'));
     });
 });

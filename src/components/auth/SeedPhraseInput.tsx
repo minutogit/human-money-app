@@ -16,6 +16,7 @@ import { QrScannerModal } from '../ui/QrScannerModal';
 import {
     KeyRound,
     CheckCircle2,
+    ChevronDown,
     AlertCircle,
     HelpCircle,
     Languages,
@@ -57,9 +58,8 @@ export const MNEMONIC_LANGUAGES: Array<{ value: MnemonicLanguage; label: string 
     { value: 'chineseTraditional', label: '繁體中文' },
 ];
 
-export function detectSystemMnemonicLanguage(): MnemonicLanguage {
-    if (typeof navigator === 'undefined') return 'english';
-    const sys = navigator.language || 'en';
+export function detectSystemMnemonicLanguage(appLanguage?: string): MnemonicLanguage {
+    const sys = appLanguage || (typeof navigator !== 'undefined' ? navigator.language : '') || 'en';
     const langMap: Record<string, MnemonicLanguage> = {
         de: 'german',
         es: 'spanish',
@@ -87,10 +87,12 @@ export const SeedPhraseInput: React.FC<SeedPhraseInputProps> = ({
     focusPrefixTrigger = 0,
     idPrefix = 'seed',
 }) => {
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
 
     const [wordCount, setWordCount] = useState<12 | 24>(12);
-    const [language, setLanguage] = useState<MnemonicLanguage>(() => detectSystemMnemonicLanguage());
+    const [language, setLanguage] = useState<MnemonicLanguage>(() =>
+        detectSystemMnemonicLanguage(i18n.language)
+    );
     const [words, setWords] = useState<string[]>(() => Array(12).fill(''));
     const [passphrase, setPassphrase] = useState<string>('');
     const [userPrefix, setUserPrefix] = useState<string>('');
@@ -107,8 +109,45 @@ export const SeedPhraseInput: React.FC<SeedPhraseInputProps> = ({
 
     const prefixInputRef = useRef<HTMLInputElement | null>(null);
     const passphraseInputRef = useRef<HTMLInputElement | null>(null);
+    const blurTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const lastProcessedPayloadRef = useRef<string | null>(null);
     const prevFocusTriggerRef = useRef<number>(focusPrefixTrigger);
+
+    const cancelBlurClose = useCallback(() => {
+        if (blurTimeoutRef.current) {
+            clearTimeout(blurTimeoutRef.current);
+            blurTimeoutRef.current = null;
+        }
+    }, []);
+
+    const scheduleBlurClose = useCallback(
+        (idx: number) => {
+            cancelBlurClose();
+            blurTimeoutRef.current = setTimeout(() => {
+                setFocusedIndex((prev) => (prev === idx ? null : prev));
+            }, 120);
+        },
+        [cancelBlurClose]
+    );
+
+    useEffect(() => cancelBlurClose, [cancelBlurClose]);
+
+    const applySuggestion = useCallback(
+        (targetIdx: number, suggestion: string) => {
+            cancelBlurClose();
+            setWords((prev) => {
+                const next = [...prev];
+                next[targetIdx] = suggestion;
+                return next;
+            });
+            if (targetIdx + 1 < wordCount) {
+                document.getElementById(`${idPrefix}-word-${targetIdx + 1}`)?.focus();
+            } else {
+                document.getElementById(`${idPrefix}-word-${targetIdx}`)?.focus();
+            }
+        },
+        [cancelBlurClose, idPrefix, wordCount]
+    );
 
     // Fetch BIP-39 wordlist for suggestion pills
     useEffect(() => {
@@ -437,12 +476,11 @@ export const SeedPhraseInput: React.FC<SeedPhraseInputProps> = ({
                                 data-testid={`${idPrefix}-word-${idx}`}
                                 type="text"
                                 value={words[idx] || ''}
-                                onFocus={() => setFocusedIndex(idx)}
-                                onBlur={() => {
-                                    setTimeout(() => {
-                                        setFocusedIndex((prev) => (prev === idx ? null : prev));
-                                    }, 120);
+                                onFocus={() => {
+                                    cancelBlurClose();
+                                    setFocusedIndex(idx);
                                 }}
+                                onBlur={() => scheduleBlurClose(idx)}
                                 onChange={(e) => handleWordChange(idx, e.target.value)}
                                 placeholder={idx === 0 && allowKitUri ? t('backup.firstWordPlaceholder') : ''}
                                 className="w-full pl-7 pr-2 py-2 text-xs font-mono bg-slate-50 border border-slate-200 focus:bg-white focus:border-theme-primary rounded-xl outline-hidden transition-all text-theme-secondary"
@@ -462,18 +500,10 @@ export const SeedPhraseInput: React.FC<SeedPhraseInputProps> = ({
                             <button
                                 key={suggestion}
                                 type="button"
-                                onMouseDown={(e) => {
-                                    e.preventDefault();
-                                    const targetIdx = focusedIndex;
-                                    setWords((prev) => {
-                                        const next = [...prev];
-                                        next[targetIdx] = suggestion;
-                                        return next;
-                                    });
-                                    if (targetIdx + 1 < wordCount) {
-                                        document.getElementById(`${idPrefix}-word-${targetIdx + 1}`)?.focus();
-                                    }
-                                }}
+                                onMouseDown={(e) => e.preventDefault()}
+                                onFocus={cancelBlurClose}
+                                onBlur={() => scheduleBlurClose(focusedIndex)}
+                                onClick={() => applySuggestion(focusedIndex, suggestion)}
                                 className="px-2.5 py-0.5 text-[11px] font-mono font-semibold bg-theme-primary/10 text-theme-primary hover:bg-theme-primary/20 rounded-full cursor-pointer"
                             >
                                 {suggestion}
@@ -606,19 +636,25 @@ export const SeedPhraseInput: React.FC<SeedPhraseInputProps> = ({
                             <Languages size={13} className="text-theme-primary" />
                             <span>{t('common.dictionary')}</span>
                         </label>
-                        <select
-                            id={`${idPrefix}-language`}
-                            data-testid="seed-language-select"
-                            value={language}
-                            onChange={(e) => setLanguage(e.target.value as MnemonicLanguage)}
-                            className="w-full px-3 py-2 text-xs bg-white border border-theme-subtle rounded-xl text-theme-secondary focus:ring-2 focus:ring-theme-primary/20 outline-none"
-                        >
-                            {MNEMONIC_LANGUAGES.map((opt) => (
-                                <option key={opt.value} value={opt.value}>
-                                    {opt.label}
-                                </option>
-                            ))}
-                        </select>
+                        <div className="relative">
+                            <select
+                                id={`${idPrefix}-language`}
+                                data-testid="seed-language-select"
+                                value={language}
+                                onChange={(e) => setLanguage(e.target.value as MnemonicLanguage)}
+                                className="w-full px-3 pr-9 py-2 text-xs bg-white border border-theme-subtle rounded-xl text-theme-secondary focus:ring-2 focus:ring-theme-primary/20 outline-none appearance-none"
+                            >
+                                {MNEMONIC_LANGUAGES.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>
+                                        {opt.label}
+                                    </option>
+                                ))}
+                            </select>
+                            <ChevronDown
+                                size={14}
+                                className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-theme-light"
+                            />
+                        </div>
                     </div>
                 </div>
             </AdvancedDisclosure>

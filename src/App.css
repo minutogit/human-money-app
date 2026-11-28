@@ -64,14 +64,25 @@ body {
   body * {
     visibility: hidden;
   }
+  [role="dialog"],
+  [role="dialog"] > div {
+    position: static !important;
+    max-height: none !important;
+    overflow: visible !important;
+    transform: none !important;
+  }
   #emergency-sheet-printable,
   #emergency-sheet-printable * {
     visibility: visible;
   }
   #emergency-sheet-printable {
-    position: fixed;
-    inset: 0;
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
     width: 100%;
+    height: auto;
+    overflow: visible !important;
     border: none !important;
     box-shadow: none !important;
     background: #ffffff !important;

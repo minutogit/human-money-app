@@ -118,7 +118,7 @@ describe('WalletRecovery Component', () => {
 
         await waitFor(() => {
             expect(screen.getByTestId('seed-validation-status')).toHaveTextContent(
-                'Seed phrase is valid.'
+                'Recovery words are valid.'
             );
         });
 

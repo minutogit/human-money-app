@@ -5,6 +5,7 @@ import type { ActiveRecoverySessionDto, RecoveryCompletionResultDto } from '../.
 import { AlertBanner } from '../../ui/AlertBanner';
 import { Button } from '../../ui/Button';
 import { Input } from '../../ui/Input';
+import { PasswordPairFields } from '../../ui/PasswordPairFields';
 import { QUESTION_CATALOG } from './useSocialRecoveryFlow';
 
 interface RecoveryCompletionStepProps {
@@ -258,36 +259,22 @@ export const RecoveryCompletionStep: React.FC<RecoveryCompletionStepProps> = ({
                         </div>
                     )}
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                        <div className="space-y-1.5">
-                            <label className="text-xs font-bold text-theme-secondary uppercase tracking-wider block">
-                                {t('backup.newPasswordLabel')}
-                            </label>
-                            <Input
-                                type="password"
-                                showToggle
-                                data-testid="social-new-password-input"
-                                value={newPassword}
-                                onChange={(e) => onNewPasswordChange(e.target.value)}
-                                placeholder={t('auth.passwordMinChars')}
-                                className="text-xs"
-                            />
-                        </div>
-                        <div className="space-y-1.5">
-                            <label className="text-xs font-bold text-theme-secondary uppercase tracking-wider block">
-                                {t('backup.confirmNewPasswordLabel')}
-                            </label>
-                            <Input
-                                type="password"
-                                showToggle
-                                data-testid="social-confirm-password-input"
-                                value={confirmNewPassword}
-                                onChange={(e) => onConfirmNewPasswordChange(e.target.value)}
-                                placeholder={t('auth.repeatPassword')}
-                                className="text-xs"
-                            />
-                        </div>
-                    </div>
+                    <PasswordPairFields
+                        password={newPassword}
+                        confirmPassword={confirmNewPassword}
+                        onPasswordChange={onNewPasswordChange}
+                        onConfirmPasswordChange={onConfirmNewPasswordChange}
+                        passwordLabel={t('backup.newPasswordLabel')}
+                        confirmLabel={t('backup.confirmNewPasswordLabel')}
+                        passwordPlaceholder={t('auth.passwordMinChars')}
+                        confirmPlaceholder={t('auth.repeatPassword')}
+                        passwordTestId="social-new-password-input"
+                        confirmTestId="social-confirm-password-input"
+                        minLength={8}
+                        showToggle
+                        autoComplete="new-password"
+                        className="pt-2"
+                    />
 
                     <div className="flex justify-end pt-3">
                         <Button

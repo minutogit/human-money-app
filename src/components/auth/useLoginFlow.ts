@@ -34,6 +34,7 @@ export function useLoginFlow({ onLoginSuccess, onSwitchToCreate }: UseLoginFlowP
     const [showPostHandoverWarning, setShowPostHandoverWarning] = useState(false);
     const [handoverUserId, setHandoverUserId] = useState('');
     const [showSupersededUI, setShowSupersededUI] = useState(false);
+    const [reclaimError, setReclaimError] = useState('');
     const [supersededTargetEpoch, setSupersededTargetEpoch] = useState<number | undefined>(
         undefined
     );
@@ -289,8 +290,15 @@ export function useLoginFlow({ onLoginSuccess, onSwitchToCreate }: UseLoginFlowP
         }, 150);
     };
 
-    const handleHandover = async () => {
+    const handleHandover = async (): Promise<boolean> => {
+        if (!selectedProfile || !password.trim()) {
+            const msg = t('auth.enterPasswordToContinue');
+            setFeedback(msg, 'error');
+            setReclaimError(msg);
+            return false;
+        }
         setIsLoggingIn(true);
+        setReclaimError('');
         setFeedback(t('profile.linkingDevice'), 'info');
         try {
             const localInstanceId = await authService.getLocalInstanceId();
@@ -302,8 +310,12 @@ export function useLoginFlow({ onLoginSuccess, onSwitchToCreate }: UseLoginFlowP
             const userId = await profileService.getUserId();
             setHandoverUserId(userId);
             setShowPostHandoverWarning(true);
+            return true;
         } catch (e) {
-            setFeedback(`${t('profile.handoverFailure')}: ${translateError(e, t)}`, 'error');
+            const errMsg = `${t('profile.handoverFailure')}: ${translateError(e, t)}`;
+            setFeedback(errMsg, 'error');
+            setReclaimError(errMsg);
+            return false;
         } finally {
             setIsLoggingIn(false);
         }
@@ -381,6 +393,8 @@ export function useLoginFlow({ onLoginSuccess, onSwitchToCreate }: UseLoginFlowP
         handoverUserId,
         showSupersededUI,
         setShowSupersededUI,
+        reclaimError,
+        setReclaimError,
         supersededTargetEpoch,
         showCloneUI,
         setShowCloneUI,

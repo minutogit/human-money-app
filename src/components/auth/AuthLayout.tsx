@@ -17,9 +17,9 @@ export function AuthLayout({
   className = "" 
 }: AuthLayoutProps) {
   return (
-    <div className="w-full min-h-screen flex items-start sm:items-center justify-center py-4 sm:py-6 px-4 relative overflow-hidden">
-      {/* Floating Language Dropdown in the top-right corner of the screen */}
-      <div className="absolute top-4 right-4 z-50">
+    <div className="w-full min-h-screen flex flex-col items-center justify-start sm:justify-center py-4 sm:py-6 px-4 relative overflow-hidden">
+      {/* Language Dropdown: flows above card on mobile, floats top-right on desktop */}
+      <div className="w-full flex justify-end mb-3 sm:mb-0 sm:w-auto sm:absolute sm:top-4 sm:right-4 z-50">
         <LanguageSelector variant="compact" />
       </div>
 

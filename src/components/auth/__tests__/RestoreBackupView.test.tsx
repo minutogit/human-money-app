@@ -784,4 +784,40 @@ describe('RestoreBackupView', () => {
         });
         expect(backupService.probeBackup).not.toHaveBeenCalledWith(contentUri);
     });
+
+    it('submits FileUnlockCredentialsCard on form Enter inside password input', async () => {
+        vi.mocked(open).mockResolvedValueOnce('/tmp/my-backup.hmcbackup');
+        vi.mocked(backupService.probeBackup).mockResolvedValueOnce({
+            sourceKind: 'file',
+            protectionMode: 'custom_password',
+            supportsPasswordRestore: true,
+            supportsMnemonicRestore: true,
+            blobCount: 4,
+            customStandardCount: 0,
+        });
+        vi.mocked(backupService.inspectBackup).mockRejectedValueOnce(
+            new Error('Submitted via form')
+        );
+
+        render(<RestoreBackupView onRestoreSuccess={onRestoreSuccess} onBack={onBack} />);
+
+        fireEvent.click(screen.getByTestId('choose-file-or-folder-btn'));
+        fireEvent.click(screen.getByTestId('select-backup-file-btn'));
+
+        const pwdInput = await screen.findByTestId('backup-password-input');
+        fireEvent.change(pwdInput, { target: { value: 'SecretBackup123' } });
+        const form = pwdInput.closest('form');
+        expect(form).not.toBeNull();
+        fireEvent.submit(form!);
+
+        await waitFor(() => {
+            expect(backupService.inspectBackup).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    sourcePath: '/tmp/my-backup.hmcbackup',
+                    credentialMode: 'password',
+                    backupPassword: 'SecretBackup123',
+                })
+            );
+        });
+    });
 });

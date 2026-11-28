@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import {
     AlertTriangle,
@@ -113,11 +114,11 @@ export const DeviceLockoutModal: React.FC<DeviceLockoutModalProps> = ({
             setShowReclaim((prev) => !prev);
         };
 
-        return (
+        return createPortal(
             <div
                 className={`fixed inset-0 ${zIndexClass} flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200`}
             >
-                <div className="max-w-md w-full bg-white dark:bg-gray-800 rounded-2xl shadow-2xl overflow-hidden border border-amber-500/30">
+                <div className="max-w-md w-full max-h-[90vh] overflow-y-auto bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border border-amber-500/30">
                     <div className="bg-amber-500 p-6 flex justify-center items-center text-white">
                         <Smartphone className="h-14 w-14" />
                     </div>
@@ -207,6 +208,7 @@ export const DeviceLockoutModal: React.FC<DeviceLockoutModalProps> = ({
                                         </p>
                                         <Input
                                             type="password"
+                                            showToggle
                                             placeholder={t('auth.enterAccessPassword', 'Password')}
                                             value={reclaimPassword}
                                             onChange={(e) => {
@@ -217,7 +219,11 @@ export const DeviceLockoutModal: React.FC<DeviceLockoutModalProps> = ({
                                             autoFocus
                                         />
                                         {reclaimError && (
-                                            <div className="p-2.5 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-lg text-xs text-rose-600 dark:text-rose-400 flex items-center gap-2">
+                                            <div
+                                                data-testid="reclaim-error-banner"
+                                                role="alert"
+                                                className="p-2.5 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-lg text-xs text-rose-600 dark:text-rose-400 flex items-center gap-2"
+                                            >
                                                 <AlertTriangle size={14} className="shrink-0" />
                                                 <span>{reclaimError}</span>
                                             </div>
@@ -240,7 +246,8 @@ export const DeviceLockoutModal: React.FC<DeviceLockoutModalProps> = ({
                         )}
                     </div>
                 </div>
-            </div>
+            </div>,
+            document.body
         );
     }
 
@@ -248,12 +255,12 @@ export const DeviceLockoutModal: React.FC<DeviceLockoutModalProps> = ({
     const secondaryAction = onSecondaryCancel ?? onSwitchOrLogout;
     const secondaryLabel = secondaryCancelLabel ?? t('auth.handoverLogoutBtn');
 
-    return (
+    return createPortal(
         <div
             className={`fixed inset-0 ${zIndexClass} flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-200`}
         >
             <div
-                className={`max-w-md w-full bg-white dark:bg-gray-800 rounded-2xl shadow-2xl overflow-hidden border ${
+                className={`max-w-md w-full max-h-[90vh] overflow-y-auto bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border ${
                     isClone ? 'border-rose-500/40' : 'border-amber-500/30'
                 }`}
             >
@@ -327,7 +334,8 @@ export const DeviceLockoutModal: React.FC<DeviceLockoutModalProps> = ({
                     )}
                 </div>
             </div>
-        </div>
+        </div>,
+        document.body
     );
 };
 
@@ -352,21 +360,20 @@ export const PostHandoverSuccessModal: React.FC<PostHandoverSuccessModalProps> =
         return null;
     }
 
-    return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-white/40 backdrop-blur-md p-4 animate-in fade-in duration-300">
-            <Card className="w-full max-w-xl border-theme-primary shadow-2xl p-10 space-y-8 animate-in zoom-in duration-300">
+    return createPortal(
+        <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-white/40 backdrop-blur-md p-4 animate-in fade-in duration-300"
+        >
+            <Card className="w-full max-w-xl max-h-[90vh] overflow-y-auto border-theme-primary shadow-2xl p-6 sm:p-10 space-y-6 sm:space-y-8 animate-in zoom-in duration-300">
                 <div className="text-center space-y-4">
                     <div className="mx-auto w-20 h-20 bg-theme-primary text-white rounded-[32px] flex items-center justify-center shadow-premium-lg">
                         <ShieldCheck size={40} />
                     </div>
-                    <div className="space-y-1">
-                        <h2 className="text-3xl font-black text-theme-primary tracking-tighter uppercase">
-                            {t('profile.handoverComplete')}
-                        </h2>
-                        <p className="text-[10px] font-black uppercase tracking-[0.2em] text-theme-light">
-                            {t('profile.handoverComplete')}
-                        </p>
-                    </div>
+                    <h2 className="text-2xl sm:text-3xl font-black text-theme-primary tracking-tighter uppercase">
+                        {t('profile.handoverComplete')}
+                    </h2>
                 </div>
 
                 <div className="p-6 bg-slate-50 border border-slate-200 rounded-[32px] space-y-3">
@@ -398,6 +405,7 @@ export const PostHandoverSuccessModal: React.FC<PostHandoverSuccessModalProps> =
                     {t('profile.acknowledgeAccess')} <ArrowRight size={20} />
                 </Button>
             </Card>
-        </div>
+        </div>,
+        document.body
     );
 };

@@ -580,9 +580,11 @@ describe('SocialRecoveryFlow Component', () => {
     });
 
     it('renders sanitized request QR SVG when toggling show QR code', async () => {
-        vi.mocked(recoveryService.getActiveRecoverySession).mockResolvedValue(
-            SESSION_WITH_SHARES
-        );
+        vi.mocked(recoveryService.getActiveRecoverySession).mockResolvedValue({
+            ...SESSION_WITH_SHARES,
+            hasEnoughShares: false,
+            collectedCount: 0,
+        });
         vi.mocked(profileService.encodeTextQrSvg).mockResolvedValue(
             '<svg viewBox="0 0 10 10"><rect width="99" height="99"/></svg>'
         );
@@ -606,9 +608,11 @@ describe('SocialRecoveryFlow Component', () => {
     });
 
     it('sanitizes/rejects unsafe requestQrSvg markup instead of injecting raw HTML', async () => {
-        vi.mocked(recoveryService.getActiveRecoverySession).mockResolvedValue(
-            SESSION_WITH_SHARES
-        );
+        vi.mocked(recoveryService.getActiveRecoverySession).mockResolvedValue({
+            ...SESSION_WITH_SHARES,
+            hasEnoughShares: false,
+            collectedCount: 0,
+        });
         vi.mocked(profileService.encodeTextQrSvg).mockResolvedValue(
             '<svg onload="alert(1)"><script>alert(1)</script><rect width="99" height="99"/></svg>'
         );
@@ -633,5 +637,61 @@ describe('SocialRecoveryFlow Component', () => {
         expect(container.innerHTML).not.toContain('onload=');
         expect(screen.getByTestId('social-request-qr')).toBeInTheDocument();
         expect(screen.getByTestId('social-request-qr').querySelector('rect[width="99"]')).toBeNull();
+    });
+
+    it('displays share count without leaking ownerDisplayName on reply import and collapses request/shares behind disclosure once hasEnoughShares is true', async () => {
+        vi.mocked(recoveryService.getActiveRecoverySession).mockResolvedValue({
+            ...SESSION_WITH_SHARES,
+            hasEnoughShares: false,
+            collectedCount: 0,
+            questionIds: null,
+        });
+        vi.mocked(recoveryService.importGuardianRecoveryReply).mockResolvedValue({
+            ...SESSION_WITH_SHARES,
+            ownerDisplayName: 'Alice OwnerName',
+            collectedCount: 1,
+            thresholdM: 2,
+            hasEnoughShares: false,
+            questionIds: null,
+        });
+
+        render(<SocialRecoveryFlow mode="restore_new_device" onSuccess={onSuccess} onBack={onBack} />);
+
+        await waitFor(() => {
+            expect(screen.getByTestId('social-reply-input')).toBeInTheDocument();
+        });
+
+        fireEvent.change(screen.getByTestId('social-reply-input'), {
+            target: { value: 'humoco://recovery-reply?v=1&data=one' },
+        });
+        fireEvent.click(screen.getByTestId('social-add-reply-btn'));
+
+        await waitFor(() => {
+            expect(
+                screen.getByText('Valid approval successfully added (1 of 2 collected)!')
+            ).toBeInTheDocument();
+        });
+        expect(screen.queryByText(/Alice OwnerName/)).toBeNull();
+
+        // Now complete enough shares -> request & shares collapse behind disclosure while questions are visible
+        vi.mocked(recoveryService.importGuardianRecoveryReply).mockResolvedValueOnce({
+            ...SESSION_WITH_SHARES,
+            collectedCount: 2,
+            thresholdM: 2,
+            hasEnoughShares: true,
+        });
+        fireEvent.change(screen.getByTestId('social-reply-input'), {
+            target: { value: 'humoco://recovery-reply?v=1&data=two' },
+        });
+        fireEvent.click(screen.getByTestId('social-add-reply-btn'));
+
+        await waitFor(() => {
+            expect(screen.getByTestId('social-answer-0')).toBeInTheDocument();
+            expect(screen.getByTestId('social-shares-disclosure-toggle')).toBeInTheDocument();
+            expect(screen.queryByTestId('social-toggle-request-qr-btn')).toBeNull();
+        });
+
+        fireEvent.click(screen.getByTestId('social-shares-disclosure-toggle'));
+        expect(screen.getByTestId('social-toggle-request-qr-btn')).toBeInTheDocument();
     });
 });

@@ -58,7 +58,7 @@ describe('CreateNewProfile Component', () => {
       );
 
       await waitFor(() => {
-        expect(screen.getByText('Step 1: Your Secret Seed Phrase')).toBeInTheDocument();
+        expect(screen.getByText('Step 1: Your Secret Recovery Words')).toBeInTheDocument();
       });
     });
 
@@ -156,14 +156,14 @@ describe('CreateNewProfile Component', () => {
       );
 
       await waitFor(() => {
-        expect(screen.getByText("I've Saved My Seed Phrase")).toBeInTheDocument();
+        expect(screen.getByText("I've Saved My Recovery Words")).toBeInTheDocument();
       });
 
-      const nextButton = screen.getByText("I've Saved My Seed Phrase");
+      const nextButton = screen.getByText("I've Saved My Recovery Words");
       fireEvent.click(nextButton);
 
       await waitFor(() => {
-        expect(screen.getByText('Step 2: Confirm Your Seed Phrase')).toBeInTheDocument();
+        expect(screen.getByText('Step 2: Confirm Your Recovery Words')).toBeInTheDocument();
       });
     });
 
@@ -186,14 +186,14 @@ describe('CreateNewProfile Component', () => {
         />
       );
 
-      const nextButton = await screen.findByText("I've Saved My Seed Phrase");
+      const nextButton = await screen.findByText("I've Saved My Recovery Words");
       expect(nextButton).toBeDisabled();
 
       resolveSeed(mockSeed12);
 
       await waitFor(() => {
         expect(screen.getByTestId('word-display-0')).toHaveTextContent(/1\s*apple/);
-        expect(screen.getByText("I've Saved My Seed Phrase")).not.toBeDisabled();
+        expect(screen.getByText("I've Saved My Recovery Words")).not.toBeDisabled();
       });
     });
   });
@@ -220,13 +220,13 @@ describe('CreateNewProfile Component', () => {
 
       // Navigate to step 2
       await waitFor(() => {
-        const nextButton = screen.getByText("I've Saved My Seed Phrase");
+        const nextButton = screen.getByText("I've Saved My Recovery Words");
         expect(nextButton).not.toBeDisabled();
         fireEvent.click(nextButton);
       }, { timeout: 3000 });
 
       await waitFor(() => {
-        expect(screen.getByText('Step 2: Confirm Your Seed Phrase')).toBeInTheDocument();
+        expect(screen.getByText('Step 2: Confirm Your Recovery Words')).toBeInTheDocument();
         // Should have 3 word input fields
         const wordInputs = screen.getAllByTestId(/word-input-/);
         expect(wordInputs.length).toBe(3);
@@ -244,13 +244,13 @@ describe('CreateNewProfile Component', () => {
 
       // Navigate to step 2
       await waitFor(() => {
-        const nextButton = screen.getByText("I've Saved My Seed Phrase");
+        const nextButton = screen.getByText("I've Saved My Recovery Words");
         expect(nextButton).not.toBeDisabled();
         fireEvent.click(nextButton);
       }, { timeout: 3000 });
 
       await waitFor(() => {
-        expect(screen.getByText('Step 2: Confirm Your Seed Phrase')).toBeInTheDocument();
+        expect(screen.getByText('Step 2: Confirm Your Recovery Words')).toBeInTheDocument();
       });
 
       // Fill with wrong words
@@ -260,14 +260,14 @@ describe('CreateNewProfile Component', () => {
       });
 
       await waitFor(() => {
-        const confirmButton = screen.getByText('Confirm Seed');
+        const confirmButton = screen.getByText('Confirm Words');
         expect(confirmButton).not.toBeDisabled();
         fireEvent.click(confirmButton);
       }, { timeout: 3000 });
 
       await waitFor(() => {
         expect(screen.getByText(/Error: One or more words are incorrect/i)).toBeInTheDocument();
-        expect(screen.getByText('Step 2: Confirm Your Seed Phrase')).toBeInTheDocument();
+        expect(screen.getByText('Step 2: Confirm Your Recovery Words')).toBeInTheDocument();
         expect(screen.queryByText(/Step 3:/i)).not.toBeInTheDocument();
       }, { timeout: 3000 });
     });
@@ -283,13 +283,13 @@ describe('CreateNewProfile Component', () => {
 
       // Navigate to step 2
       await waitFor(() => {
-        const nextButton = screen.getByText("I've Saved My Seed Phrase");
+        const nextButton = screen.getByText("I've Saved My Recovery Words");
         expect(nextButton).not.toBeDisabled();
         fireEvent.click(nextButton);
       }, { timeout: 3000 });
 
       await waitFor(() => {
-        expect(screen.getByText('Step 2: Confirm Your Seed Phrase')).toBeInTheDocument();
+        expect(screen.getByText('Step 2: Confirm Your Recovery Words')).toBeInTheDocument();
       });
 
       // Get the word numbers being asked and fail loudly if test IDs are malformed
@@ -306,7 +306,7 @@ describe('CreateNewProfile Component', () => {
       });
 
       await waitFor(() => {
-        const confirmButton = screen.getByText('Confirm Seed');
+        const confirmButton = screen.getByText('Confirm Words');
         expect(confirmButton).not.toBeDisabled();
         fireEvent.click(confirmButton);
       }, { timeout: 3000 });
@@ -314,6 +314,38 @@ describe('CreateNewProfile Component', () => {
       await waitFor(() => {
         expect(screen.getByText(/Step 3: Secure Your (Profile|Wallet)/i)).toBeInTheDocument();
       }, { timeout: 4000 });
+    });
+
+    it('renders green confirmation feedback rather than red shake alert when words match', async () => {
+      render(
+        <CreateNewProfile
+          defaultExpertMode={true}
+          onProfileCreated={mockOnProfileCreated}
+          onSwitchToLogin={mockOnSwitchToLogin}
+        />
+      );
+
+      await waitFor(() => {
+        const nextButton = screen.getByText("I've Saved My Recovery Words");
+        expect(nextButton).not.toBeDisabled();
+        fireEvent.click(nextButton);
+      }, { timeout: 3000 });
+
+      const words = mockSeed12.split(' ');
+      const wordLabels = await screen.findAllByTestId(/word-input-/);
+      wordLabels.forEach((input) => {
+        const indexMatch = (input.getAttribute('data-testid') || '').match(/word-input-(\d+)/);
+        expect(indexMatch).not.toBeNull();
+        fireEvent.change(input, { target: { value: words[parseInt(indexMatch![1], 10)] } });
+      });
+
+      fireEvent.click(screen.getByText('Confirm Words'));
+
+      const feedbackBanner = await screen.findByTestId('create-profile-feedback');
+      expect(feedbackBanner).toHaveTextContent('Recovery words confirmed!');
+      expect(feedbackBanner).toHaveClass('bg-emerald-50');
+      expect(feedbackBanner).not.toHaveClass('bg-rose-50');
+      expect(feedbackBanner).not.toHaveClass('shake');
     });
   });
 
@@ -339,20 +371,20 @@ describe('CreateNewProfile Component', () => {
 
       // Navigate to step 2
       await waitFor(() => {
-        const nextButton = screen.getByText("I've Saved My Seed Phrase");
+        const nextButton = screen.getByText("I've Saved My Recovery Words");
         expect(nextButton).not.toBeDisabled();
         fireEvent.click(nextButton);
       }, { timeout: 3000 });
 
       await waitFor(() => {
-        expect(screen.getByText('Step 2: Confirm Your Seed Phrase')).toBeInTheDocument();
+        expect(screen.getByText('Step 2: Confirm Your Recovery Words')).toBeInTheDocument();
       });
 
       const bulkToggle = await screen.findByText(/Switch to Bulk Paste/i);
       fireEvent.click(bulkToggle);
 
       await waitFor(() => {
-        expect(screen.getByLabelText(/Paste Full Seed Phrase/i)).toBeInTheDocument();
+        expect(screen.getByLabelText(/Paste All Recovery Words/i)).toBeInTheDocument();
         expect(screen.getByPlaceholderText(/Paste here/i)).toBeInTheDocument();
       });
     });
@@ -368,20 +400,20 @@ describe('CreateNewProfile Component', () => {
 
       // Navigate to step 2
       await waitFor(() => {
-        const nextButton = screen.getByText("I've Saved My Seed Phrase");
+        const nextButton = screen.getByText("I've Saved My Recovery Words");
         expect(nextButton).not.toBeDisabled();
         fireEvent.click(nextButton);
       }, { timeout: 3000 });
 
       await waitFor(() => {
-        expect(screen.getByText('Step 2: Confirm Your Seed Phrase')).toBeInTheDocument();
+        expect(screen.getByText('Step 2: Confirm Your Recovery Words')).toBeInTheDocument();
       });
 
       const bulkToggle = await screen.findByText(/Switch to Bulk Paste/i);
       fireEvent.click(bulkToggle);
 
       await waitFor(() => {
-        expect(screen.getByLabelText(/Paste Full Seed Phrase/i)).toBeInTheDocument();
+        expect(screen.getByLabelText(/Paste All Recovery Words/i)).toBeInTheDocument();
       });
 
       const textarea = screen.getByPlaceholderText(/Paste here/i);
@@ -406,34 +438,34 @@ describe('CreateNewProfile Component', () => {
 
       // Navigate to step 2
       await waitFor(() => {
-        const nextButton = screen.getByText("I've Saved My Seed Phrase");
+        const nextButton = screen.getByText("I've Saved My Recovery Words");
         expect(nextButton).not.toBeDisabled();
         fireEvent.click(nextButton);
       }, { timeout: 3000 });
 
       await waitFor(() => {
-        expect(screen.getByText('Step 2: Confirm Your Seed Phrase')).toBeInTheDocument();
+        expect(screen.getByText('Step 2: Confirm Your Recovery Words')).toBeInTheDocument();
       });
 
       const bulkToggle = await screen.findByText(/Switch to Bulk Paste/i);
       fireEvent.click(bulkToggle);
 
       await waitFor(() => {
-        expect(screen.getByLabelText(/Paste Full Seed Phrase/i)).toBeInTheDocument();
+        expect(screen.getByLabelText(/Paste All Recovery Words/i)).toBeInTheDocument();
       });
 
       const textarea = screen.getByPlaceholderText(/Paste here/i);
       fireEvent.change(textarea, { target: { value: 'wrong phrase words here' } });
 
       await waitFor(() => {
-        const confirmButton = screen.getByText('Confirm Seed');
+        const confirmButton = screen.getByText('Confirm Words');
         expect(confirmButton).not.toBeDisabled();
         fireEvent.click(confirmButton);
       }, { timeout: 3000 });
 
       await waitFor(() => {
-        expect(screen.getByText(/Error: The phrase does not match/i)).toBeInTheDocument();
-        expect(screen.getByText('Step 2: Confirm Your Seed Phrase')).toBeInTheDocument();
+        expect(screen.getByText(/Error: The recovery words do not match/i)).toBeInTheDocument();
+        expect(screen.getByText('Step 2: Confirm Your Recovery Words')).toBeInTheDocument();
         expect(screen.queryByText(/Step 3:/i)).not.toBeInTheDocument();
       });
     });
@@ -469,7 +501,7 @@ describe('CreateNewProfile Component', () => {
       );
 
       await waitFor(() => {
-        const nextButton = screen.getByText("I've Saved My Seed Phrase");
+        const nextButton = screen.getByText("I've Saved My Recovery Words");
         expect(nextButton).not.toBeDisabled();
         fireEvent.click(nextButton);
       }, { timeout: 3000 });
@@ -482,7 +514,7 @@ describe('CreateNewProfile Component', () => {
       fireEvent.click(backButton);
 
       await waitFor(() => {
-        expect(screen.getByText('Step 1: Your Secret Seed Phrase')).toBeInTheDocument();
+        expect(screen.getByText('Step 1: Your Secret Recovery Words')).toBeInTheDocument();
       });
     });
   });
@@ -517,7 +549,7 @@ describe('CreateNewProfile Component', () => {
       fireEvent.click(screen.getByText(/Expert options/i));
 
       await waitFor(() => {
-        expect(screen.getByText('Step 1: Your Secret Seed Phrase')).toBeInTheDocument();
+        expect(screen.getByText('Step 1: Your Secret Recovery Words')).toBeInTheDocument();
       });
     });
 

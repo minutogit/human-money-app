@@ -2,8 +2,6 @@ import React, { FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
     AlertTriangle,
-    ArrowRight,
-    CheckCircle2,
     Fingerprint,
     HelpCircle,
     Info,
@@ -18,42 +16,6 @@ import { HelpIcon } from '../ui/HelpIcon';
 import { Input } from '../ui/Input';
 import { PasswordPairFields } from '../ui/PasswordPairFields';
 import { PrefixInfoModal } from '../ui/PrefixInfoModal';
-
-export interface CreateOrRestoreChoiceHeaderProps {
-    profilesCount: number | null;
-    onSwitchToRestore?: (method?: 'social' | 'words_or_sheet' | 'file_or_folder') => void;
-}
-
-/**
- * Onboarding switcher shown when no local profiles exist yet.
- */
-export const CreateOrRestoreChoiceHeader: React.FC<CreateOrRestoreChoiceHeaderProps> = ({
-    profilesCount,
-    onSwitchToRestore,
-}) => {
-    const { t } = useTranslation();
-
-    if (profilesCount !== 0 || !onSwitchToRestore) {
-        return null;
-    }
-
-    return (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-2">
-            <div className="p-4 rounded-2xl bg-theme-primary/10 border-2 border-theme-primary text-theme-primary font-bold text-xs flex items-center justify-between shadow-sm">
-                <span>{t('auth.createNewProfileOption')}</span>
-                <CheckCircle2 size={16} />
-            </div>
-            <button
-                type="button"
-                onClick={() => onSwitchToRestore()}
-                className="p-4 rounded-2xl bg-bg-surface hover:bg-theme-subtle/30 border-2 border-theme-subtle hover:border-theme-primary/50 text-theme-secondary font-bold text-xs text-left transition-all flex items-center justify-between cursor-pointer"
-            >
-                <span>{t('auth.restoreExistingProfileOption')}</span>
-                <ArrowRight size={14} className="text-theme-light" />
-            </button>
-        </div>
-    );
-};
 
 export interface ProfileCredentialsCardProps {
     profileName: string;
@@ -113,8 +75,8 @@ export const ProfileCredentialsCard: React.FC<ProfileCredentialsCardProps> = ({
                     passwordPlaceholder="••••••••"
                     confirmPlaceholder="••••••••"
                     passwordRef={passwordRef}
-                    minLengthHint={null}
-                    showToggle={false}
+                    minLength={8}
+                    showToggle
                     required
                 />
             </div>
@@ -123,7 +85,6 @@ export const ProfileCredentialsCard: React.FC<ProfileCredentialsCardProps> = ({
 };
 
 export interface StandardQuickCreateStepProps {
-    profilesCount: number | null;
     profileName: string;
     password: string;
     confirmPassword: string;
@@ -134,14 +95,12 @@ export interface StandardQuickCreateStepProps {
     onSubmit: (e: FormEvent) => void;
     onEnterExpertMode: () => void;
     onSwitchToLogin?: () => void;
-    onSwitchToRestore?: (method?: 'social' | 'words_or_sheet' | 'file_or_folder') => void;
 }
 
 /**
  * Standard beginner-friendly quick profile creation view.
  */
 export const StandardQuickCreateStep: React.FC<StandardQuickCreateStepProps> = ({
-    profilesCount,
     profileName,
     password,
     confirmPassword,
@@ -152,17 +111,11 @@ export const StandardQuickCreateStep: React.FC<StandardQuickCreateStepProps> = (
     onSubmit,
     onEnterExpertMode,
     onSwitchToLogin,
-    onSwitchToRestore,
 }) => {
     const { t } = useTranslation();
 
     return (
         <div className="space-y-6 sm:space-y-8 animate-in fade-in duration-500">
-            <CreateOrRestoreChoiceHeader
-                profilesCount={profilesCount}
-                onSwitchToRestore={onSwitchToRestore}
-            />
-
             <div className="text-center space-y-2">
                 <h2 className="text-2xl font-black text-theme-primary tracking-tight">
                     {t('auth.standardCreationTitle')}

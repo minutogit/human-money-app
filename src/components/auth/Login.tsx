@@ -39,17 +39,23 @@ export function Login({
                 targetEpoch={flow.supersededTargetEpoch}
                 reclaimPassword={flow.password}
                 onReclaimPasswordChange={flow.setPassword}
+                reclaimError={flow.reclaimError}
+                onClearReclaimError={() => flow.setReclaimError('')}
                 isReclaiming={flow.isLoggingIn}
                 onReclaim={async () => {
-                    flow.setShowSupersededUI(false);
-                    await flow.handleHandover();
+                    const ok = await flow.handleHandover();
+                    if (ok) {
+                        flow.setShowSupersededUI(false);
+                    }
                 }}
                 onSwitchOrLogout={() => {
                     flow.setShowSupersededUI(false);
+                    flow.setReclaimError('');
                     flow.setFeedback('', null);
                 }}
                 onRequestDeleteLocal={() => {
                     flow.setShowSupersededUI(false);
+                    flow.setReclaimError('');
                     flow.setShowDeletePasswordPrompt(true);
                     flow.setDeletePassword('');
                     flow.setDeleteError('');
@@ -158,6 +164,7 @@ export function Login({
                                 flow.setPin('');
                                 flow.setShowHandoverUI(false);
                                 flow.setShowSupersededUI(false);
+                                flow.setReclaimError('');
                                 flow.setShowCloneUI(false);
                                 flow.setFeedback('', null);
                             }}
@@ -191,15 +198,14 @@ export function Login({
                                 flow.setShowHandoverUI(false);
                                 flow.setFeedback('', null);
                             }}
-                            onHandover={() => void flow.handleHandover()}
                             isLoading={flow.isLoading}
                             isLoggingIn={flow.isLoggingIn}
                             onSubmit={() => {
-                                if (
-                                    flow.authMethod === 'pin' &&
-                                    flow.pinStatus?.enabled &&
-                                    !flow.showHandoverUI
-                                ) {
+                                if (flow.showHandoverUI) {
+                                    void flow.handleHandover();
+                                    return;
+                                }
+                                if (flow.authMethod === 'pin' && flow.pinStatus?.enabled) {
                                     void flow.handlePinLogin();
                                 } else {
                                     void flow.handleLogin();

@@ -74,7 +74,13 @@ export const FileUnlockCredentialsCard: React.FC<FileUnlockCredentialsCardProps>
                 </Button>
             </div>
 
-            <div className="space-y-4">
+            <form
+                onSubmit={(e) => {
+                    e.preventDefault();
+                    onInspect();
+                }}
+                className="space-y-4"
+            >
                 <div className="flex items-center justify-between flex-wrap gap-2">
                     <h4 className="text-sm font-black uppercase tracking-widest text-theme-secondary flex items-center gap-2">
                         <KeyRound size={16} className="text-theme-primary" />
@@ -134,9 +140,9 @@ export const FileUnlockCredentialsCard: React.FC<FileUnlockCredentialsCardProps>
                 )}
 
                 <Button
+                    type="submit"
                     variant="primary"
                     data-testid="inspect-file-backup-btn"
-                    onClick={onInspect}
                     disabled={isBusy}
                     className="w-full"
                 >
@@ -152,7 +158,7 @@ export const FileUnlockCredentialsCard: React.FC<FileUnlockCredentialsCardProps>
                         </>
                     )}
                 </Button>
-            </div>
+            </form>
         </div>
     );
 };
@@ -176,12 +182,12 @@ export const BackupManifestCard: React.FC<BackupManifestCardProps> = ({
     return (
         <div className="space-y-4">
             {matchedSyncKeyKind && (
-                <div className="flex items-center justify-between px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs">
-                    <span className="font-semibold text-theme-secondary flex items-center gap-2">
-                        <Server size={15} className="text-theme-primary" />
-                        {syncSourceUrl}
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs">
+                    <span className="font-semibold text-theme-secondary flex items-center gap-2 min-w-0 break-all">
+                        <Server size={15} className="text-theme-primary shrink-0" />
+                        <span className="break-all">{syncSourceUrl}</span>
                     </span>
-                    <span className="px-2 py-0.5 rounded-full bg-theme-primary/10 text-theme-primary font-bold text-[10px] uppercase">
+                    <span className="px-2 py-0.5 rounded-full bg-theme-primary/10 text-theme-primary font-bold text-[10px] uppercase shrink-0">
                         {matchedSyncKeyKind}
                     </span>
                 </div>
@@ -276,7 +282,7 @@ const DevicePasswordInputs: React.FC<{
             confirmPlaceholder={t('auth.repeatPassword')}
             passwordTestId="new-device-password-input"
             confirmTestId="confirm-device-password-input"
-            minLengthHint={null}
+            minLength={8}
             showToggle
             autoComplete="new-password"
         />

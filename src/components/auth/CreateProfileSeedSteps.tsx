@@ -17,7 +17,6 @@ import { cleanSeedText } from '../../utils/seedUtils';
 import { Button } from '../ui/Button';
 import { HelpIcon } from '../ui/HelpIcon';
 import { Input } from '../ui/Input';
-import { CreateOrRestoreChoiceHeader } from './CreateProfileCredentialSteps';
 import { MNEMONIC_LANGUAGES } from './SeedPhraseInput';
 
 export interface ConfirmationWord {
@@ -26,7 +25,6 @@ export interface ConfirmationWord {
 }
 
 export interface DisplaySeedStepProps {
-    profilesCount: number | null;
     generatedSeed: string[];
     selectedLanguage: MnemonicLanguage;
     wordCount: 12 | 24;
@@ -34,7 +32,6 @@ export interface DisplaySeedStepProps {
     passphraseOrdinal: string;
     showPassphraseAccordion: boolean;
     isLoading: boolean;
-    onSwitchToRestore?: (method?: 'social' | 'words_or_sheet' | 'file_or_folder') => void;
     onHideExpertMode: () => void;
     onLanguageChange: (language: MnemonicLanguage) => void;
     onWordCountChange: (count: 12 | 24) => void;
@@ -49,7 +46,6 @@ export interface DisplaySeedStepProps {
  * dictionary, word-count, and optional passphrase controls.
  */
 export const DisplaySeedStep: React.FC<DisplaySeedStepProps> = ({
-    profilesCount,
     generatedSeed,
     selectedLanguage,
     wordCount,
@@ -57,7 +53,6 @@ export const DisplaySeedStep: React.FC<DisplaySeedStepProps> = ({
     passphraseOrdinal,
     showPassphraseAccordion,
     isLoading,
-    onSwitchToRestore,
     onHideExpertMode,
     onLanguageChange,
     onWordCountChange,
@@ -70,10 +65,6 @@ export const DisplaySeedStep: React.FC<DisplaySeedStepProps> = ({
 
     return (
         <div className="space-y-6 sm:space-y-8 animate-in fade-in duration-500">
-            <CreateOrRestoreChoiceHeader
-                profilesCount={profilesCount}
-                onSwitchToRestore={onSwitchToRestore}
-            />
             <div className="flex justify-end">
                 <button
                     type="button"
@@ -125,32 +116,42 @@ export const DisplaySeedStep: React.FC<DisplaySeedStepProps> = ({
                     <label className="text-[10px] font-black text-theme-light uppercase tracking-widest flex items-center gap-1.5">
                         <Languages size={10} /> {t('common.dictionary')}
                     </label>
-                    <select
-                        value={selectedLanguage}
-                        onChange={(e) => onLanguageChange(e.target.value as MnemonicLanguage)}
-                        className="w-full bg-white border border-theme-subtle rounded-2xl px-4 py-2.5 text-xs font-bold text-theme-secondary focus:ring-2 focus:ring-theme-primary/10 outline-none shadow-inner-soft appearance-none"
-                    >
-                        {MNEMONIC_LANGUAGES.map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                                {opt.label}
-                            </option>
-                        ))}
-                    </select>
+                    <div className="relative">
+                        <select
+                            value={selectedLanguage}
+                            onChange={(e) => onLanguageChange(e.target.value as MnemonicLanguage)}
+                            className="w-full bg-white border border-theme-subtle rounded-2xl px-4 py-2.5 pr-9 text-xs font-bold text-theme-secondary focus:ring-2 focus:ring-theme-primary/10 outline-none shadow-inner-soft appearance-none"
+                        >
+                            {MNEMONIC_LANGUAGES.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                </option>
+                            ))}
+                        </select>
+                        <div className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-theme-light">
+                            <ArrowRight size={14} className="rotate-90" />
+                        </div>
+                    </div>
                 </div>
                 <div className="space-y-2">
                     <label className="text-[10px] font-black text-theme-light uppercase tracking-widest flex items-center gap-1.5">
                         <BookOpen size={10} /> {t('profile.wordCount')}
                     </label>
-                    <select
-                        value={wordCount}
-                        onChange={(e) =>
-                            onWordCountChange(parseInt(e.target.value, 10) as 12 | 24)
-                        }
-                        className="w-full bg-white border border-theme-subtle rounded-2xl px-4 py-2.5 text-xs font-bold text-theme-secondary focus:ring-2 focus:ring-theme-primary/10 outline-none shadow-inner-soft appearance-none"
-                    >
-                        <option value={12}>{t('profile.wordCountStandard')}</option>
-                        <option value={24}>{t('profile.wordCountHigh')}</option>
-                    </select>
+                    <div className="relative">
+                        <select
+                            value={wordCount}
+                            onChange={(e) =>
+                                onWordCountChange(parseInt(e.target.value, 10) as 12 | 24)
+                            }
+                            className="w-full bg-white border border-theme-subtle rounded-2xl px-4 py-2.5 pr-9 text-xs font-bold text-theme-secondary focus:ring-2 focus:ring-theme-primary/10 outline-none shadow-inner-soft appearance-none"
+                        >
+                            <option value={12}>{t('profile.wordCountStandard')}</option>
+                            <option value={24}>{t('profile.wordCountHigh')}</option>
+                        </select>
+                        <div className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-theme-light">
+                            <ArrowRight size={14} className="rotate-90" />
+                        </div>
+                    </div>
                 </div>
             </div>
 

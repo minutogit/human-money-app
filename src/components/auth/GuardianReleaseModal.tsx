@@ -310,7 +310,7 @@ export const GuardianReleaseModal: React.FC<GuardianReleaseModalProps> = ({
                         <div className="p-3 bg-bg-app/60 border border-theme-subtle rounded-xl space-y-1 text-xs text-theme-secondary">
                             <p className="font-bold">{t('backup.releaseNextStepsTitle', 'So gibst du die Freigabe zurück:')}</p>
                             <ol className="list-decimal list-inside space-y-0.5 text-[11px] text-theme-light">
-                                <li>{t('backup.releaseNextStep1', 'Gleiche am besten telefonisch oder persönlich den 6-stelligen Prüfcode ab.')}</li>
+                                <li>{t('backup.releaseNextStep1')}</li>
                                 <li>{t('backup.releaseNextStep2', 'Klicke auf „Chat-Nachricht kopieren“ oder lasse den QR-Code direkt scannen.')}</li>
                                 <li>{t('backup.releaseNextStep3', 'Sende die Nachricht zurück – der Schutz gilt, sobald genügend Vertrauenskontakte geantwortet haben.')}</li>
                             </ol>
@@ -331,15 +331,17 @@ export const GuardianReleaseModal: React.FC<GuardianReleaseModalProps> = ({
                                 <label className="text-xs font-bold text-theme-secondary uppercase tracking-wider block">
                                     {t('backup.pasteRequestLinkLabel')}
                                 </label>
-                                <div className="flex gap-2">
-                                    <Input
-                                        type="text"
-                                        data-testid="guardian-request-uri-input"
-                                        value={requestUri}
-                                        onChange={(e) => setRequestUri(e.target.value)}
-                                        placeholder="humoco://recovery-req?v=1&..."
-                                        className="text-xs font-mono"
-                                    />
+                                <div className="flex flex-wrap gap-2">
+                                    <div className="flex-1 min-w-[180px]">
+                                        <Input
+                                            type="text"
+                                            data-testid="guardian-request-uri-input"
+                                            value={requestUri}
+                                            onChange={(e) => setRequestUri(e.target.value)}
+                                            placeholder="humoco://recovery-req?v=1&..."
+                                            className="text-xs font-mono"
+                                        />
+                                    </div>
                                     <Button
                                         type="button"
                                         variant="outline"
@@ -358,7 +360,7 @@ export const GuardianReleaseModal: React.FC<GuardianReleaseModalProps> = ({
                                         disabled={!requestUri.trim() || isInspecting}
                                         onClick={() => void inspectUri(requestUri, true)}
                                     >
-                                        {isInspecting ? t('common.loading') : t('settings.syncProbeNow')}
+                                        {isInspecting ? t('common.loading') : t('backup.inspectRequestButton')}
                                     </Button>
                                 </div>
                                 <p className="text-[11px] text-theme-light">
@@ -491,14 +493,14 @@ export const GuardianReleaseModal: React.FC<GuardianReleaseModalProps> = ({
                                 <div className="space-y-1.5">
                                     <label className="text-xs font-bold text-theme-secondary uppercase tracking-wider flex items-center gap-1.5">
                                         <KeyRound size={15} className="text-theme-primary" />
-                                        {t('auth.password')}
+                                        {t('profile.accessPassword')}
                                     </label>
                                     <Input
                                         type="password"
                                         showToggle
                                         value={password}
                                         onChange={(e) => setPassword(e.target.value)}
-                                        placeholder={t('auth.passwordPlaceholder')}
+                                        placeholder={t('auth.enterAccessPassword')}
                                         className="text-xs"
                                     />
                                 </div>

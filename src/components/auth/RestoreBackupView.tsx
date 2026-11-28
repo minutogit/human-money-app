@@ -2,7 +2,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-    ArrowLeft,
     ArrowRight,
     FileArchive,
     KeyRound,
@@ -233,7 +232,6 @@ export const RestoreBackupView: React.FC<RestoreBackupViewProps> = ({
                     mode="restore_new_device"
                     initialPayload={initialPayload}
                     existingSession={flow.activeSocialSession}
-                    onBack={() => flow.setMethod('choose')}
                     onSuccess={(res) => {
                         const isSeedOnly = res.outcome !== 'restored_from_sync';
                         const outcome: RestoreOutcomeDto = {
@@ -253,21 +251,11 @@ export const RestoreBackupView: React.FC<RestoreBackupViewProps> = ({
 
             {flow.method === 'words_or_sheet' && (
                 <div className="space-y-5 animate-in fade-in duration-300">
-                    <div className="flex items-center justify-between pb-3 border-b border-theme-subtle/60">
-                        <div className="flex items-center gap-2">
-                            <KeyRound className="text-amber-600" size={20} />
-                            <h3 className="font-black text-sm uppercase tracking-wider text-theme-secondary">
-                                {t('backup.restoreCardWordsTitle')}
-                            </h3>
-                        </div>
-                        <button
-                            type="button"
-                            onClick={flow.handleHeaderBack}
-                            className="text-xs font-bold text-theme-light hover:text-theme-secondary flex items-center gap-1 cursor-pointer"
-                        >
-                            <ArrowLeft size={14} />
-                            <span>{t('common.back')}</span>
-                        </button>
+                    <div className="flex items-center gap-2 pb-3 border-b border-theme-subtle/60">
+                        <KeyRound className="text-amber-600" size={20} />
+                        <h3 className="font-black text-sm uppercase tracking-wider text-theme-secondary">
+                            {t('backup.restoreCardWordsTitle')}
+                        </h3>
                     </div>
 
                     {flow.wordsPhase === 'input' && (
@@ -336,21 +324,11 @@ export const RestoreBackupView: React.FC<RestoreBackupViewProps> = ({
 
             {flow.method === 'file_or_folder' && (
                 <div className="space-y-5 animate-in fade-in duration-300">
-                    <div className="flex items-center justify-between pb-3 border-b border-theme-subtle/60">
-                        <div className="flex items-center gap-2">
-                            <FileArchive className="text-theme-primary" size={20} />
-                            <h3 className="font-black text-sm uppercase tracking-wider text-theme-secondary">
-                                {t('backup.restoreCardFileTitle')}
-                            </h3>
-                        </div>
-                        <button
-                            type="button"
-                            onClick={flow.handleHeaderBack}
-                            className="text-xs font-bold text-theme-light hover:text-theme-secondary flex items-center gap-1 cursor-pointer"
-                        >
-                            <ArrowLeft size={14} />
-                            <span>{t('common.back')}</span>
-                        </button>
+                    <div className="flex items-center gap-2 pb-3 border-b border-theme-subtle/60">
+                        <FileArchive className="text-theme-primary" size={20} />
+                        <h3 className="font-black text-sm uppercase tracking-wider text-theme-secondary">
+                            {t('backup.restoreCardFileTitle')}
+                        </h3>
                     </div>
 
                     {!flow.probe && (

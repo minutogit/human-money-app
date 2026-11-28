@@ -167,8 +167,9 @@ export function useSocialRecoveryFlow({
                     setInfoMsg(t('backup.importReplyDuplicate'));
                 } else {
                     setSuccessMsg(
-                        t('backup.importReplySuccess', {
-                            name: updated.ownerDisplayName || t('common.unknown'),
+                        t('backup.importReplyAddedCount', {
+                            collected: updated.collectedCount,
+                            required: updated.thresholdM ?? '?',
                         }),
                     );
                 }

@@ -95,7 +95,7 @@ describe('EmergencyKitModal Component', () => {
 
             // Word 4 is 'date' (0.25 * 12 + 1 = 4)
             expect(
-                screen.getByText('To confirm, enter word #4 from your printout:')
+                screen.getByText('To confirm, enter word #4 from your printout or handwritten note:')
             ).toBeInTheDocument();
 
             const controlInput = await screen.findByTestId('control-word-input');
@@ -160,7 +160,7 @@ describe('EmergencyKitModal Component', () => {
             fireEvent.click(screen.getByTestId('proceed-confirm-sheet-btn'));
 
             expect(
-                screen.getByText('To confirm, enter word #24 from your printout:')
+                screen.getByText('To confirm, enter word #24 from your printout or handwritten note:')
             ).toBeInTheDocument();
 
             const controlInput = await screen.findByTestId('control-word-input');
@@ -479,5 +479,61 @@ describe('EmergencyKitModal Component', () => {
         } finally {
             randomSpy.mockRestore();
         }
+    });
+
+    it('renders dynamic 13th vs 25th passphrase ordinal, full untruncated sync URLs, red alert, and instructions in printable sheet', async () => {
+        const longUrl = 'https://very-long-community-sync-node.example.org/custom/subpath/humoco-sync';
+        vi.mocked(recoveryService.exportProfileMnemonic).mockResolvedValueOnce({
+            ...mockKitData,
+            hasBip39Passphrase: true,
+            syncUrls: [longUrl],
+        });
+
+        const { baseElement, unmount } = render(
+            <EmergencyKitModal isOpen={true} onClose={mockOnClose} onSuccess={mockOnSuccess} />
+        );
+
+        fireEvent.change(screen.getByPlaceholderText(/profil-passwort|profile password|password|passwort/i), {
+            target: { value: 'CorrectPassword123' },
+        });
+        fireEvent.click(screen.getByTestId('unlock-emergency-kit-btn'));
+
+        const printable = await waitFor(() => {
+            const el = baseElement.querySelector('#emergency-sheet-printable');
+            expect(el).not.toBeNull();
+            expect(el!.textContent).toContain('13th passphrase word');
+            return el!;
+        });
+        expect(printable.textContent).not.toContain('25th passphrase word');
+        expect(printable.textContent).toContain('KEEP IN A FOLDER LIKE CASH');
+        expect(printable.textContent).toContain('Instructions for Emergencies');
+
+        const urlItem = screen.getByText(longUrl);
+        expect(urlItem).toHaveClass('break-all');
+        expect(urlItem).not.toHaveClass('truncate');
+
+        unmount();
+
+        vi.mocked(recoveryService.exportProfileMnemonic).mockResolvedValueOnce({
+            ...mockKitData,
+            phrase:
+                'apple banana cherry date elderberry fig grape honey iris jasmine kiwi lemon mango nut olive peach quince raspberry strawberry tangerine umbrella violet watermelon xylem',
+            hasBip39Passphrase: true,
+            syncUrls: [longUrl],
+        });
+
+        const { baseElement: base2 } = render(
+            <EmergencyKitModal isOpen={true} onClose={mockOnClose} onSuccess={mockOnSuccess} />
+        );
+        fireEvent.change(screen.getByPlaceholderText(/profil-passwort|profile password|password|passwort/i), {
+            target: { value: 'CorrectPassword123' },
+        });
+        fireEvent.click(screen.getByTestId('unlock-emergency-kit-btn'));
+
+        await waitFor(() => {
+            const el = base2.querySelector('#emergency-sheet-printable');
+            expect(el).not.toBeNull();
+            expect(el!.textContent).toContain('25th passphrase word');
+        });
     });
 });

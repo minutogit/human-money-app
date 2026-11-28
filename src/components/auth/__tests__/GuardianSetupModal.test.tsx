@@ -370,4 +370,38 @@ describe('GuardianSetupModal Component', () => {
         expect(mockOnSuccess).not.toHaveBeenCalled();
         expect(mockOnClose).not.toHaveBeenCalled();
     });
+
+    it('shows 2-contact minimum warning without misleading 2/2 threshold chips and hides raw DID in Simple Mode', async () => {
+        render(
+            <GuardianSetupModal
+                isOpen={true}
+                onClose={mockOnClose}
+                onSuccess={mockOnSuccess}
+            />
+        );
+
+        await screen.findByText('Alice Smith');
+
+        // Baseline: 3 contacts selected -> threshold options visible, warning hidden, raw DID hidden in Simple Mode
+        expect(screen.queryByTestId('guardian-selection-count-warning')).toBeNull();
+        expect(screen.getByText('2 / 3')).toBeInTheDocument();
+        expect(screen.queryByText('did:key:z6MkuContact1')).toBeNull();
+
+        fireEvent.change(screen.getByTestId('guardian-answer-0'), { target: { value: 'ValidAnswerOne' } });
+        fireEvent.change(screen.getByTestId('guardian-answer-1'), { target: { value: 'ValidAnswerTwo' } });
+        fireEvent.change(screen.getByTestId('guardian-answer-2'), { target: { value: 'ValidAnswerThree' } });
+        fireEvent.change(screen.getByTestId('guardian-password-input'), {
+            target: { value: 'CorrectPassword123' },
+        });
+        expect(screen.getByTestId('guardian-setup-submit-btn')).not.toBeDisabled();
+
+        // Deselect 1 contact -> 2 contacts selected: explicit warning, no 2/2 trap, submit disabled
+        fireEvent.click(screen.getByTestId('select-contact-did:key:z6MkuContact3'));
+
+        expect(screen.getByTestId('guardian-selection-count-warning')).toHaveTextContent(
+            'at least 3 trusted contacts (currently 2 selected)'
+        );
+        expect(screen.queryByText('2 / 2')).toBeNull();
+        expect(screen.getByTestId('guardian-setup-submit-btn')).toBeDisabled();
+    });
 });

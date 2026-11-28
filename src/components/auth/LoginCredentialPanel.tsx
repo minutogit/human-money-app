@@ -89,7 +89,6 @@ export interface LoginCredentialPanelProps {
     passwordInputRef: React.RefObject<HTMLInputElement | null>;
     showHandoverUI: boolean;
     onCancelHandover: () => void;
-    onHandover: () => void;
     isLoading: boolean;
     isLoggingIn: boolean;
     onSubmit: () => void;
@@ -120,7 +119,6 @@ export const LoginCredentialPanel: React.FC<LoginCredentialPanelProps> = ({
     passwordInputRef,
     showHandoverUI,
     onCancelHandover,
-    onHandover,
     isLoading,
     isLoggingIn,
     onSubmit,
@@ -152,14 +150,13 @@ export const LoginCredentialPanel: React.FC<LoginCredentialPanelProps> = ({
                     </label>
                     <HelpIcon topic="profile" size={12} />
                 </div>
-                <div className="flex gap-3">
-                    <div className="relative flex-1 group">
-                        <select
+                <div className="relative group">
+                    <select
                             id="profile-select"
                             value={selectedProfile}
                             onChange={(e) => onSelectProfile(e.target.value)}
                             disabled={isLoggingIn}
-                            className="w-full bg-white border border-theme-subtle rounded-2xl px-5 py-4 text-sm font-bold text-theme-secondary focus:ring-2 focus:ring-theme-primary/10 outline-none shadow-inner-soft appearance-none transition-all group-hover:border-theme-primary/30 disabled:opacity-60"
+                            className="w-full bg-white border border-theme-subtle rounded-2xl pl-5 pr-11 py-4 text-sm font-bold text-theme-secondary focus:ring-2 focus:ring-theme-primary/10 outline-none shadow-inner-soft appearance-none transition-all group-hover:border-theme-primary/30 disabled:opacity-60"
                         >
                             {profiles.map((profile) => (
                                 <option key={profile.folderName} value={profile.folderName}>
@@ -170,15 +167,6 @@ export const LoginCredentialPanel: React.FC<LoginCredentialPanelProps> = ({
                         <div className="absolute right-5 top-1/2 -translate-y-1/2 pointer-events-none text-theme-light">
                             <ArrowRight size={16} className="rotate-90" />
                         </div>
-                    </div>
-                    <button
-                        type="button"
-                        onClick={onRequestDelete}
-                        className="w-14 h-14 rounded-2xl bg-slate-50 border border-slate-200 text-slate-400 hover:text-rose-500 hover:bg-rose-50 hover:border-rose-200 transition-all flex items-center justify-center shadow-sm cursor-pointer"
-                        title={t('profile.deleteProfile')}
-                    >
-                        <Trash2 size={22} />
-                    </button>
                 </div>
             </div>
 
@@ -248,6 +236,7 @@ export const LoginCredentialPanel: React.FC<LoginCredentialPanelProps> = ({
                     <Input
                         id="password-input"
                         type="password"
+                        showToggle
                         value={password}
                         onChange={(e) => onPasswordChange(e.target.value)}
                         placeholder={t('auth.enterAccessPassword')}
@@ -273,8 +262,7 @@ export const LoginCredentialPanel: React.FC<LoginCredentialPanelProps> = ({
                             </p>
                         )}
                         <Button
-                            type="button"
-                            onClick={onHandover}
+                            type="submit"
                             disabled={isLoggingIn || !password.trim()}
                             className="w-full py-5 rounded-3xl !bg-amber-600 hover:!bg-amber-700 shadow-premium-lg text-lg gap-3"
                         >
@@ -328,6 +316,20 @@ export const LoginCredentialPanel: React.FC<LoginCredentialPanelProps> = ({
                 >
                     <Key size={12} /> {t('auth.forgotPassword')}
                 </button>
+
+                {selectedProfile && (
+                    <div className="flex justify-center pt-1">
+                        <button
+                            type="button"
+                            onClick={onRequestDelete}
+                            title={t('profile.deleteProfile')}
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-theme-light hover:text-rose-600 transition-colors cursor-pointer py-1"
+                        >
+                            <Trash2 size={13} />
+                            <span>{t('profile.deleteProfile')}</span>
+                        </button>
+                    </div>
+                )}
             </div>
 
             {feedbackMsg && (

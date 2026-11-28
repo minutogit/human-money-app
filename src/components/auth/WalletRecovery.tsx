@@ -8,8 +8,8 @@ import { recoveryService } from '../../services/recoveryService';
 import { AuthLayout } from './AuthLayout';
 import { logger } from '../../utils/log';
 import { Button } from '../ui/Button';
-import { Input } from '../ui/Input';
 import { Card } from '../ui/Card';
+import { PasswordPairFields } from '../ui/PasswordPairFields';
 import { AlertBanner } from '../ui/AlertBanner';
 import { SeedPhraseInput, SeedPhraseValue } from './SeedPhraseInput';
 import { SocialRecoveryFlow } from './SocialRecoveryFlow';
@@ -229,31 +229,36 @@ export function WalletRecovery({
                 }
             >
                 {profiles.length > 0 ? (
-                    <select
-                        id="profile-select"
-                        value={selectedProfile}
-                        onChange={(e) => {
-                            setSelectedProfile(e.target.value);
-                            if (feedbackType === 'error') {
-                                setFeedbackMsg('');
-                                setFeedbackType(null);
-                            }
-                        }}
-                        disabled={Boolean(activeSocialSession?.targetFolderName && method === 'social')}
-                        data-testid="profile-select"
-                        className="w-full bg-white border border-theme-subtle rounded-2xl px-4 py-3.5 text-sm font-bold text-theme-secondary focus:ring-2 focus:ring-theme-primary/10 outline-none shadow-inner-soft appearance-none transition-all disabled:opacity-70"
-                    >
-                        {profiles.length > 1 && (
-                            <option value="">
-                                {t('auth.selectProfileToRecover')}
-                            </option>
-                        )}
-                        {profiles.map((profile) => (
-                            <option key={profile.folderName} value={profile.folderName}>
-                                {profile.profileName}
-                            </option>
-                        ))}
-                    </select>
+                    <div className="relative">
+                        <select
+                            id="profile-select"
+                            value={selectedProfile}
+                            onChange={(e) => {
+                                setSelectedProfile(e.target.value);
+                                if (feedbackType === 'error') {
+                                    setFeedbackMsg('');
+                                    setFeedbackType(null);
+                                }
+                            }}
+                            disabled={Boolean(activeSocialSession?.targetFolderName && method === 'social')}
+                            data-testid="profile-select"
+                            className="w-full bg-white border border-theme-subtle rounded-2xl px-4 pr-10 py-3.5 text-sm font-bold text-theme-secondary focus:ring-2 focus:ring-theme-primary/10 outline-none shadow-inner-soft appearance-none transition-all disabled:opacity-70"
+                        >
+                            {profiles.length > 1 && (
+                                <option value="">
+                                    {t('auth.selectProfileToRecover')}
+                                </option>
+                            )}
+                            {profiles.map((profile) => (
+                                <option key={profile.folderName} value={profile.folderName}>
+                                    {profile.profileName}
+                                </option>
+                            ))}
+                        </select>
+                        <div className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-theme-light">
+                            <ArrowRight size={16} className="rotate-90" />
+                        </div>
+                    </div>
                 ) : (
                     <div className="p-4 bg-rose-50 border border-rose-100 rounded-2xl flex items-center gap-3">
                         <ShieldAlert size={20} className="text-rose-500" />
@@ -400,11 +405,6 @@ export function WalletRecovery({
                             )
                         }
                     />
-                    <div className="flex justify-center pt-1">
-                        <Button type="button" variant="outline" size="sm" onClick={onSwitchToLogin}>
-                            {t('auth.backToLogin')}
-                        </Button>
-                    </div>
                 </div>
             )}
 
@@ -443,42 +443,25 @@ export function WalletRecovery({
                             </div>
                         }
                     >
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <div className="space-y-2">
-                                <label className="text-[10px] font-black text-theme-light uppercase tracking-widest">
-                                    {t('auth.newWalletPassword')}
-                                </label>
-                                <Input
-                                    type="password"
-                                    showToggle
-                                    data-testid="recovery-new-password-input"
-                                    value={newPassword}
-                                    onChange={(e) => {
-                                        setNewPassword(e.target.value);
-                                        if (feedbackType === 'error') {
-                                            setFeedbackMsg('');
-                                            setFeedbackType(null);
-                                        }
-                                    }}
-                                    placeholder={t('auth.passwordMinChars')}
-                                    autoComplete="new-password"
-                                />
-                            </div>
-                            <div className="space-y-2">
-                                <label className="text-[10px] font-black text-theme-light uppercase tracking-widest">
-                                    {t('auth.confirmPassword')}
-                                </label>
-                                <Input
-                                    type="password"
-                                    showToggle
-                                    data-testid="recovery-confirm-password-input"
-                                    value={confirmPassword}
-                                    onChange={(e) => setConfirmPassword(e.target.value)}
-                                    placeholder={t('auth.repeatPassword')}
-                                    autoComplete="new-password"
-                                />
-                            </div>
-                        </div>
+                        <PasswordPairFields
+                            password={newPassword}
+                            confirmPassword={confirmPassword}
+                            onPasswordChange={(val) => {
+                                setNewPassword(val);
+                                if (feedbackType === 'error') {
+                                    setFeedbackMsg('');
+                                    setFeedbackType(null);
+                                }
+                            }}
+                            onConfirmPasswordChange={setConfirmPassword}
+                            passwordLabel={t('auth.newWalletPassword')}
+                            confirmLabel={t('auth.confirmPassword')}
+                            passwordTestId="recovery-new-password-input"
+                            confirmTestId="recovery-confirm-password-input"
+                            minLength={8}
+                            showToggle
+                            autoComplete="new-password"
+                        />
                     </Card>
 
                     {feedbackMsg && (
@@ -509,14 +492,6 @@ export function WalletRecovery({
                                 <Fingerprint size={24} />
                             )}
                             {isLoading ? t('auth.loadingWallet') : t('auth.recoverWalletAndLogin')}
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="secondary"
-                            onClick={onSwitchToLogin}
-                            className="w-full py-4 rounded-2xl shadow-sm gap-2"
-                        >
-                            <ArrowLeft size={18} /> {t('auth.backToLogin')}
                         </Button>
                     </div>
                 </form>

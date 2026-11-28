@@ -173,7 +173,7 @@ export const ProfileCollisionResolver: React.FC<ProfileCollisionResolverProps> =
                     confirmPlaceholder={t('profile.backupRestoreConfirmPasswordLabel')}
                     passwordTestId="collision-new-password-input"
                     confirmTestId="collision-confirm-password-input"
-                    minLengthHint={null}
+                    minLength={8}
                     showToggle
                     autoComplete="new-password"
                 />

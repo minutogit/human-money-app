@@ -286,15 +286,17 @@ export const RecoveryRequestAndSharesStep: React.FC<RecoveryRequestAndSharesStep
 
                 {!session.hasEnoughShares && (
                     <div className="space-y-1.5 pt-1">
-                        <div className="flex gap-2">
-                            <Input
-                                type="text"
-                                data-testid="social-reply-input"
-                                value={replyInput}
-                                onChange={(e) => onReplyInputChange(e.target.value)}
-                                placeholder={t('backup.pasteReplyLinkPlaceholder')}
-                                className="text-xs font-mono"
-                            />
+                        <div className="flex flex-wrap gap-2">
+                            <div className="flex-1 min-w-[180px]">
+                                <Input
+                                    type="text"
+                                    data-testid="social-reply-input"
+                                    value={replyInput}
+                                    onChange={(e) => onReplyInputChange(e.target.value)}
+                                    placeholder={t('backup.pasteReplyLinkPlaceholder')}
+                                    className="text-xs font-mono"
+                                />
+                            </div>
                             <Button
                                 type="button"
                                 variant="outline"

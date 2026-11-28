@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ModalShell } from '../ui/ModalShell';
+import { Advanced } from '../ui/Advanced';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { AlertBanner } from '../ui/AlertBanner';
@@ -251,6 +252,7 @@ export const GuardianSetupModal: React.FC<GuardianSetupModalProps> = ({
             isOpen={isOpen}
             onClose={onClose}
             title={t('backup.selectGuardiansTitle')}
+            maxWidth="xl"
         >
             <form onSubmit={handleSubmit} className="space-y-6">
                 {errorMsg && (
@@ -296,7 +298,7 @@ export const GuardianSetupModal: React.FC<GuardianSetupModalProps> = ({
                     <div className="flex items-center justify-between">
                         <label className="text-xs font-bold text-theme-secondary uppercase tracking-wider flex items-center gap-1.5">
                             <Users size={16} className="text-theme-primary" />
-                            {t('backup.selectGuardiansMinMax')}
+                            1. {t('backup.selectGuardiansMinMax')}
                         </label>
                         <span className="text-xs font-bold text-theme-primary">
                             {selectedDids.length} / 5
@@ -341,9 +343,13 @@ export const GuardianSetupModal: React.FC<GuardianSetupModalProps> = ({
                                         >
                                             <div className="min-w-0 pr-2">
                                                 <p className="truncate font-semibold">{displayName}</p>
-                                                <p className="text-[10px] text-theme-light truncate opacity-70">
-                                                    {contact.did}
-                                                </p>
+                                                {displayName !== contact.did && (
+                                                    <Advanced>
+                                                        <p className="text-[10px] text-theme-light truncate opacity-70">
+                                                            {contact.did}
+                                                        </p>
+                                                    </Advanced>
+                                                )}
                                             </div>
                                             {isSelected && (
                                                 <CheckCircle2 size={16} className="text-theme-primary shrink-0" />
@@ -352,12 +358,17 @@ export const GuardianSetupModal: React.FC<GuardianSetupModalProps> = ({
                                     );
                                 })}
                             </div>
+                            {contacts.length >= 3 && selectedDids.length < 3 && (
+                                <AlertBanner variant="warning" data-testid="guardian-selection-count-warning">
+                                    {t('backup.minGuardiansSelectedHint', { count: selectedDids.length })}
+                                </AlertBanner>
+                            )}
                         </>
                     )}
                 </div>
 
                 {/* Threshold selection */}
-                {selectedDids.length >= 2 && (
+                {selectedDids.length >= 3 && (
                     <div className="space-y-2">
                         <label className="text-xs font-bold text-theme-secondary uppercase tracking-wider block">
                             {t('backup.thresholdSelectionLabel')}
@@ -388,7 +399,7 @@ export const GuardianSetupModal: React.FC<GuardianSetupModalProps> = ({
                 <div className="space-y-3 pt-2 border-t border-theme-subtle/50">
                     <div>
                         <h4 className="text-xs font-bold text-theme-secondary uppercase tracking-wider">
-                            {t('backup.questionsSelectionTitle')}
+                            2. {t('backup.questionsSelectionTitle')}
                         </h4>
                         <p className="text-xs text-theme-light mt-0.5">
                             {t('backup.questionsSelectionHint')}
@@ -472,13 +483,14 @@ export const GuardianSetupModal: React.FC<GuardianSetupModalProps> = ({
                 <div className="space-y-1.5 pt-2 border-t border-theme-subtle/50">
                     <label className="text-xs font-bold text-theme-secondary uppercase tracking-wider flex items-center gap-1.5">
                         <KeyRound size={15} className="text-theme-primary" />
-                        {t('auth.password')}
+                        3. {t('profile.accessPassword')}
                     </label>
                     <Input
                         type="password"
+                        showToggle
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder={t('auth.passwordPlaceholder')}
+                        placeholder={t('auth.enterAccessPassword')}
                         data-testid="guardian-password-input"
                         className="text-xs"
                     />

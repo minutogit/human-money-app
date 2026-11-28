@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Users } from 'lucide-react';
 import type { ActiveRecoverySessionDto, RecoveryCompletionResultDto } from '../../types';
 import { AlertBanner } from '../ui/AlertBanner';
+import { Disclosure } from '../ui/Disclosure';
 import { QrScannerModal } from '../ui/QrScannerModal';
 import { RecoveryCompletionStep } from './social-recovery/RecoveryCompletionStep';
 import { RecoveryRequestAndSharesStep } from './social-recovery/RecoveryRequestAndSharesStep';
@@ -86,26 +87,59 @@ export const SocialRecoveryFlow: React.FC<SocialRecoveryFlowProps> = ({
 
             {flow.session && (
                 <div className="space-y-5">
-                    <RecoveryRequestAndSharesStep
-                        session={flow.session}
-                        copiedChatMsg={flow.copiedChatMsg}
-                        copiedRequest={flow.copiedRequest}
-                        showRequestQr={flow.showRequestQr}
-                        requestQrSvg={flow.requestQrSvg}
-                        confirmCancel={flow.confirmCancel}
-                        replyInput={flow.replyInput}
-                        isSubmitting={flow.isSubmitting}
-                        onBack={onBack}
-                        onCopyChatMessage={flow.handleCopyRequestChatMessage}
-                        onCopyRequestLink={flow.handleCopyRequestLink}
-                        onToggleRequestQr={flow.handleToggleRequestQr}
-                        onCopySasCode={flow.handleCopySasCode}
-                        onSetConfirmCancel={flow.setConfirmCancel}
-                        onCancelSession={flow.handleCancelSession}
-                        onReplyInputChange={flow.setReplyInput}
-                        onOpenReplyQr={() => flow.setIsReplyQrOpen(true)}
-                        onImportReply={() => void flow.handleImportReply()}
-                    />
+                    {flow.session.hasEnoughShares ? (
+                        <Disclosure
+                            title={t('backup.collectedSharesSummary', {
+                                collected: flow.session.collectedCount,
+                                required: flow.session.thresholdM ?? '?',
+                            })}
+                            defaultOpen={false}
+                            contentClassName="space-y-5 pt-2"
+                            toggleTestId="social-shares-disclosure-toggle"
+                        >
+                            <RecoveryRequestAndSharesStep
+                                session={flow.session}
+                                copiedChatMsg={flow.copiedChatMsg}
+                                copiedRequest={flow.copiedRequest}
+                                showRequestQr={flow.showRequestQr}
+                                requestQrSvg={flow.requestQrSvg}
+                                confirmCancel={flow.confirmCancel}
+                                replyInput={flow.replyInput}
+                                isSubmitting={flow.isSubmitting}
+                                onBack={onBack}
+                                onCopyChatMessage={flow.handleCopyRequestChatMessage}
+                                onCopyRequestLink={flow.handleCopyRequestLink}
+                                onToggleRequestQr={flow.handleToggleRequestQr}
+                                onCopySasCode={flow.handleCopySasCode}
+                                onSetConfirmCancel={flow.setConfirmCancel}
+                                onCancelSession={flow.handleCancelSession}
+                                onReplyInputChange={flow.setReplyInput}
+                                onOpenReplyQr={() => flow.setIsReplyQrOpen(true)}
+                                onImportReply={() => void flow.handleImportReply()}
+                            />
+                        </Disclosure>
+                    ) : (
+                        <RecoveryRequestAndSharesStep
+                            session={flow.session}
+                            copiedChatMsg={flow.copiedChatMsg}
+                            copiedRequest={flow.copiedRequest}
+                            showRequestQr={flow.showRequestQr}
+                            requestQrSvg={flow.requestQrSvg}
+                            confirmCancel={flow.confirmCancel}
+                            replyInput={flow.replyInput}
+                            isSubmitting={flow.isSubmitting}
+                            onBack={onBack}
+                            onCopyChatMessage={flow.handleCopyRequestChatMessage}
+                            onCopyRequestLink={flow.handleCopyRequestLink}
+                            onToggleRequestQr={flow.handleToggleRequestQr}
+                            onCopySasCode={flow.handleCopySasCode}
+                            onSetConfirmCancel={flow.setConfirmCancel}
+                            onCancelSession={flow.handleCancelSession}
+                            onReplyInputChange={flow.setReplyInput}
+                            onOpenReplyQr={() => flow.setIsReplyQrOpen(true)}
+                            onImportReply={() => void flow.handleImportReply()}
+                        />
+                    )}
 
                     <RecoveryCompletionStep
                         mode={mode}
