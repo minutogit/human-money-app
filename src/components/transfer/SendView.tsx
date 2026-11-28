@@ -234,15 +234,8 @@ export function SendView({
                         onRecipientChange={(e) => {
                             const rawVal = e.target.value;
                             const parsed = parseHumocoInput(rawVal);
-                            if (parsed) {
+                            if (parsed || rawVal.toLowerCase().includes('humoco://pay')) {
                                 void flow.handleApplyRawCode(rawVal);
-                                return;
-                            }
-                            if (rawVal.toLowerCase().includes('humoco://pay')) {
-                                dispatch({
-                                    type: 'SET_FEEDBACK',
-                                    msg: t('transfer.invalidPaymentRequest'),
-                                });
                                 return;
                             }
                             const val = rawVal.replace(/\s+/g, '');

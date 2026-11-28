@@ -5,10 +5,28 @@ use human_money_core::app_service::AppFacadeError;
 use human_money_core::humoco_proto::{
     causal::{LockEntry, LOCK_ENTRY_MAGIC, LOCK_ENTRY_VERSION},
     types::{LockReceipt, LockReceiptKind},
+    AnchorManifest, MigrationCert,
 };
 use humoco_market::format_lock_delegate_signature_message;
 use humoco_market::MarketError;
 use humoco_wot::{WotError, WotLockDelegation, WotLockReceipt};
+
+const FROZEN_LOCK_ENTRY_V1_HEX: &str = "484d4c4b01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000777777777777777777777777777777777777777777777777777777777777777788888888888888888888888888888888888888888888888888888888888888889999999999999999999999999999999999999999999999999999999999999999000000000000000000000000000000000000000000000000000000000000000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc40e2010000000000";
+
+const FROZEN_LOCK_RECEIPT_V1_DIGEST_HEX: &str =
+    "fbc0d0410e5b8423bf894bc6e81db8aff31ebc3387b1303482ad69741adc8e3d";
+
+const FROZEN_LOCK_RECEIPT_V1_JSON: &str = r#"{"kind":"first_write","lock_pub":"d54207da194977dcf46adbfec2bc2e75b52d5a8a42184fedfdc00024f0e3e8da","bucket":"1111111111111111111111111111111111111111111111111111111111111111","slot":"2222222222222222222222222222222222222222222222222222222222222222","child_lock":"3333333333333333333333333333333333333333333333333333333333333333","entry_hash":"4444444444444444444444444444444444444444444444444444444444444444","retain_until_quarter":8111,"write_seq":42,"bucket_head":"5555555555555555555555555555555555555555555555555555555555555555","recipient_nonce":"6666666666666666666666666666666666666666666666666666666666666666","sig":"7deade070e9aa65770f6073bdda1d99869b78c11d5268aeb5f2859e5a64be95f9c9022fe60a65a5832d62d7cff7661f94e592b17ebd74f97960d1ec7a4591503"}"#;
+
+const FROZEN_ANCHOR_ID_V1_HEX: &str =
+    "6e87d934880ecca8b124a3ed81084992c154a263b76ec11f3f275a572a4f5efc";
+
+const FROZEN_ANCHOR_MANIFEST_V1_JSON: &str = r#"{"revision":1,"threshold":2,"servers":[{"write_url":"https://s1.example.org/sync.php","read_url":"https://s1.example.org/d","admin_pub":"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c","lock_pub":"d62f016a1efd1e4fdf793eb42cd84471e1ba9f0cf04d1287b5cc71f616287cb8","nominated_by":"creator"},{"write_url":"https://s2.example.org/sync.php","read_url":"https://s2.example.org/d","admin_pub":"8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394","lock_pub":"34b4d9043156cb6dcf0beb0a2949b7559c940d2bcb6dbe8c53a9b30278e3a746","nominated_by":{"guarantor":0}},{"write_url":"https://s3.example.org/sync.php","read_url":"https://s3.example.org/d","admin_pub":"ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1","lock_pub":"12a41592c8b7c17d4059e7b29b61e8ff96c7415f2f803348f2f017e05b9ea1da","nominated_by":{"guarantor":0}}],"successors":[{"write_url":"https://s5.example.org/sync.php","read_url":"https://s5.example.org/d","admin_pub":"6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1","lock_pub":"e34d3a01b6112e1429ead61668405f4ef4be4f8853abee5079d28ac6c13ffdd0","nominated_by":{"guarantor":0}}],"authority":{"creator_mig_pub":"ba3b611e2882c1b6aa4b2ae3ec78ea0736e3ad99238353450171507a4b9f15b5","guarantor_mig_pubs":["466627d52773c9d5cda6c8fd28ea31ec7b94e68aa8d42e2ad31a75dc8d24ed07"]},"migration_chain":[],"issued_at_ms":1760000000000,"retain_until_quarter":8143}"#;
+
+const FROZEN_MIGRATION_CERT_V1_DIGEST_HEX: &str =
+    "dde66f2f1b9eecf12a6c849758f7e35984ebcc0dfebc800c97cb1693c903e444";
+
+const FROZEN_MIGRATION_CERT_V1_JSON: &str = r#"{"anchor_id":"6e87d934880ecca8b124a3ed81084992c154a263b76ec11f3f275a572a4f5efc","genesis_manifest":{"revision":1,"threshold":2,"servers":[{"write_url":"https://s1.example.org/sync.php","read_url":"https://s1.example.org/d","admin_pub":"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c","lock_pub":"d62f016a1efd1e4fdf793eb42cd84471e1ba9f0cf04d1287b5cc71f616287cb8","nominated_by":"creator"},{"write_url":"https://s2.example.org/sync.php","read_url":"https://s2.example.org/d","admin_pub":"8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394","lock_pub":"34b4d9043156cb6dcf0beb0a2949b7559c940d2bcb6dbe8c53a9b30278e3a746","nominated_by":{"guarantor":0}},{"write_url":"https://s3.example.org/sync.php","read_url":"https://s3.example.org/d","admin_pub":"ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1","lock_pub":"12a41592c8b7c17d4059e7b29b61e8ff96c7415f2f803348f2f017e05b9ea1da","nominated_by":{"guarantor":0}}],"successors":[{"write_url":"https://s5.example.org/sync.php","read_url":"https://s5.example.org/d","admin_pub":"6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1","lock_pub":"e34d3a01b6112e1429ead61668405f4ef4be4f8853abee5079d28ac6c13ffdd0","nominated_by":{"guarantor":0}}],"authority":{"creator_mig_pub":"ba3b611e2882c1b6aa4b2ae3ec78ea0736e3ad99238353450171507a4b9f15b5","guarantor_mig_pubs":["466627d52773c9d5cda6c8fd28ea31ec7b94e68aa8d42e2ad31a75dc8d24ed07"]},"migration_chain":[],"issued_at_ms":1760000000000,"retain_until_quarter":8143},"proposal":{"anchor_id":"6e87d934880ecca8b124a3ed81084992c154a263b76ec11f3f275a572a4f5efc","from_rev":1,"to_rev":2,"new_threshold":2,"new_servers":[{"write_url":"https://s1.example.org/sync.php","read_url":"https://s1.example.org/d","admin_pub":"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c","lock_pub":"d62f016a1efd1e4fdf793eb42cd84471e1ba9f0cf04d1287b5cc71f616287cb8","nominated_by":"creator"},{"write_url":"https://s2.example.org/sync.php","read_url":"https://s2.example.org/d","admin_pub":"8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394","lock_pub":"34b4d9043156cb6dcf0beb0a2949b7559c940d2bcb6dbe8c53a9b30278e3a746","nominated_by":{"guarantor":0}},{"write_url":"https://s5.example.org/sync.php","read_url":"https://s5.example.org/d","admin_pub":"6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1","lock_pub":"e34d3a01b6112e1429ead61668405f4ef4be4f8853abee5079d28ac6c13ffdd0","nominated_by":{"guarantor":0}}],"new_successors":[],"retain_until_quarter":8143,"proposed_at":1760200000,"initiator":{"kind":"holder_standby"},"proposer_sig":null,"guarantor_cosigs":[]},"imported_state_hash":"1212121212121212121212121212121212121212121212121212121212121212","import_acks":[{"anchor_id":"6e87d934880ecca8b124a3ed81084992c154a263b76ec11f3f275a572a4f5efc","proposal_hash":"d2593739e6484a09c9f4e349e964c0daf98a121089ef24be16c344e86911c717","to_rev":2,"imported_state_hash":"1212121212121212121212121212121212121212121212121212121212121212","retain_until_quarter":8143,"lock_pub":"d62f016a1efd1e4fdf793eb42cd84471e1ba9f0cf04d1287b5cc71f616287cb8","acked_at":1760460000,"sig":"3026f31b90eaeb87faa36c853c7fc85b5d897457b9b6221a5cd92ef85c04c24717a6eaa57dc6becb4dd627fb8009496e6c0ef6cf54c68fa0afce12566ac1dc0b"},{"anchor_id":"6e87d934880ecca8b124a3ed81084992c154a263b76ec11f3f275a572a4f5efc","proposal_hash":"d2593739e6484a09c9f4e349e964c0daf98a121089ef24be16c344e86911c717","to_rev":2,"imported_state_hash":"1212121212121212121212121212121212121212121212121212121212121212","retain_until_quarter":8143,"lock_pub":"34b4d9043156cb6dcf0beb0a2949b7559c940d2bcb6dbe8c53a9b30278e3a746","acked_at":1760460000,"sig":"52b16841161e64853a9a7bf508895fa845b594f5a803836de827a6d851ccfa1fa893f9674bc2bb2cae05ee37fec140077e28b9254f0b8fffbfe7478ffca3a603"},{"anchor_id":"6e87d934880ecca8b124a3ed81084992c154a263b76ec11f3f275a572a4f5efc","proposal_hash":"d2593739e6484a09c9f4e349e964c0daf98a121089ef24be16c344e86911c717","to_rev":2,"imported_state_hash":"1212121212121212121212121212121212121212121212121212121212121212","retain_until_quarter":8143,"lock_pub":"e34d3a01b6112e1429ead61668405f4ef4be4f8853abee5079d28ac6c13ffdd0","acked_at":1760460000,"sig":"7cfbec1cf5f196495eb4486b24fb6d1d4b4c1ff798f3dae78b15106bc18c2c1ca63d70b5c2c3874498b8f571790418aa000f5d7bda34f8f21828fa620b73920f"}],"commit_sigs":[{"lock_pub":"d62f016a1efd1e4fdf793eb42cd84471e1ba9f0cf04d1287b5cc71f616287cb8","committed_at":1760460100,"sig":"e4de78fb279ec2102ac931c5833b2f002e3b4b29c288c6062d506492e8c5cb686f6ad71c81087b159d4b4a95cb64c12b4a80ded726d49e00e2648dd52f558505"},{"lock_pub":"34b4d9043156cb6dcf0beb0a2949b7559c940d2bcb6dbe8c53a9b30278e3a746","committed_at":1760460100,"sig":"e6ab74d930a97b6608e6e4586bdd12d8972691ab08354dd6abf90e3918c5232cc7db6b50f61b3a268b7030603be02895e21cc6a35b9bb7481ef9783d7125a80c"}]}"#;
 
 #[test]
 fn cross_crate_kat_proto_lock_receipt_matches_wot_verifier_and_delegation() {
@@ -71,31 +89,79 @@ fn cross_crate_kat_proto_lock_receipt_matches_wot_verifier_and_delegation() {
 }
 
 #[test]
-fn l2_lock_entry_605b_roundtrip_and_v2_rejection() {
-    let entry = LockEntry {
-        slot: [0u8; 32],
-        parent_slot: [0u8; 32],
-        output_branch: 0,
-        depth: 0,
-        child_lock: [0x77u8; 32],
-        sender_pubkey: [0x88u8; 32],
-        receiver_pubkey_hash: [0x99u8; 32],
-        change_pubkey_hash: None,
-        causal_sig: [0xaa; 64],
-        root_mig_sig: Some([0xbb; 64]),
-        encrypted_payload: [0xcc; 265],
-        pow_nonce: 123_456,
-    };
-    let mut wire = entry.to_wire_bytes().expect("LockEntry must serialize to 605B");
+fn frozen_l2_lock_entry_605b_roundtrip_and_v2_rejection() {
+    let mut wire = hex::decode(FROZEN_LOCK_ENTRY_V1_HEX).expect("frozen hex must decode");
+    assert_eq!(wire.len(), 605);
     assert_eq!(&wire[0..4], &LOCK_ENTRY_MAGIC);
     assert_eq!(wire[4], LOCK_ENTRY_VERSION);
-    assert_eq!(LockEntry::from_wire_bytes(&wire).unwrap(), entry);
+
+    let decoded = LockEntry::from_wire_bytes(&wire).expect("frozen 605B LockEntry must decode");
+    assert_eq!(decoded.pow_nonce, 123_456);
+    assert_eq!(decoded.child_lock, [0x77u8; 32]);
+    assert_eq!(
+        hex::encode(decoded.to_wire_bytes().unwrap()),
+        FROZEN_LOCK_ENTRY_V1_HEX
+    );
 
     wire[4] = 2;
     assert_eq!(
         LockEntry::from_wire_bytes(&wire).unwrap_err(),
         "unsupported LockEntry version"
     );
+}
+
+#[test]
+fn frozen_l2_receipt_anchor_manifest_and_migration_cert_vectors_verify() {
+    // 1. Frozen LockReceipt verified across both humoco-proto and humoco-wot
+    let proto_receipt: LockReceipt = serde_json::from_str(FROZEN_LOCK_RECEIPT_V1_JSON)
+        .expect("frozen LockReceipt JSON must deserialize");
+    assert_eq!(
+        hex::encode(proto_receipt.digest()),
+        FROZEN_LOCK_RECEIPT_V1_DIGEST_HEX
+    );
+    assert!(proto_receipt.verify_signature());
+
+    let wot_receipt: WotLockReceipt = serde_json::from_str(FROZEN_LOCK_RECEIPT_V1_JSON)
+        .expect("WotLockReceipt must deserialize frozen LockReceipt JSON");
+    assert_eq!(
+        hex::encode(wot_receipt.digest()),
+        FROZEN_LOCK_RECEIPT_V1_DIGEST_HEX
+    );
+    wot_receipt
+        .verify_signature()
+        .expect("frozen WotLockReceipt signature must verify");
+
+    // 2. Frozen AnchorManifest rev1 + anchor_id + revision==0 boundary rejection
+    let rev1: AnchorManifest = serde_json::from_str(FROZEN_ANCHOR_MANIFEST_V1_JSON)
+        .expect("frozen AnchorManifest JSON must deserialize");
+    assert_eq!(rev1.revision, 1);
+    rev1.validate().expect("frozen AnchorManifest must validate");
+    let anchor_id = rev1.rev1_anchor_id().unwrap();
+    assert_eq!(hex::encode(anchor_id), FROZEN_ANCHOR_ID_V1_HEX);
+
+    let mut bad_rev = rev1.clone();
+    bad_rev.revision = 0;
+    assert_eq!(
+        bad_rev.validate_local().unwrap_err(),
+        "manifest revision must be >= 1"
+    );
+
+    // 3. Frozen MigrationCert (rev 1 -> 2) step verification
+    let cert: MigrationCert = serde_json::from_str(FROZEN_MIGRATION_CERT_V1_JSON)
+        .expect("frozen MigrationCert JSON must deserialize");
+    assert_eq!(
+        hex::encode(cert.digest().unwrap()),
+        FROZEN_MIGRATION_CERT_V1_DIGEST_HEX
+    );
+    let (rev2, reduced) = cert
+        .verify_step(&anchor_id, &rev1)
+        .expect("frozen MigrationCert must verify step rev 1 -> 2");
+    assert!(!reduced);
+    assert_eq!(rev2.revision, 2);
+    assert_eq!(rev2.effective_anchor_id().unwrap(), anchor_id);
+
+    // Unused-field sanity: rev1 retains 3 servers
+    assert_eq!(rev1.servers.len(), 3);
 }
 
 #[test]

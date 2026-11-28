@@ -582,6 +582,9 @@ export function parseHumocoInput(raw: string): ParsedHumocoInput | null {
     const deepLink = extractHumocoDeepLink(trimmed) || buildPaymentRequestUri(payment);
     return { kind: 'payment', payment, uri: deepLink };
   }
+  if (PAY_URI_REGEX.test(unwrapHumocoUriLines(trimmed, 'humoco://pay?'))) {
+    return null;
+  }
 
   const parsedCardUri = parseCardUri(trimmed);
   if (parsedCardUri) {

@@ -2638,3 +2638,154 @@ fn test_validate_static_lock_rel_path_and_anchor_candidates() {
         "non-sync.php read URL with query",
     );
 }
+
+#[tokio::test]
+async fn test_fetch_sync_info_and_admin_status_protocol_version_over_http() {
+    use tokio::io::AsyncWriteExt;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let admin_sk = SigningKey::from_bytes(&[73u8; 32]);
+    let admin_pub_hex = hex::encode(admin_sk.verifying_key().to_bytes());
+    let drop_pub_hex = hex::encode([0x12u8; 32]);
+    let read_url = format!("http://127.0.0.1:{}/d", addr.port());
+    let write_url = format!("http://127.0.0.1:{}/sync.php", addr.port());
+
+    let server = tokio::spawn(async move {
+        let info_bodies = [
+            serde_json::json!({
+                "protocol_version": 1,
+                "drop_pub": drop_pub_hex,
+                "read_url": read_url,
+                "channels": ["cards", "post"]
+            })
+            .to_string(),
+            serde_json::json!({
+                "protocol_version": 2,
+                "drop_pub": drop_pub_hex,
+                "read_url": read_url,
+                "channels": ["cards"]
+            })
+            .to_string(),
+            serde_json::json!({
+                "protocol_version": 0,
+                "drop_pub": drop_pub_hex,
+                "read_url": read_url,
+                "channels": []
+            })
+            .to_string(),
+        ];
+
+        for body in info_bodies {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let req = read_request_non_empty(&mut stream).await;
+            assert!(req.contains("GET /sync.php?info"));
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            stream.write_all(resp.as_bytes()).await.unwrap();
+        }
+
+        let admin_bodies = [
+            serde_json::json!({
+                "used_bytes": 100,
+                "max_bytes": 1000,
+                "soft_limit_bytes": 800,
+                "soft_warning": false,
+                "slot_count": 1,
+                "channel_counts": {},
+                "admin_pubkey": admin_pub_hex,
+                "max_members": 10,
+                "max_user_bytes": 500,
+                "protocol_version": 1
+            })
+            .to_string(),
+            serde_json::json!({
+                "used_bytes": 100,
+                "max_bytes": 1000,
+                "soft_limit_bytes": 800,
+                "soft_warning": false,
+                "slot_count": 1,
+                "channel_counts": {},
+                "admin_pubkey": admin_pub_hex,
+                "max_members": 10,
+                "max_user_bytes": 500,
+                "protocol_version": 2
+            })
+            .to_string(),
+            serde_json::json!({
+                "used_bytes": 100,
+                "max_bytes": 1000,
+                "soft_limit_bytes": 800,
+                "soft_warning": false,
+                "slot_count": 1,
+                "channel_counts": {},
+                "admin_pubkey": admin_pub_hex,
+                "max_members": 10,
+                "max_user_bytes": 500,
+                "protocol_version": 0
+            })
+            .to_string(),
+        ];
+
+        for body in admin_bodies {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let req = read_request_non_empty(&mut stream).await;
+            assert!(req.contains("GET /sync.php?status"));
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            stream.write_all(resp.as_bytes()).await.unwrap();
+        }
+    });
+
+    let client = create_sync_http_client();
+
+    let info_ok = fetch_sync_info(&client, &write_url)
+        .await
+        .expect("protocol_version=1 sync info must succeed");
+    assert_eq!(info_ok.protocol_version, Some(1));
+
+    assert_eq!(
+        fetch_sync_info(&client, &write_url).await.unwrap_err(),
+        SyncClientError::UnsupportedFutureFormat {
+            component: "SyncProtocol".to_string(),
+            found: 2,
+            max_supported: 1,
+        }
+    );
+
+    assert_invalid_payload_contains(
+        fetch_sync_info(&client, &write_url).await,
+        "protocol_version",
+        "fetch_sync_info protocol_version=0",
+    );
+
+    let status_ok = fetch_admin_status(&client, &write_url, &admin_sk)
+        .await
+        .expect("protocol_version=1 admin status must succeed");
+    assert_eq!(status_ok.protocol_version, Some(1));
+
+    assert_eq!(
+        fetch_admin_status(&client, &write_url, &admin_sk)
+            .await
+            .unwrap_err(),
+        SyncClientError::UnsupportedFutureFormat {
+            component: "SyncProtocol".to_string(),
+            found: 2,
+            max_supported: 1,
+        }
+    );
+
+    assert_invalid_payload_contains(
+        fetch_admin_status(&client, &write_url, &admin_sk).await,
+        "protocol_version",
+        "fetch_admin_status protocol_version=0",
+    );
+
+    server.await.unwrap();
+}

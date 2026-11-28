@@ -1016,17 +1016,22 @@ pub fn verify_sd_card(wire: &str) -> Result<SdCard, MarketError> {
         .map_err(|e| MarketError::InvalidJws(format!("Header JSON invalid: {}", e)))?;
 
     if header.typ.starts_with("humoco-card") && header.typ != SD_CARD_TYP {
-        let ver = header
+        if let Some(ver) = header
             .typ
             .rsplit_once('v')
             .and_then(|(_, v)| v.parse::<u32>().ok())
             .filter(|&v| v > 1)
-            .unwrap_or(2);
-        return Err(MarketError::UnsupportedFutureFormat {
-            component: "SdCard".to_string(),
-            found: ver,
-            max_supported: 1,
-        });
+        {
+            return Err(MarketError::UnsupportedFutureFormat {
+                component: "SdCard".to_string(),
+                found: ver,
+                max_supported: 1,
+            });
+        }
+        return Err(MarketError::InvalidJws(format!(
+            "Invalid JWS header alg/typ: expected {} / {}, got {} / {}",
+            SD_CARD_ALG, SD_CARD_TYP, header.alg, header.typ
+        )));
     }
     if header.typ == SD_CARD_TYP
         && header.alg != SD_CARD_ALG

@@ -1396,5 +1396,23 @@ amount_decimal_places = 4`,
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Execute|Ausführen/i })).not.toBeInTheDocument();
   });
+
+  it('rejects unsupported future humoco://pay v=2 URIs with version error instead of falling back to DID', async () => {
+    render(
+      <UiModeProvider initialMode="expert">
+        <SendView />
+      </UiModeProvider>,
+    );
+
+    const recipientInput = (await screen.findByTestId('recipient-search-input')) as HTMLInputElement;
+    const futurePayUri = 'humoco://pay?to=did%3Akey%3Az6MkuFutureRecipient1111111111111111&amount=10&v=2';
+    fireEvent.change(recipientInput, { target: { value: futurePayUri } });
+
+    expect(
+      await screen.findByText(/humoco:\/\/pay.*version 2|Formatversion 2/i),
+    ).toBeInTheDocument();
+    expect(recipientInput.value).not.toBe('did:key:z6MkuFutureRecipient1111111111111111');
+    expect(invoke).not.toHaveBeenCalledWith('check_reputation', expect.anything());
+  });
 });
 

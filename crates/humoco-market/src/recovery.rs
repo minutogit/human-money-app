@@ -1327,6 +1327,23 @@ fn extract_query_from_uri_text(uri: &str, action: &str) -> Option<String> {
 }
 
 /// Parses a `humoco://recovery-req` URI.
+fn precheck_future_uri_version(query_str: &str, component: &str) -> Result<(), MarketError> {
+    for (key, val) in form_urlencoded::parse(query_str.as_bytes()) {
+        if key == "v" {
+            if let Ok(ver) = val.trim().parse::<u32>() {
+                if ver > 1 {
+                    return Err(MarketError::UnsupportedFutureFormat {
+                        component: component.to_string(),
+                        found: ver,
+                        max_supported: 1,
+                    });
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn parse_recovery_request_uri(uri: &str) -> Result<RecoveryRequestLink, MarketError> {
     if uri.len() > MAX_RECOVERY_URI_INPUT_BYTES {
         return Err(MarketError::PayloadTooLarge(format!(
@@ -1337,6 +1354,7 @@ pub fn parse_recovery_request_uri(uri: &str) -> Result<RecoveryRequestLink, Mark
     let query_str = extract_query_from_uri_text(uri, "recovery-req").ok_or_else(|| {
         MarketError::Validation("Invalid recovery request URI: missing 'recovery-req?'".to_string())
     })?;
+    precheck_future_uri_version(&query_str, "RecoveryRequestUri")?;
 
     let mut v: Option<u8> = None;
     let mut pk_opt: Option<[u8; 32]> = None;
@@ -1387,13 +1405,6 @@ pub fn parse_recovery_request_uri(uri: &str) -> Result<RecoveryRequestLink, Mark
     let version = v.ok_or_else(|| {
         MarketError::Validation("Missing 'v' in recovery request URI".to_string())
     })?;
-    if version > 1 {
-        return Err(MarketError::UnsupportedFutureFormat {
-            component: "RecoveryRequestUri".to_string(),
-            found: u32::from(version),
-            max_supported: 1,
-        });
-    }
     if version != 1 {
         return Err(MarketError::Validation(format!(
             "Unsupported recovery request version: {}",
@@ -1498,6 +1509,7 @@ pub fn open_and_verify_guardian_release_reply(
     let query_str = extract_query_from_uri_text(uri, "recovery-reply").ok_or_else(|| {
         MarketError::Validation("Invalid recovery reply URI: missing 'recovery-reply?'".to_string())
     })?;
+    precheck_future_uri_version(&query_str, "RecoveryReplyUri")?;
 
     let mut v: Option<u8> = None;
     let mut data_opt: Option<String> = None;
@@ -1519,13 +1531,6 @@ pub fn open_and_verify_guardian_release_reply(
 
     let version =
         v.ok_or_else(|| MarketError::Validation("Missing 'v' in recovery reply URI".to_string()))?;
-    if version > 1 {
-        return Err(MarketError::UnsupportedFutureFormat {
-            component: "RecoveryReplyUri".to_string(),
-            found: u32::from(version),
-            max_supported: 1,
-        });
-    }
     if version != 1 {
         return Err(MarketError::Validation(format!(
             "Unsupported recovery reply version: {}",
@@ -1893,6 +1898,7 @@ pub fn parse_emergency_kit_uri(uri: &str) -> Result<EmergencyKitData, MarketErro
     let query_str = extract_query_from_uri_text(uri, "kit").ok_or_else(|| {
         MarketError::Validation("Invalid emergency kit URI: missing 'kit?'".to_string())
     })?;
+    precheck_future_uri_version(&query_str, "EmergencyKitUri")?;
 
     let mut v: Option<u8> = None;
     let mut ent: Option<String> = None;
@@ -1981,13 +1987,6 @@ pub fn parse_emergency_kit_uri(uri: &str) -> Result<EmergencyKitData, MarketErro
 
     let version =
         v.ok_or_else(|| MarketError::Validation("Missing 'v' in emergency kit URI".to_string()))?;
-    if version > 1 {
-        return Err(MarketError::UnsupportedFutureFormat {
-            component: "EmergencyKitUri".to_string(),
-            found: u32::from(version),
-            max_supported: 1,
-        });
-    }
     if version != 1 {
         return Err(MarketError::Validation(format!(
             "Unsupported emergency kit version: {}",

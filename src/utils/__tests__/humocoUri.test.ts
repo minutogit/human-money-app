@@ -445,6 +445,9 @@ describe('humocoUri Utilities', () => {
 
       expect(parseHumocoInput('plain text without humoco uri')).toBeNull();
       expect(parseHumocoInput(`invalid@${sampleDid}`)).toBeNull();
+      expect(parseHumocoInput(`humoco://pay?to=${encodeURIComponent(sampleDid)}&amount=10&v=2`)).toBeNull();
+      expect(parseHumocoInput(`humoco://pay?to=${encodeURIComponent(sampleDid)}&amount=10&v=0`)).toBeNull();
+      expect(parseHumocoInput(`humoco://pay?to=${encodeURIComponent(sampleDid)}&amount=10&v=1`)?.kind).toBe('payment');
     });
 
     it('normalizeUserIdInput extracts canonical user IDs and leaves signed card envelopes to backend verification', () => {

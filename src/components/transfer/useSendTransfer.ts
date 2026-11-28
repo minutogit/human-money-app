@@ -20,7 +20,7 @@ import {
     sumExactDecimalStrings,
 } from '../../utils/format';
 import { readFromClipboard } from '../../utils/clipboard';
-import { parseHumocoInput } from '../../utils/humocoUri';
+import { getUnsupportedPaymentRequestVersion, parseHumocoInput } from '../../utils/humocoUri';
 import { isExactSameUserId } from '../../utils/userIdHelper';
 import { buildStandardDefinitionsToml } from './receive/receiveImportService';
 import {
@@ -572,6 +572,18 @@ export function useSendTransfer({
 
     const applyPaymentRequest = useCallback(
         (rawText: string): boolean => {
+            const unsupportedVer = getUnsupportedPaymentRequestVersion(rawText);
+            if (unsupportedVer !== null) {
+                dispatch({
+                    type: 'SET_FEEDBACK',
+                    msg: t('error.storage.unsupportedFutureFormat', {
+                        component: 'humoco://pay',
+                        found: unsupportedVer,
+                        maxSupported: 1,
+                    }),
+                });
+                return false;
+            }
             const res = resolvePaymentRequestInput(rawText, standardIdToUuidMap, voucherStandards, state.selectedStandardId);
             if (!res.matched || !res.to) return false;
             recipientGenRef.current += 1;
@@ -633,6 +645,18 @@ export function useSendTransfer({
         const trimmed = rawText.trim();
         if (!trimmed) {
             dispatch({ type: 'SET_FEEDBACK', msg: t('transfer.emptyClipboard') });
+            return false;
+        }
+        const unsupportedPayVer = getUnsupportedPaymentRequestVersion(trimmed);
+        if (unsupportedPayVer !== null) {
+            dispatch({
+                type: 'SET_FEEDBACK',
+                msg: t('error.storage.unsupportedFutureFormat', {
+                    component: 'humoco://pay',
+                    found: unsupportedPayVer,
+                    maxSupported: 1,
+                }),
+            });
             return false;
         }
         const parsed = parseHumocoInput(trimmed);

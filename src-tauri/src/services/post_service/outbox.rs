@@ -72,8 +72,11 @@ fn verify_outgoing_post_container(
     expected_sender_did: &str,
     label: &str,
 ) -> Result<(), FrontendError> {
-    let container: SecureContainer = SecureContainer::from_json_bytes(container_bytes)
-        .map_err(|e| FrontendError::from(format!("Invalid {} container JSON: {}", label, e)))?;
+    let container: SecureContainer =
+        SecureContainer::from_json_bytes(container_bytes).map_err(|e| match e {
+            human_money_core::Error::UnsupportedFutureFormat { .. } => FrontendError::from(e),
+            other => FrontendError::from(format!("Invalid {} container JSON: {}", label, other)),
+        })?;
     if container.et != EncryptionType::Asymmetric || container.c != expected_payload {
         return Err(FrontendError::from(format!(
             "{} must be an asymmetrically encrypted {:?} container",
@@ -2339,4 +2342,41 @@ pub async fn send_payment_request_via_post_impl(
         queued_for_next_flush: recipient_deposited == 0,
         errors: flush_outcome.errors,
     })
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::verify_outgoing_post_container;
+    use human_money_core::models::secure_container::PayloadType;
+
+    #[test]
+    fn verify_outgoing_post_container_preserves_unsupported_future_format() {
+        let future_json = br#"{"schema_version":2,"protected":"e30","recipients":[],"iv":"AA","ciphertext":"AA","tag":"AA","signature":"AA","et":"asymmetric","i":"id","c":{"Generic":"post"}}"#;
+        let err = verify_outgoing_post_container(
+            future_json,
+            PayloadType::Generic("post".to_string()),
+            "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+            "test-post",
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "error.storage.unsupportedFutureFormat");
+        assert_eq!(
+            err.details.get("component").map(String::as_str),
+            Some("secure_container")
+        );
+        assert_eq!(err.details.get("found").map(String::as_str), Some("2"));
+        assert_eq!(
+            err.details.get("maxSupported").map(String::as_str),
+            Some("1")
+        );
+
+        let corrupt_err = verify_outgoing_post_container(
+            b"{not-valid-json",
+            PayloadType::Generic("post".to_string()),
+            "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+            "test-post",
+        )
+        .unwrap_err();
+        assert_ne!(corrupt_err.code, "error.storage.unsupportedFutureFormat");
+    }
 }
