@@ -1,6 +1,6 @@
 // src-tauri/src/models/transfers.rs
 use human_money_core::wallet::coin_selection::{
-    RankedVoucher, ScoreBreakdown, SelectionReason, TransferPlan,
+    RankedVoucher, RoundUpOption, ScoreBreakdown, SelectionReason, TransferPlan,
 };
 use serde::{Deserialize, Serialize};
 
@@ -67,6 +67,24 @@ impl From<RankedVoucher> for FrontendRankedVoucher {
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
+pub struct FrontendRoundUpOption {
+    pub amount: String,
+    pub delta: String,
+    pub voucher_count: usize,
+}
+
+impl From<RoundUpOption> for FrontendRoundUpOption {
+    fn from(o: RoundUpOption) -> Self {
+        Self {
+            amount: o.amount.to_string(),
+            delta: o.delta.to_string(),
+            voucher_count: o.voucher_count,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
 pub struct FrontendTransferPlan {
     pub selected: Vec<FrontendRankedVoucher>,
     pub total_selected: String,
@@ -74,6 +92,7 @@ pub struct FrontendTransferPlan {
     pub needs_split: bool,
     pub plan_reason: String,
     pub min_recipient_trust_percent: Option<u8>,
+    pub round_up_options: Vec<FrontendRoundUpOption>,
 }
 
 impl From<TransferPlan> for FrontendTransferPlan {
@@ -85,6 +104,7 @@ impl From<TransferPlan> for FrontendTransferPlan {
             needs_split: p.needs_split,
             plan_reason: reason_to_string(&p.plan_reason),
             min_recipient_trust_percent: None,
+            round_up_options: p.round_up_options.into_iter().map(Into::into).collect(),
         }
     }
 }

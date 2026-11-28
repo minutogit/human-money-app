@@ -32,6 +32,7 @@ import {
     sendReducer,
 } from './sendTransferHelpers';
 import { loadSendInitialData } from './sendTransferData';
+import type { RoundUpOption } from '../../services/transferService';
 import type {
     VoucherSummary,
     VoucherStandardInfo,
@@ -41,6 +42,25 @@ import type {
     AssetClassSummary,
     VoucherStandardDefinition,
 } from '../../types';
+
+export interface RoundUpAnchor {
+    contextKey: string;
+    baseTarget: string;
+    options: RoundUpOption[];
+}
+
+export interface RoundUpSummary {
+    baseAmount: string;
+    delta: string;
+    amount: string;
+}
+
+function decimalsEqual(a: string, b: string): boolean {
+    const scale = Math.max(getDecimalFractionLength(a, false), getDecimalFractionLength(b, false));
+    const sa = parseDecimalToScaledBigInt(a, scale);
+    const sb = parseDecimalToScaledBigInt(b, scale);
+    return sa !== null && sb !== null && sa === sb;
+}
 
 export interface UseSendTransferParams {
     initialRecipientId?: string;
@@ -175,6 +195,8 @@ export function useSendTransfer({
         creatorId: string;
         fullAmount: string;
     } | null>(null);
+    const [roundUpAnchor, setRoundUpAnchor] = useState<RoundUpAnchor | null>(null);
+    const skipNextDebounceRef = useRef(false);
 
     const {
         selectedMap,
@@ -197,6 +219,48 @@ export function useSendTransfer({
                 : null,
         [state.selectedStandardId, standardIdToUuidMap],
     );
+
+    const roundUpContextKey = useMemo(
+        () =>
+            JSON.stringify([
+                state.recipientId.trim(),
+                selectedStandardUuid ?? '',
+                state.selectedIsTest,
+                recipientGeo,
+                Boolean(ephemeralWotList),
+            ]),
+        [
+            state.recipientId,
+            selectedStandardUuid,
+            state.selectedIsTest,
+            recipientGeo,
+            ephemeralWotList,
+        ],
+    );
+
+    const activeRoundUpAnchor = useMemo(
+        () =>
+            roundUpAnchor &&
+            roundUpAnchor.contextKey === roundUpContextKey &&
+            selectionMode === 'auto' &&
+            !courtesyRedeemMeta
+                ? roundUpAnchor
+                : null,
+        [roundUpAnchor, roundUpContextKey, selectionMode, courtesyRedeemMeta],
+    );
+
+    const activeRoundUpSummary = useMemo<RoundUpSummary | null>(() => {
+        if (!activeRoundUpAnchor) return null;
+        const matched = activeRoundUpAnchor.options.find((opt) =>
+            decimalsEqual(opt.amount, state.targetAmountStr),
+        );
+        if (!matched) return null;
+        return {
+            baseAmount: activeRoundUpAnchor.baseTarget,
+            delta: matched.delta,
+            amount: matched.amount,
+        };
+    }, [activeRoundUpAnchor, state.targetAmountStr]);
 
     const maxAvailableForSelectedClass = useMemo(() => {
         const effUuid =
@@ -293,6 +357,7 @@ export function useSendTransfer({
         setSendCardOverride(null);
         setTrustStatus('clean');
         setPaymentRequestSuccessMsg(null);
+        setRoundUpAnchor(null);
         setIsDataLoaded(false);
     }, [profileName, initialRecipientId, initialNote, initialVoucherId, clearSelection]);
 
@@ -439,7 +504,7 @@ export function useSendTransfer({
             recipientGeo,
             hasEphemeralWot: Boolean(ephemeralWotList),
         });
-        const timer = setTimeout(() => {
+        const runAutoSelect = () => {
             if (!active || seq !== autoSelectSeqRef.current) return;
             autoSelectGravitational(
                 amountStr,
@@ -460,7 +525,15 @@ export function useSendTransfer({
                 setConfirmedSnapshot(null);
                 dispatch({ type: 'SET_FEEDBACK', msg: translateError(e, t) });
             });
-        }, 400);
+        };
+        if (skipNextDebounceRef.current) {
+            skipNextDebounceRef.current = false;
+            runAutoSelect();
+            return () => {
+                active = false;
+            };
+        }
+        const timer = setTimeout(runAutoSelect, 400);
         return () => {
             active = false;
             clearTimeout(timer);
@@ -488,6 +561,7 @@ export function useSendTransfer({
             recipientGenRef.current += 1;
             setIsResolvingCard(false);
             setConfirmedSnapshot(null);
+            setRoundUpAnchor(null);
             setRecipientGeo([]);
             setEphemeralWotList(null);
             if (selectionMode === 'auto') {
@@ -518,6 +592,7 @@ export function useSendTransfer({
         autoSelectSeqRef.current += 1;
         setSelectionMode('auto');
         setConfirmedSnapshot(null);
+        setRoundUpAnchor(null);
         invalidatePreview();
 
         let effectiveStdId = state.selectedStandardId;
@@ -592,6 +667,7 @@ export function useSendTransfer({
             autoSelectSeqRef.current += 1;
             setSelectionMode('auto');
             setConfirmedSnapshot(null);
+            setRoundUpAnchor(null);
             invalidatePreview();
             dispatch({ type: 'SET_FEEDBACK', msg: '' });
             dispatch({ type: 'SET_RECIPIENT', id: res.to });
@@ -875,6 +951,48 @@ export function useSendTransfer({
         }
     };
 
+    const handleSelectRoundUp = useCallback(
+        (amount: string | null) => {
+            if (courtesyRedeemMeta) return;
+            if (amount === null) {
+                if (!activeRoundUpAnchor) return;
+                preserveInitialVoucherRef.current = false;
+                autoSelectSeqRef.current += 1;
+                skipNextDebounceRef.current = true;
+                setSelectionMode('auto');
+                setConfirmedSnapshot(null);
+                invalidatePreview();
+                dispatch({ type: 'SET_TARGET_AMOUNT', amount: activeRoundUpAnchor.baseTarget });
+                setRoundUpAnchor(null);
+                return;
+            }
+            const baseTarget =
+                activeRoundUpAnchor?.baseTarget ?? currentPlan?.target ?? state.targetAmountStr;
+            const options = activeRoundUpAnchor?.options ?? currentPlan?.roundUpOptions ?? [];
+            if (options.length === 0) return;
+            preserveInitialVoucherRef.current = false;
+            autoSelectSeqRef.current += 1;
+            skipNextDebounceRef.current = true;
+            setSelectionMode('auto');
+            setConfirmedSnapshot(null);
+            invalidatePreview();
+            setRoundUpAnchor({
+                contextKey: roundUpContextKey,
+                baseTarget,
+                options,
+            });
+            dispatch({ type: 'SET_TARGET_AMOUNT', amount });
+        },
+        [
+            courtesyRedeemMeta,
+            activeRoundUpAnchor,
+            currentPlan,
+            state.targetAmountStr,
+            roundUpContextKey,
+            invalidatePreview,
+        ],
+    );
+
     const handleReconcileL2 = async () => {
         setIsReconcilingL2(true);
         try {
@@ -919,6 +1037,7 @@ export function useSendTransfer({
         appConfig, contacts, standardIdToUuidMap, uuidToPrecisionMap,
         isReconcilingL2, hasPublishedCard, sendCardOverride, setSendCardOverride,
         selectedMap, selectionStats, currentPlan, detectedPrivacy,
+        roundUpAnchor: activeRoundUpAnchor, activeRoundUpSummary, handleSelectRoundUp,
         isResolvingCard, isPreviewPending, confirmedSnapshot, closeConfirm,
         recipientGeo, ephemeralWotList, courtesyRedeemMeta,
         maxAvailableAmount: maxAvailableForSelectedClass?.exact,
@@ -929,6 +1048,7 @@ export function useSendTransfer({
             autoSelectSeqRef.current += 1;
             setSelectionMode('manual');
             setConfirmedSnapshot(null);
+            setRoundUpAnchor(null);
             toggleVoucher(v.localInstanceId, v.currentAmount);
         },
         handleAmountChange: (id: string, amt: string) => {
@@ -936,6 +1056,7 @@ export function useSendTransfer({
             autoSelectSeqRef.current += 1;
             setSelectionMode('manual');
             setConfirmedSnapshot(null);
+            setRoundUpAnchor(null);
             setVoucherAmount(id, amt);
         },
         handleStandardSelect: (id: string | null, isTest: boolean | null) => {
@@ -943,6 +1064,7 @@ export function useSendTransfer({
             autoSelectSeqRef.current += 1;
             setSelectionMode('auto');
             setConfirmedSnapshot(null);
+            setRoundUpAnchor(null);
             invalidatePreview();
             if (id !== state.selectedStandardId || isTest !== state.selectedIsTest) {
                 clearSelection();

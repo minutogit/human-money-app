@@ -30,6 +30,11 @@ interface SendConfirmPanelProps {
         pastL2Retention: boolean;
         creatorId: string;
     } | null;
+    roundUpSummary?: {
+        baseAmount: string;
+        delta: string;
+        amount: string;
+    } | null;
     onPrepareTransfer: (e: React.FormEvent) => void;
     onConfirmExecute: () => void;
     onCancelConfirm: () => void;
@@ -48,6 +53,7 @@ export function SendConfirmPanel({
     showConfirm,
     confirmedSnapshot,
     courtesyRedeemMeta,
+    roundUpSummary,
     onPrepareTransfer,
     onConfirmExecute,
     onCancelConfirm,
@@ -154,6 +160,28 @@ export function SendConfirmPanel({
                                     })
                                     .join(', ')}
                             </div>
+                            {roundUpSummary && (() => {
+                                const firstEntry = Object.entries(modalStats)[0];
+                                const unit = firstEntry?.[0] ?? '';
+                                const voucher = unit
+                                    ? availableVouchers.find((v) => v.displayCurrency === unit)
+                                    : undefined;
+                                const precision = voucher
+                                    ? (uuidToPrecisionMap.get(voucher.voucherStandardUuid) ?? 2)
+                                    : 2;
+                                return (
+                                    <p
+                                        data-testid="confirm-round-up-hint"
+                                        className="text-[11px] text-emerald-700 font-medium mt-1"
+                                    >
+                                        {t('transfer.confirmRoundUpHint', {
+                                            baseAmount: formatAmount(roundUpSummary.baseAmount, precision),
+                                            delta: formatAmount(roundUpSummary.delta, precision),
+                                            unit,
+                                        })}
+                                    </p>
+                                );
+                            })()}
                         </div>
                         {courtesyRedeemMeta && (
                             <div

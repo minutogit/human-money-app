@@ -266,6 +266,9 @@ export function SendView({
                         standardIdToUuidMap={flow.standardIdToUuidMap}
                         currentPlan={flow.currentPlan}
                         recipientSelected={state.recipientId.trim().length >= 10}
+                        roundUpAnchor={flow.roundUpAnchor}
+                        activeRoundUpSummary={flow.activeRoundUpSummary}
+                        onSelectRoundUp={flow.handleSelectRoundUp}
                         onCreateVoucher={() => flow.navigate({ view: 'create_voucher' })}
                         onReceiveVoucher={() => flow.navigate({ view: 'receive_bundle' })}
                     />
@@ -382,6 +385,7 @@ export function SendView({
                         showConfirm={state.showConfirm}
                         confirmedSnapshot={flow.confirmedSnapshot}
                         courtesyRedeemMeta={flow.courtesyRedeemMeta}
+                        roundUpSummary={flow.activeRoundUpSummary}
                         onPrepareTransfer={flow.handlePrepareTransfer}
                         onConfirmExecute={flow.executeTransfer}
                         onCancelConfirm={flow.closeConfirm}

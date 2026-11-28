@@ -5,8 +5,14 @@ import { Card } from '../ui/Card';
 import { Input } from '../ui/Input';
 import { VoucherCard } from '../ui/VoucherCard';
 import { Disclosure } from '../ui/Disclosure';
-import { TransferPlan } from '../../services/transferService';
+import { TransferPlan, type RoundUpOption } from '../../services/transferService';
 import { VoucherSummary, AssetClassSummary } from '../../types';
+import {
+  formatAmount,
+  formatScaledBigInt,
+  getDecimalFractionLength,
+  parseDecimalToScaledBigInt,
+} from '../../utils/format';
 
 interface AssetInventoryProps {
   filteredVouchers: VoucherSummary[];
@@ -24,6 +30,9 @@ interface AssetInventoryProps {
   standardIdToUuidMap: Map<string, string>;
   currentPlan?: TransferPlan | null;
   recipientSelected?: boolean;
+  roundUpAnchor?: { baseTarget: string; options: RoundUpOption[] } | null;
+  activeRoundUpSummary?: { baseAmount: string; delta: string; amount: string } | null;
+  onSelectRoundUp?: (amount: string | null) => void;
   onCreateVoucher?: () => void;
   onReceiveVoucher?: () => void;
 }
@@ -44,6 +53,9 @@ export function AssetInventory({
   standardIdToUuidMap,
   currentPlan,
   recipientSelected = false,
+  roundUpAnchor = null,
+  activeRoundUpSummary = null,
+  onSelectRoundUp,
   onCreateVoucher,
   onReceiveVoucher,
 }: AssetInventoryProps) {
@@ -68,6 +80,36 @@ export function AssetInventory({
       : '';
 
   const minTrustPercent = currentPlan?.minRecipientTrustPercent;
+  const displayPrecision = activeOrFallbackClass
+    ? (uuidToPrecisionMap.get(activeOrFallbackClass.standardUuid) ?? 2)
+    : filteredVouchers[0]
+      ? (uuidToPrecisionMap.get(filteredVouchers[0].voucherStandardUuid) ?? 2)
+      : 2;
+
+  let splitRemainderStr: string | null = null;
+  if (currentPlan?.needsSplit) {
+    const remScale = Math.max(
+      displayPrecision,
+      getDecimalFractionLength(currentPlan.totalSelected, false),
+      getDecimalFractionLength(currentPlan.target, false),
+    );
+    const totalScaled = parseDecimalToScaledBigInt(currentPlan.totalSelected, remScale);
+    const targetScaled = parseDecimalToScaledBigInt(currentPlan.target, remScale);
+    if (totalScaled !== null && targetScaled !== null && totalScaled > targetScaled) {
+      splitRemainderStr = formatAmount(
+        formatScaledBigInt(totalScaled - targetScaled, remScale),
+        displayPrecision,
+      );
+    }
+  }
+
+  const roundUpOptions = roundUpAnchor?.options ?? currentPlan?.roundUpOptions ?? [];
+  const roundUpBaseAmount = roundUpAnchor?.baseTarget ?? currentPlan?.target ?? targetAmountStr;
+  const showRoundUpStrip =
+    Boolean(onSelectRoundUp) &&
+    recipientSelected &&
+    selection.size > 0 &&
+    (Boolean(roundUpAnchor) || (Boolean(currentPlan?.needsSplit) && roundUpOptions.length > 0));
 
   return (
     <Card header={
@@ -154,10 +196,77 @@ export function AssetInventory({
                     )
                   )}
                 </div>
-                {currentPlan?.needsSplit && (
-                  <p className="text-[11px] text-amber-800 leading-relaxed">
-                    {t('transfer.splitReassurance')}
+                {activeRoundUpSummary ? (
+                  <p className="text-[11px] text-emerald-800 leading-relaxed" data-testid="round-up-active-hint">
+                    {t('transfer.roundUpActiveHint', {
+                      delta: formatAmount(activeRoundUpSummary.delta, displayPrecision),
+                      unit: displayCurrencyUnit,
+                    })}
                   </p>
+                ) : currentPlan?.needsSplit ? (
+                  <p className="text-[11px] text-amber-800 leading-relaxed">
+                    {splitRemainderStr
+                      ? t('transfer.splitReassuranceWithAmount', {
+                          amount: splitRemainderStr,
+                          unit: displayCurrencyUnit,
+                        })
+                      : t('transfer.splitReassurance')}
+                  </p>
+                ) : null}
+                {showRoundUpStrip && roundUpOptions.length > 0 && onSelectRoundUp && (
+                  <div className="pt-1.5 border-t border-theme-subtle/60 space-y-1.5" data-testid="round-up-options">
+                    <p className="text-[11px] font-semibold text-theme-secondary">
+                      {t('transfer.roundUpPrompt')}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        data-testid="round-up-chip-exact"
+                        onClick={() => onSelectRoundUp(null)}
+                        aria-pressed={!activeRoundUpSummary}
+                        className={`px-3 py-1.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                          !activeRoundUpSummary
+                            ? 'bg-theme-primary text-white border-theme-primary'
+                            : 'bg-white text-theme-secondary border-theme-subtle hover:border-theme-primary/50'
+                        }`}
+                      >
+                        <div className="text-xs font-bold leading-tight">
+                          {formatAmount(roundUpBaseAmount, displayPrecision)} {displayCurrencyUnit}
+                        </div>
+                        <div className={`text-[10px] leading-tight ${!activeRoundUpSummary ? 'text-white/85' : 'text-theme-light'}`}>
+                          {t('transfer.roundUpExactLabel')}
+                        </div>
+                      </button>
+                      {roundUpOptions.map((opt) => {
+                        const isActive = activeRoundUpSummary?.amount === opt.amount;
+                        const countLabel =
+                          opt.voucherCount === 1
+                            ? t('transfer.roundUpVoucherSingle')
+                            : t('transfer.roundUpVoucherPlural', { count: opt.voucherCount });
+                        return (
+                          <button
+                            key={opt.amount}
+                            type="button"
+                            data-testid={`round-up-chip-${opt.amount}`}
+                            onClick={() => onSelectRoundUp(opt.amount)}
+                            aria-pressed={isActive}
+                            className={`px-3 py-1.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                              isActive
+                                ? 'bg-emerald-600 text-white border-emerald-600'
+                                : 'bg-white text-theme-secondary border-theme-subtle hover:border-emerald-500/60'
+                            }`}
+                          >
+                            <div className="text-xs font-bold leading-tight">
+                              {formatAmount(opt.amount, displayPrecision)} {displayCurrencyUnit}
+                            </div>
+                            <div className={`text-[10px] leading-tight ${isActive ? 'text-white/90' : 'text-emerald-700'}`}>
+                              +{formatAmount(opt.delta, displayPrecision)} · {countLabel}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 )}
               </div>
             )}

@@ -1414,5 +1414,178 @@ amount_decimal_places = 4`,
     expect(recipientInput.value).not.toBe('did:key:z6MkuFutureRecipient1111111111111111');
     expect(invoke).not.toHaveBeenCalledWith('check_reputation', expect.anything());
   });
+
+  it('shows concrete split remainder and voluntary round-up chips only when split is needed', async () => {
+    const baseImpl = (invoke as Mock).getMockImplementation();
+    (invoke as Mock).mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'prepare_transfer_plan') {
+        const target = String(args?.targetAmount ?? '');
+        if (target === '18.50') {
+          return Promise.resolve({
+            selected: [
+              {
+                localInstanceId: 'voucher1',
+                score: 5000,
+                breakdown: { sClosure: 0, sWot: 5000, sGeo: 0, sRouting: 5000, sEigen: 0, sAge: 0, sChain: 0, sFit: 0 },
+                reason: 'greedy',
+                amount: '19.00',
+                standardUuid: 'a1b2c3d4-e5f6-4789-8012-3456789abcde',
+              },
+            ],
+            totalSelected: '19.00',
+            target: '18.50',
+            needsSplit: true,
+            planReason: 'greedy',
+            minRecipientTrustPercent: 85,
+            roundUpOptions: [
+              { amount: '19.00', delta: '0.50', voucherCount: 2 },
+              { amount: '20.00', delta: '1.50', voucherCount: 1 },
+            ],
+          });
+        }
+        return Promise.resolve({
+          selected: [
+            {
+              localInstanceId: 'voucher1',
+              score: 5000,
+              breakdown: { sClosure: 0, sWot: 5000, sGeo: 0, sRouting: 5000, sEigen: 0, sAge: 0, sChain: 0, sFit: 300 },
+              reason: 'exactMatch',
+              amount: target,
+              standardUuid: 'a1b2c3d4-e5f6-4789-8012-3456789abcde',
+            },
+          ],
+          totalSelected: target,
+          target,
+          needsSplit: false,
+          planReason: 'exactMatch',
+          minRecipientTrustPercent: 85,
+          roundUpOptions: [],
+        });
+      }
+      return baseImpl ? baseImpl(cmd, args) : Promise.resolve(undefined);
+    });
+
+    render(<UiModeProvider initialMode="simple"><SendView /></UiModeProvider>);
+    const recipientInput = await screen.findByTestId('recipient-search-input');
+    fireEvent.change(recipientInput, { target: { value: 'did:key:z999999999999' } });
+
+    const amountInput = document.getElementById('target-amount') as HTMLInputElement;
+    fireEvent.change(amountInput, { target: { value: '18.50' } });
+
+    expect(await screen.findByText(/0[.,]50 Taler automatically stay|0[.,]50 Taler automatisch als Wechselgeld/i)).toBeInTheDocument();
+    expect(screen.getByTestId('round-up-options')).toBeInTheDocument();
+    expect(screen.getByTestId('round-up-chip-exact')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('round-up-chip-19.00')).toHaveTextContent(/\+0[.,]50.*2/);
+    expect(screen.getByTestId('round-up-chip-20.00')).toHaveTextContent(/\+1[.,]50.*1/);
+
+    fireEvent.change(amountInput, { target: { value: '10' } });
+    await waitFor(() => {
+      expect(screen.queryByTestId('round-up-options')).not.toBeInTheDocument();
+    });
+  });
+
+  it('switches immediately between round-up chips and exact, shows confirm hint, and clears anchor on manual edit or recipient change', async () => {
+    const baseImpl = (invoke as Mock).getMockImplementation();
+    (invoke as Mock).mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'prepare_transfer_plan') {
+        const target = String(args?.targetAmount ?? '');
+        if (target === '18.50') {
+          return Promise.resolve({
+            selected: [
+              {
+                localInstanceId: 'voucher1',
+                score: 5000,
+                breakdown: { sClosure: 0, sWot: 5000, sGeo: 0, sRouting: 5000, sEigen: 0, sAge: 0, sChain: 0, sFit: 0 },
+                reason: 'greedy',
+                amount: '19.00',
+                standardUuid: 'a1b2c3d4-e5f6-4789-8012-3456789abcde',
+              },
+            ],
+            totalSelected: '19.00',
+            target: '18.50',
+            needsSplit: true,
+            planReason: 'greedy',
+            minRecipientTrustPercent: 85,
+            roundUpOptions: [
+              { amount: '19.00', delta: '0.50', voucherCount: 2 },
+              { amount: '20.00', delta: '1.50', voucherCount: 1 },
+            ],
+          });
+        }
+        return Promise.resolve({
+          selected: [
+            {
+              localInstanceId: 'voucher1',
+              score: 5300,
+              breakdown: { sClosure: 0, sWot: 5000, sGeo: 0, sRouting: 5000, sEigen: 0, sAge: 0, sChain: 0, sFit: 300 },
+              reason: 'exactMatch',
+              amount: target,
+              standardUuid: 'a1b2c3d4-e5f6-4789-8012-3456789abcde',
+            },
+          ],
+          totalSelected: target,
+          target,
+          needsSplit: false,
+          planReason: 'exactMatch',
+          minRecipientTrustPercent: 85,
+          roundUpOptions: [],
+        });
+      }
+      return baseImpl ? baseImpl(cmd, args) : Promise.resolve(undefined);
+    });
+
+    render(<UiModeProvider initialMode="simple"><SendView /></UiModeProvider>);
+    const recipientInput = await screen.findByTestId('recipient-search-input');
+    fireEvent.change(recipientInput, { target: { value: 'did:key:z999999999999' } });
+    const amountInput = document.getElementById('target-amount') as HTMLInputElement;
+    fireEvent.change(amountInput, { target: { value: '18.50' } });
+
+    const chip20 = await screen.findByTestId('round-up-chip-20.00');
+    fireEvent.click(chip20);
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith(
+        'prepare_transfer_plan',
+        expect.objectContaining({ targetAmount: '20.00' }),
+      );
+      expect(screen.getByTestId('round-up-active-hint')).toBeInTheDocument();
+    });
+    expect(amountInput).toHaveValue(20);
+    expect(screen.getByTestId('round-up-chip-20.00')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('round-up-chip-exact')).toBeInTheDocument();
+    expect(screen.getByTestId('round-up-chip-19.00')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Send Vouchers|Gutscheine senden/i }));
+    expect(await screen.findByTestId('confirm-round-up-hint')).toHaveTextContent(/18[.,]50.*\+1[.,]50/);
+    fireEvent.click(screen.getByRole('button', { name: /Cancel|Abbrechen/i }));
+
+    fireEvent.click(screen.getByTestId('round-up-chip-exact'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('round-up-active-hint')).not.toBeInTheDocument();
+    });
+    expect(amountInput).toHaveValue(18.5);
+
+    fireEvent.click(await screen.findByTestId('round-up-chip-20.00'));
+    await waitFor(() => {
+      expect(screen.getByTestId('round-up-active-hint')).toBeInTheDocument();
+    });
+
+    // Manual typing clears anchor immediately
+    fireEvent.change(amountInput, { target: { value: '15' } });
+    expect(screen.queryByTestId('round-up-active-hint')).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByTestId('round-up-options')).not.toBeInTheDocument();
+    });
+
+    // Re-anchor at 18.50 -> 20.00, then changing recipient clears anchor immediately
+    fireEvent.change(amountInput, { target: { value: '18.50' } });
+    fireEvent.click(await screen.findByTestId('round-up-chip-20.00'));
+    await waitFor(() => {
+      expect(screen.getByTestId('round-up-active-hint')).toBeInTheDocument();
+    });
+    fireEvent.change(recipientInput, { target: { value: 'did:key:z888888888888' } });
+    expect(screen.queryByTestId('round-up-active-hint')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('round-up-options')).not.toBeInTheDocument();
+  });
 });
 

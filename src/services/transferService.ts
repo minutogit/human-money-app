@@ -62,6 +62,12 @@ export interface RankedVoucher {
     standardUuid: string;
 }
 
+export interface RoundUpOption {
+    amount: string;
+    delta: string;
+    voucherCount: number;
+}
+
 export interface TransferPlan {
     selected: RankedVoucher[];
     totalSelected: string;
@@ -69,6 +75,7 @@ export interface TransferPlan {
     needsSplit: boolean;
     planReason: string;
     minRecipientTrustPercent?: number | null;
+    roundUpOptions?: RoundUpOption[];
 }
 
 export const transferService = {

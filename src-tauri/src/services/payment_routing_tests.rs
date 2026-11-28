@@ -242,6 +242,71 @@ fn prepare_transfer_plan_geo_and_ephemeral_wot_invariants() {
     assert_eq!(geo_plan.min_recipient_trust_percent, None);
 }
 
+#[test]
+fn prepare_transfer_plan_returns_round_up_options_on_split_and_roundtrips_split_free() {
+    let dir = TempDirGuard(temp_test_dir("plan_round_up"));
+    let mut alice_svc = setup_test_app(&dir.0, "Alice", ALICE_PHRASE, TEST_PW);
+    alice_svc.unlock_session(TEST_PW, 3600).unwrap();
+    let alice_id = alice_svc
+        .with_wallet(|w| w.get_user_id().to_string())
+        .unwrap();
+    let (_bob_sk, bob_did) = actor_identity(31, Some("bo"));
+
+    let valid_future = (Utc::now() + Duration::days(300)).to_rfc3339();
+    {
+        let w = alice_svc.get_wallet_mut().unwrap();
+        for (lid, vid, amt) in [
+            ("lid-10a", "v-10a", "10"),
+            ("lid-10b", "v-10b", "10"),
+            ("lid-22", "v-22", "22"),
+        ] {
+            w.add_voucher_instance(
+                lid.into(),
+                synthetic_voucher(vid, &bob_did, &alice_id, vec![], amt, &valid_future, None),
+                VoucherStatus::Active,
+            );
+        }
+    }
+
+    let state = create_test_state(alice_svc);
+    let std_uuid = REGULAR_TEST_STANDARD.0.immutable.identity.uuid.clone();
+    let std_map = HashMap::from([(std_uuid.clone(), REGULAR_TEST_STANDARD_TOML.clone())]);
+
+    let split_plan = prepare_transfer_plan_impl(
+        None,
+        "18".into(),
+        Some(std_uuid.clone()),
+        bob_did.clone(),
+        Some(true),
+        None,
+        None,
+        Some(std_map.clone()),
+        &state,
+    )
+    .unwrap();
+    assert!(split_plan.needs_split);
+    assert!(!split_plan.round_up_options.is_empty());
+    assert_eq!(split_plan.round_up_options[0].amount, "20");
+    assert_eq!(split_plan.round_up_options[0].delta, "2");
+    assert_eq!(split_plan.round_up_options[0].voucher_count, 2);
+
+    let rounded_plan = prepare_transfer_plan_impl(
+        None,
+        split_plan.round_up_options[0].amount.clone(),
+        Some(std_uuid),
+        bob_did,
+        Some(true),
+        None,
+        None,
+        Some(std_map),
+        &state,
+    )
+    .unwrap();
+    assert!(!rounded_plan.needs_split);
+    assert!(rounded_plan.round_up_options.is_empty());
+    assert_eq!(rounded_plan.selected.len(), split_plan.round_up_options[0].voucher_count);
+}
+
 async fn setup_post_pay_req_party(
     dir: &std::path::Path,
     name: &str,
