@@ -903,6 +903,7 @@ async fn test_async_co_signing_voucher_for_signing_to_detached_signature() {
             .create_detached_signature_response_bundle(
                 &req_bundle.voucher,
                 "guarantor",
+                None,
                 false,
                 config,
                 Some(password),

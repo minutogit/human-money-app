@@ -520,4 +520,43 @@ describe('VoucherDetailsView L2 unreachable holder guidance (S04-Q2)', () => {
         expect(matches.length).toBeGreaterThan(0);
         expect(screen.queryByTestId('voucher-details-required-signatures')).not.toBeInTheDocument();
     });
+
+    it('hides redeem CTA and courtesy banner on expired endorsed record while keeping courtesy banner on active holder expired voucher', async () => {
+        const endorsedExpired: VoucherDetails = {
+            ...mockAnchoredDetails,
+            status: 'endorsed',
+            isExpired: true,
+        };
+        vi.mocked(voucherService.getDetails).mockResolvedValue(endorsedExpired);
+
+        const { unmount } = render(
+            <UiModeProvider initialMode="simple">
+                <VoucherDetailsView />
+            </UiModeProvider>,
+        );
+
+        expect(await screen.findByTestId('voucher-endorsed-record-banner')).toBeInTheDocument();
+        expect(screen.queryByTestId('voucher-expired-courtesy-banner')).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: /Redeem at Issuer|Beim Aussteller einlösen/i }),
+        ).not.toBeInTheDocument();
+        unmount();
+
+        // Positive baseline: non-endorsed expired holder voucher still shows courtesy banner and redeem CTA
+        vi.mocked(voucherService.getDetails).mockResolvedValue({
+            ...mockAnchoredDetails,
+            status: 'expired',
+            isExpired: true,
+        });
+        render(
+            <UiModeProvider initialMode="simple">
+                <VoucherDetailsView />
+            </UiModeProvider>,
+        );
+
+        expect(await screen.findByTestId('voucher-expired-courtesy-banner')).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: /Redeem at Issuer|Beim Aussteller einlösen/i }),
+        ).toBeInTheDocument();
+    });
 });

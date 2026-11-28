@@ -25,6 +25,7 @@ interface ExportSigningRequestModalProps {
     onConfigRefresh: (config: AppConfigDto) => void;
     contacts?: Contact[];
     onSuccess?: (savedFilePath: string) => void;
+    missingSignaturesSummary?: string | null;
 }
 
 export function ExportSigningRequestModal({
@@ -35,7 +36,8 @@ export function ExportSigningRequestModal({
     protectAction,
     onConfigRefresh,
     contacts,
-    onSuccess
+    onSuccess,
+    missingSignaturesSummary,
 }: ExportSigningRequestModalProps) {
     const { t } = useTranslation();
     const [recipientId, setRecipientId] = useState("");
@@ -237,6 +239,14 @@ export function ExportSigningRequestModal({
             title={t('voucher.export.title')}
             description={
                 <div className="space-y-6 pt-2">
+                    {missingSignaturesSummary && (
+                        <div
+                            data-testid="export-missing-signatures-summary"
+                            className="px-3.5 py-2.5 rounded-xl bg-amber-50/80 border border-amber-200 text-xs font-semibold text-amber-900"
+                        >
+                            {t('voucher.signRequest.missingSummaryLabel', { summary: missingSignaturesSummary })}
+                        </div>
+                    )}
                     <div className="flex items-center gap-3 p-4 bg-theme-primary/5 rounded-2xl border border-theme-primary/20">
                         <input
                             type="checkbox"

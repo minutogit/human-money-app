@@ -562,6 +562,7 @@ pub(crate) fn create_detached_signature_response_bundle_impl(
     password: Option<String>,
     anchor_manifest_json: Option<String>,
     anchor_delegations_json: Option<String>,
+    statement: Option<String>,
     app_opt: Option<&tauri::AppHandle>,
     state: &AppState,
 ) -> Result<Vec<u8>, FrontendError> {
@@ -649,6 +650,7 @@ pub(crate) fn create_detached_signature_response_bundle_impl(
         .create_detached_signature_response_bundle(
             &core_voucher,
             &role,
+            statement.as_deref(),
             include_details,
             config,
             pw,
@@ -667,6 +669,7 @@ pub fn create_detached_signature_response_bundle(
     password: Option<String>,
     anchor_manifest_json: Option<String>,
     anchor_delegations_json: Option<String>,
+    statement: Option<String>,
     state: tauri::State<AppState>,
 ) -> Result<Vec<u8>, FrontendError> {
     create_detached_signature_response_bundle_impl(
@@ -677,6 +680,7 @@ pub fn create_detached_signature_response_bundle(
         password,
         anchor_manifest_json,
         anchor_delegations_json,
+        statement,
         Some(&app),
         &state,
     )
@@ -1411,6 +1415,7 @@ mod tests {
             None,
             None,
             None,
+            None,
             &guar_state,
         )
         .unwrap_err();
@@ -1543,6 +1548,7 @@ mod tests {
             None,
             None,
             None,
+            None,
             &signer_state,
         )
         .unwrap_err();
@@ -1620,6 +1626,7 @@ mod tests {
             None,
             None,
             None,
+            None,
             &signer_state,
         )
         .unwrap_err();
@@ -1631,6 +1638,7 @@ mod tests {
             false,
             ContainerConfig::TargetDid(creator_id, PrivacyMode::TrialDecryption),
             Some(pw.into()),
+            None,
             None,
             None,
             None,
@@ -1866,6 +1874,7 @@ mod tests {
             Some(rev1_json.clone()),
             Some(rev1_del_json.clone()),
             None,
+            None,
             &guar_state,
         )
         .unwrap_err();
@@ -1898,6 +1907,7 @@ mod tests {
             Some("{not-valid-manifest-json".into()),
             Some(rev1_del_json.clone()),
             None,
+            None,
             &guar_state,
         )
         .unwrap_err();
@@ -1918,6 +1928,7 @@ mod tests {
             Some(pw.into()),
             Some(rev1_json),
             Some(rev1_del_json),
+            None,
             None,
             &guar_state,
         )
@@ -2170,6 +2181,7 @@ mod tests {
             Some(pw.to_string()),
             opened_target.anchor_manifest_json,
             opened_target.anchor_delegations_json,
+            None,
             None,
             &guar_state,
         )
@@ -2614,6 +2626,102 @@ mod tests {
                 .contains("Invalid required_signatures configuration"),
             "Expected Invalid required_signatures configuration error, got: {:?}",
             oob_err
+        );
+    }
+
+    #[test]
+    fn test_create_detached_signature_response_statement_passthrough_and_bidi_rejection() {
+        let dir_guard = TempDirGuard(crate::test_support::temp_test_dir("vouchers_statement"));
+        let dir = &dir_guard.0;
+        let pw = "pw-statement";
+        let svc_creator = crate::test_support::setup_test_app(
+            &dir.join("creator"),
+            "Alice",
+            crate::test_support::ALICE_PHRASE,
+            pw,
+        );
+        let creator_id = svc_creator
+            .with_wallet(|w| w.get_user_id().to_string())
+            .unwrap();
+        let minuto_toml =
+            test_utils::generate_signed_standard_toml("voucher_standards/minuto_v1/standard.toml");
+        let creator_state = AppState::new(svc_creator);
+        let fe_voucher: crate::models::FrontendVoucher = {
+            let mut s = creator_state.service.lock().unwrap();
+            s.create_new_voucher(
+                &minuto_toml,
+                human_money_core::NewVoucherData {
+                    creator_profile: human_money_core::models::profile::PublicProfile {
+                        id: Some(creator_id.clone()),
+                        first_name: Some("Alice".into()),
+                        last_name: Some("Creator".into()),
+                        ..Default::default()
+                    },
+                    nominal_value: human_money_core::models::voucher::ValueDefinition {
+                        amount: "40".into(),
+                        ..Default::default()
+                    },
+                    validity_duration: Some("P3Y".into()),
+                    ..Default::default()
+                },
+                Some(pw),
+            )
+            .unwrap()
+            .into()
+        };
+
+        let mut svc_signer = crate::test_support::setup_test_app(
+            &dir.join("signer"),
+            "Bob",
+            crate::test_support::BOB_PHRASE,
+            pw,
+        );
+        svc_signer.unlock_session(pw, 600).unwrap();
+        let signer_state = AppState::new(svc_signer);
+
+        // Forbidden Unicode BiDi override must fail closed with validation error
+        let bidi_err = create_detached_signature_response_bundle_impl(
+            fe_voucher.clone(),
+            "witness".into(),
+            false,
+            ContainerConfig::TargetDid(creator_id.clone(), PrivacyMode::TrialDecryption),
+            Some(pw.into()),
+            None,
+            None,
+            Some("bad\u{202E}rtl".into()),
+            None,
+            &signer_state,
+        )
+        .expect_err("BiDi override in signature statement must be rejected");
+        assert!(
+            bidi_err.message.contains("control character") || bidi_err.message.contains("Invalid signature statement"),
+            "unexpected BiDi statement error: {:?}",
+            bidi_err
+        );
+
+        // Valid statement is trimmed, persisted in Endorsed local archive, and returned in overview
+        let sig_bytes = create_detached_signature_response_bundle_impl(
+            fe_voucher,
+            "witness".into(),
+            false,
+            ContainerConfig::TargetDid(creator_id, PrivacyMode::TrialDecryption),
+            Some(pw.into()),
+            None,
+            None,
+            Some("  Verified in person  ".into()),
+            None,
+            &signer_state,
+        )
+        .expect("Valid statement detached signing should succeed");
+        assert!(!sig_bytes.is_empty());
+
+        let overview =
+            crate::services::balance_service::get_endorsement_overview_impl(&signer_state)
+                .unwrap();
+        assert_eq!(overview.groups.len(), 1);
+        assert_eq!(
+            overview.groups[0].all_entries[0].statement.as_deref(),
+            Some("Verified in person")
         );
     }
 }

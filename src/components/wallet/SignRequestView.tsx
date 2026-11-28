@@ -9,7 +9,8 @@ import { wotService } from '../../services/wotService';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { logger } from '../../utils/log';
 import { translateError, stringifyError } from '../../utils/errorHelper';
-import { translateRuleMessage, translateGentleHint, getRequiredSignatureProgress } from '../../utils/signatureHints';
+import { translateRuleMessage, translateGentleHint, getRequiredSignatureProgress, getRoleMeta } from '../../utils/signatureHints';
+import { isSameRootIdentity } from '../../utils/userIdHelper';
 import { VoucherDetails, VoucherStandardInfo, AppConfigDto, SignatureImpact, VoucherTrustDto, PublicProfile, VoucherStandardDefinition, GuarantorAnchorCheckDto } from '../../types';
 import { saveBytesToFile } from '../../utils/fileIo';
 import { Button } from '../ui/Button';
@@ -52,6 +53,8 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
     const { protectAction } = useSession();
     const [allowedRoles, setAllowedRoles] = useState<string[]>([]);
     const [selectedRole, setSelectedRole] = useState<string>('');
+    const [statement, setStatement] = useState<string>('');
+    const [ownUserId, setOwnUserId] = useState<string>('');
     const [includeDetails, setIncludeDetails] = useState(true);
     const [feedbackMsg, setFeedbackMsg] = useState('');
     const [feedbackType, setFeedbackType] = useState<'error' | 'success' | null>(null);
@@ -105,14 +108,16 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
         async function fetchData() {
             try {
                 logger.info("SignRequestView opened, fetching standards and roles.");
-                const [standards, currentConfig, profile] = await Promise.all([
+                const [standards, currentConfig, profile, fetchedOwnId] = await Promise.all([
                     standardsService.getStandards(),
                     settingsService.getConfig().catch(() => null),
-                    profileService.getProfile().catch(() => null)
+                    profileService.getProfile().catch(() => null),
+                    voucherService.getUserId().catch(() => ''),
                 ]);
                 if (!active) return;
                 setConfig(currentConfig);
                 setUserProfile(profile);
+                setOwnUserId(fetchedOwnId || profile?.id || '');
                 if (profile?.gender === '1' || profile?.gender === '2') {
                     setSelectedGender(profile.gender);
                 }
@@ -132,7 +137,9 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                         // Extract roles from allowedSignatureRoles
                         const roles = parsed.immutable.issuance?.allowedSignatureRoles || [];
                         setAllowedRoles(roles);
-                        if (roles.length === 1) setSelectedRole(roles[0]);
+                        if (roles.length === 1) {
+                            setSelectedRole(roles[0]);
+                        }
                     } catch (e) {
                         if (!active) return;
                         setFeedbackMsg(t('voucher.signRequest.parseFailed', { error: translateError(e, t) }));
@@ -163,6 +170,24 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
         () => getRequiredSignatureProgress(voucherData.voucher, parsedStandard, t),
         [voucherData.voucher, parsedStandard, t],
     );
+
+    useEffect(() => {
+        if (!parsedStandard || allowedRoles.length <= 1 || selectedRole) return;
+        const unfulfilledAllowed = requiredSignatureProgress.items
+            .filter((item) => !item.satisfied && allowedRoles.includes(item.role))
+            .map((item) => item.role);
+        if (unfulfilledAllowed.length === 1) {
+            setSelectedRole(unfulfilledAllowed[0]);
+        }
+    }, [parsedStandard, allowedRoles, selectedRole, requiredSignatureProgress]);
+
+    const alreadySignedBySelf = useMemo(() => {
+        const myDid = ownUserId || userProfile?.id || '';
+        if (!myDid) return false;
+        return (voucherData.voucher.signatures || []).some(
+            (sig) => sig.signerId && isSameRootIdentity(sig.signerId, myDid),
+        );
+    }, [ownUserId, userProfile?.id, voucherData.voucher.signatures]);
 
     const hasValidGender = userProfile?.gender === '1' || userProfile?.gender === '2';
 
@@ -300,7 +325,8 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
         setFeedbackType(null);
         try {
             const targetCreatorDid = senderDid || voucherData.voucher?.creator?.id;
-            const bundleKey = `${voucherData.voucher.voucherId}:${selectedRole}:${includeDetails}`;
+            const trimmedStatement = statement.trim();
+            const bundleKey = `${voucherData.voucher.voucherId}:${selectedRole}:${includeDetails}:${trimmedStatement}`;
             const recipient = senderDid || voucherData.voucher?.creator?.id;
             const needsPostReply = Boolean((senderDid || requestMsgId) && recipient);
             let bundleBytes: number[] | undefined =
@@ -316,6 +342,7 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                         const generatedBytes = await voucherService.createDetachedSignatureResponseBundle({
                             voucher: voucherData.voucher,
                             role: selectedRole,
+                            statement: trimmedStatement || null,
                             includeDetails: includeDetails,
                             config: { type: "TargetDid", value: [targetCreatorDid!, "TrialDecryption"] },
                             password: password || undefined,
@@ -494,6 +521,12 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                     <AlertBanner variant={feedbackType || undefined}>{feedbackMsg}</AlertBanner>
                 )}
 
+                {alreadySignedBySelf && (
+                    <AlertBanner variant="info" data-testid="already-signed-notice">
+                        {t('voucher.signRequest.alreadySignedNotice')}
+                    </AlertBanner>
+                )}
+
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                     {/* Voucher Summary */}
                     <Card header={
@@ -578,13 +611,43 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                                         className="w-full bg-white border border-theme-subtle rounded-2xl px-4 py-3 text-sm font-bold text-theme-secondary focus:ring-2 focus:ring-theme-primary/10 outline-none shadow-inner-soft appearance-none transition-all"
                                     >
                                         <option value="">{t('voucher.signRequest.chooseRole')}</option>
-                                        {allowedRoles.map(role => (
-                                            <option key={role} value={role}>
-                                                {t(`voucher.role.${role}`, { defaultValue: role })}
-                                            </option>
-                                        ))}
+                                        {allowedRoles.map(role => {
+                                            const roleProgress = requiredSignatureProgress?.items.find((i) => i.role === role);
+                                            const fulfilledSuffix = roleProgress?.satisfied ? t('voucher.signRequest.roleFulfilledSuffix') : '';
+                                            return (
+                                                <option key={role} value={role}>
+                                                    {t(`voucher.role.${role}`, { defaultValue: role })}{fulfilledSuffix}
+                                                </option>
+                                            );
+                                        })}
                                     </select>
                                 )}
+                                {selectedRole && (() => {
+                                    const roleMeta = getRoleMeta(selectedRole);
+                                    return (
+                                        <div
+                                            data-testid="role-meta-banner"
+                                            className={`mt-2.5 p-3 rounded-2xl border flex flex-col gap-1.5 text-xs ${
+                                                roleMeta.carriesLiability
+                                                    ? 'bg-amber-50/70 border-amber-200 text-amber-900'
+                                                    : 'bg-sky-50/70 border-sky-200 text-sky-900'
+                                            }`}
+                                        >
+                                            <div className="flex items-center gap-2">
+                                                <span
+                                                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                                                        roleMeta.carriesLiability
+                                                            ? 'bg-amber-200/80 text-amber-950'
+                                                            : 'bg-sky-200/80 text-sky-950'
+                                                    }`}
+                                                >
+                                                    {t(roleMeta.carriesLiability ? 'voucher.roleLiabilityYes' : 'voucher.roleLiabilityNo')}
+                                                </span>
+                                            </div>
+                                            <p className="font-medium leading-relaxed">{t(roleMeta.descriptionKey)}</p>
+                                        </div>
+                                    );
+                                })()}
                             </div>
 
                             <label className="flex items-center gap-4 p-4 bg-white/40 border border-theme-subtle rounded-2xl cursor-pointer group hover:border-theme-primary/40 transition-all shadow-sm">
@@ -599,6 +662,30 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                                     <span className="block text-[10px] text-theme-light font-medium">{t('voucher.signRequest.embedProfileData')}</span>
                                 </div>
                             </label>
+
+                            <div className="space-y-1.5">
+                                <div className="flex items-center justify-between px-1">
+                                    <label
+                                        htmlFor="signature-statement-input"
+                                        className="text-[10px] font-black text-theme-light uppercase tracking-widest"
+                                    >
+                                        {t('voucher.statementLabel')}
+                                    </label>
+                                    <span className="text-[10px] font-bold text-theme-light tabular-nums">
+                                        {statement.length}/200
+                                    </span>
+                                </div>
+                                <input
+                                    id="signature-statement-input"
+                                    data-testid="signature-statement-input"
+                                    type="text"
+                                    maxLength={200}
+                                    value={statement}
+                                    onChange={(e) => setStatement(e.target.value)}
+                                    placeholder={t('voucher.statementPlaceholder')}
+                                    className="w-full bg-white border border-theme-subtle rounded-2xl px-4 py-2.5 text-xs font-medium text-theme-secondary focus:ring-2 focus:ring-theme-primary/10 outline-none shadow-inner-soft transition-all"
+                                />
+                            </div>
 
                             {/* Schutz 1: Wenn requiresGender && !includeDetails */}
                             {requiresGender && !includeDetails && (

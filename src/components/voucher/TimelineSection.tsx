@@ -50,9 +50,19 @@ export function TimelineSection({
                         {t(`voucher.role.${sig.role}`, { defaultValue: sig.role })}
                       </span>
                       <span className="text-xs font-bold text-theme-secondary">
-                        {sig.details?.firstName} {sig.details?.lastName}
+                        {[sig.details?.firstName, sig.details?.lastName]
+                          .filter(Boolean)
+                          .join(' ') ||
+                          sig.details?.organization ||
+                          sig.details?.community ||
+                          ''}
                       </span>
                     </div>
+                    {sig.statement && (
+                      <p className="mt-1 text-xs italic text-theme-secondary bg-theme-surface/70 px-2 py-1 rounded border border-theme-border/60">
+                        &ldquo;{sig.statement}&rdquo;
+                      </p>
+                    )}
                     {sig.signerId && <TechId value={sig.signerId} kind="did" />}
                   </div>
                   <div className="flex items-center gap-3">

@@ -147,9 +147,13 @@ export function VoucherDetailsView() {
     const isOwnVoucher = Boolean(
         voucher.creator.id && state.ownUserId && voucher.creator.id === state.ownUserId,
     );
+    const isEndorsed = statusInfo.id === 'endorsed';
     const isExpired = statusInfo.id === 'expired' || Boolean(details.isExpired);
     const canRedeemAtIssuer =
-        (statusInfo.id === 'active' || isExpired) && !isOwnVoucher && Boolean(voucher.creator.id);
+        (statusInfo.id === 'active' || isExpired) &&
+        !isOwnVoucher &&
+        !isEndorsed &&
+        Boolean(voucher.creator.id);
     const guarantorSignatures = (voucher.signatures || []).filter(
         (s) => s.role === 'guarantor' && s.signerId && s.signerId !== state.ownUserId,
     );
@@ -211,7 +215,20 @@ export function VoucherDetailsView() {
                     onImportSignatureFile={state.handleImportSignatureFile}
                 />
 
-                {isExpired && !isOwnVoucher && (
+                {isEndorsed && (
+                    <AlertBanner
+                        variant="info"
+                        data-testid="voucher-endorsed-record-banner"
+                        icon={<CheckCircle2 size={18} className="text-sky-600" />}
+                        title={t('voucher.statusEndorsed')}
+                    >
+                        <p className="text-xs leading-relaxed">
+                            {t('voucher.endorsedRecordBanner')}
+                        </p>
+                    </AlertBanner>
+                )}
+
+                {isExpired && !isOwnVoucher && !isEndorsed && (
                     <AlertBanner
                         variant="info"
                         data-testid="voucher-expired-courtesy-banner"
@@ -525,6 +542,7 @@ export function VoucherDetailsView() {
                 contacts={state.contacts}
                 protectAction={state.protectAction}
                 showExportModal={state.showExportModal}
+                missingSignaturesSummary={guarantorProgress}
                 onCloseExportModal={() => state.setShowExportModal(false)}
                 onConfigRefresh={state.setConfig}
                 onAskSaved={state.setSavedAskFilePath}

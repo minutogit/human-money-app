@@ -60,6 +60,7 @@ export const COMMAND_ACCESS_POLICY = {
     get_user_id: "unlocked",
     get_user_profile: "unlocked",
     get_total_balance_by_currency: "unlocked",
+    get_endorsement_overview: "unlocked",
     get_creator_balances: "unlocked",
     get_voucher_summaries: "unlocked",
     get_voucher_details: "unlocked",

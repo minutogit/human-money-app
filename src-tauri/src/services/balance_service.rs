@@ -743,6 +743,69 @@ pub fn get_event_history_impl(
     Ok(events.into_iter().map(Into::into).collect())
 }
 
+/// Returns a role- and standard-separated overview of given and received endorsements,
+/// enriching counterparty display names from the local address book (canonical pubkey match)
+/// before falling back to embedded signature profile details.
+pub fn get_endorsement_overview_impl(
+    state: &AppState,
+) -> Result<crate::models::FrontendEndorsementOverview, FrontendError> {
+    let (mut service, resolved_pw) =
+        state.authorize_and_lock_secret(crate::state::RequiredAccess::Unlocked, None)?;
+    let core_overview = service
+        .get_endorsement_overview()
+        .map_err(FrontendError::from)?;
+
+    let contacts = state
+        .get_cached_contacts()
+        .or_else(|_| state.load_contacts(&mut service, resolved_pw.as_deref().map(|s| s.as_str())))
+        .unwrap_or_default();
+
+    let mut name_by_pk: std::collections::HashMap<[u8; 32], String> =
+        std::collections::HashMap::new();
+    for contact in &contacts {
+        if let Some(name) = crate::state::format_contact_display_name(contact) {
+            if let Ok(validated) = human_money_core::ValidatedUserId::parse(&contact.did) {
+                name_by_pk
+                    .entry(validated.public_key_bytes())
+                    .or_insert(name);
+            }
+        }
+    }
+
+    let resolve_counterparty_name = |did: &str, core_fallback: Option<String>| -> Option<String> {
+        if let Ok(validated) = human_money_core::ValidatedUserId::parse(did) {
+            if let Some(local_name) = name_by_pk.get(&validated.public_key_bytes()) {
+                return Some(local_name.clone());
+            }
+        }
+        core_fallback
+    };
+
+    let mut fe_overview: crate::models::FrontendEndorsementOverview = core_overview.into();
+    for group in &mut fe_overview.groups {
+        for cp in &mut group.counterparties {
+            let resolved =
+                resolve_counterparty_name(&cp.counterparty_did, cp.counterparty_name.take());
+            cp.counterparty_name = resolved.clone();
+            for entry in &mut cp.entries {
+                let entry_resolved = resolve_counterparty_name(
+                    &entry.counterparty_did,
+                    entry.counterparty_name.take(),
+                );
+                entry.counterparty_name = entry_resolved.or_else(|| resolved.clone());
+            }
+        }
+        for entry in &mut group.all_entries {
+            let entry_resolved = resolve_counterparty_name(
+                &entry.counterparty_did,
+                entry.counterparty_name.take(),
+            );
+            entry.counterparty_name = entry_resolved;
+        }
+    }
+    Ok(fe_overview)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -755,6 +818,119 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn test_get_endorsement_overview_rejects_locked_and_enriches_contact_names() {
+        let dir = TempDirGuard(crate::test_support::temp_test_dir("balance_endorsement_overview"));
+        let pw = "pw-endorsements";
+        let (mut svc_locked, _) =
+            test_utils::setup_service_with_profile(&dir.0.join("bob"), &ACTORS.bob, "Bob", pw);
+        svc_locked.logout();
+        let locked_state = AppState::new(svc_locked);
+
+        let locked_err = get_endorsement_overview_impl(&locked_state)
+            .expect_err("Locked wallet must reject get_endorsement_overview_impl");
+        assert_eq!(locked_err.code, "error.wallet.locked");
+
+        let (mut alice_svc, _) = test_utils::setup_service_with_profile(
+            &dir.0.join("alice"),
+            &ACTORS.alice,
+            "Alice",
+            pw,
+        );
+        alice_svc.unlock_session(pw, 600).unwrap();
+        let alice_did = alice_svc
+            .with_wallet(|w| w.get_user_id().to_string())
+            .unwrap();
+        let minuto_toml =
+            test_utils::generate_signed_standard_toml("voucher_standards/minuto_v1/standard.toml");
+        let draft = alice_svc
+            .create_new_voucher(
+                &minuto_toml,
+                human_money_core::NewVoucherData {
+                    creator_profile: human_money_core::models::profile::PublicProfile {
+                        id: Some(alice_did.clone()),
+                        first_name: Some("Alice".into()),
+                        last_name: Some("Creator".into()),
+                        ..Default::default()
+                    },
+                    nominal_value: human_money_core::models::voucher::ValueDefinition {
+                        amount: "50".into(),
+                        ..Default::default()
+                    },
+                    validity_duration: Some("P3Y".into()),
+                    ..Default::default()
+                },
+                Some(pw),
+            )
+            .unwrap();
+
+        let (mut bob_svc, _) =
+            test_utils::setup_service_with_profile(&dir.0.join("bob_unlocked"), &ACTORS.bob, "Bob", pw);
+        bob_svc.unlock_session(pw, 600).unwrap();
+        bob_svc
+            .create_detached_signature_response_bundle(
+                &draft,
+                "witness",
+                Some("Seen at city hall"),
+                false,
+                human_money_core::ContainerConfig::TargetDid(
+                    alice_did.clone(),
+                    human_money_core::PrivacyMode::TrialDecryption,
+                ),
+                Some(pw),
+            )
+            .unwrap();
+
+        let bob_state = AppState::new(bob_svc);
+        // Save a local contact override with bare `did:key:...` (different DID form, same 32-byte pubkey)
+        let raw_pk_part = alice_did.split('@').next_back().unwrap_or(&alice_did);
+        let bare_alice_did = raw_pk_part.to_string();
+        let contact = crate::models::FrontendContact {
+            did: bare_alice_did,
+            profile: crate::models::FrontendUserProfile {
+                first_name: Some("AliceLocal".into()),
+                last_name: Some("AddressBook".into()),
+                ..Default::default()
+            },
+            tags: vec![],
+            added_at: Utc::now().to_rfc3339(),
+            notes: None,
+            trust_level: Some(1),
+            desired_hops: None,
+            has_peer_list: false,
+            peer_list_updated_at: None,
+            syncs: vec![],
+        };
+        {
+            let mut s = bob_state.service.lock().unwrap();
+            bob_state.save_contact(&mut s, contact, Some(pw)).unwrap();
+        }
+
+        let overview = get_endorsement_overview_impl(&bob_state)
+            .expect("Unlocked wallet should return overview");
+        assert_eq!(overview.groups.len(), 1);
+        let g = &overview.groups[0];
+        assert_eq!(g.role, "witness");
+        assert!(!g.carries_liability);
+        assert_eq!(g.counterparties.len(), 1);
+        assert_eq!(
+            g.counterparties[0].counterparty_name.as_deref(),
+            Some("AliceLocal AddressBook")
+        );
+        assert_eq!(
+            g.counterparties[0].entries[0].counterparty_name.as_deref(),
+            Some("AliceLocal AddressBook")
+        );
+        assert_eq!(
+            g.all_entries[0].counterparty_name.as_deref(),
+            Some("AliceLocal AddressBook")
+        );
+        assert_eq!(
+            g.counterparties[0].entries[0].statement.as_deref(),
+            Some("Seen at city hall")
+        );
     }
 
     #[test]

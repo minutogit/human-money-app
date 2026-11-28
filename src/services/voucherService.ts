@@ -20,6 +20,7 @@ export type SigningRequestConfig =
 export interface DetachedSignatureResponseArgs {
     voucher: unknown;
     role: string;
+    statement?: string | null;
     includeDetails: boolean;
     config: SigningRequestConfig;
     password?: string | null;
@@ -82,7 +83,14 @@ export const voucherService = {
             password: args.password,
             anchorManifestJson: args.anchorManifestJson ?? null,
             anchorDelegationsJson: args.anchorDelegationsJson ?? null,
+            statement: args.statement ?? null,
         });
+    },
+
+    getEndorsementOverview: async () => {
+        return await invoke<import("../types/voucher").EndorsementOverview>(
+            "get_endorsement_overview",
+        );
     },
 
     processAndAttachSignature: async (containerBytes: number[], containerPassword?: string, walletPassword?: string) => {

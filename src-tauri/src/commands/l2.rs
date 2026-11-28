@@ -496,6 +496,7 @@ mod tests {
             .create_detached_signature_response_bundle(
                 &voucher,
                 "guarantor",
+                None,
                 false,
                 human_money_core::ContainerConfig::TargetDid(
                     alice_id.clone(),

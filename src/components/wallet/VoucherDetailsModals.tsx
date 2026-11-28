@@ -14,6 +14,7 @@ interface VoucherDetailsModalsProps {
     contacts: Contact[];
     protectAction: ProtectActionFn;
     showExportModal: boolean;
+    missingSignaturesSummary?: string | null;
     onCloseExportModal: () => void;
     onConfigRefresh: (config: AppConfigDto) => void;
     onAskSaved: (savedPath: string) => void;
@@ -46,6 +47,7 @@ export function VoucherDetailsModals({
     contacts,
     protectAction,
     showExportModal,
+    missingSignaturesSummary,
     onCloseExportModal,
     onConfigRefresh,
     onAskSaved,
@@ -80,6 +82,7 @@ export function VoucherDetailsModals({
                 onConfigRefresh={onConfigRefresh}
                 contacts={contacts}
                 onSuccess={onAskSaved}
+                missingSignaturesSummary={missingSignaturesSummary}
             />
 
             {pendingSigImport && (

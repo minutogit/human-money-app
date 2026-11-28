@@ -634,6 +634,7 @@ pub fn run() {
             get_user_id,
             get_user_profile,
             get_total_balance_by_currency,
+            get_endorsement_overview,
             get_creator_balances,
             get_voucher_summaries,
             get_voucher_details,

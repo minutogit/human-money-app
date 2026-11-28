@@ -19,7 +19,8 @@ pub use crate::services::sync_endpoints::sync_endpoint_key;
 pub(crate) use contacts_repo::{
     apply_card_coordinates_to_contact, apply_contact_sync_health_batch,
     apply_contact_update_from_card, find_card_in_store, find_contact_in_book,
-    format_public_profile_name, lookup_contact_name, resolve_display_name,
+    format_contact_display_name, format_public_profile_name, lookup_contact_name,
+    resolve_display_name,
 };
 pub use contacts_repo::{
     apply_card_profile_to_contact, apply_revocation_notice,

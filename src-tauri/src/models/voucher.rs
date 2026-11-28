@@ -441,6 +441,8 @@ pub struct FrontendVoucherSignature {
     pub signature: String,
     pub signature_time: String,
     pub role: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub statement: Option<String>,
     pub details: Option<FrontendCreatorData>,
 }
 
@@ -453,6 +455,7 @@ impl From<human_money_core::models::voucher::VoucherSignature> for FrontendVouch
             signature: s.signature,
             signature_time: s.signature_time,
             role: s.role,
+            statement: s.statement,
             details: s.details.map(|p| p.into()),
         }
     }
@@ -588,6 +591,7 @@ impl From<FrontendVoucherSignature> for human_money_core::models::voucher::Vouch
             signature: s.signature,
             signature_time: s.signature_time,
             role: s.role,
+            statement: s.statement,
             details: s.details.map(|d| d.into()),
         }
     }
@@ -626,6 +630,192 @@ impl TryFrom<FrontendVoucher> for human_money_core::models::voucher::Voucher {
             layer2_anchor,
             required_signatures: v.required_signatures,
         })
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum FrontendEndorsementStatus {
+    Active,
+    Draft,
+    ExpiredOrSettled,
+}
+
+impl From<human_money_core::EndorsementStatus> for FrontendEndorsementStatus {
+    fn from(status: human_money_core::EndorsementStatus) -> Self {
+        match status {
+            human_money_core::EndorsementStatus::Active => Self::Active,
+            human_money_core::EndorsementStatus::Draft => Self::Draft,
+            human_money_core::EndorsementStatus::ExpiredOrSettled => Self::ExpiredOrSettled,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum FrontendEndorsementDirection {
+    Given,
+    Received,
+}
+
+impl From<human_money_core::EndorsementDirection> for FrontendEndorsementDirection {
+    fn from(dir: human_money_core::EndorsementDirection) -> Self {
+        match dir {
+            human_money_core::EndorsementDirection::Given => Self::Given,
+            human_money_core::EndorsementDirection::Received => Self::Received,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum FrontendRoleCategory {
+    Liability,
+    Authorization,
+    Verification,
+    Custody,
+    Custom,
+}
+
+impl From<human_money_core::RoleCategory> for FrontendRoleCategory {
+    fn from(cat: human_money_core::RoleCategory) -> Self {
+        match cat {
+            human_money_core::RoleCategory::Liability => Self::Liability,
+            human_money_core::RoleCategory::Authorization => Self::Authorization,
+            human_money_core::RoleCategory::Verification => Self::Verification,
+            human_money_core::RoleCategory::Custody => Self::Custody,
+            human_money_core::RoleCategory::Custom => Self::Custom,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FrontendEndorsementVoucherEntry {
+    pub local_instance_id: String,
+    pub voucher_id: String,
+    pub direction: FrontendEndorsementDirection,
+    pub status: FrontendEndorsementStatus,
+    pub role: String,
+    pub nominal_amount: String,
+    pub valid_until: String,
+    pub signature_time: Option<String>,
+    pub statement: Option<String>,
+    pub counterparty_did: String,
+    pub counterparty_name: Option<String>,
+    pub is_fully_redeemed: bool,
+}
+
+impl From<human_money_core::EndorsementVoucherEntry> for FrontendEndorsementVoucherEntry {
+    fn from(e: human_money_core::EndorsementVoucherEntry) -> Self {
+        Self {
+            local_instance_id: e.local_instance_id,
+            voucher_id: e.voucher_id,
+            direction: e.direction.into(),
+            status: e.status.into(),
+            role: e.role,
+            nominal_amount: e.nominal_amount,
+            valid_until: e.valid_until,
+            signature_time: e.signature_time,
+            statement: e.statement,
+            counterparty_did: e.counterparty_did,
+            counterparty_name: e.counterparty_name,
+            is_fully_redeemed: e.is_fully_redeemed,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FrontendEndorsementCounterpartySummary {
+    pub counterparty_key_hex: String,
+    pub counterparty_did: String,
+    pub counterparty_name: Option<String>,
+    pub given_active_amount: String,
+    pub given_active_count: u32,
+    pub received_active_amount: String,
+    pub received_active_count: u32,
+    pub net_active_balance: String,
+    pub draft_count: u32,
+    pub earliest_active_valid_until: Option<String>,
+    pub latest_active_valid_until: Option<String>,
+    pub entries: Vec<FrontendEndorsementVoucherEntry>,
+}
+
+impl From<human_money_core::EndorsementCounterpartySummary>
+    for FrontendEndorsementCounterpartySummary
+{
+    fn from(c: human_money_core::EndorsementCounterpartySummary) -> Self {
+        Self {
+            counterparty_key_hex: c.counterparty_key_hex,
+            counterparty_did: c.counterparty_did,
+            counterparty_name: c.counterparty_name,
+            given_active_amount: c.given_active_amount,
+            given_active_count: c.given_active_count,
+            received_active_amount: c.received_active_amount,
+            received_active_count: c.received_active_count,
+            net_active_balance: c.net_active_balance,
+            draft_count: c.draft_count,
+            earliest_active_valid_until: c.earliest_active_valid_until,
+            latest_active_valid_until: c.latest_active_valid_until,
+            entries: c.entries.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FrontendEndorsementGroup {
+    pub standard_uuid: String,
+    pub display_standard_name: String,
+    pub display_currency: String,
+    pub is_test_voucher: bool,
+    pub role: String,
+    pub role_category: FrontendRoleCategory,
+    pub carries_liability: bool,
+    pub given_active_total: String,
+    pub given_active_count: u32,
+    pub received_active_total: String,
+    pub received_active_count: u32,
+    pub draft_count: u32,
+    pub counterparties: Vec<FrontendEndorsementCounterpartySummary>,
+    pub all_entries: Vec<FrontendEndorsementVoucherEntry>,
+}
+
+impl From<human_money_core::EndorsementGroup> for FrontendEndorsementGroup {
+    fn from(g: human_money_core::EndorsementGroup) -> Self {
+        Self {
+            standard_uuid: g.standard_uuid,
+            display_standard_name: g.display_standard_name,
+            display_currency: g.display_currency,
+            is_test_voucher: g.is_test_voucher,
+            role: g.role,
+            role_category: g.role_category.into(),
+            carries_liability: g.carries_liability,
+            given_active_total: g.given_active_total,
+            given_active_count: g.given_active_count,
+            received_active_total: g.received_active_total,
+            received_active_count: g.received_active_count,
+            draft_count: g.draft_count,
+            counterparties: g.counterparties.into_iter().map(Into::into).collect(),
+            all_entries: g.all_entries.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct FrontendEndorsementOverview {
+    pub groups: Vec<FrontendEndorsementGroup>,
+    pub own_incomplete_drafts_count: u32,
+}
+
+impl From<human_money_core::EndorsementOverview> for FrontendEndorsementOverview {
+    fn from(o: human_money_core::EndorsementOverview) -> Self {
+        Self {
+            groups: o.groups.into_iter().map(Into::into).collect(),
+            own_incomplete_drafts_count: o.own_incomplete_drafts_count,
+        }
     }
 }
 
@@ -825,6 +1015,7 @@ mod tests {
                     signature: "sig-g".into(),
                     signature_time: "2026-01-02T00:00:00Z".into(),
                     role: "guarantor".into(),
+                    statement: None,
                     details: Some(Default::default()),
                 }],
                 required_signatures: std::collections::BTreeMap::from([("guarantor".into(), 2)]),

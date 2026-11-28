@@ -287,6 +287,7 @@ uuid = "minuto-uuid-123"`,
         password: 'test-password',
         anchorManifestJson: null,
         anchorDelegationsJson: null,
+        statement: null,
       });
       expect(writeFile).toHaveBeenCalledWith(
         '/tmp/signature-voucher-.sig',
@@ -803,5 +804,81 @@ uuid = "minuto-uuid-123"`,
     const box = await screen.findByTestId('sign-request-required-signatures');
     expect(box).toHaveTextContent(/1\s*\/\s*3/);
     expect(box).toHaveTextContent(/1\s*\/\s*1/);
+  });
+
+  it('shows liability badge distinction, auto-preselects sole unfulfilled role, warns on duplicate self-signature, and trims statement', async () => {
+    const multiRoleStandard: VoucherStandardInfo = {
+      id: 'community_std',
+      displayName: 'Community Standard',
+      content: `name = "Community Standard"
+uuid = "minuto-uuid-123"
+[immutable.issuance]
+allowed_signature_roles = ["guarantor", "witness"]
+`,
+    };
+    const baseImpl = (invoke as Mock).getMockImplementation();
+    (invoke as Mock).mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'get_voucher_standards') {
+        return Promise.resolve([multiRoleStandard]);
+      }
+      if (cmd === 'parse_standard_toml') {
+        return Promise.resolve({
+          immutable: {
+            identity: { uuid: 'minuto-uuid-123', name: 'Community Standard' },
+            issuance: { allowedSignatureRoles: ['guarantor', 'witness'] },
+            customRules: {},
+          },
+          mutable: {},
+        });
+      }
+      if (cmd === 'get_user_id') {
+        return Promise.resolve('00:me@did:key:zSelfSigner');
+      }
+      if (baseImpl) return baseImpl(cmd, args);
+      return Promise.resolve(undefined);
+    });
+
+    const voucherWithFulfilledGuarantor: VoucherDetails = {
+      ...mockVoucherDetails,
+      voucher: {
+        ...mockVoucherDetails.voucher,
+        requiredSignatures: { guarantor: 1, witness: 1 },
+        signatures: [
+          {
+            voucherId: 'voucher-id-123',
+            signatureId: 'sig-self-g',
+            signerId: 'did:key:zSelfSigner',
+            signature: 'sig',
+            signatureTime: '2024-01-02T00:00:00Z',
+            role: 'guarantor',
+          },
+        ],
+      },
+    };
+
+    render(<SignRequestView voucherData={voucherWithFulfilledGuarantor} onBack={mockOnBack} />);
+
+    // Duplicate self-signature banner shown upfront (bare did:key matched against prefixed get_user_id)
+    expect(await screen.findByTestId('already-signed-notice')).toBeInTheDocument();
+
+    // Sole unfulfilled role ('witness') auto-selected, showing non-liability badge
+    const roleBanner = await screen.findByTestId('role-meta-banner');
+    expect(roleBanner).toHaveTextContent(/No financial liability|Keine finanzielle Haftung/i);
+
+    const statementInput = screen.getByTestId('signature-statement-input');
+    fireEvent.change(statementInput, { target: { value: '  Verified in town hall  ' } });
+
+    const signButton = screen.getByRole('button', { name: /Sign Now/i });
+    fireEvent.click(signButton);
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith(
+        'create_detached_signature_response_bundle',
+        expect.objectContaining({
+          role: 'witness',
+          statement: 'Verified in town hall',
+        }),
+      );
+    });
   });
 });

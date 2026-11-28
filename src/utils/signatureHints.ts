@@ -241,11 +241,93 @@ export interface RequiredSignatureProgress {
     allSatisfied: boolean;
 }
 
+export type SignatureRoleCategory = "liability" | "authorization" | "verification" | "custody" | "custom";
+
+export interface RoleMeta {
+    role: string;
+    category: SignatureRoleCategory;
+    carriesLiability: boolean;
+    isKnown: boolean;
+    descriptionKey: string;
+}
+
+const CANONICAL_ROLE_META: Record<string, RoleMeta> = {
+    guarantor: {
+        role: "guarantor",
+        category: "liability",
+        carriesLiability: true,
+        isKnown: true,
+        descriptionKey: "voucher.roleDesc.guarantor",
+    },
+    approver: {
+        role: "approver",
+        category: "authorization",
+        carriesLiability: false,
+        isKnown: true,
+        descriptionKey: "voucher.roleDesc.approver",
+    },
+    witness: {
+        role: "witness",
+        category: "verification",
+        carriesLiability: false,
+        isKnown: true,
+        descriptionKey: "voucher.roleDesc.witness",
+    },
+    auditor: {
+        role: "auditor",
+        category: "verification",
+        carriesLiability: false,
+        isKnown: true,
+        descriptionKey: "voucher.roleDesc.auditor",
+    },
+    trustee: {
+        role: "trustee",
+        category: "custody",
+        carriesLiability: false,
+        isKnown: true,
+        descriptionKey: "voucher.roleDesc.trustee",
+    },
+    notary: {
+        role: "notary",
+        category: "verification",
+        carriesLiability: false,
+        isKnown: true,
+        descriptionKey: "voucher.roleDesc.notary",
+    },
+};
+
+const CANONICAL_ROLE_LABEL_KEYS: Record<string, string> = {
+    guarantor: "voucher.role.guarantor",
+    approver: "voucher.role.approver",
+    witness: "voucher.role.witness",
+    auditor: "voucher.role.auditor",
+    trustee: "voucher.role.trustee",
+    notary: "voucher.role.notary",
+};
+
 /**
- * Translates a signature role identifier (e.g. `guarantor`, `witness`, `notary`).
+ * Returns structured semantic metadata (liability, category, explanation key)
+ * for a canonical or custom co-signer role.
+ */
+export function getRoleMeta(role: string): RoleMeta {
+    const normalized = role.trim().toLowerCase();
+    return (
+        CANONICAL_ROLE_META[normalized] ?? {
+            role: normalized || role,
+            category: "custom",
+            carriesLiability: false,
+            isKnown: false,
+            descriptionKey: "voucher.roleCustomHint",
+        }
+    );
+}
+
+/**
+ * Translates a signature role identifier (e.g. `guarantor`, `approver`, `witness`, `auditor`, `trustee`, `notary`).
  */
 export function translateSignatureRole(role: string, t: TFunction): string {
-    return t(`voucher.role.${role}`, { defaultValue: formatFieldName(role) });
+    const key = CANONICAL_ROLE_LABEL_KEYS[role] ?? `voucher.role.${role}`;
+    return t(key, { defaultValue: formatFieldName(role) });
 }
 
 /**
@@ -316,17 +398,22 @@ export function getRequiredSignatureProgress(
         const singleRole = allowedRoles.length === 1 ? allowedRoles[0] : "guarantor";
         const current = nonCreatorSigs.length;
         const satisfied = current >= minRequired;
+        const label = translateSignatureRole(singleRole, t);
+        const summary =
+            singleRole === "guarantor"
+                ? t("voucher.guarantorStatusCount", { current, required: minRequired })
+                : `${current} / ${minRequired} ${label}`;
         return {
             items: [
                 {
                     role: singleRole,
-                    label: translateSignatureRole(singleRole, t),
+                    label,
                     current,
                     required: minRequired,
                     satisfied,
                 },
             ],
-            summary: t("voucher.guarantorStatusCount", { current, required: minRequired }),
+            summary,
             allSatisfied: satisfied,
         };
     }

@@ -823,7 +823,7 @@ pub(crate) fn format_public_profile_name(
     None
 }
 
-fn format_contact_display_name(c: &FrontendContact) -> Option<String> {
+pub(crate) fn format_contact_display_name(c: &FrontendContact) -> Option<String> {
     let first = c.profile.first_name.as_deref().unwrap_or("").trim();
     let last = c.profile.last_name.as_deref().unwrap_or("").trim();
     let full = match (first.is_empty(), last.is_empty()) {

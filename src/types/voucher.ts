@@ -173,6 +173,7 @@ export interface VoucherSignature {
     signature: string;
     signatureTime: string;
     role: string;
+    statement?: string | null;
     details?: PublicProfile;
 }
 
@@ -281,5 +282,61 @@ export interface VoucherL2StatusDto {
     successorTId?: string;
     reducedGuarantorProtection?: boolean;
     manifestRevision?: number | null;
+}
+
+export type EndorsementStatus = "active" | "draft" | "expiredOrSettled";
+export type EndorsementDirection = "given" | "received";
+export type RoleCategory = "liability" | "authorization" | "verification" | "custody" | "custom";
+
+export interface EndorsementVoucherEntry {
+    localInstanceId: string;
+    voucherId: string;
+    direction: EndorsementDirection;
+    status: EndorsementStatus;
+    role: string;
+    nominalAmount: string;
+    validUntil: string;
+    signatureTime?: string | null;
+    statement?: string | null;
+    counterpartyDid: string;
+    counterpartyName?: string | null;
+    isFullyRedeemed: boolean;
+}
+
+export interface EndorsementCounterpartySummary {
+    counterpartyKeyHex: string;
+    counterpartyDid: string;
+    counterpartyName?: string | null;
+    givenActiveAmount: string;
+    givenActiveCount: number;
+    receivedActiveAmount: string;
+    receivedActiveCount: number;
+    netActiveBalance: string;
+    draftCount: number;
+    earliestActiveValidUntil?: string | null;
+    latestActiveValidUntil?: string | null;
+    entries: EndorsementVoucherEntry[];
+}
+
+export interface EndorsementGroup {
+    standardUuid: string;
+    displayStandardName: string;
+    displayCurrency: string;
+    isTestVoucher: boolean;
+    role: string;
+    roleCategory: RoleCategory;
+    carriesLiability: boolean;
+    givenActiveTotal: string;
+    givenActiveCount: number;
+    receivedActiveTotal: string;
+    receivedActiveCount: number;
+    draftCount: number;
+    counterparties: EndorsementCounterpartySummary[];
+    allEntries: EndorsementVoucherEntry[];
+}
+
+export interface EndorsementOverview {
+    groups: EndorsementGroup[];
+    ownIncompleteDraftsCount: number;
 }
 

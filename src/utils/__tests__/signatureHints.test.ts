@@ -6,6 +6,7 @@ import {
     translateRuleMessage,
     translateGentleHint,
     getRequiredSignatureProgress,
+    getRoleMeta,
 } from '../signatureHints';
 import { VoucherStandardDefinition, PublicProfile } from '../../types';
 
@@ -358,6 +359,53 @@ describe('signatureHints', () => {
                 current: 3,
                 required: 3,
                 satisfied: true,
+            });
+        });
+
+        it('uses single non-guarantor role label in summary when standard defines minRequired with one allowed role', () => {
+            const approverStd = {
+                ...baseStandard(2, 2),
+                immutable: {
+                    ...baseStandard(2, 2).immutable,
+                    issuance: {
+                        ...baseStandard(2, 2).immutable.issuance,
+                        allowedSignatureRoles: ['approver'],
+                    },
+                },
+            };
+            const tMap = ((key: string, opts?: Record<string, unknown>) => {
+                if (key === 'voucher.role.approver') return 'Freigeber';
+                return (opts?.defaultValue as string) ?? key;
+            }) as unknown as TFunction;
+
+            const res = getRequiredSignatureProgress({ signatures: [] }, approverStd, tMap);
+            expect(res.items[0].role).toBe('approver');
+            expect(res.summary).toBe('0 / 2 Freigeber');
+            expect(res.allSatisfied).toBe(false);
+        });
+    });
+
+    describe('getRoleMeta', () => {
+        it('returns liability=true only for guarantor and distinct metadata for all 6 canonical roles and custom fallback', () => {
+            expect(getRoleMeta('guarantor')).toEqual({
+                role: 'guarantor',
+                category: 'liability',
+                carriesLiability: true,
+                isKnown: true,
+                descriptionKey: 'voucher.roleDesc.guarantor',
+            });
+            for (const nonLiable of ['approver', 'witness', 'auditor', 'trustee', 'notary'] as const) {
+                const meta = getRoleMeta(nonLiable);
+                expect(meta.isKnown).toBe(true);
+                expect(meta.carriesLiability).toBe(false);
+                expect(meta.descriptionKey).toBe(`voucher.roleDesc.${nonLiable}`);
+            }
+            expect(getRoleMeta('municipal_clerk')).toEqual({
+                role: 'municipal_clerk',
+                category: 'custom',
+                carriesLiability: false,
+                isKnown: false,
+                descriptionKey: 'voucher.roleCustomHint',
             });
         });
     });
