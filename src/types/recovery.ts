@@ -154,9 +154,16 @@ export interface RecoveryCompletionResultDto {
     backupEpoch: number | null;
     backupTxNonce: number | null;
     activeVoucherQueriesCount: number;
+    restoredActiveVouchersCount?: number;
     reconciledSpentCount: number;
     restoredStandardsCount: number;
-    l2ReconciliationStatus: 'no_servers' | 'offline' | 'partial' | 'reconciled' | string;
+    l2ReconciliationStatus:
+        | 'no_servers'
+        | 'no_anchored_vouchers'
+        | 'offline'
+        | 'partial'
+        | 'reconciled'
+        | string;
     pendingRestoreL2Reconciliation: boolean;
     localCollision: LocalProfileCollisionDto | null;
     resolvedSyncTargets: ResolvedSyncTargetDto[];

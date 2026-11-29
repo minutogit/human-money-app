@@ -145,7 +145,7 @@ export const FirstStepsChecklist: React.FC<FirstStepsChecklistProps> = ({
                 </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
                 {steps.map((step) => {
                     const Icon = step.icon;
                     return (
@@ -179,7 +179,7 @@ export const FirstStepsChecklist: React.FC<FirstStepsChecklistProps> = ({
                                     <div className="flex items-center gap-1.5">
                                         <Icon size={14} className="text-theme-light shrink-0" />
                                         <p
-                                            className={`text-xs font-bold truncate ${
+                                            className={`text-xs font-bold leading-snug ${
                                                 step.done
                                                     ? "text-emerald-800 dark:text-emerald-200"
                                                     : "text-theme-primary group-hover:text-theme-primary"
@@ -188,7 +188,7 @@ export const FirstStepsChecklist: React.FC<FirstStepsChecklistProps> = ({
                                             {step.title}
                                         </p>
                                     </div>
-                                    <p className="text-[11px] text-theme-light truncate">
+                                    <p className="text-[11px] text-theme-light leading-snug">
                                         {step.desc}
                                     </p>
                                 </div>

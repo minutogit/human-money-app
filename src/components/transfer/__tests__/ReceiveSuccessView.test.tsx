@@ -670,4 +670,44 @@ describe('ReceiveSuccessView payment evidence', () => {
 
     expect(screen.getByTestId('goods-release-card')).toHaveTextContent(/WARE NICHT HERAUSGEBEN|DO NOT HAND OVER GOODS/i);
   });
+
+  it('shows replay warning in top hero instead of green completion when isReplay is true without quarantine, and localizes English OfflineOnly merchantWarning', () => {
+    const { rerender } = render(
+      <UiModeProvider initialMode="simple">
+        <ReceiveSuccessView
+          payload={{
+            ...payload,
+            isReplay: true,
+          }}
+          onDone={vi.fn()}
+        />
+      </UiModeProvider>,
+    );
+
+    const h1 = screen.getByRole('heading', { level: 1 });
+    expect(h1).toHaveTextContent(/Already Processed|Bereits verbucht/i);
+    expect(h1).not.toHaveTextContent(/Transfer Complete|Übertragung abgeschlossen/i);
+
+    rerender(
+      <UiModeProvider initialMode="simple">
+        <ReceiveSuccessView
+          payload={{
+            ...payload,
+            newlyCommitted: false,
+            checkoutVerdict: {
+              outcome: 'OfflineOnly',
+              canReleaseGoodsAutomatically: false,
+              requiresMerchantApproval: true,
+              isGoodsReleaseAuthorized: false,
+              merchantWarning: 'Offline-only voucher (N = 0). Goods release requires explicit personal trust approval.',
+            },
+          }}
+          onDone={vi.fn()}
+        />
+      </UiModeProvider>,
+    );
+
+    expect(screen.queryByText(/Offline-only voucher \(N = 0\)/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('goods-release-card')).toHaveTextContent(/No server connection\.|Keine Server-Verbindung vorhanden/i);
+  });
 });

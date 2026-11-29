@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ExportSigningRequestModal } from '../ExportSigningRequestModal';
+import type { AppConfigDto } from '../../../types';
 import { marketService } from '../../../services/marketService';
 import { contactService } from '../../../services/contactService';
 import { voucherService } from '../../../services/voucherService';
@@ -278,5 +279,33 @@ describe('ExportSigningRequestModal', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('disables send-via-post button when config is loaded with zero known reachable sync endpoints for recipient', () => {
+    const offlineConfig = {
+      securityPolicy: {
+        marketSelectedSyncs: [],
+        publicSyncs: [],
+      },
+    } as unknown as AppConfigDto;
+
+    render(
+      <ExportSigningRequestModal
+        isOpen={true}
+        voucherId="v-offline"
+        onClose={vi.fn()}
+        config={offlineConfig}
+        protectAction={async (action) => action(null)}
+        onConfigRefresh={vi.fn()}
+        contacts={[{ did: 'did:key:z6MkBobOffline', profile: { id: 'did:key:z6MkBobOffline', firstName: 'Bob' }, tags: [], addedAt: '', syncs: [] }]}
+      />,
+    );
+
+    fireEvent.change(screen.getByPlaceholderText(/Enter User ID/i), {
+      target: { value: 'did:key:z6MkBobOffline' },
+    });
+
+    expect(screen.getByTestId('send-signing-request-post-button')).toBeDisabled();
+    expect(screen.getByText(en['voucher.signRequest.sentViaPostZeroSyncs'])).toBeInTheDocument();
   });
 });

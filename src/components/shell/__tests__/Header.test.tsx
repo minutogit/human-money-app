@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
-import { Header } from '../Header';
+import { Header, resolveHeaderTitleKey } from '../Header';
 
 let mockView = 'logged_in';
 
@@ -44,5 +44,25 @@ describe('Header Component', () => {
         const heading = screen.getByRole('heading', { level: 1 });
         expect(heading).toHaveTextContent('sidebar.messages');
         expect(heading).not.toHaveTextContent('common.appName');
+    });
+
+    it('resolves status-aware Header title keys for unconfirmed, replay, and quarantined receive_success views', () => {
+        const basePayload = {
+            senderId: 'did:key:zSender',
+            transferSummary: { summableAmounts: { Taler: '10' }, countableItems: {} },
+            involvedVouchers: ['v1'],
+        };
+        expect(resolveHeaderTitleKey({
+            view: 'receive_success',
+            payload: { ...basePayload, newlyCommitted: false },
+        })).toBe('transfer.checkout.pendingTrustTitle');
+        expect(resolveHeaderTitleKey({
+            view: 'receive_success',
+            payload: { ...basePayload, isReplay: true },
+        })).toBe('transfer.checkout.replayTitle');
+        expect(resolveHeaderTitleKey({
+            view: 'receive_success',
+            payload: { ...basePayload, isReplay: true, verifiableConflicts: { v1: [] } },
+        })).toBe('transfer.receiveSuccess.securityWarning');
     });
 });

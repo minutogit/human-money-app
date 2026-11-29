@@ -7,30 +7,10 @@ import { useNavigation } from "../../context/NavigationContext";
 import { useSession } from "../../context/SessionContext";
 import { StatusChip } from "./StatusChip";
 import { NotificationBell } from "./NotificationBell";
-import { INTERNAL_VIEWS } from "./Sidebar";
+import { INTERNAL_VIEWS, VIEW_TITLE_KEYS, resolveHeaderTitleKey } from "./shellRoutes";
 import { QuickContactModal } from "../profile/QuickContactModal";
 
-const VIEW_TITLE_KEYS: Record<string, string> = {
-    logged_in: "dashboard.title",
-    wallet: "wallet.title",
-    marketplace: "marketplace.title",
-    messages: "sidebar.messages",
-    transaction_history: "history.transactionHistory",
-    address_book: "contacts.addressBook",
-    conflict_list: "conflict.fraudReports",
-    conflict_details: "conflict.fraudReports",
-    settings: "settings.title",
-    create_voucher: "voucher.create",
-    send_vouchers: "transfer.title",
-    receive_bundle: "transfer.receive",
-    voucher_details: "wallet.title",
-    receive_success: "transfer.receiveSuccess.transferComplete",
-    transfer_success: "transfer.success.title",
-    sign_request: "voucher.signRequest.title",
-    support: "common.supportMenu",
-    bug_report: "common.bugReportTitle",
-    help_center: "helpCenter.menuTitle",
-};
+export { VIEW_TITLE_KEYS, resolveHeaderTitleKey };
 
 export const Header: React.FC = () => {
     const { t } = useTranslation();
@@ -44,7 +24,7 @@ export const Header: React.FC = () => {
         return null;
     }
 
-    const titleKey = VIEW_TITLE_KEYS[appState.view] ?? "common.appName";
+    const titleKey = resolveHeaderTitleKey(appState);
 
     return (
         <header className="relative shrink-0 z-30 flex h-16 items-center justify-between border-b border-theme-subtle bg-white dark:bg-gray-900 px-4 md:px-6 shadow-xs">
@@ -60,7 +40,7 @@ export const Header: React.FC = () => {
                 </button>
                 <div className="flex items-center gap-2.5 min-w-0">
                     <img src={logo} alt={t('common.logo', 'Logo')} className="w-7 h-7 object-contain md:hidden shrink-0" />
-                    <h1 className="text-base md:text-lg font-bold text-theme-primary truncate">
+                    <h1 className="text-sm sm:text-base md:text-lg font-bold text-theme-primary leading-tight line-clamp-2">
                         {t(titleKey)}
                     </h1>
                 </div>

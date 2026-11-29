@@ -544,4 +544,37 @@ describe('Login Component', () => {
     });
     expect(loginCount).toBe(1);
   });
+
+  it('renders error alert above submit button so feedback stays visible in 800x780 viewports', async () => {
+    (invoke as Mock).mockImplementation((cmd: string) => {
+      if (cmd === 'list_profiles') return Promise.resolve(mockProfiles);
+      if (cmd === 'get_local_instance_id') return Promise.resolve('test-instance-id');
+      if (cmd === 'login') {
+        return Promise.reject({
+          code: 'error.auth.invalidPassword',
+          message: 'Storage Error: Authentication failed: Invalid password or recovery identity.',
+        });
+      }
+      return Promise.resolve(undefined);
+    });
+
+    render(
+      <Login
+        onLoginSuccess={mockOnLoginSuccess}
+        onSwitchToCreate={mockOnSwitchToCreate}
+        onSwitchToRestoreBackup={mockOnSwitchToRestoreBackup}
+        onSwitchToReset={mockOnSwitchToReset}
+      />
+    );
+
+    const passwordInput = await screen.findByLabelText(/Password/i);
+    fireEvent.change(passwordInput, { target: { value: 'WrongPassword!' } });
+    const submitBtn = screen.getByRole('button', { name: /Login|Sign In|Anmelden/i });
+    fireEvent.click(submitBtn);
+
+    const alertEl = await screen.findByRole('alert');
+    expect(
+      Boolean(alertEl.compareDocumentPosition(submitBtn) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true);
+  });
 });

@@ -329,4 +329,23 @@ describe('TrustBadge', () => {
     fireEvent.mouseDown(outside);
     expect(screen.queryByTestId('trust-badge-popover')).toBeNull();
   });
+
+  it('shows incomplete signature notice instead of 100% valid explanation when voucherStatus is incomplete', () => {
+    const trust: VoucherTrustDto = {
+      score: 1.0,
+      trustPercent: 100,
+      isOwnVoucher: true,
+      blockedByOffender: false,
+      shortestHops: 0,
+      additionalPathsCount: 0,
+      viaGuarantor: false,
+      bestPathNames: [],
+    };
+    render(<TrustBadge trust={trust} voucherStatus="incomplete" />);
+
+    fireEvent.click(screen.getByTestId('trust-badge'));
+    expect(screen.getByTestId('trust-badge-popover')).toBeInTheDocument();
+    expect(screen.getByText('voucher.trustBadgeExplanationIncomplete')).toBeInTheDocument();
+    expect(screen.queryByText('voucher.trustBadgeExplanation')).not.toBeInTheDocument();
+  });
 });

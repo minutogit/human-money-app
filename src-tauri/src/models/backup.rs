@@ -130,9 +130,11 @@ pub struct FrontendRestoreOutcomeDto {
     pub folder_name: String,
     pub profile_name: String,
     pub active_voucher_queries_count: usize,
+    #[serde(default)]
+    pub restored_active_vouchers_count: usize,
     pub reconciled_spent_count: usize,
     pub restored_standards_count: usize,
-    pub l2_reconciliation_status: String, // "no_servers" | "offline" | "partial" | "reconciled"
+    pub l2_reconciliation_status: String, // "no_servers" | "no_anchored_vouchers" | "offline" | "partial" | "reconciled"
 }
 
 /// Status and metadata for automated background backup and synchronization.

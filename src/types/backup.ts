@@ -63,9 +63,15 @@ export interface RestoreOutcomeDto {
     folderName: string;
     profileName: string;
     activeVoucherQueriesCount: number;
+    restoredActiveVouchersCount?: number;
     reconciledSpentCount: number;
     restoredStandardsCount: number;
-    l2ReconciliationStatus: 'no_servers' | 'offline' | 'reconciled' | string;
+    l2ReconciliationStatus:
+        | 'no_servers'
+        | 'no_anchored_vouchers'
+        | 'offline'
+        | 'reconciled'
+        | string;
     seedOnly?: boolean;
 }
 
@@ -94,6 +100,6 @@ export interface SyncBackupProbeResultDto {
 export interface FrontendRestoreReconcileResultDto {
     activeVoucherQueriesCount: number;
     reconciledSpentCount: number;
-    l2ReconciliationStatus: 'no_servers' | 'offline' | 'reconciled' | string;
+    l2ReconciliationStatus: 'no_servers' | 'no_anchored_vouchers' | 'offline' | 'reconciled' | string;
     pendingRestoreL2Reconciliation: boolean;
 }

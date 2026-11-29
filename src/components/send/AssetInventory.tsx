@@ -22,6 +22,7 @@ interface AssetInventoryProps {
   onStandardSelect: (id: string | null, isTest: boolean | null) => void;
   targetAmountStr: string;
   onTargetAmountChange: (val: string) => void;
+  amountHint?: string | null;
   maxAvailableAmount?: string;
   selection: Map<string, string>;
   onVoucherToggle: (v: VoucherSummary) => void;
@@ -45,6 +46,7 @@ export function AssetInventory({
   onStandardSelect,
   targetAmountStr,
   onTargetAmountChange,
+  amountHint = null,
   maxAvailableAmount,
   selection,
   onVoucherToggle,
@@ -175,12 +177,23 @@ export function AssetInventory({
                 </select>
               ) : null}
             </div>
+            {amountHint && (
+              <p
+                data-testid="amount-validation-hint"
+                className="text-xs font-medium text-amber-700 flex items-center gap-1.5"
+              >
+                <AlertCircle size={13} className="shrink-0" />
+                <span>{amountHint}</span>
+              </p>
+            )}
 
             {selection.size > 0 && (
               <div className="px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-theme-subtle/70 text-xs space-y-1">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-bold text-theme-secondary">
-                    {t('transfer.vouchersSelected', { count: selection.size })}
+                    {selection.size === 1
+                      ? t('transfer.vouchersSelectedSingle', { count: 1 })
+                      : t('transfer.vouchersSelected', { count: selection.size })}
                   </span>
                   {recipientSelected && typeof minTrustPercent === 'number' && (
                     minTrustPercent > 0 ? (

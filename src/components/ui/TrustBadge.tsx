@@ -10,6 +10,7 @@ export interface TrustBadgeProps {
   size?: 'sm' | 'md';
   className?: string;
   binaryTrust?: boolean;
+  voucherStatus?: string;
 }
 
 export const TrustBadge: React.FC<TrustBadgeProps> = ({
@@ -17,6 +18,7 @@ export const TrustBadge: React.FC<TrustBadgeProps> = ({
   size = 'md',
   className = '',
   binaryTrust = false,
+  voucherStatus,
 }) => {
   const { t } = useTranslation();
   const { isExpert } = useUiMode();
@@ -270,7 +272,14 @@ export const TrustBadge: React.FC<TrustBadgeProps> = ({
           </div>
 
           <p className="text-white/80 leading-relaxed text-[11px]">
-            {t('voucher.trustBadgeExplanation')}
+            {trust.blockedByOffender || voucherStatus?.toLowerCase() === 'quarantined'
+              ? t('voucher.trustBadgeBlockedWarning')
+              : voucherStatus?.toLowerCase() === 'incomplete'
+                ? t(
+                    'voucher.trustBadgeExplanationIncomplete',
+                    'Die Vertrauensberechnung bezieht sich auf den Aussteller. Die Pflicht-Signaturen dieses Gutscheins sind noch unvollständig.',
+                  )
+                : t('voucher.trustBadgeExplanation')}
           </p>
 
           {isSealBridge && (

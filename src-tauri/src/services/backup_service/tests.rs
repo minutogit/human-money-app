@@ -483,6 +483,8 @@ async fn test_restore_anchored_voucher_offline_sets_pending_l2_reconciliation_an
     let (clean_outcome, clean_state) =
         export_and_finalize_restore_for_test(&base_dir, "clean", &mut svc_clean, password).await;
     assert_eq!(clean_outcome.active_voucher_queries_count, 0);
+    assert_eq!(clean_outcome.restored_active_vouchers_count, 1);
+    assert_eq!(clean_outcome.l2_reconciliation_status, "no_anchored_vouchers");
     let clean_lc = clean_state
         .get_or_load_internal_lifecycle_locked(Some(password))
         .unwrap();

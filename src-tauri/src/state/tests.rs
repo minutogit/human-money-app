@@ -3674,3 +3674,74 @@ fn test_load_store_opt_resets_cache_only_and_keeps_sealed_and_devicestate_fail_c
         "DeviceState blob must never be auto-deleted on parse error"
     );
 }
+
+#[test]
+fn load_contacts_uses_memory_cache_and_stays_coherent_across_mutations() {
+    let dir_guard = crate::services::fs_helpers::TempDirGuard(crate::test_support::temp_test_dir(
+        "contacts_cache_coherence",
+    ));
+    let pw = "TestPassword123!";
+    let svc = crate::test_support::setup_test_app(
+        &dir_guard.0.join("wallet"),
+        "Alice",
+        crate::test_support::ALICE_PHRASE,
+        pw,
+    );
+    let bob_svc = crate::test_support::setup_test_app(
+        &dir_guard.0.join("bob"),
+        "Bob",
+        crate::test_support::BOB_PHRASE,
+        pw,
+    );
+    let bob_did = bob_svc.with_wallet(|w| w.get_user_id().to_string()).unwrap();
+
+    let state = crate::test_support::create_test_state(svc);
+    let mut s = state.lock_service().unwrap();
+    // 1. Cold load populates empty address book cache
+    assert!(state.cache_contacts().is_none());
+    let initial = state.load_contacts(&mut s, Some(pw)).unwrap();
+    assert!(initial.is_empty());
+    assert!(state.cache_contacts().is_some());
+
+    // 2. Corrupt on-disk blob would fail if disk were read, proving 2nd call hits cache!
+    crate::state::store_registry::save_blob_bytes(
+        &mut s,
+        crate::state::store_registry::STORE_ADDRESS_BOOK.tier,
+        crate::state::store_registry::STORE_ADDRESS_BOOK.key,
+        b"{not-json",
+        Some(pw),
+    )
+    .unwrap();
+    let from_cache = state.load_contacts(&mut s, Some(pw)).unwrap();
+    assert!(from_cache.is_empty());
+
+    // 3. Restore valid empty book, save Bob, verify cache stays coherent with Bob
+    crate::state::store_registry::save_store(
+        &mut s,
+        crate::state::store_registry::STORE_ADDRESS_BOOK,
+        &crate::models::FrontendAddressBook::default(),
+        Some(pw),
+    )
+    .unwrap();
+    state.set_cached_contacts_for_service(&s, None);
+    let bob_contact = crate::models::FrontendContact {
+        did: bob_did.clone(),
+        profile: human_money_core::models::profile::PublicProfile {
+            first_name: Some("Bob".to_string()),
+            ..Default::default()
+        }
+        .into(),
+        tags: vec![],
+        added_at: "2026-11-29T00:00:00Z".to_string(),
+        notes: None,
+        trust_level: Some(2),
+        desired_hops: None,
+        has_peer_list: false,
+        peer_list_updated_at: None,
+        syncs: vec![],
+    };
+    state.save_contact(&mut s, bob_contact, Some(pw)).unwrap();
+    let after_save = state.load_contacts(&mut s, Some(pw)).unwrap();
+    assert_eq!(after_save.len(), 1);
+    assert_eq!(after_save[0].did, bob_did);
+}

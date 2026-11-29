@@ -565,20 +565,22 @@ export function EndorsementsTab({ externalState, onOpenVoucherDetails }: Endorse
                                 <Card key={cp.counterpartyKeyHex} className="overflow-hidden">
                                     <div className="p-4 hover:bg-theme-surface/40 transition-colors space-y-3">
                                         <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <div className="flex items-center gap-2 min-w-0">
+                                            <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
                                                 <button
                                                     type="button"
                                                     data-testid={`counterparty-toggle-${cp.counterpartyKeyHex}`}
                                                     onClick={() => toggleCounterparty(cp.counterpartyKeyHex)}
                                                     className="flex items-center gap-2 min-w-0 text-left font-bold text-sm text-theme-primary hover:underline"
                                                 >
-                                                    {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                                                    <span className="truncate">
+                                                    {isExpanded ? <ChevronDown size={16} className="shrink-0" /> : <ChevronRight size={16} className="shrink-0" />}
+                                                    <span className="break-words">
                                                         {cp.counterpartyName || t("wallet.endorsements.unknownPerson")}
                                                     </span>
                                                 </button>
                                                 <Advanced>
-                                                    <TechId value={cp.counterpartyDid} kind="did" />
+                                                    <div className="shrink-0">
+                                                        <TechId value={cp.counterpartyDid} kind="did" compact truncateMiddle />
+                                                    </div>
                                                 </Advanced>
                                             </div>
                                             {reciprocityBadge}

@@ -200,6 +200,7 @@ export function SendView({
                         onStandardSelect={flow.handleStandardSelect}
                         targetAmountStr={state.targetAmountStr}
                         onTargetAmountChange={flow.handleTargetAmountChange}
+                        amountHint={flow.amountHint}
                         maxAvailableAmount={flow.maxAvailableAmount}
                         selection={flow.selectedMap}
                         onVoucherToggle={flow.handleVoucherToggle}
@@ -232,6 +233,18 @@ export function SendView({
                         />
                     </div>
 
+                    <PrivacyToggle
+                        privacyMode={state.privacyMode}
+                        onPrivacyChange={(mode) => dispatch({ type: 'SET_PRIVACY', mode })}
+                        privacyRules={{
+                            mode: flow.detectedPrivacy,
+                            forced:
+                                flow.detectedPrivacy === 'stealth' ||
+                                flow.detectedPrivacy === 'public',
+                        }}
+                        privacyError={state.privacyError}
+                    />
+
                     <Disclosure
                         open={moreOptionsOpen}
                         onOpenChange={setMoreOptionsOpen}
@@ -261,6 +274,7 @@ export function SendView({
                                             <span className="text-sm font-bold text-theme-secondary truncate">
                                                 {state.sendProfileName
                                                     ? state.customSenderName.trim() ||
+                                                      flow.profileName?.trim() ||
                                                       t('transfer.noSenderNameProvided')
                                                     : t('transfer.anonymous')}
                                             </span>
@@ -341,18 +355,6 @@ export function SendView({
                                     </Advanced>
                                 </div>
                             )}
-
-                            <PrivacyToggle
-                                privacyMode={state.privacyMode}
-                                onPrivacyChange={(mode) => dispatch({ type: 'SET_PRIVACY', mode })}
-                                privacyRules={{
-                                    mode: flow.detectedPrivacy,
-                                    forced:
-                                        flow.detectedPrivacy === 'stealth' ||
-                                        flow.detectedPrivacy === 'public',
-                                }}
-                                privacyError={state.privacyError}
-                            />
 
                             {flow.hasPublishedCard ? (
                                 <div className="flex items-start gap-3 p-3.5 bg-white border border-theme-subtle rounded-2xl">

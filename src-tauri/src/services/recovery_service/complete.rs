@@ -228,6 +228,7 @@ fn complete_local_password_reset(
         backup_epoch: None,
         backup_tx_nonce: None,
         active_voucher_queries_count: 0,
+        restored_active_vouchers_count: 0,
         reconciled_spent_count: 0,
         restored_standards_count: 0,
         l2_reconciliation_status: "reconciled".to_string(),
@@ -318,6 +319,7 @@ async fn complete_found_sync_backup(
             backup_epoch: probe.inspection.as_ref().map(|i| i.epoch),
             backup_tx_nonce: probe.inspection.as_ref().map(|i| i.tx_nonce),
             active_voucher_queries_count: 0,
+            restored_active_vouchers_count: 0,
             reconciled_spent_count: 0,
             restored_standards_count: 0,
             l2_reconciliation_status: "no_servers".to_string(),
@@ -390,7 +392,8 @@ async fn complete_found_sync_backup(
     delete_active_session_from_path(session_file_path);
 
     let pending_l2 = restore_outcome.active_voucher_queries_count > 0
-        && restore_outcome.l2_reconciliation_status != "reconciled";
+        && restore_outcome.l2_reconciliation_status != "reconciled"
+        && restore_outcome.l2_reconciliation_status != "no_anchored_vouchers";
 
     Ok(RecoveryCompletionResultDto {
         folder_name: restore_outcome.folder_name,
@@ -400,6 +403,7 @@ async fn complete_found_sync_backup(
         backup_epoch: probe.inspection.as_ref().map(|i| i.epoch),
         backup_tx_nonce: probe.inspection.as_ref().map(|i| i.tx_nonce),
         active_voucher_queries_count: restore_outcome.active_voucher_queries_count,
+        restored_active_vouchers_count: restore_outcome.restored_active_vouchers_count,
         reconciled_spent_count: restore_outcome.reconciled_spent_count,
         restored_standards_count: restore_outcome.restored_standards_count,
         l2_reconciliation_status: restore_outcome.l2_reconciliation_status,
@@ -495,6 +499,7 @@ async fn resolve_new_device_sync_phase(
                             backup_epoch: None,
                             backup_tx_nonce: None,
                             active_voucher_queries_count: 0,
+                            restored_active_vouchers_count: 0,
                             reconciled_spent_count: 0,
                             restored_standards_count: 0,
                             l2_reconciliation_status: "no_servers".to_string(),
@@ -535,6 +540,7 @@ async fn resolve_new_device_sync_phase(
                 backup_epoch: None,
                 backup_tx_nonce: None,
                 active_voucher_queries_count: 0,
+                restored_active_vouchers_count: 0,
                 reconciled_spent_count: 0,
                 restored_standards_count: 0,
                 l2_reconciliation_status: "no_servers".to_string(),
@@ -564,6 +570,7 @@ async fn resolve_new_device_sync_phase(
                 backup_epoch: None,
                 backup_tx_nonce: None,
                 active_voucher_queries_count: 0,
+                restored_active_vouchers_count: 0,
                 reconciled_spent_count: 0,
                 restored_standards_count: 0,
                 l2_reconciliation_status: "no_servers".to_string(),
@@ -730,6 +737,7 @@ async fn create_seed_only_recovered_profile(
         backup_epoch: None,
         backup_tx_nonce: None,
         active_voucher_queries_count: 0,
+        restored_active_vouchers_count: 0,
         reconciled_spent_count: 0,
         restored_standards_count: 0,
         l2_reconciliation_status: "no_servers".to_string(),

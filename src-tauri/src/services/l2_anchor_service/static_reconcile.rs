@@ -21,9 +21,10 @@ use crate::{
 #[derive(Debug, Clone)]
 pub(crate) struct StaticReconcileSummary {
     pub active_anchored_count: usize,
+    pub total_active_vouchers_count: usize,
     pub reconciled_spent_count: usize,
     pub all_resolved: bool,
-    pub status: String, // "no_servers" | "offline" | "partial" | "reconciled"
+    pub status: String, // "no_servers" | "no_anchored_vouchers" | "offline" | "partial" | "reconciled"
 }
 
 pub(super) struct StaticSlotProbeResult {
@@ -374,21 +375,23 @@ pub(crate) async fn reconcile_vouchers_via_static_locks(
     let filter_set: Option<HashSet<&str>> =
         filter_ids.map(|ids| ids.iter().map(|s| s.as_str()).collect());
 
-    let Some((mut probe_cache, offenders, descriptors)) =
+    let Some((mut probe_cache, offenders, descriptors, total_active_vouchers_count)) =
         state.with_session(session, |service| {
             let lifecycle = state
                 .get_or_load_internal_lifecycle(service, password)
                 .map_err(FrontendError::from)?;
             let offenders = state.get_or_load_server_offender_list(service, password)?;
-            let descriptors = service
+            let (descriptors, total_active_vouchers_count) = service
                 .with_wallet_and_identity(|wallet, identity| {
                     let mut list = Vec::new();
+                    let mut total_active = 0usize;
                     for (id, instance) in &wallet.voucher_store.vouchers {
                         if instance.status
                             != human_money_core::wallet::instance::VoucherStatus::Active
                         {
                             continue;
                         }
+                        total_active += 1;
                         if let Some(ref fset) = filter_set {
                             if !fset.contains(id.as_str()) {
                                 continue;
@@ -427,10 +430,15 @@ pub(crate) async fn reconcile_vouchers_via_static_locks(
                             target,
                         });
                     }
-                    list
+                    (list, total_active)
                 })
                 .map_err(FrontendError::from)?;
-            Ok((lifecycle.l2_probe_cache, offenders, descriptors))
+            Ok((
+                lifecycle.l2_probe_cache,
+                offenders,
+                descriptors,
+                total_active_vouchers_count,
+            ))
         })?
     else {
         return Err(FrontendError::from(
@@ -442,9 +450,10 @@ pub(crate) async fn reconcile_vouchers_via_static_locks(
     if active_anchored_count == 0 {
         return Ok(StaticReconcileSummary {
             active_anchored_count: 0,
+            total_active_vouchers_count,
             reconciled_spent_count: 0,
             all_resolved: true,
-            status: "reconciled".to_string(),
+            status: "no_anchored_vouchers".to_string(),
         });
     }
 
@@ -550,6 +559,7 @@ pub(crate) async fn reconcile_vouchers_via_static_locks(
 
     Ok(StaticReconcileSummary {
         active_anchored_count,
+        total_active_vouchers_count,
         reconciled_spent_count,
         all_resolved,
         status,

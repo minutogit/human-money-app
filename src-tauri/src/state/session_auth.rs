@@ -701,8 +701,8 @@ impl AppState {
             }
         }
 
-        // 2. Start session timer if configured
-        if security_policy.session_timeout_seconds > 0 {
+        // 2. Start session timer if configured and reuse derived key for remaining preloads
+        let preload_pw = if security_policy.session_timeout_seconds > 0 {
             if is_secondary {
                 service.unlock_secondary_session(
                     credential,
@@ -711,12 +711,15 @@ impl AppState {
             } else {
                 service.unlock_session(credential, security_policy.session_timeout_seconds)?;
             }
-        }
+            None
+        } else {
+            Some(credential)
+        };
 
         // 3. Load transaction history + canonical outgoing bundles and prune expired retained bundles (non-fatal)
         match (
-            self.load_history_from_disk(service, Some(credential)),
-            load_outgoing_bundles(service, Some(credential)).map_err(|e| app_state_err(e.message)),
+            self.load_history_from_disk(service, preload_pw),
+            load_outgoing_bundles(service, preload_pw).map_err(|e| app_state_err(e.message)),
         ) {
             (Ok(mut history), Ok(mut outgoing)) => {
                 let retention_duration = Duration::days(BUNDLE_RETENTION_DAYS);
@@ -743,7 +746,7 @@ impl AppState {
                     info!("Saving pruned outgoing bundles / transaction history back to disk...");
                     let mut batch = ProfileBatchCommit::new();
                     batch.outgoing_bundles(outgoing).history(history);
-                    batch.commit(self, service, Some(credential))?;
+                    batch.commit(self, service, preload_pw)?;
                 } else {
                     self.write_cache_slot_for_service(
                         service,
@@ -778,7 +781,7 @@ impl AppState {
         }
 
         // 4. Pre-cache the last 50 wallet events
-        if let Err(e) = self.refresh_events_cache(service, Some(credential)) {
+        if let Err(e) = self.refresh_events_cache(service, preload_pw) {
             log::warn!(
                 "Failed to pre-cache wallet events during session init: {}",
                 e
@@ -786,17 +789,17 @@ impl AppState {
         }
 
         // 5. Load the address book
-        if let Err(e) = self.load_contacts(service, Some(credential)) {
+        if let Err(e) = self.load_contacts(service, preload_pw) {
             log::warn!("Failed to pre-load contacts during session init: {}", e);
         }
 
         // 6. Load the Web of Trust register
-        if let Err(e) = self.load_wot_register(service, Some(credential)) {
+        if let Err(e) = self.load_wot_register(service, preload_pw) {
             log::warn!("Failed to pre-load WoT register during session init: {}", e);
         }
 
         // 7. Pre-cache Social Recovery owner state and guardian vault (supports timeout = 0)
-        match load_store_opt(service, STORE_RECOVERY_OWNER, Some(credential)) {
+        match load_store_opt(service, STORE_RECOVERY_OWNER, preload_pw) {
             Ok(owner_opt) => {
                 self.write_cache_slot_for_service(
                     service,
@@ -808,7 +811,7 @@ impl AppState {
                 log::warn!("Failed to pre-load recovery owner state: {}", e);
             }
         }
-        match load_store_or_default(service, STORE_GUARDIAN_VAULT, Some(credential)) {
+        match load_store_or_default(service, STORE_GUARDIAN_VAULT, preload_pw) {
             Ok(vault) => {
                 self.write_cache_slot_for_service(service, |c| &mut c.guardian_vault, Some(vault));
             }
@@ -818,7 +821,7 @@ impl AppState {
         }
 
         // 8. Pre-cache own market profile (supports timeout = 0)
-        match load_store_or_default(service, STORE_OWN_MARKET_PROFILE, Some(credential)) {
+        match load_store_or_default(service, STORE_OWN_MARKET_PROFILE, preload_pw) {
             Ok(own_profile) => {
                 self.write_cache_slot_for_service(
                     service,
@@ -832,7 +835,7 @@ impl AppState {
         }
 
         // 9. Pre-cache app notices (supports timeout = 0)
-        match load_store_or_default(service, STORE_APP_NOTICES, Some(credential)) {
+        match load_store_or_default(service, STORE_APP_NOTICES, preload_pw) {
             Ok(notices) => {
                 self.write_cache_slot_for_service(service, |c| &mut c.app_notices, Some(notices));
             }
@@ -842,7 +845,7 @@ impl AppState {
         }
 
         // 10. Pre-cache server offender list (supports timeout = 0)
-        match crate::l2_lifecycle::load_server_offender_list(service, Some(credential)) {
+        match crate::l2_lifecycle::load_server_offender_list(service, preload_pw) {
             Ok(offenders) => {
                 self.write_cache_slot_for_service(
                     service,
@@ -858,7 +861,7 @@ impl AppState {
         // 11. Pre-cache non-sensitive own sync descriptor (supports timeout = 0)
         match crate::services::sync_engine::admin::load_stored_sync_admin_opt(
             service,
-            Some(credential),
+            preload_pw,
         ) {
             Ok(admin_opt) => {
                 self.write_cache_slot_for_service(
@@ -873,7 +876,7 @@ impl AppState {
         }
 
         // 12. Pre-cache PoST outbox/inbox state & HTTP poll cache (supports timeout = 0)
-        match load_store_or_default(service, STORE_POST_STATE, Some(credential)) {
+        match load_store_or_default(service, STORE_POST_STATE, preload_pw) {
             Ok(post_state) => {
                 self.write_cache_slot_for_service(service, |c| &mut c.post_state, Some(post_state));
             }
@@ -881,7 +884,7 @@ impl AppState {
                 log::warn!("Failed to pre-load PoST state: {}", e);
             }
         }
-        match load_store_or_default(service, STORE_POST_POLL_CACHE, Some(credential)) {
+        match load_store_or_default(service, STORE_POST_POLL_CACHE, preload_pw) {
             Ok(poll_cache) => {
                 self.write_cache_slot_for_service(
                     service,
@@ -895,7 +898,7 @@ impl AppState {
         }
 
         // 13. Pre-cache received market CardStore (supports timeout = 0)
-        match load_store_or_default(service, STORE_MARKET_CARDS, Some(credential)) {
+        match load_store_or_default(service, STORE_MARKET_CARDS, preload_pw) {
             Ok(card_store) => {
                 self.set_cached_card_store_for_service(service, Some(card_store));
             }
@@ -905,7 +908,7 @@ impl AppState {
         }
 
         // 14. Pre-cache sync state (supports timeout = 0)
-        match load_store_or_default(service, STORE_MARKET_SYNC, Some(credential)) {
+        match load_store_or_default(service, STORE_MARKET_SYNC, preload_pw) {
             Ok(sync_state) => {
                 self.set_cached_sync_state_for_service(service, Some(sync_state));
             }

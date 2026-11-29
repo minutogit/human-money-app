@@ -325,18 +325,57 @@ export function ExportSigningRequestModal({
                                 />
                             </div>
 
-                            <div className="pt-2">
-                                <Button
-                                    type="button"
-                                    variant={recipientId.trim() ? 'primary' : 'outline'}
-                                    disabled={!recipientId.trim() || isResolvingCard || isSendingViaPost || isExporting}
-                                    onClick={handleSendSigningRequestViaPost}
-                                    data-testid="send-signing-request-post-button"
-                                    className="w-full gap-2 text-xs font-bold py-3 rounded-xl shadow-sm"
-                                >
-                                    {isSendingViaPost ? <RefreshCw size={14} className="animate-spin" /> : <UploadCloud size={14} />}
-                                    {isSendingViaPost ? t('voucher.signRequest.sendingViaPost') : t('voucher.signRequest.sendViaPostButton')}
-                                </Button>
+                            <div className="pt-2 space-y-1.5">
+                                {(() => {
+                                    const matchedContact = recipientId.trim()
+                                        ? findContactByDid(availableContacts, recipientId)
+                                        : undefined;
+                                    const contactHasSync = Boolean(
+                                        matchedContact?.syncs?.some((s) => Boolean(s.writeUrl || s.readUrl)),
+                                    );
+                                    const disabledSet = new Set(config?.securityPolicy.disabledSyncUrls ?? []);
+                                    const localHasSync = Boolean(
+                                        config &&
+                                            (config.securityPolicy.marketSelectedSyncs.some(
+                                                (s) => Boolean(s.writeUrl || s.readUrl) && !disabledSet.has(s.writeUrl),
+                                            ) ||
+                                                config.securityPolicy.publicSyncs.some(
+                                                    (s) => s.enabled && !disabledSet.has(s.writeUrl),
+                                                )),
+                                    );
+                                    const hasKnownSyncCapability =
+                                        config === null
+                                            ? true
+                                            : matchedContact
+                                              ? contactHasSync
+                                              : localHasSync;
+                                    const isPostDisabled =
+                                        !recipientId.trim() ||
+                                        isResolvingCard ||
+                                        isSendingViaPost ||
+                                        isExporting ||
+                                        !hasKnownSyncCapability;
+                                    return (
+                                        <>
+                                            <Button
+                                                type="button"
+                                                variant={recipientId.trim() && hasKnownSyncCapability ? 'primary' : 'outline'}
+                                                disabled={isPostDisabled}
+                                                onClick={handleSendSigningRequestViaPost}
+                                                data-testid="send-signing-request-post-button"
+                                                className="w-full gap-2 text-xs font-bold py-3 rounded-xl shadow-sm"
+                                            >
+                                                {isSendingViaPost ? <RefreshCw size={14} className="animate-spin" /> : <UploadCloud size={14} />}
+                                                {isSendingViaPost ? t('voucher.signRequest.sendingViaPost') : t('voucher.signRequest.sendViaPostButton')}
+                                            </Button>
+                                            {recipientId.trim() && !hasKnownSyncCapability && (
+                                                <p className="text-[11px] text-theme-light leading-snug px-1">
+                                                    {t('voucher.signRequest.sentViaPostZeroSyncs')}
+                                                </p>
+                                            )}
+                                        </>
+                                    );
+                                })()}
                             </div>
                         </div>
                     ) : (

@@ -431,6 +431,7 @@ pub(crate) async fn finalize_restored_wallet_and_reconcile_l2(
             folder_name: outcome.folder_name,
             profile_name,
             active_voucher_queries_count,
+            restored_active_vouchers_count: summary.total_active_vouchers_count,
             reconciled_spent_count,
             restored_standards_count,
             l2_reconciliation_status,

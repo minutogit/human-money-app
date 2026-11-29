@@ -566,8 +566,11 @@ export function useRestoreBackupFlow({
                     l2ReconciliationStatus: res.l2ReconciliationStatus,
                 });
             }
+            const isSettled =
+                res.l2ReconciliationStatus === 'reconciled' ||
+                res.l2ReconciliationStatus === 'no_anchored_vouchers';
             setFeedback(
-                res.l2ReconciliationStatus === 'reconciled'
+                isSettled
                     ? { type: 'success', message: t('profile.backupRestoreReconcileSuccess') }
                     : { type: 'error', message: t('profile.backupRestoreReconcileOffline') }
             );

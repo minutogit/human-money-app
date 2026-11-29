@@ -1,5 +1,6 @@
 // src/components/ui/Input.tsx
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Eye, EyeOff } from 'lucide-react';
 
 export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
@@ -8,6 +9,7 @@ export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> 
 
 export const Input = React.forwardRef<HTMLInputElement, InputProps>(
     ({ className = '', type, showToggle = false, ...props }, ref) => {
+        const { t } = useTranslation();
         const [revealed, setRevealed] = useState(false);
 
         if (type === 'password' && showToggle) {
@@ -24,7 +26,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
                         tabIndex={-1}
                         onClick={() => setRevealed((prev) => !prev)}
                         data-testid="input-visibility-toggle"
-                        aria-label={revealed ? 'Hide' : 'Show'}
+                        aria-label={revealed ? t('common.hide', 'Verbergen') : t('common.show', 'Anzeigen')}
                         className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-theme-light hover:text-theme-secondary transition-colors cursor-pointer"
                     >
                         {revealed ? <EyeOff size={16} /> : <Eye size={16} />}

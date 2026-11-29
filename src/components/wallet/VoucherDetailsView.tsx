@@ -145,7 +145,10 @@ export function VoucherDetailsView() {
         Object.values(state.parsedStandards).find((s) => s.immutable.identity.uuid === targetUuid);
 
     const localizedStandard = resolveStandardLocale(matchedStandard, state.i18n.language);
-    const standardDescription = localizedStandard?.description || '';
+    const rawDescription = localizedStandard?.description || '';
+    const standardDescription = rawDescription
+        .replace(/\{\{amount\}\}/g, voucher.nominalValue.amount || '1')
+        .replace(/\b1 Minuten\b/g, '1 Minute');
     const standardFootnote = localizedStandard?.footnote || '';
     const allowPartialTransfers = matchedStandard?.immutable?.features?.allowPartialTransfers ?? false;
 

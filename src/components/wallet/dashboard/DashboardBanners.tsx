@@ -356,7 +356,9 @@ export function DashboardBanners({
                                 {t('auth.actionRequired')}
                             </p>
                             <p className="text-sm font-bold text-theme-primary truncate">
-                                {t('dashboard.needSignatures', { count: incompleteCount })}
+                                {incompleteCount === 1
+                                    ? t('dashboard.needSignaturesSingle', { count: 1 })
+                                    : t('dashboard.needSignatures', { count: incompleteCount })}
                             </p>
                         </div>
                     </div>
@@ -704,7 +706,9 @@ export function DashboardBanners({
                         </div>
                         <div>
                             <p className="font-bold text-sm text-theme-secondary">
-                                {t('dashboard.quarantineLocked', { count: quarantinedCount })}
+                                {quarantinedCount === 1
+                                    ? t('dashboard.quarantineLockedSingle', { count: 1 })
+                                    : t('dashboard.quarantineLocked', { count: quarantinedCount })}
                             </p>
                             <p className="text-xs opacity-70">{t('dashboard.quarantineDesc')}</p>
                         </div>

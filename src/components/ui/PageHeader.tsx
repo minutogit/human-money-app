@@ -1,8 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MoreHorizontal } from 'lucide-react';
 import { BackButton } from './BackButton';
 import { useUiMode } from '../../context/UiModeContext';
+
+export const ShellTitleContext = React.createContext<string | null>(null);
 
 export interface PageHeaderProps {
     title?: string | React.ReactNode;
@@ -23,6 +25,7 @@ export function PageHeader({
 }: PageHeaderProps) {
     const { t } = useTranslation();
     const { isExpert } = useUiMode();
+    const shellTitle = useContext(ShellTitleContext);
     const [isMoreOpen, setIsMoreOpen] = useState(false);
     const menuRef = useRef<HTMLDivElement | null>(null);
 
@@ -49,22 +52,28 @@ export function PageHeader({
         };
     }, [isMoreOpen]);
 
-    if (!title && !onBack && !actions && !advancedActions) {
+    const isDuplicateShellTitle =
+        Boolean(shellTitle) &&
+        typeof title === 'string' &&
+        title.trim() === shellTitle!.trim();
+    const effectiveTitle = isDuplicateShellTitle ? undefined : title;
+
+    if (!effectiveTitle && !description && !onBack && !actions && !advancedActions) {
         return null;
     }
 
     return (
-        <header className={`flex-shrink-0 sticky top-0 z-20 px-4 sm:px-6 py-3.5 mb-5 glass-panel border-b-0 rounded-b-3xl ${className}`.trim()}>
+        <header className={`flex-shrink-0 px-4 sm:px-6 py-2.5 mb-4 border-b border-theme-subtle/50 ${className}`.trim()}>
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
                 <div className="flex items-center gap-3 min-w-[min(100%,14rem)] flex-[1_1_14rem]">
                     {onBack && <BackButton onClick={onBack} />}
-                    {title && (
+                    {(effectiveTitle || description) && (
                         <div className="flex flex-col min-w-0">
-                            {typeof title === 'string' ? (
-                                <h1 className="text-xl sm:text-2xl font-black text-theme-primary tracking-tight leading-tight [overflow-wrap:anywhere]">{title}</h1>
+                            {effectiveTitle && (typeof effectiveTitle === 'string' ? (
+                                <h1 className="text-xl sm:text-2xl font-black text-theme-primary tracking-tight leading-tight [overflow-wrap:anywhere]">{effectiveTitle}</h1>
                             ) : (
-                                title
-                            )}
+                                effectiveTitle
+                            ))}
                             {description && (
                                 typeof description === 'string' ? (
                                     <p className="text-[11px] sm:text-xs font-medium text-theme-light uppercase tracking-wider opacity-75 mt-0.5 leading-snug">{description}</p>

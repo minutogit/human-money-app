@@ -162,7 +162,7 @@ export const VoucherCard = React.memo(({
                                         </span>
                                     )
                                 )}
-                                <TrustBadge trust={voucher.trust} size="sm" />
+                                <TrustBadge trust={voucher.trust} size="sm" voucherStatus={statusName} />
                                 {showStatus && (
                                     statusName === 'active' ? (
                                         <Advanced>

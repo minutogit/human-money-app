@@ -1622,6 +1622,7 @@ fn test_merge_and_save_post_state_preserves_concurrent_outbox() {
                     ciphertext: vec![1, 2, 3, 4],
                 },
                 created_at: 1_760_000_000,
+                deposited_server_count: 0,
             });
         save_post_state(&alice_state, &concurrent_state, Some(password)).unwrap();
     }
@@ -3118,6 +3119,7 @@ async fn s10_f2_tombstones_survive_partial_own_flush_and_per_tag_attribution() {
             message_class: crate::state::OutboxMessageClass::Control,
             entry,
             created_at: ts,
+            deposited_server_count: 0,
         });
         assert_eq!(
             ps.outbox_entries.last().unwrap().msg_id,
@@ -4224,6 +4226,7 @@ async fn wave2_post_cooldown_skips_inbox_poll_without_blocking_outbox() {
             created_at: crate::sync_client::current_unix_timestamp(),
             message_class: crate::state::OutboxMessageClass::ValueTransfer,
             entry: out_box,
+            deposited_server_count: 0,
         });
         super::save_post_state(&bob_state, &ps, Some(password)).unwrap();
     }
@@ -4446,6 +4449,7 @@ async fn wave5_outbox_shared_own_and_reserve3_preserves_own_mirror_and_order() {
             created_at: crate::sync_client::current_unix_timestamp(),
             message_class: crate::state::OutboxMessageClass::ValueTransfer,
             entry: out_box,
+            deposited_server_count: 0,
         });
         super::save_post_state(&alice_state, &ps, Some(password)).unwrap();
     }
@@ -4591,6 +4595,7 @@ async fn wave5_outbox_shared_own_sync_does_not_credit_unrelated_recipient() {
                 created_at: now_ts,
                 message_class: crate::state::OutboxMessageClass::ValueTransfer,
                 entry,
+                deposited_server_count: 0,
             });
         }
         super::save_post_state(&alice_state, &ps, Some(password)).unwrap();
@@ -5168,4 +5173,64 @@ async fn wave5_inbox_retry_later_does_not_commit_index_or_slot_etags() {
         "RetryLater must not commit slot ETag"
     );
     assert!(pc_after.last_senders_fingerprint.is_none());
+}
+
+#[test]
+fn get_post_inbox_summary_excludes_undeposited_offline_outbox_entries() {
+    let dir_guard = crate::services::fs_helpers::TempDirGuard(crate::test_support::temp_test_dir(
+        "post_inbox_summary_deposited_filter",
+    ));
+    let password = "TestPassword123!";
+    let svc = crate::test_support::setup_test_app(
+        &dir_guard.0.join("wallet"),
+        "Alice",
+        crate::test_support::ALICE_PHRASE,
+        password,
+    );
+    let bob_svc = crate::test_support::setup_test_app(
+        &dir_guard.0.join("bob"),
+        "Bob",
+        crate::test_support::BOB_PHRASE,
+        password,
+    );
+    let bob_did = bob_svc.with_wallet(|w| w.get_user_id().to_string()).unwrap();
+
+    let state = crate::test_support::create_test_state(svc);
+    let mut ps = super::StoredPostState::default();
+    ps.outbox_entries.push(crate::state::PostOutboxEntry {
+        msg_id: "offline-only-1".to_string(),
+        recipient_did: bob_did.clone(),
+        tag16_hex: "01010101010101010101010101010101".to_string(),
+        bundle_id: Some("bundle-offline".to_string()),
+        message_class: crate::state::OutboxMessageClass::ValueTransfer,
+        entry: humoco_market::PostBoxEntry {
+            msg_nonce: [1u8; 24],
+            tag16: [1u8; 16],
+            ciphertext: vec![1, 2, 3],
+        },
+        created_at: 1_760_000_000,
+        deposited_server_count: 0,
+    });
+    ps.outbox_entries.push(crate::state::PostOutboxEntry {
+        msg_id: "deposited-1".to_string(),
+        recipient_did: bob_did,
+        tag16_hex: "02020202020202020202020202020202".to_string(),
+        bundle_id: Some("bundle-deposited".to_string()),
+        message_class: crate::state::OutboxMessageClass::ValueTransfer,
+        entry: humoco_market::PostBoxEntry {
+            msg_nonce: [2u8; 24],
+            tag16: [2u8; 16],
+            ciphertext: vec![4, 5, 6],
+        },
+        created_at: 1_760_000_001,
+        deposited_server_count: 1,
+    });
+    super::save_post_state(&state, &ps, Some(password)).unwrap();
+
+    let summary = super::get_post_inbox_summary_impl(Some(password.to_string()), &state).unwrap();
+    assert_eq!(
+        summary.unacknowledged_payments,
+        vec!["bundle-deposited".to_string()],
+        "Only outbox entries uploaded to at least one sync server may appear as waiting in sync service"
+    );
 }

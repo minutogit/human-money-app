@@ -235,7 +235,9 @@ export function BalanceSummaryCards({
                                         </div>
                                         <div className="flex items-center gap-2">
                                             <div className="px-2 py-1 bg-white/20 backdrop-blur-md rounded-lg border border-white/20 text-[10px] font-bold text-white">
-                                                {t('dashboard.vouchersCount', { count })}
+                                                {count === 1
+                                                    ? t('dashboard.vouchersCountSingle', { count: 1 })
+                                                    : t('dashboard.vouchersCount', { count })}
                                             </div>
                                             <Advanced>
                                                 <button

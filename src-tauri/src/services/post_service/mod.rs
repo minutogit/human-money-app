@@ -397,6 +397,17 @@ pub(crate) fn merge_post_state_with_service(
             &latest.outbox_entries,
             |e| e.tag16_hex.clone(),
         );
+        for entry in &mut working.outbox_entries {
+            if let Some(latest_entry) = latest
+                .outbox_entries
+                .iter()
+                .find(|l| l.tag16_hex == entry.tag16_hex)
+            {
+                entry.deposited_server_count = entry
+                    .deposited_server_count
+                    .max(latest_entry.deposited_server_count);
+            }
+        }
         let now_secs = chrono::Utc::now().timestamp().max(0) as u64;
         prune_expired_processed_msg_ids(&mut working.processed_msg_ids, now_secs);
         merge_btree_map_3way(
@@ -1001,6 +1012,7 @@ pub(crate) fn enqueue_post_envelope(
         message_class,
         entry,
         created_at: now_secs,
+        deposited_server_count: 0,
     });
     Ok(())
 }

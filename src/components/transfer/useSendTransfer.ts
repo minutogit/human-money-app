@@ -173,6 +173,7 @@ export function useSendTransfer({
     const [uuidToPrecisionMap, setUuidToPrecisionMap] = useState<Map<string, number>>(new Map());
     const [standardsDict, setStandardsDict] = useState<Record<string, VoucherStandardDefinition>>({});
     const [isReconcilingL2, setIsReconcilingL2] = useState(false);
+    const [clampedHint, setClampedHint] = useState<string | null>(null);
     const [hasPublishedCard, setHasPublishedCard] = useState(false);
     const [sendCardOverride, setSendCardOverride] = useState<boolean | null>(null);
     const [selectionMode, setSelectionMode] = useState<'auto' | 'manual'>(() =>
@@ -304,7 +305,31 @@ export function useSendTransfer({
         [voucherStandards],
     );
 
-    const parsedTargetAmount = parseStrictPositiveDecimal(state.targetAmountStr)?.value ?? NaN;
+    const selectedPrecision = useMemo(() => {
+        if (selectedStandardUuid) {
+            return uuidToPrecisionMap.get(selectedStandardUuid) ?? 4;
+        }
+        const fallback = activeAssetClasses.find((c) => !c.isTestVoucher) || activeAssetClasses[0];
+        return fallback ? (uuidToPrecisionMap.get(fallback.standardUuid) ?? 4) : 4;
+    }, [selectedStandardUuid, activeAssetClasses, uuidToPrecisionMap]);
+
+    const parsedTargetAmount =
+        parseStrictPositiveDecimal(state.targetAmountStr, selectedPrecision)?.value ?? NaN;
+    const precisionHint = useMemo(() => {
+        const trimmed = state.targetAmountStr.trim();
+        if (!trimmed) return null;
+        if (
+            parseStrictPositiveDecimal(trimmed) &&
+            !parseStrictPositiveDecimal(trimmed, selectedPrecision)
+        ) {
+            return t('transfer.tooManyDecimalsHint', {
+                precision: selectedPrecision,
+                defaultValue: 'Maximal {{precision}} Nachkommastelle(n) für diese Währung möglich.',
+            });
+        }
+        return null;
+    }, [state.targetAmountStr, selectedPrecision, t]);
+
     const isPreviewPending =
         isResolvingCard ||
         (selectionMode === 'auto' &&
@@ -612,6 +637,16 @@ export function useSendTransfer({
             previewPrecision,
         );
         const effectiveValStr = clampTargetAmountToBalance(valStr, maxAvail);
+        if (maxAvail && effectiveValStr !== valStr) {
+            setClampedHint(
+                t('transfer.amountClampedHint', {
+                    max: maxAvail.exact,
+                    defaultValue: 'Betrag auf das verfügbare Guthaben ({{max}}) begrenzt.',
+                }),
+            );
+        } else {
+            setClampedHint(null);
+        }
 
         dispatch({ type: 'SET_TARGET_AMOUNT', amount: effectiveValStr });
         const parsedPreview = parseStrictPositiveDecimal(effectiveValStr, previewPrecision);
@@ -1016,7 +1051,11 @@ export function useSendTransfer({
         try {
             await protectAction(async (password) => {
                 const res = await backupService.reconcileRestoredWalletL2(password || undefined);
-                if (isMountedRef.current && res.l2ReconciliationStatus === 'reconciled') {
+                if (
+                    isMountedRef.current &&
+                    (res.l2ReconciliationStatus === 'reconciled' ||
+                        res.l2ReconciliationStatus === 'no_anchored_vouchers')
+                ) {
                     setAppConfig((prev) =>
                         prev
                             ? {
@@ -1059,6 +1098,8 @@ export function useSendTransfer({
         isResolvingCard, isPreviewPending, confirmedSnapshot, closeConfirm,
         recipientGeo, ephemeralWotList, courtesyRedeemMeta,
         maxAvailableAmount: maxAvailableForSelectedClass?.exact,
+        profileName,
+        amountHint: precisionHint || clampedHint,
         setRecipient, clearRecipient,
         applyPaymentRequest, handleApplyRawCode, handleTargetAmountChange,
         handleVoucherToggle: (v: VoucherSummary) => {

@@ -36,6 +36,8 @@ pub struct PostOutboxEntry {
     pub message_class: OutboxMessageClass,
     pub entry: humoco_market::PostBoxEntry,
     pub created_at: u64,
+    #[serde(default)]
+    pub deposited_server_count: u32,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]

@@ -544,7 +544,7 @@ amount_decimal_places = 4`,
     fireEvent.change(amountInput, { target: { value: '25' } });
     await waitFor(() => {
       expect(amountInput).toHaveValue(25);
-      expect(screen.getByText(/1 Vouchers Selected/i)).toBeInTheDocument();
+      expect(screen.getByText(/1 Voucher Selected/i)).toBeInTheDocument();
     });
   });
 
@@ -603,7 +603,7 @@ amount_decimal_places = 4`,
     fireEvent.change(amountInput, { target: { value: '120' } });
 
     await waitFor(() => {
-      expect(screen.getByText(/1 Vouchers Selected/i)).toBeInTheDocument();
+      expect(screen.getByText(/1 Voucher Selected/i)).toBeInTheDocument();
       // Only the 1 real voucher (50.00) is selected, not 2 (150.00)
       expect(screen.queryByText(/2 Vouchers Selected/i)).not.toBeInTheDocument();
       expect(screen.queryByText(/150[.,]00/)).not.toBeInTheDocument();
@@ -650,7 +650,7 @@ amount_decimal_places = 4`,
     const amountInput = document.getElementById('target-amount') as HTMLInputElement;
     fireEvent.change(amountInput, { target: { value: '25' } });
 
-    await screen.findByText(/1 Vouchers Selected/i, undefined, { timeout: 2000 });
+    await screen.findByText(/1 Voucher Selected/i, undefined, { timeout: 2000 });
 
     const submitBtn = screen.getByRole('button', { name: /Send Vouchers/i });
     expect(submitBtn).not.toBeDisabled();
@@ -719,7 +719,7 @@ amount_decimal_places = 4`,
 
     const amountInput = document.getElementById('target-amount') as HTMLInputElement;
     fireEvent.change(amountInput, { target: { value: '25' } });
-    await screen.findByText(/1 Vouchers Selected/i, undefined, { timeout: 2000 });
+    await screen.findByText(/1 Voucher Selected/i, undefined, { timeout: 2000 });
 
     fireEvent.click(screen.getByRole('button', { name: /Send Vouchers/i }));
     const confirmBtn = await screen.findByRole('button', { name: /Execute/i });
@@ -776,7 +776,7 @@ amount_decimal_places = 4`,
 
     const amountInput = document.getElementById('target-amount') as HTMLInputElement;
     fireEvent.change(amountInput, { target: { value: '25' } });
-    await screen.findByText(/1 Vouchers Selected/i, undefined, { timeout: 2000 });
+    await screen.findByText(/1 Voucher Selected/i, undefined, { timeout: 2000 });
 
     fireEvent.click(screen.getByRole('button', { name: /Send Vouchers/i }));
     const confirmBtn = await screen.findByRole('button', { name: /Execute/i });
@@ -867,13 +867,13 @@ amount_decimal_places = 4`,
     fireEvent.change(targetAmountInput, { target: { value: '25' } });
 
     await waitFor(() => {
-      expect(screen.getByText(/1 Vouchers Selected/i)).toBeInTheDocument();
+      expect(screen.getByText(/1 Voucher Selected/i)).toBeInTheDocument();
       expect(screen.queryByText('0.00')).not.toBeInTheDocument();
     });
 
     fireEvent.change(targetAmountInput, { target: { value: '' } });
 
-    expect(screen.queryByText(/1 Vouchers Selected/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/1 Voucher Selected/i)).not.toBeInTheDocument();
     expect(screen.getByText('0.00')).toBeInTheDocument();
   });
 
@@ -1191,7 +1191,7 @@ amount_decimal_places = 4`,
       { timeout: 2500 },
     );
 
-    expect(screen.queryByText(/1 Vouchers Selected/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/1 Voucher Selected/i)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Send Vouchers/i })).toBeDisabled();
   });
 
@@ -1205,7 +1205,7 @@ amount_decimal_places = 4`,
 
     expect(amountInput).toHaveValue(100);
     await waitFor(() => {
-      expect(screen.getByText(/1 Vouchers Selected/i)).toBeInTheDocument();
+      expect(screen.getByText(/1 Voucher Selected/i)).toBeInTheDocument();
     });
   });
 

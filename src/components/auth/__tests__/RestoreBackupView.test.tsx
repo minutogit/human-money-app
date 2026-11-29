@@ -1,6 +1,7 @@
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { RestoreBackupView } from '../RestoreBackupView';
+import { PostRestoreSummary } from '../restore/PostRestoreSummary';
 import { backupService } from '../../../services/backupService';
 import { recoveryService } from '../../../services/recoveryService';
 import { profileService } from '../../../services/profileService';
@@ -819,5 +820,28 @@ describe('RestoreBackupView', () => {
                 })
             );
         });
+    });
+
+    it('renders restoredActiveVouchersCount and offline local notice instead of 0 Active when no_anchored_vouchers', () => {
+        render(
+            <PostRestoreSummary
+                outcome={{
+                    folderName: 'eve-device2',
+                    profileName: 'Eve',
+                    activeVoucherQueriesCount: 0,
+                    restoredActiveVouchersCount: 1,
+                    reconciledSpentCount: 0,
+                    restoredStandardsCount: 0,
+                    l2ReconciliationStatus: 'no_anchored_vouchers',
+                }}
+                isReconcilingL2={false}
+                onReconcileL2={vi.fn()}
+                onOpenWallet={vi.fn()}
+            />
+        );
+
+        expect(screen.getByText('1')).toBeInTheDocument();
+        expect(screen.getByText(/purely locally|rein lokal/i)).toBeInTheDocument();
+        expect(screen.queryByTestId('restore-reconcile-l2-btn')).not.toBeInTheDocument();
     });
 });

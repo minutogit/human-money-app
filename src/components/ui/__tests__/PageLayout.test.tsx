@@ -1,7 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { PageLayout } from '../PageLayout';
-import { PageHeader } from '../PageHeader';
+import { PageHeader, ShellTitleContext } from '../PageHeader';
 import { BackButton } from '../BackButton';
 import { PageOptionsPanel } from '../PageOptionsPanel';
 import enJson from '../../../locales/en.json';
@@ -263,9 +263,29 @@ describe('PageHeader', () => {
     expect(screen.getByTestId('action-btn')).toBeInTheDocument();
   });
 
-  it('applies custom className prop', () => {
+  it('applies custom className prop and renders non-sticky non-glass header', () => {
     const { container } = render(<PageHeader title="Custom Class" className="my-header-class" />);
-    expect(container.querySelector('header')?.className).toContain('my-header-class');
+    const header = container.querySelector('header');
+    expect(header?.className).toContain('my-header-class');
+    expect(header?.className).not.toContain('sticky');
+    expect(header?.className).not.toContain('glass-panel');
+  });
+
+  it('omits duplicate title heading when matching ShellTitleContext while keeping standalone title intact', () => {
+    const { rerender } = render(
+      <ShellTitleContext.Provider value="Send Vouchers">
+        <PageHeader title="Send Vouchers" description="Pay a contact" />
+      </ShellTitleContext.Provider>,
+    );
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+    expect(screen.getByText('Pay a contact')).toBeInTheDocument();
+
+    rerender(
+      <ShellTitleContext.Provider value="My Vouchers">
+        <PageHeader title="60 Minuto" />
+      </ShellTitleContext.Provider>,
+    );
+    expect(screen.getByRole('heading', { level: 1, name: '60 Minuto' })).toBeInTheDocument();
   });
 });
 

@@ -4,9 +4,10 @@ use crate::AppState;
 
 #[tauri::command]
 pub fn get_my_quick_contact(
+    app: tauri::AppHandle,
     state: tauri::State<AppState>,
 ) -> Result<FrontendQuickContact, FrontendError> {
-    get_my_quick_contact_impl(&state)
+    get_my_quick_contact_impl(&state, Some(&app))
 }
 
 fn compact_sync_url_for_contact_uri(raw: &str) -> String {
@@ -26,9 +27,44 @@ fn compact_sync_url_for_contact_uri(raw: &str) -> String {
         .to_string()
 }
 
-pub fn get_my_quick_contact_impl(state: &AppState) -> Result<FrontendQuickContact, FrontendError> {
+fn resolve_profile_name_fallback(
+    service: &human_money_core::app_service::AppService,
+    app: Option<&tauri::AppHandle>,
+) -> Option<String> {
+    use tauri::Manager;
+    let profiles = service.list_profiles().unwrap_or_default();
+    let candidate = if let Some(app_handle) = app {
+        app_handle
+            .path()
+            .app_data_dir()
+            .ok()
+            .and_then(|app_dir| {
+                let wallet_dir = app_dir.join("wallet_data");
+                crate::commands::auth::resolve_active_profile_folder(service, None, &wallet_dir)
+                    .ok()
+            })
+            .and_then(|folder| {
+                profiles
+                    .iter()
+                    .find(|p| p.folder_name == folder)
+                    .map(|p| p.profile_name.clone())
+            })
+    } else if profiles.len() == 1 {
+        Some(profiles[0].profile_name.clone())
+    } else {
+        None
+    };
+    candidate
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+pub fn get_my_quick_contact_impl(
+    state: &AppState,
+    app: Option<&tauri::AppHandle>,
+) -> Result<FrontendQuickContact, FrontendError> {
     let mut service = state.authorize_and_lock(crate::state::RequiredAccess::Unlocked, None)?;
-    let (raw_did, full_name) = service
+    let (raw_did, profile_display_name) = service
         .with_wallet(|w| {
             let did = w.get_user_id().to_string();
             let p = w.profile.to_public_profile();
@@ -56,6 +92,11 @@ pub fn get_my_quick_contact_impl(state: &AppState) -> Result<FrontendQuickContac
             (did, parts.join(" "))
         })
         .map_err(FrontendError::from)?;
+    let full_name = if profile_display_name.is_empty() {
+        resolve_profile_name_fallback(&service, app).unwrap_or_default()
+    } else {
+        profile_display_name
+    };
 
     let can_did = crate::state::canonicalize_did(&raw_did)
         .map_err(|e| FrontendError::from(format!("Invalid own user ID: {}", e)))?;
@@ -204,7 +245,7 @@ mod tests {
             ..Default::default()
         }));
 
-        let quick = get_my_quick_contact_impl(&state).expect("get_my_quick_contact should succeed");
+        let quick = get_my_quick_contact_impl(&state, None).expect("get_my_quick_contact should succeed");
 
         assert!(
             quick.did.starts_with("pc:") && quick.did.contains("@did:key:"),
@@ -272,7 +313,7 @@ mod tests {
 
         let state = crate::test_support::create_test_state(service);
         let quick =
-            get_my_quick_contact_impl(&state).expect("subaccount quick contact should succeed");
+            get_my_quick_contact_impl(&state, None).expect("subaccount quick contact should succeed");
         assert!(
             quick.did.starts_with("laden:"),
             "Expected subaccount prefix in quick.did, got {}",
@@ -305,7 +346,7 @@ mod tests {
         root_service.unlock_session(password, 3600).unwrap();
         let root_state = crate::test_support::create_test_state(root_service);
         let root_quick =
-            get_my_quick_contact_impl(&root_state).expect("root quick contact should succeed");
+            get_my_quick_contact_impl(&root_state, None).expect("root quick contact should succeed");
         assert!(
             root_quick.did.starts_with("did:key:"),
             "Root profile must export bare did:key, got {}",
@@ -378,7 +419,7 @@ mod tests {
             state.save_security_policy(&mut svc, pol, Some(pw)).unwrap();
         }
 
-        let quick = get_my_quick_contact_impl(&state).unwrap();
+        let quick = get_my_quick_contact_impl(&state, None).unwrap();
         assert_eq!(
             quick.sync_urls,
             vec![
@@ -473,7 +514,7 @@ mod tests {
             ..Default::default()
         }));
 
-        let quick = get_my_quick_contact_impl(&state).unwrap();
+        let quick = get_my_quick_contact_impl(&state, None).unwrap();
         assert_eq!(quick.name, "Bakery Co");
         assert_eq!(
             quick.sync_urls,
@@ -515,10 +556,41 @@ mod tests {
             ],
             ..Default::default()
         }));
-        let trimmed = get_my_quick_contact_impl(&state).unwrap();
+        let trimmed = get_my_quick_contact_impl(&state, None).unwrap();
         assert!(!trimmed.sync_urls.is_empty());
         assert!(trimmed.sync_urls.len() < 3);
         assert!(trimmed.uri.len() <= 600);
         assert!(trimmed.sync_urls[0].starts_with("aaaaaaaaaa"));
+    }
+
+    #[test]
+    fn test_get_my_quick_contact_falls_back_to_profile_name_when_public_profile_empty() {
+        let root_dir = TempDirGuard(
+            std::env::temp_dir().join(format!("humoco_quick_name_fb_{}", uuid::Uuid::new_v4())),
+        );
+        let password = "test-password-123";
+        let mut root_service = human_money_core::app_service::AppService::new(&root_dir.0).unwrap();
+        root_service
+            .create_profile(
+                "Alice Fallback",
+                crate::test_support::ALICE_PHRASE,
+                None,
+                None,
+                password,
+                human_money_core::MnemonicLanguage::English,
+                "inst-fb-1".to_string(),
+                true,
+            )
+            .unwrap();
+        root_service.unlock_session(password, 3600).unwrap();
+
+        let state = crate::test_support::create_test_state(root_service);
+        let quick = get_my_quick_contact_impl(&state, None).unwrap();
+        assert_eq!(quick.name, "Alice Fallback");
+        assert!(
+            quick.uri.contains("name=Alice+Fallback"),
+            "Expected fallback profile_name in URI, got {}",
+            quick.uri
+        );
     }
 }

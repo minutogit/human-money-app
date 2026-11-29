@@ -211,6 +211,7 @@ pub(super) fn enqueue_recovery_container_to_outbox(
         message_class: crate::state::OutboxMessageClass::Control,
         entry: box_entry,
         created_at: now_secs,
+        deposited_server_count: 0,
     });
     Ok(())
 }

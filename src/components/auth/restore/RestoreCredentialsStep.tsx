@@ -15,6 +15,7 @@ import {
     Sparkles,
 } from 'lucide-react';
 import { BackupInspectionDto, BackupProbeDto, LocalProfileCollisionDto } from '../../../types';
+import { Advanced } from '../../ui/Advanced';
 import { AlertBanner } from '../../ui/AlertBanner';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
@@ -209,9 +210,11 @@ export const BackupManifestCard: React.FC<BackupManifestCardProps> = ({
                         <h3 className="text-base font-black text-theme-secondary">
                             {inspection.profileName}
                         </h3>
-                        <p className="text-[11px] font-mono text-theme-light truncate">
-                            {t('profile.userId')}: {inspection.userId}
-                        </p>
+                        <Advanced>
+                            <p className="text-[11px] font-mono text-theme-light truncate">
+                                {t('profile.userId')}: {inspection.userId}
+                            </p>
+                        </Advanced>
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
@@ -224,33 +227,35 @@ export const BackupManifestCard: React.FC<BackupManifestCardProps> = ({
                                 <p className="text-[10px] text-theme-light">{t('backup.dataBlobs')}</p>
                             </div>
                         </div>
-                        <div className="p-3 bg-white rounded-xl border border-emerald-100 flex items-center gap-2.5">
-                            <History size={16} className="text-emerald-600 shrink-0" />
-                            <div>
-                                <p className="text-xs font-black text-theme-secondary">
-                                    {inspection.epoch}
-                                </p>
-                                <p className="text-[10px] text-theme-light">{t('backup.epoch')}</p>
+                        <Advanced>
+                            <div className="p-3 bg-white rounded-xl border border-emerald-100 flex items-center gap-2.5">
+                                <History size={16} className="text-emerald-600 shrink-0" />
+                                <div>
+                                    <p className="text-xs font-black text-theme-secondary">
+                                        {inspection.epoch}
+                                    </p>
+                                    <p className="text-[10px] text-theme-light">{t('backup.epoch')}</p>
+                                </div>
                             </div>
-                        </div>
-                        <div className="p-3 bg-white rounded-xl border border-emerald-100 flex items-center gap-2.5">
-                            <Hash size={16} className="text-emerald-600 shrink-0" />
-                            <div>
-                                <p className="text-xs font-black text-theme-secondary">
-                                    {inspection.txNonce}
-                                </p>
-                                <p className="text-[10px] text-theme-light">{t('backup.txNonce')}</p>
+                            <div className="p-3 bg-white rounded-xl border border-emerald-100 flex items-center gap-2.5">
+                                <Hash size={16} className="text-emerald-600 shrink-0" />
+                                <div>
+                                    <p className="text-xs font-black text-theme-secondary">
+                                        {inspection.txNonce}
+                                    </p>
+                                    <p className="text-[10px] text-theme-light">{t('backup.txNonce')}</p>
+                                </div>
                             </div>
-                        </div>
-                        <div className="p-3 bg-white rounded-xl border border-emerald-100 flex items-center gap-2.5">
-                            <Layers size={16} className="text-emerald-600 shrink-0" />
-                            <div>
-                                <p className="text-xs font-black text-theme-secondary">
-                                    {inspection.customStandardCount}
-                                </p>
-                                <p className="text-[10px] text-theme-light">{t('backup.standards')}</p>
+                            <div className="p-3 bg-white rounded-xl border border-emerald-100 flex items-center gap-2.5">
+                                <Layers size={16} className="text-emerald-600 shrink-0" />
+                                <div>
+                                    <p className="text-xs font-black text-theme-secondary">
+                                        {inspection.customStandardCount}
+                                    </p>
+                                    <p className="text-[10px] text-theme-light">{t('backup.standards')}</p>
+                                </div>
                             </div>
-                        </div>
+                        </Advanced>
                     </div>
                 </div>
             </Card>

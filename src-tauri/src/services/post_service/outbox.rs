@@ -1112,6 +1112,11 @@ async fn flush_post_slots_with_scope(
         .into_iter()
         .filter(|t| !uploaded_counts_by_tag.contains_key(t))
         .collect();
+    for entry in &mut post_state.outbox_entries {
+        if let Some(&cnt) = uploaded_counts_by_tag.get(&entry.entry.tag16) {
+            entry.deposited_server_count = entry.deposited_server_count.max(cnt as u32);
+        }
+    }
     let deferred_count = deferred_tags.len();
     if deferred_count > 0 {
         post_state.outbox_rotation_tick = post_state.outbox_rotation_tick.wrapping_add(1);

@@ -80,11 +80,17 @@ export function VoucherBasicsForm({
         (name, unit) => t("voucher.basics.standardFallbackSummary", { name, unit })
     );
     const validityUnitLabel =
-        validityUnit === "Y"
-            ? t("voucher.basics.years")
-            : validityUnit === "M"
-              ? t("voucher.basics.months")
-              : t("voucher.basics.days");
+        validityValue === 1
+            ? validityUnit === "Y"
+                ? t("voucher.basics.year", "Jahr")
+                : validityUnit === "M"
+                  ? t("voucher.basics.month", "Monat")
+                  : t("voucher.basics.day", "Tag")
+            : validityUnit === "Y"
+              ? t("voucher.basics.years")
+              : validityUnit === "M"
+                ? t("voucher.basics.months")
+                : t("voucher.basics.days");
 
     const validitySection = (
         <Disclosure
@@ -113,9 +119,9 @@ export function VoucherBasicsForm({
                     onChange={(e) => onValidityUnitChange(e.target.value as "Y" | "M" | "D")}
                     className="w-1/2 bg-white border border-theme-subtle rounded-xl px-4 py-3 text-sm font-bold text-theme-secondary focus:ring-2 focus:ring-theme-primary/10 outline-none shadow-inner-soft appearance-none transition-all"
                 >
-                    <option value="Y">{t('voucher.basics.years')}</option>
-                    <option value="M">{t('voucher.basics.months')}</option>
-                    <option value="D">{t('voucher.basics.days')}</option>
+                    <option value="Y">{validityValue === 1 ? t('voucher.basics.year', 'Jahr') : t('voucher.basics.years')}</option>
+                    <option value="M">{validityValue === 1 ? t('voucher.basics.month', 'Monat') : t('voucher.basics.months')}</option>
+                    <option value="D">{validityValue === 1 ? t('voucher.basics.day', 'Tag') : t('voucher.basics.days')}</option>
                 </select>
             </div>
         </Disclosure>

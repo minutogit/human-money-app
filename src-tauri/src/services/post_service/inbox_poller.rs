@@ -380,6 +380,7 @@ pub fn get_post_inbox_summary_impl(
     let unacknowledged_payments = post_state
         .outbox_entries
         .iter()
+        .filter(|e| e.deposited_server_count > 0)
         .filter_map(|e| e.bundle_id.clone())
         .collect();
     let resolver = CounterpartyInfoResolver::load_for_session_read_only(state, &session, pw)?;

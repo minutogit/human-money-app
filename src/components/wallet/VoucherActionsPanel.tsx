@@ -243,7 +243,15 @@ export function VoucherActionsPanel({
                                         {t('voucher.testVoucher')}
                                     </span>
                                 )}
-                                <TrustBadge trust={details.trust} size="md" />
+                                <TrustBadge
+                                    trust={details.trust}
+                                    size="md"
+                                    voucherStatus={
+                                        typeof details.status === 'string'
+                                            ? details.status
+                                            : Object.keys(details.status)[0]
+                                    }
+                                />
                                 {(details.reducedGuarantorProtection ||
                                     l2Status?.reducedGuarantorProtection) && (
                                     <span

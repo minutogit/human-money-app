@@ -11,6 +11,7 @@ import {
     RefreshCw,
     ClipboardPaste,
     ArrowRightLeft,
+    Users,
 } from 'lucide-react';
 import { Button } from '../../ui/Button';
 import { Textarea } from '../../ui/Textarea';
@@ -248,7 +249,7 @@ export function ReceiveInputStep({
                     </p>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4">
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pt-4">
                     {[
                         {
                             icon: FileCheck,
@@ -267,6 +268,12 @@ export function ReceiveInputStep({
                             titleKey: 'transfer.importFile.formatSignatureResponse',
                             descKey: 'transfer.importFile.formatSigRespDesc',
                             ext: '.sig',
+                        },
+                        {
+                            icon: Users,
+                            titleKey: 'transfer.importFile.wotFilter',
+                            descKey: 'transfer.importFile.formatWotDesc',
+                            ext: '.wot',
                         },
                     ].map((item, i) => (
                         <div

@@ -61,7 +61,9 @@ export function getStandardShortSummary(
     if (!parsedStandard) return null;
     const rawTemplate = resolveStandardLocale(parsedStandard, language)?.description;
     if (rawTemplate && rawTemplate.trim().length > 0) {
-        return rawTemplate.replace(/\{\{amount\}\}/g, amount.trim() || "1");
+        return rawTemplate
+            .replace(/\{\{amount\}\}/g, amount.trim() || "1")
+            .replace(/\b1 Minuten\b/g, "1 Minute");
     }
     return fallback(
         parsedStandard.immutable.identity.name,

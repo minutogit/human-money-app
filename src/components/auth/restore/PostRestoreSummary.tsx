@@ -55,7 +55,7 @@ export const PostRestoreSummary: React.FC<PostRestoreSummaryProps> = ({
                     <div className="grid grid-cols-3 gap-3 p-4 bg-slate-50 border border-slate-200 rounded-2xl max-w-md mx-auto">
                         <div>
                             <p className="text-lg font-black text-theme-primary">
-                                {outcome.activeVoucherQueriesCount}
+                                {outcome.restoredActiveVouchersCount ?? outcome.activeVoucherQueriesCount}
                             </p>
                             <p className="text-[10px] uppercase font-bold text-theme-light">
                                 {t('backup.active')}
@@ -82,15 +82,24 @@ export const PostRestoreSummary: React.FC<PostRestoreSummaryProps> = ({
                     <div className="p-3.5 rounded-xl bg-slate-100 text-xs text-theme-secondary max-w-md mx-auto leading-relaxed">
                         {outcome.l2ReconciliationStatus === 'no_servers'
                             ? t('profile.backupRestoreOfflineNotice')
-                            : outcome.l2ReconciliationStatus === 'reconciled'
-                              ? t('profile.backupRestoreReconciledNotice', {
-                                    active: outcome.activeVoucherQueriesCount,
-                                    spent: outcome.reconciledSpentCount,
-                                })
-                              : t('profile.backupRestorePendingNotice')}
+                            : outcome.l2ReconciliationStatus === 'no_anchored_vouchers'
+                              ? t(
+                                    'profile.backupRestoreNoAnchoredNotice',
+                                    'Alle {{count}} wiederhergestellten Gutscheine arbeiten rein lokal (ohne zusätzlichen Online-Schutz).',
+                                    { count: outcome.restoredActiveVouchersCount ?? 0 },
+                                )
+                              : outcome.l2ReconciliationStatus === 'reconciled'
+                                ? t('profile.backupRestoreReconciledNotice', {
+                                      active:
+                                          outcome.restoredActiveVouchersCount ??
+                                          outcome.activeVoucherQueriesCount,
+                                      spent: outcome.reconciledSpentCount,
+                                  })
+                                : t('profile.backupRestorePendingNotice')}
                     </div>
 
                     {outcome.l2ReconciliationStatus !== 'reconciled' &&
+                        outcome.l2ReconciliationStatus !== 'no_anchored_vouchers' &&
                         outcome.activeVoucherQueriesCount > 0 && (
                             <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs text-left space-y-2 max-w-md mx-auto">
                                 <div className="flex items-center gap-2 font-bold text-amber-800">

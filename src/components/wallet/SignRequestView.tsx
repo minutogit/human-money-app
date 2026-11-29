@@ -71,7 +71,7 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
     const [savedSigFilePath, setSavedSigFilePath] = useState<string | null>(null);
     const [postSentSuccess, setPostSentSuccess] = useState(false);
     const [cachedSigBundle, setCachedSigBundle] = useState<{ key: string; bytes: number[] } | null>(null);
-    const [selectedGender, setSelectedGender] = useState<string>("1");
+    const [selectedGender, setSelectedGender] = useState<string>("");
     const [isSavingGender, setIsSavingGender] = useState(false);
     const [standardsLoaded, setStandardsLoaded] = useState(false);
     const [guarantorCheck, setGuarantorCheck] = useState<GuarantorAnchorCheckDto | null>(null);
@@ -194,6 +194,7 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
     const hasValidGender = userProfile?.gender === '1' || userProfile?.gender === '2';
 
     const handleSaveGenderToProfile = async () => {
+        if (!selectedGender) return;
         setIsSavingGender(true);
         try {
             await protectAction(async (pwd) => {
@@ -206,11 +207,16 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
             }, { requireFullAccess: true });
             if (selectedRole && standardContent) {
                 setIsImpactLoading(true);
-                standardsService.evaluateSignatureSuitability({
-                    voucher: voucherData.voucher,
-                    role: selectedRole,
-                    standardTomlContent: standardContent
-                }).then(setImpact).finally(() => setIsImpactLoading(false));
+                try {
+                    const impactResult = await standardsService.evaluateSignatureSuitability({
+                        voucher: voucherData.voucher,
+                        role: selectedRole,
+                        standardTomlContent: standardContent
+                    });
+                    setImpact(impactResult);
+                } finally {
+                    setIsImpactLoading(false);
+                }
             }
         } catch (e) {
             logger.error(`Failed to save gender to profile: ${stringifyError(e)}`);
@@ -754,13 +760,14 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                                             onChange={(e) => setSelectedGender(e.target.value)}
                                             className="flex-1 bg-white border border-amber-300 rounded-xl px-3 py-2 text-xs font-bold text-theme-secondary focus:ring-2 focus:ring-amber-400 outline-none"
                                         >
+                                            <option value="">{t('profile.genderSelectPlaceholder', { defaultValue: 'Bitte Geschlecht wählen...' })}</option>
                                             <option value="1">{t('profile.genderMale', { defaultValue: 'Männlich' })}</option>
                                             <option value="2">{t('profile.genderFemale', { defaultValue: 'Weiblich' })}</option>
                                         </select>
                                         <Button
                                             size="sm"
                                             onClick={handleSaveGenderToProfile}
-                                            disabled={isSavingGender}
+                                            disabled={isSavingGender || !selectedGender}
                                             className="text-xs shrink-0"
                                         >
                                             {isSavingGender ? t('common.loading') : t('voucher.signRequest.saveGenderAndVerify')}

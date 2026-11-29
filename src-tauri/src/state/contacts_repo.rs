@@ -21,14 +21,20 @@ impl AppState {
         service: &mut AppService,
         password: Option<&str>,
     ) -> Result<Vec<FrontendContact>, AppFacadeError> {
-        info!("Fetching all contacts from address book from disk...");
-        let address_book: FrontendAddressBook =
-            load_store_or_default(service, STORE_ADDRESS_BOOK, password).map_err(|e| {
-                error!("Failed to load address book: {:?}", e);
-                e
-            })?;
-
-        self.set_cached_contacts_for_service(service, Some(address_book.clone()));
+        let address_book = if let Some(cached) =
+            self.read_cache_slot_for_service(service, |c| &c.contacts)
+        {
+            cached
+        } else {
+            info!("Fetching all contacts from address book from disk...");
+            let loaded: FrontendAddressBook =
+                load_store_or_default(service, STORE_ADDRESS_BOOK, password).map_err(|e| {
+                    error!("Failed to load address book: {:?}", e);
+                    e
+                })?;
+            self.set_cached_contacts_for_service(service, Some(loaded.clone()));
+            loaded
+        };
 
         let wot_opt = self.cache_wot();
         let mut contacts: Vec<FrontendContact> = address_book.contacts.into_values().collect();
@@ -581,8 +587,11 @@ impl AppState {
                                 password,
                             ) {
                                 if apply_card_coordinates_to_contact(&mut book, &did, Some(c)) {
-                                    let _ =
-                                        save_store(service, STORE_ADDRESS_BOOK, &book, password);
+                                    if save_store(service, STORE_ADDRESS_BOOK, &book, password)
+                                        .is_ok()
+                                    {
+                                        self.set_cached_contacts_for_service(service, Some(book));
+                                    }
                                     changed = true;
                                 }
                             }

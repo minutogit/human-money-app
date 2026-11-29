@@ -15,7 +15,9 @@ import { NavigationProvider, useNavigation } from './context/NavigationContext';
 // Components
 import { Sidebar } from './components/shell/Sidebar';
 import { Header } from './components/shell/Header';
+import { INTERNAL_VIEWS, resolveHeaderTitleKey } from './components/shell/shellRoutes';
 import { AppRouter } from "./components/shell/AppRouter";
+import { ShellTitleContext } from "./components/ui/PageHeader";
 import { GlobalFileDropZone } from "./components/shell/GlobalFileDropZone";
 import { GuardianReleaseModal } from "./components/auth/GuardianReleaseModal";
 import { GlobalProfileEditorModal } from "./components/profile/GlobalProfileEditorModal";
@@ -519,6 +521,13 @@ function AppContent() {
                     <div className="flex flex-1 min-h-0 w-full overflow-hidden">
                         <Sidebar />
 
+                        <ShellTitleContext.Provider
+                            value={
+                                isLoggedIn && INTERNAL_VIEWS.includes(appState.view)
+                                    ? t(resolveHeaderTitleKey(appState))
+                                    : null
+                            }
+                        >
                         <div className="flex flex-1 flex-col min-w-0 h-full overflow-hidden">
                             <Header />
                             <main className="w-full flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 lg:px-8 pb-6">
@@ -561,6 +570,7 @@ function AppContent() {
                                 <AppRouter onFinishLaunchItem={(item) => void finishLaunchItem(item)} />
                             </main>
                         </div>
+                        </ShellTitleContext.Provider>
                     </div>
                 </GlobalFileDropZone>
 

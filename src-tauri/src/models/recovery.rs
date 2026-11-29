@@ -234,6 +234,8 @@ pub struct RecoveryCompletionResultDto {
     pub backup_epoch: Option<u64>,
     pub backup_tx_nonce: Option<u64>,
     pub active_voucher_queries_count: usize,
+    #[serde(default)]
+    pub restored_active_vouchers_count: usize,
     pub reconciled_spent_count: usize,
     pub restored_standards_count: usize,
     pub l2_reconciliation_status: String,

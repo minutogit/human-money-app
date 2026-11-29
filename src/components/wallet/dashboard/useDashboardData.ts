@@ -343,7 +343,10 @@ export function useDashboardData() {
                 const refreshedConfig = await settingsService.getConfig().catch(() => null);
                 if (refreshedConfig) {
                     setAppConfig(refreshedConfig);
-                } else if (res.l2ReconciliationStatus === 'reconciled') {
+                } else if (
+                    res.l2ReconciliationStatus === 'reconciled' ||
+                    res.l2ReconciliationStatus === 'no_anchored_vouchers'
+                ) {
                     setAppConfig((prev) =>
                         prev
                             ? {
