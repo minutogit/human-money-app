@@ -281,6 +281,21 @@ describe('fileIo & settingsUtils Android content:// safety', () => {
             code: 'error.file.permissionDenied',
             message: 'Permission denied (EACCES)',
         });
+        expect(
+            mapFileIoError(
+                new Error('The system cannot find the path specified. (os error 3)'),
+                'read',
+            ),
+        ).toEqual({
+            code: 'error.file.notFound',
+            message: 'The system cannot find the path specified. (os error 3)',
+        });
+        expect(
+            mapFileIoError(new Error('Access is denied. (os error 5)'), 'write'),
+        ).toEqual({
+            code: 'error.file.permissionDenied',
+            message: 'Access is denied. (os error 5)',
+        });
 
         vi.mocked(open).mockResolvedValueOnce('/tmp/missing.hmcrec');
         vi.mocked(readFile).mockRejectedValueOnce(new Error('No such file or directory (os error 2)'));

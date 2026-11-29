@@ -19,7 +19,9 @@ export function mapFileIoError(
     if (
         lower.includes('enoent') ||
         lower.includes('no such file') ||
+        lower.includes('cannot find the') ||
         lower.includes('os error 2)') ||
+        lower.includes('os error 3)') ||
         lower.includes('not found')
     ) {
         return { code: 'error.file.notFound', message };
@@ -28,6 +30,8 @@ export function mapFileIoError(
         lower.includes('eacces') ||
         lower.includes('eperm') ||
         lower.includes('permission denied') ||
+        lower.includes('access is denied') ||
+        lower.includes('os error 5)') ||
         lower.includes('os error 13)') ||
         lower.includes('read-only')
     ) {

@@ -37,7 +37,9 @@ vi.mock('../../../context/NavigationContext', () => ({
 vi.mock('react-i18next', () => ({
     useTranslation: () => ({
         t: (key: string, options?: Record<string, unknown>) => {
+            if (key === 'error.sync.payloadTooLarge') return 'Payload exceeds sync size limit';
             if (options?.count !== undefined) return `${key}:${options.count}`;
+            if (options?.details !== undefined) return `${key}:${options.details}`;
             if (options?.error !== undefined) return `${key}:${options.error}`;
             return key;
         },
@@ -588,8 +590,57 @@ describe('TransactionHistoryView', () => {
             fireEvent.click(await screen.findByTestId('history-redeposit-button'));
 
             expect(
-                await screen.findByText(/transfer\.depositedPartialWarning/),
+                await screen.findByText(
+                    /transfer\.depositedPartialWarning:Payload exceeds sync size limit/,
+                ),
             ).toBeInTheDocument();
+            expect(screen.queryByText(/error\.sync\.payloadTooLarge/)).not.toBeInTheDocument();
+        } finally {
+            redepositSpy.mockRestore();
+            postSummarySpy.mockRestore();
+        }
+    });
+
+    it('renders translated redeposit error without partial-warning wrapper when zero deposits succeeded', async () => {
+        vi.mocked(transferService.getHistory).mockResolvedValue([
+            {
+                id: 'tx-sent-redeposit-fail',
+                direction: 'sent',
+                senderId: 'did:key:zMe',
+                recipientId: 'did:key:z6MkpTHR',
+                timestamp: '2026-11-21T10:00:00.000Z',
+                summableAmounts: { Minuto: '10.00' },
+                countableItems: {},
+                involvedVouchers: ['v-2'],
+                bundleId: 'bundle-redeposit-fail',
+                bundleData: [4, 5, 6],
+            },
+        ]);
+        const { postService } = await import('../../../services/postService');
+        const postSummarySpy = vi.spyOn(postService, 'getPostInboxSummary').mockResolvedValueOnce({
+            pendingSignRequests: [],
+            pendingWotHandshakes: [],
+            pendingTolerancePayments: [],
+            messageThreads: [],
+            unsupportedMessages: [],
+            unacknowledgedPayments: ['bundle-redeposit-fail'],
+        });
+        const redepositSpy = vi.spyOn(postService, 'depositTransferToPost').mockResolvedValueOnce({
+            depositedTo: 0,
+            recipientDepositedTo: 0,
+            msgId: 'msg-redeposit-fail',
+            deferredCount: 0,
+            queuedForNextFlush: false,
+            errors: ['error.sync.payloadTooLarge'],
+        });
+
+        try {
+            renderWithMode('simple');
+            fireEvent.click(await screen.findByTestId('unacknowledged-payment-badge'));
+            fireEvent.click(await screen.findByTestId('history-redeposit-button'));
+
+            expect(await screen.findByText(/Payload exceeds sync size limit/)).toBeInTheDocument();
+            expect(screen.queryByText(/transfer\.depositedPartialWarning/)).not.toBeInTheDocument();
             expect(screen.queryByText(/error\.sync\.payloadTooLarge/)).not.toBeInTheDocument();
         } finally {
             redepositSpy.mockRestore();

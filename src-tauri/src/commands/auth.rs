@@ -1519,8 +1519,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn test_pin_daily_pay_blocks_full_access_modules_until_password_override() {
+    #[tokio::test]
+    async fn test_pin_daily_pay_blocks_full_access_modules_until_password_override() {
         // Invariant: DailyPay sessions reject Full-access recovery, L2 trust, sync admin, and standard mutations without master password.
         let env = setup_pin_test_profile("pin_full_boundary", true, "dev-pin-1");
         enable_profile_pin_impl(
@@ -1583,12 +1583,14 @@ mod tests {
 
         let sync_err =
             crate::services::sync_engine::admin::delete_sync_admin_impl(None, &env.app_state)
+                .await
                 .unwrap_err();
         assert_eq!(sync_err.code, "error.auth.insufficientAccessMode");
         assert!(crate::services::sync_engine::admin::delete_sync_admin_impl(
             Some(env.master_pw.to_string()),
             &env.app_state,
         )
+        .await
         .is_ok());
 
         let standards_dir = env.dir.join("standards");

@@ -1206,26 +1206,13 @@ async fn flush_post_slots_with_scope(
         });
     }
 
-    if flush_ctx.sync_state.channel_max_bytes_by_write_url != baseline_channel_max_bytes {
-        let updated_map = &flush_ctx.sync_state.channel_max_bytes_by_write_url;
-        let _ = state.with_session(session, |service| {
-            let mut latest_sync = state
-                .load_sync_state_or_cached(service, password)
-                .unwrap_or_default();
-            for (k, v) in updated_map {
-                latest_sync
-                    .channel_max_bytes_by_write_url
-                    .insert(k.clone(), *v);
-            }
-            for old_k in baseline_channel_max_bytes.keys() {
-                if !updated_map.contains_key(old_k) {
-                    latest_sync.channel_max_bytes_by_write_url.remove(old_k);
-                }
-            }
-            let _ = state.save_sync_state(service, &latest_sync, password);
-            Ok(())
-        });
-    }
+    crate::services::sync_engine::channel_reader::persist_channel_max_bytes_diff(
+        state,
+        session,
+        password,
+        &baseline_channel_max_bytes,
+        &flush_ctx.sync_state.channel_max_bytes_by_write_url,
+    );
 
     let deferred_tags: std::collections::HashSet<[u8; 16]> = all_deferred_tags
         .into_iter()

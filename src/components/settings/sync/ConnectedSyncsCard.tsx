@@ -41,6 +41,15 @@ import {
     mergeUnifiedSyncEntries,
 } from './syncHelpers';
 
+function formatSyncHostLabel(url: string): string {
+    try {
+        const parsed = new URL(url);
+        return parsed.host || url;
+    } catch {
+        return url;
+    }
+}
+
 export interface ConnectedSyncsCardProps {
     discoveredDrops: FrontendDiscoveredSync[];
     configuredPublicDrops: StoredPublicSync[];
@@ -323,12 +332,6 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
                             const isCopied = matchingPublic ? copiedPublicKeyUrl === matchingPublic.writeUrl : false;
                             const registerUrl = matchingPublic?.registerUrl ?? drop.registerUrl;
                             const hasRegisterUrl = isSafeExternalSyncUrl(registerUrl);
-                            const kindLabel = isOwn
-                                ? t('settings.syncBadgeKindOwn')
-                                : isPublic
-                                ? t('settings.syncBadgeKindPublic')
-                                : t('settings.syncBadgeKindContact');
-                            const canPauseToggle = status !== 'revoked' && status !== 'pending_auth';
                             const localizedSourceLabel = (() => {
                                 const raw = drop.sourceLabel?.trim();
                                 if (!raw) return displayUrl;
@@ -344,10 +347,18 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
                                 return raw;
                             })();
                             const isRawUrlLabel = drop.sourceLabel?.trim() === 'Ausgewählter Sync-Dienst';
-                            const titleLabel =
-                                isOwn || isPublic || isRawUrlLabel
-                                    ? localizedSourceLabel
-                                    : t('settings.syncServiceOf', { name: localizedSourceLabel });
+                            const isContactDiscovered = !isOwn && !isPublic && !isRawUrlLabel;
+                            const kindLabel = isOwn
+                                ? t('settings.syncBadgeKindOwn')
+                                : isPublic
+                                ? t('settings.syncBadgeKindPublic')
+                                : isContactDiscovered
+                                ? t('settings.syncViaContact', { name: localizedSourceLabel })
+                                : t('settings.syncBadgeKindContact');
+                            const canPauseToggle = status !== 'revoked' && status !== 'pending_auth';
+                            const titleLabel = isContactDiscovered
+                                ? formatSyncHostLabel(displayUrl)
+                                : localizedSourceLabel;
 
                             return (
                                 <div

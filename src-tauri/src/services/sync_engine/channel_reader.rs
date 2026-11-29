@@ -36,36 +36,58 @@ pub(crate) fn save_channel_max_bytes_updates(
     password: Option<&str>,
     updates: &[(String, String, usize)],
 ) {
-    if updates.is_empty() {
+    let mut updated = std::collections::BTreeMap::new();
+    for (write_url, channel, mb) in updates {
+        if *mb > 0 {
+            updated.insert(channel_max_bytes_key(write_url, channel), *mb);
+        }
+    }
+    if updated.is_empty() {
+        return;
+    }
+    persist_channel_max_bytes_diff(
+        state,
+        session,
+        password,
+        &std::collections::BTreeMap::new(),
+        &updated,
+    );
+}
+
+pub(crate) fn persist_channel_max_bytes_diff(
+    state: &AppState,
+    session: &SessionToken,
+    password: Option<&str>,
+    baseline: &std::collections::BTreeMap<String, usize>,
+    updated: &std::collections::BTreeMap<String, usize>,
+) {
+    if updated == baseline {
         return;
     }
     let _ = state.with_session(session, |service| {
-        let mut sync_state: StoredSyncState =
+        let mut latest_sync: StoredSyncState =
             match load_store_or_default(service, STORE_MARKET_SYNC, password) {
                 Ok(s) => s,
                 Err(e) => {
                     log::warn!(
-                        "Failed to load {} before updating channel max bytes: {}",
+                        "Failed to load {} before persisting channel max bytes diff: {}",
                         STORE_MARKET_SYNC.key,
                         e
                     );
                     return Ok(());
                 }
             };
-        let mut changed = false;
-        for (write_url, channel, mb) in updates {
-            if *mb > 0 {
-                let key = channel_max_bytes_key(write_url, channel);
-                if sync_state.channel_max_bytes_by_write_url.get(&key) != Some(mb) {
-                    sync_state.channel_max_bytes_by_write_url.insert(key, *mb);
-                    changed = true;
-                }
-            }
-        }
-        if changed {
-            if let Err(e) = state.save_sync_state(service, &sync_state, password) {
+        let mut merged = updated.clone();
+        crate::state::merge_btree_map_3way(
+            baseline,
+            &mut merged,
+            &latest_sync.channel_max_bytes_by_write_url,
+        );
+        if merged != latest_sync.channel_max_bytes_by_write_url {
+            latest_sync.channel_max_bytes_by_write_url = merged;
+            if let Err(e) = state.save_sync_state(service, &latest_sync, password) {
                 log::warn!(
-                    "Failed to save {} after channel max bytes update: {}",
+                    "Failed to save {} after persisting channel max bytes diff: {}",
                     STORE_MARKET_SYNC.key,
                     e
                 );
@@ -3177,5 +3199,80 @@ mod tests {
                 .get(&channel_max_bytes_key(pinned_write, "card")),
             Some(&65_536)
         );
+    }
+
+    #[test]
+    fn persist_channel_max_bytes_diff_merges_3way_and_preserves_state_on_load_error() {
+        let dir_guard = TempDirGuard(crate::test_support::temp_test_dir("persist_max_bytes_3way"));
+        let pw = "StrongPassword123!";
+        let svc = crate::test_support::setup_test_app(
+            &dir_guard.0,
+            "Alice",
+            crate::test_support::ALICE_PHRASE,
+            pw,
+        );
+        let state = crate::test_support::create_test_state(svc);
+        let auth = state
+            .authorize_session(crate::state::RequiredAccess::Unlocked, Some(pw))
+            .unwrap();
+
+        let post_key = channel_max_bytes_key("https://sync.example.org/sync.php", "post");
+        let evicted_post_key = channel_max_bytes_key("https://old.example.org/sync.php", "post");
+        let concurrent_card_key = channel_max_bytes_key("https://sync.example.org/sync.php", "card");
+
+        // Snapshot baseline as seen at start of outbox flush.
+        let mut baseline = std::collections::BTreeMap::new();
+        baseline.insert(evicted_post_key.clone(), 524_288);
+        baseline.insert(concurrent_card_key.clone(), 131_072);
+
+        // Concurrent card_sync updated :card to 65_536 and updated unrelated fields in STORE_MARKET_SYNC.
+        {
+            let mut s = state.lock_service().unwrap();
+            let mut concurrent_sync = StoredSyncState {
+                channel_max_bytes_by_write_url: baseline.clone(),
+                last_upload_at: Some(1_760_000_123),
+                ..Default::default()
+            };
+            concurrent_sync
+                .channel_max_bytes_by_write_url
+                .insert(concurrent_card_key.clone(), 65_536);
+            concurrent_sync
+                .etags_by_read_url
+                .insert("https://sync.example.org/d/card".to_string(), "\"etag-1\"".to_string());
+            state.save_sync_state(&mut s, &concurrent_sync, Some(pw)).unwrap();
+        }
+
+        // Outbox evicted stale old :post limit and added new :post limit.
+        let mut working = baseline.clone();
+        working.remove(&evicted_post_key);
+        working.insert(post_key.clone(), 262_144);
+
+        persist_channel_max_bytes_diff(&state, &auth.token, Some(pw), &baseline, &working);
+
+        // 1. Wrong password during load_store_or_default must NOT wipe STORE_MARKET_SYNC with default.
+        let mut working_next = working.clone();
+        working_next.insert(post_key.clone(), 32_768);
+        persist_channel_max_bytes_diff(&state, &auth.token, Some("WrongPass!"), &working, &working_next);
+
+        let mut s = state.lock_service().unwrap();
+        let after: StoredSyncState =
+            crate::state::load_store_opt(&mut s, crate::state::STORE_MARKET_SYNC, Some(pw))
+                .unwrap()
+                .expect("STORE_MARKET_SYNC must still exist after wrong-password abort");
+        assert_eq!(after.last_upload_at, Some(1_760_000_123));
+        assert_eq!(
+            after.etags_by_read_url.get("https://sync.example.org/d/card").map(String::as_str),
+            Some("\"etag-1\"")
+        );
+        assert_eq!(
+            after.channel_max_bytes_by_write_url.get(&concurrent_card_key),
+            Some(&65_536),
+            "Concurrent :card limit update must survive 3-way merge"
+        );
+        assert_eq!(
+            after.channel_max_bytes_by_write_url.get(&post_key),
+            Some(&262_144)
+        );
+        assert!(!after.channel_max_bytes_by_write_url.contains_key(&evicted_post_key));
     }
 }

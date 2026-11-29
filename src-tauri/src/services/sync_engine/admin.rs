@@ -4,7 +4,6 @@ use base64::Engine;
 use human_money_core::app_service::AppService;
 use human_money_core::models::conflict::TrustStatus;
 use sha2::Digest;
-use zeroize::Zeroizing;
 
 use crate::models::{
     FrontendError, FrontendMemberPolicyDto, FrontendSyncAdminStatus,
@@ -1208,37 +1207,61 @@ pub async fn update_sync_admin_config_impl(
     Ok(build_admin_status_dto(saved_admin, stats, pushed_status))
 }
 
-pub fn delete_sync_admin_impl(
+pub async fn delete_sync_admin_impl(
     password: Option<String>,
     state: &AppState,
 ) -> Result<(), FrontendError> {
-    let password_z = password.clone().map(Zeroizing::new);
-    let pw = password_z.as_deref().map(String::as_str);
-    let mut service = state.authorize_and_lock(crate::state::RequiredAccess::Full, pw)?;
-    let admin_opt = load_stored_sync_admin_opt(&mut service, pw)?;
+    let _market_guard = state.market_op_lock.lock().await;
+    let auth = state.authorize_session(crate::state::RequiredAccess::Full, password.as_deref())?;
+    let session = &auth.token;
+    let pw = auth.pw();
 
-    let policy_update = if let Some(ref admin) = admin_opt {
-        prepare_policy_without_sync(state, &mut service, &admin.descriptor.read_url, pw)?
-    } else {
-        None
-    };
+    let had_admin = state.with_session_required(
+        session,
+        "Session changed while deleting sync admin.",
+        |service| {
+        let admin_opt = load_stored_sync_admin_opt(service, pw)?;
 
-    let (next_policy_opt, next_profile_opt) = match policy_update {
-        Some((pol, prof)) => (Some(pol), prof),
-        None => (None, None),
-    };
+        let policy_update = if let Some(ref admin) = admin_opt {
+            prepare_policy_without_sync(state, service, &admin.descriptor.read_url, pw)?
+        } else {
+            None
+        };
 
-    let mut batch = ProfileBatchCommit::new();
-    batch.clear_sync_admin();
-    if let Some(pol) = next_policy_opt {
-        batch.security_policy(pol);
+        let (next_policy_opt, next_profile_opt) = match policy_update {
+            Some((pol, prof)) => (Some(pol), prof),
+            None => (None, None),
+        };
+
+        let mut batch = ProfileBatchCommit::new();
+        batch.clear_sync_admin();
+        if let Some(pol) = next_policy_opt {
+            batch.security_policy(pol);
+        }
+        if let Some(prof) = next_profile_opt {
+            batch.own_market_profile(prof);
+        }
+        batch
+            .commit(state, service, pw)
+            .map_err(FrontendError::from)?;
+        Ok(admin_opt.is_some())
+    },
+    )?;
+
+    drop(_market_guard);
+    if had_admin {
+        if let Err(e) =
+            crate::services::recovery_service::enqueue_guardian_locator_updates_if_configured(
+                state, session, pw,
+            )
+            .await
+        {
+            log::warn!(
+                "Failed to enqueue guardian locator updates after deleting sync admin: {}",
+                e.message
+            );
+        }
     }
-    if let Some(prof) = next_profile_opt {
-        batch.own_market_profile(prof);
-    }
-    batch
-        .commit(state, &mut service, pw)
-        .map_err(FrontendError::from)?;
 
     Ok(())
 }

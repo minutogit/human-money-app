@@ -79,11 +79,11 @@ pub async fn update_sync_admin_config(
 }
 
 #[tauri::command]
-pub fn delete_sync_admin(
+pub async fn delete_sync_admin(
     password: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<(), FrontendError> {
-    sync_engine::delete_sync_admin_impl(password, &state)
+    sync_engine::delete_sync_admin_impl(password, &state).await
 }
 
 #[tauri::command]

@@ -444,9 +444,40 @@ describe('App FIFO launch queue with deferred ack (H9)', () => {
     );
     first.unmount();
 
+    // Authenticated user also stays logged in on humoco://kit deep link
+    const kitUri = 'humoco://kit?v=1&ent=abcd';
+    mockNavigate.mockClear();
+    acked.length = 0;
+    (invoke as Mock).mockImplementation(async (cmd: string, args?: { item?: string }) => {
+      if (cmd === 'peek_startup_launch_items') return [kitUri];
+      if (cmd === 'ack_startup_launch_item' && args?.item) {
+        acked.push(args.item);
+        return true;
+      }
+      return undefined;
+    });
+    const second = render(<App />);
+
+    await waitFor(() => {
+      expect(acked).toEqual([kitUri]);
+    });
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.getByTestId('deeplink-feedback-banner')).toHaveTextContent(
+      'Recovery links and kits can only be used while logged out. Please log out first.',
+    );
+    second.unmount();
+
     // Positive control: logged-out session navigates to restore_backup
     mockNavigate.mockClear();
     acked.length = 0;
+    (invoke as Mock).mockImplementation(async (cmd: string, args?: { item?: string }) => {
+      if (cmd === 'peek_startup_launch_items') return [recoveryUri];
+      if (cmd === 'ack_startup_launch_item' && args?.item) {
+        acked.push(args.item);
+        return true;
+      }
+      return undefined;
+    });
     mockSessionState.isAuthenticated = false;
     mockNavState.appState = { view: 'needs_login' };
     render(<App />);

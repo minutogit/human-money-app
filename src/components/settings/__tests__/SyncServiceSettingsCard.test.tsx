@@ -550,10 +550,14 @@ describe('SyncServiceSettingsCard Component', () => {
         );
 
         await waitFor(() => {
-            // Check that the title does not contradict offline/pending status
-            expect(screen.getByText('Sync service of Alice')).toBeInTheDocument();
-            expect(screen.getByText('Sync service of Bob')).toBeInTheDocument();
-            expect(screen.getByText('Sync service of Carol')).toBeInTheDocument();
+            // Host/port shown as primary title with honest "Via <Contact>" provenance badge
+            expect(screen.getByText('friend1.org')).toBeInTheDocument();
+            expect(screen.getByText('friend2.org')).toBeInTheDocument();
+            expect(screen.getByText('friend3.org')).toBeInTheDocument();
+            expect(screen.getByText('Via Alice')).toBeInTheDocument();
+            expect(screen.getByText('Via Bob')).toBeInTheDocument();
+            expect(screen.getByText('Via Carol')).toBeInTheDocument();
+            expect(screen.queryByText(/Sync service of/i)).not.toBeInTheDocument();
 
             // Check badges
             expect(screen.getByText('Reachable, not authorized')).toBeInTheDocument();
@@ -1132,7 +1136,7 @@ describe('SyncServiceSettingsCard Component', () => {
             expect(screen.getByText('#2 Active')).toBeInTheDocument();
         });
         expect(screen.queryByText(/Ausgewählter Sync-Dienst/)).not.toBeInTheDocument();
-        expect(screen.queryByText(/Sync service of https:\/\/peer/i)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Via https:\/\/peer/i)).not.toBeInTheDocument();
         const peerRow = screen.getByTestId('unified-sync-row-1');
         expect(within(peerRow).getAllByText('https://Peer.Example.org/CasePath/sync.php')[0]).toBeInTheDocument();
         expect(screen.getByText(/Unknown person/)).toBeInTheDocument();
