@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Tag, HandHeart, Search, Calendar, Upload, Trash2 } from 'lucide-react';
-import { Ad, AdKind, FrontendAdInput, FrontendMyAd } from '../../types';
+import { AD_CATEGORIES, AD_CATEGORY_LABEL_KEYS, Ad, AdCategory, AdKind, FrontendAdInput, FrontendMyAd } from '../../types';
 import { ModalShell } from '../ui/ModalShell';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
@@ -87,6 +87,7 @@ export const AdEditorModal: React.FC<AdEditorModalProps> = ({
     const isLimitReached = !isEditMode && activeAdsCount !== undefined && activeAdsCount >= maxAds;
 
     const [kind, setKind] = useState<AdKind>('offer');
+    const [category, setCategory] = useState<AdCategory>('other');
     const [title, setTitle] = useState('');
     const [text, setText] = useState('');
     const [pricing, setPricing] = useState('');
@@ -136,6 +137,7 @@ export const AdEditorModal: React.FC<AdEditorModalProps> = ({
         if (isOpen && targetAd) {
             const parsed = parsePricingPreset(targetAd.pricing);
             setKind(targetAd.kind);
+            setCategory(targetAd.category ?? 'other');
             setTitle(targetAd.title);
             setText(targetAd.text || '');
             setPricing(targetAd.pricing || '');
@@ -167,6 +169,7 @@ export const AdEditorModal: React.FC<AdEditorModalProps> = ({
             }
         } else {
             setKind('offer');
+            setCategory('other');
             setTitle('');
             setText('');
             setPricing('');
@@ -282,6 +285,7 @@ export const AdEditorModal: React.FC<AdEditorModalProps> = ({
             await onSave({
                 id: targetAd?.id,
                 kind,
+                category,
                 title: trimmedTitle,
                 text: text.trim() || undefined,
                 pricing: pricing.trim() || undefined,
@@ -418,6 +422,29 @@ export const AdEditorModal: React.FC<AdEditorModalProps> = ({
                             </div>
                         </button>
                     </div>
+                </div>
+
+                {/* 1a. Category selection */}
+                <div className="space-y-1.5">
+                    <label
+                        htmlFor="ad-category-select"
+                        className="text-[11px] font-black text-theme-light uppercase tracking-wider block"
+                    >
+                        {t('marketplace.adCategoryLabel', 'Kategorie')}
+                    </label>
+                    <select
+                        id="ad-category-select"
+                        value={category}
+                        onChange={(e) => setCategory(e.target.value as AdCategory)}
+                        data-testid="ad-category-select"
+                        className="w-full px-3 py-2 rounded-xl text-xs font-medium bg-white border border-theme-subtle text-theme-secondary focus:outline-none focus:ring-2 focus:ring-theme-primary/30 cursor-pointer"
+                    >
+                        {AD_CATEGORIES.map((cat) => (
+                            <option key={cat} value={cat}>
+                                {t(AD_CATEGORY_LABEL_KEYS[cat])}
+                            </option>
+                        ))}
+                    </select>
                 </div>
 
                 {/* 1b. Event date & optional time */}

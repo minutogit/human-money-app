@@ -524,6 +524,7 @@ fn s02_f7_sd_card_validates_profile_url_and_raw_field_lengths() {
             CardItem::Ad(Ad {
                 id: "0123456789abcdef".to_string(),
                 kind: AdKind::Offer,
+                category: Default::default(),
                 title: format!(
                     "{}{}{}",
                     " ".repeat(MAX_AD_TITLE_CHARS),
@@ -662,6 +663,7 @@ fn test_ad(id: &str, title: &str, now: u64) -> Ad {
     Ad {
         id: id.to_string(),
         kind: AdKind::Offer,
+        category: Default::default(),
         title: title.to_string(),
         text: None,
         pricing: None,

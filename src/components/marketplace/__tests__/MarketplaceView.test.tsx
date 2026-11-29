@@ -1207,4 +1207,121 @@ describe('MarketplaceView Component', () => {
       });
     });
   });
+
+  it('surfaces marketShowUnknown in simple mode and supports muting and unmuting a person', async () => {
+    const baseImpl = (invoke as Mock).getMockImplementation()!;
+    let currentMutedDids: string[] = [];
+
+    (invoke as Mock).mockImplementation((cmd: string, args?: unknown) => {
+      if (cmd === 'get_app_config') {
+        return Promise.resolve({
+          uiPreferences: {
+            uiMode: 'simple',
+            balanceViewMode: 'spendable',
+            marketShowUnknown: true,
+            maxStoredCards: 2000,
+            marketSendCardOnPayment: false,
+            marketSyncEnabled: true,
+            shareMinLevel: 1,
+            marketPollWifiOnly: false,
+            wotShareViaSync: true,
+            postAcceptFromContacts: true,
+            mediaAutoLoadMaxHops: 2,
+            mutedMarketDids: currentMutedDids,
+          },
+          securityPolicy: {
+            sessionTimeoutSeconds: 900,
+            privacyDefault: 'ask',
+            devModeUnlocked: false,
+            autoBackupEnabled: false,
+            syncBackupEnabled: false,
+            marketSelectedSyncs: [],
+            publicSyncs: [],
+          },
+          lifecycle: {
+            pendingRestoreL2Reconciliation: false,
+            backupDirty: false,
+          },
+        } as AppConfigDto);
+      }
+      if (cmd === 'patch_ui_preferences') {
+        const patchArgs = args as { patch?: { mutedMarketDids?: string[] } };
+        if (patchArgs?.patch?.mutedMarketDids !== undefined) {
+          currentMutedDids = patchArgs.patch.mutedMarketDids;
+        }
+        return Promise.resolve({
+          uiMode: 'simple',
+          balanceViewMode: 'spendable',
+          marketShowUnknown: true,
+          maxStoredCards: 2000,
+          marketSendCardOnPayment: false,
+          marketSyncEnabled: true,
+          shareMinLevel: 1,
+          marketPollWifiOnly: false,
+          wotShareViaSync: true,
+          postAcceptFromContacts: true,
+          mediaAutoLoadMaxHops: 2,
+          mutedMarketDids: currentMutedDids,
+        });
+      }
+      if (cmd === 'get_market_view') {
+        const filteredBoard = mockBoardItems.filter(
+          (item) => !currentMutedDids.includes(item.ownerDid),
+        );
+        const filteredPeople = mockPeople.filter(
+          (p) => !currentMutedDids.includes(p.did),
+        );
+        const mutedPeople = currentMutedDids.map((did) => ({
+          did,
+          displayName: did === 'did:key:z6MkuBob' ? 'Bob Carpentry' : '',
+        }));
+        return Promise.resolve({
+          board: filteredBoard,
+          people: filteredPeople,
+          mutedPeople,
+          storedCardCount: 2,
+          now: nowSecs,
+        } as FrontendMarketSnapshot);
+      }
+      return baseImpl(cmd, args);
+    });
+
+    render(
+      <UiModeProvider initialMode="simple">
+        <MarketplaceView />
+      </UiModeProvider>
+    );
+
+    const bobAdCard = await screen.findByTestId('ad-card-ad-bob-1');
+    fireEvent.click(within(bobAdCard).getByTestId('ad-mute-person-btn'));
+
+    // Confirmation modal appears before muting
+    expect(screen.getByText(/Person ausblenden\?|Hide person\?/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Ausblenden$|^Hide$/i }));
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith('patch_ui_preferences', {
+        patch: { mutedMarketDids: ['did:key:z6MkuBob'] },
+        password: undefined,
+      });
+    });
+    await waitFor(() => {
+      expect(screen.queryByTestId('ad-card-ad-bob-1')).not.toBeInTheDocument();
+    });
+
+    // Open options in Simple Mode: marketShowUnknown AND muted people list are both accessible
+    fireEvent.click(screen.getByTestId('toggle-marketplace-options-button'));
+    expect(await screen.findByLabelText(/Unbekannte Schöpfer|Show unknown creators/i)).toBeInTheDocument();
+    const mutedRow = await screen.findByTestId('muted-person-row-did:key:z6MkuBob');
+    expect(mutedRow).toHaveTextContent('Bob Carpentry');
+
+    fireEvent.click(screen.getByTestId('unmute-person-btn-did:key:z6MkuBob'));
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith('patch_ui_preferences', {
+        patch: { mutedMarketDids: [] },
+        password: undefined,
+      });
+    });
+    expect(await screen.findByTestId('ad-card-ad-bob-1')).toBeInTheDocument();
+  });
 });

@@ -353,6 +353,7 @@ fn create_test_offer_ad(
         FrontendAdInput {
             id: None,
             kind: humoco_market::AdKind::Offer,
+            category: Default::default(),
             title: title.to_string(),
             text: text.map(str::to_string),
             pricing: pricing.map(str::to_string),
@@ -3202,6 +3203,7 @@ async fn s10_f3_canonical_ad_title_and_skill_rate_limit_bucket() {
         FrontendAdInput {
             id: None,
             kind: humoco_market::AdKind::Offer,
+            category: Default::default(),
             title: "Genuine Honey".to_string(),
             text: None,
             pricing: None,

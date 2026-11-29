@@ -636,4 +636,78 @@ describe('BoardTab Component', () => {
     fireEvent.click(screen.getByTestId('ad-edit-own-btn'));
     expect(onEditOwnAd).toHaveBeenCalledWith(itemsWithPrefixedAndOwn[1].ad);
   });
+
+  it('hides category select when all ads are other, filters by category and city when concrete categories exist', () => {
+    const { rerender } = render(
+      <BoardTab
+        items={mockItems}
+        hasSyncService={true}
+        onCreateAd={vi.fn()}
+        onImportCard={vi.fn()}
+        onNavigateToSyncSettings={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByTestId('board-category-select')).not.toBeInTheDocument();
+
+    const categorizedItems: FrontendBoardItem[] = [
+      { ...mockItems[0], ad: { ...mockItems[0].ad, category: 'food' } },
+      { ...mockItems[1], ad: { ...mockItems[1].ad, category: 'crafts' } },
+    ];
+    const peopleWithCity: FrontendMarketPerson[] = [
+      {
+        did: 'did:key:z6MkuAlice',
+        profile: { id: 'did:key:z6MkuAlice', firstName: 'Alice', address: { city: 'Freiburg' } },
+        skills: [],
+        activeAds: [],
+        adsPending: 0,
+        allowInquiries: true,
+        sources: [{ kind: 'card', hops: 1 }],
+        asOf: nowSecs,
+        standards: [],
+        trust: 'trusted',
+        canForward: false,
+        cardSyncs: [],
+      },
+      {
+        did: 'did:key:z6MkuBob',
+        profile: { id: 'did:key:z6MkuBob', firstName: 'Bob', address: { city: 'Kassel' } },
+        skills: [],
+        activeAds: [],
+        adsPending: 0,
+        allowInquiries: true,
+        sources: [{ kind: 'card', hops: 1 }],
+        asOf: nowSecs,
+        standards: [],
+        trust: 'unknown',
+        canForward: false,
+        cardSyncs: [],
+      },
+    ];
+
+    rerender(
+      <BoardTab
+        items={categorizedItems}
+        people={peopleWithCity}
+        hasSyncService={true}
+        onCreateAd={vi.fn()}
+        onImportCard={vi.fn()}
+        onNavigateToSyncSettings={vi.fn()}
+      />
+    );
+
+    const catSelect = screen.getByTestId('board-category-select') as HTMLSelectElement;
+    expect(screen.getByText('Bio-Honig 500g')).toBeInTheDocument();
+    expect(screen.getByText('Suche Balken')).toBeInTheDocument();
+    expect(screen.getByText('Freiburg')).toBeInTheDocument();
+
+    fireEvent.change(catSelect, { target: { value: 'crafts' } });
+    expect(screen.queryByText('Bio-Honig 500g')).not.toBeInTheDocument();
+    expect(screen.getByText('Suche Balken')).toBeInTheDocument();
+
+    fireEvent.change(catSelect, { target: { value: 'all' } });
+    fireEvent.change(screen.getByTestId('board-search-input'), { target: { value: 'Freiburg' } });
+    expect(screen.getByText('Bio-Honig 500g')).toBeInTheDocument();
+    expect(screen.queryByText('Suche Balken')).not.toBeInTheDocument();
+  });
 });

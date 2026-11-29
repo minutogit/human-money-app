@@ -1,4 +1,5 @@
 // src/components/marketplace/MarketplaceView.tsx
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
     ChevronDown,
@@ -13,6 +14,7 @@ import {
 import { formatLastSyncLabel } from '../../utils/appNotices';
 import { isExactSameUserId } from '../../utils/userIdHelper';
 import { Button } from '../ui/Button';
+import { ConfirmationModal } from '../ui/ConfirmationModal';
 import { PageLayout } from '../ui/PageLayout';
 import { PageLoadingState } from '../ui/PageState';
 import { SegmentedTabs } from '../ui/SegmentedTabs';
@@ -47,6 +49,45 @@ export function MarketplaceView({
         initialTab,
         initialOpenEditor,
     });
+    const [muteTarget, setMuteTarget] = useState<{ did: string; name: string } | null>(null);
+    const [isMuting, setIsMuting] = useState(false);
+
+    const requestMutePerson = (did: string, name: string) => {
+        setMuteTarget({ did, name });
+    };
+
+    const confirmMutePerson = async () => {
+        if (!muteTarget) return;
+        setIsMuting(true);
+        try {
+            await view.handleMutePerson(muteTarget.did);
+            setMuteTarget(null);
+        } catch {
+            // Error banner handled by useMarketplaceView
+            setMuteTarget(null);
+        } finally {
+            setIsMuting(false);
+        }
+    };
+
+    const muteConfirmationModal = (
+        <ConfirmationModal
+            isOpen={muteTarget !== null}
+            title={t('marketplace.mutePersonConfirmTitle', 'Person ausblenden?')}
+            description={t('marketplace.mutePersonConfirmDesc', {
+                name: muteTarget?.name || t('marketplace.unknownPerson', 'Unbekannte Person'),
+                defaultValue:
+                    'Alle Inserate von {{name}} werden ausgeblendet und die Visitenkarte wird nicht mehr an deine Kontakte weitergeleitet. Du kannst das jederzeit in den Marktplatz-Optionen rückgängig machen.',
+            })}
+            confirmVariant="danger"
+            confirmText={t('marketplace.mutePersonConfirmBtn', 'Ausblenden')}
+            isProcessing={isMuting}
+            onConfirm={confirmMutePerson}
+            onCancel={() => {
+                if (!isMuting) setMuteTarget(null);
+            }}
+        />
+    );
 
     if (view.isLoading) {
         return (
@@ -62,17 +103,21 @@ export function MarketplaceView({
 
     if (view.selectedPerson) {
         return (
-            <MarketPersonView
-                key={view.selectedPerson.recipientDid || view.selectedPerson.did}
-                person={view.selectedPerson}
-                initialInquiryAd={view.inquiryTargetAd}
-                mediaAutoLoadMaxHops={view.mediaAutoLoadMaxHops}
-                wifiOnly={view.marketPollWifiOnly}
-                onBack={() => {
-                    view.setSelectedPersonDid(null);
-                    view.setInquiryTargetAd(null);
-                }}
-            />
+            <>
+                <MarketPersonView
+                    key={view.selectedPerson.recipientDid || view.selectedPerson.did}
+                    person={view.selectedPerson}
+                    initialInquiryAd={view.inquiryTargetAd}
+                    mediaAutoLoadMaxHops={view.mediaAutoLoadMaxHops}
+                    wifiOnly={view.marketPollWifiOnly}
+                    onMutePerson={requestMutePerson}
+                    onBack={() => {
+                        view.setSelectedPersonDid(null);
+                        view.setInquiryTargetAd(null);
+                    }}
+                />
+                {muteConfirmationModal}
+            </>
         );
     }
 
@@ -87,6 +132,8 @@ export function MarketplaceView({
                         myProfile={view.currentProfile}
                         onUpdateMyProfile={view.handleUpdateMyProfileOptions}
                         storedCardCount={view.snapshot?.storedCardCount}
+                        mutedPeople={view.snapshot?.mutedPeople}
+                        onUnmutePerson={view.handleUnmutePerson}
                         onSettingsChanged={() => view.refreshData(false)}
                         onClose={() => view.setIsOptionsOpen(false)}
                         hasSyncService={(view.connectedSyncCount ?? 0) > 0}
@@ -233,6 +280,7 @@ export function MarketplaceView({
                             }
                             onInquire={view.handleBoardInquire}
                             onPay={view.handleBoardPay}
+                            onMutePerson={requestMutePerson}
                             onOwnerClick={(ownerDid, isOwn) => {
                                 if (
                                     isOwn ||
@@ -324,6 +372,7 @@ export function MarketplaceView({
                 }}
                 onConfirmPublishAndAd={view.handleConfirmPublishAndAd}
             />
+            {muteConfirmationModal}
         </PageLayout>
     );
 }

@@ -55,11 +55,33 @@ pub enum AdKind {
     Event,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AdCategory {
+    Food,
+    Goods,
+    Crafts,
+    Services,
+    Mobility,
+    Spaces,
+    Community,
+    #[default]
+    Other,
+}
+
+impl AdCategory {
+    pub fn is_other(&self) -> bool {
+        matches!(self, Self::Other)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Ad {
     pub id: String, // 16 lowercase hex chars, CSPRNG, stable across edits & renewals
     pub kind: AdKind,
+    #[serde(default, skip_serializing_if = "AdCategory::is_other")]
+    pub category: AdCategory,
     pub title: String, // 1..=MAX_AD_TITLE_CHARS
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>, // ..=MAX_AD_TEXT_CHARS

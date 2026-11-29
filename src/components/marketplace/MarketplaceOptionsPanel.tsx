@@ -1,21 +1,24 @@
 // src/components/marketplace/MarketplaceOptionsPanel.tsx
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Store, CloudOff, Settings } from 'lucide-react';
+import { Store, CloudOff, Settings, Eye } from 'lucide-react';
 import { PageOptionsPanel } from '../ui/PageOptionsPanel';
 import { Advanced } from '../ui/Advanced';
 import { Button } from '../ui/Button';
 import { ReachPresetSelector } from '../settings/ReachPresetSelector';
-import { FrontendMyMarketProfile } from '../../types';
+import { FrontendMutedMarketPerson, FrontendMyMarketProfile } from '../../types';
 import { settingsService } from '../../services/settingsService';
 import { useSession } from '../../context/SessionContext';
 import { logger } from '../../utils/log';
 import { stringifyError, translateError } from '../../utils/errorHelper';
+import { truncateUserId } from '../../utils/userIdHelper';
 
 export interface MarketplaceOptionsPanelProps {
     myProfile?: FrontendMyMarketProfile;
     onUpdateMyProfile?: (patch: { maxHops?: number; validityYears?: number; allowInquiries?: boolean }) => Promise<void>;
     storedCardCount?: number;
+    mutedPeople?: FrontendMutedMarketPerson[];
+    onUnmutePerson?: (did: string) => Promise<void> | void;
     onSettingsChanged?: () => void;
     onClose?: () => void;
     hasSyncService?: boolean;
@@ -27,6 +30,8 @@ export function MarketplaceOptionsPanel({
     myProfile,
     onUpdateMyProfile,
     storedCardCount,
+    mutedPeople,
+    onUnmutePerson,
     onSettingsChanged,
     onClose,
     hasSyncService,
@@ -214,7 +219,81 @@ export function MarketplaceOptionsPanel({
                     </div>
                 )}
 
-                {/* Section 2: Marketplace Storage & Cleanup (Inbound, Expert only) */}
+                {/* Section 2: Marketplace Visibility & Muted People (Simple & Expert Mode) */}
+                <div className="space-y-3 pb-3 border-b border-theme-subtle/40" data-testid="marketplace-options-visibility-section">
+                    <div className="flex items-start gap-3 p-3 bg-white/70 border border-theme-subtle rounded-xl hover:border-theme-primary/30 transition-colors">
+                        <input
+                            type="checkbox"
+                            id="panelMarketShowUnknown"
+                            checked={marketShowUnknown}
+                            disabled={isSaving || isUpdatingProfile}
+                            onChange={(e) => handleToggleShowUnknown(e.target.checked)}
+                            className="mt-0.5 accent-theme-primary cursor-pointer"
+                        />
+                        <div className="flex-1">
+                            <label
+                                htmlFor="panelMarketShowUnknown"
+                                className="text-xs font-bold text-theme-secondary leading-relaxed cursor-pointer"
+                            >
+                                {t('settings.marketShowUnknown')}
+                            </label>
+                            <label
+                                htmlFor="panelMarketShowUnknown"
+                                className="block text-xs text-theme-light font-normal cursor-pointer mt-0.5"
+                            >
+                                {t('settings.marketShowUnknownDesc')}
+                            </label>
+                        </div>
+                    </div>
+
+                    {mutedPeople && mutedPeople.length > 0 && (
+                        <div
+                            className="p-3 bg-white/70 border border-theme-subtle rounded-xl space-y-2"
+                            data-testid="marketplace-muted-people-section"
+                        >
+                            <div className="text-xs font-bold text-theme-secondary">
+                                {t('marketplace.mutedPeopleTitle', 'Ausgeblendete Personen')} ({mutedPeople.length})
+                            </div>
+                            <p className="text-[11px] text-theme-light leading-snug">
+                                {t(
+                                    'marketplace.mutedPeopleDesc',
+                                    'Inserate und Visitenkarten dieser Personen sind ausgeblendet und werden nicht weitergeleitet.',
+                                )}
+                            </p>
+                            <div className="space-y-1.5 pt-1">
+                                {mutedPeople.map((person) => {
+                                    const label = person.displayName.trim() || truncateUserId(person.did);
+                                    return (
+                                        <div
+                                            key={person.did}
+                                            className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-bg-app border border-theme-subtle/60"
+                                            data-testid={`muted-person-row-${person.did}`}
+                                        >
+                                            <span className="text-xs font-medium text-theme-secondary truncate">
+                                                {label}
+                                            </span>
+                                            {onUnmutePerson && (
+                                                <Button
+                                                    type="button"
+                                                    size="xs"
+                                                    variant="outline"
+                                                    onClick={() => onUnmutePerson(person.did)}
+                                                    data-testid={`unmute-person-btn-${person.did}`}
+                                                    className="shrink-0 flex items-center gap-1"
+                                                >
+                                                    <Eye size={12} />
+                                                    <span>{t('marketplace.unmutePersonBtn', 'Wieder einblenden')}</span>
+                                                </Button>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
+                </div>
+
+                {/* Section 3: Marketplace Storage & Cleanup (Inbound, Expert only) */}
                 <Advanced>
                     <div className="space-y-3" data-testid="marketplace-options-inbound-section">
                         <div className="flex items-center justify-between">
@@ -253,32 +332,6 @@ export function MarketplaceOptionsPanel({
                                 <option value={2000}>{t('settings.maxStoredCards2000', 'Standard (max. 2.000 Karten)')}</option>
                                 <option value={5000}>{t('settings.maxStoredCards5000', 'Groß (max. 5.000 Karten)')}</option>
                             </select>
-                        </div>
-
-                        {/* Marketplace Show Unknown Creators Toggle */}
-                        <div className="flex items-start gap-3 p-3 bg-white/70 border border-theme-subtle rounded-xl hover:border-theme-primary/30 transition-colors">
-                            <input
-                                type="checkbox"
-                                id="panelMarketShowUnknown"
-                                checked={marketShowUnknown}
-                                disabled={isSaving || isUpdatingProfile}
-                                onChange={(e) => handleToggleShowUnknown(e.target.checked)}
-                                className="mt-0.5 accent-theme-primary cursor-pointer"
-                            />
-                            <div className="flex-1">
-                                <label
-                                    htmlFor="panelMarketShowUnknown"
-                                    className="text-xs font-bold text-theme-secondary leading-relaxed cursor-pointer"
-                                >
-                                    {t('settings.marketShowUnknown')}
-                                </label>
-                                <label
-                                    htmlFor="panelMarketShowUnknown"
-                                    className="block text-xs text-theme-light font-normal cursor-pointer mt-0.5"
-                                >
-                                    {t('settings.marketShowUnknownDesc')}
-                                </label>
-                            </div>
                         </div>
                     </div>
                 </Advanced>

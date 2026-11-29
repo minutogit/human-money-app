@@ -121,6 +121,7 @@ export interface UiPreferences {
     wotShareViaSync: boolean;
     postAcceptFromContacts: boolean;
     mediaAutoLoadMaxHops: number;
+    mutedMarketDids?: string[];
 }
 
 export interface SecurityPolicy {
@@ -182,6 +183,7 @@ export interface UiPreferencesPatch {
     wotShareViaSync?: boolean;
     postAcceptFromContacts?: boolean;
     mediaAutoLoadMaxHops?: number;
+    mutedMarketDids?: string[];
 }
 
 export interface SecurityPolicyPatch {

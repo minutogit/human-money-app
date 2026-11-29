@@ -2,7 +2,7 @@
 import React, { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Search, Plus, Cloud, FileUp, RotateCcw, MapPin } from 'lucide-react';
-import { Ad, FrontendBoardItem, FrontendMarketPerson } from '../../types';
+import { AD_CATEGORIES, AD_CATEGORY_LABEL_KEYS, Ad, AdCategory, FrontendBoardItem, FrontendMarketPerson } from '../../types';
 import { AdCard, resolveAuthorHops } from './AdCard';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
@@ -24,11 +24,26 @@ export interface BoardTabProps {
     onPay?: (ownerDid: string) => void;
     onOwnerClick?: (ownerDid: string, isOwn?: boolean) => void;
     onEditOwnAd?: (ad: Ad) => void;
+    onMutePerson?: (ownerDid: string, ownerName: string) => void;
     mediaAutoLoadMaxHops?: number;
     wifiOnly?: boolean;
 }
 
 export type BoardFilter = 'all' | 'offer' | 'request' | 'event';
+export type BoardCategoryFilter = 'all' | AdCategory;
+
+function resolveOwnerPerson(
+    people: FrontendMarketPerson[] | undefined,
+    item: FrontendBoardItem,
+): FrontendMarketPerson | undefined {
+    if (!people || people.length === 0) return undefined;
+    const targetDid = item.recipientDid || item.ownerDid;
+    return (
+        people.find((p) => isExactSameUserId(p.recipientDid || p.did, targetDid)) ||
+        people.find((p) => isExactSameUserId(p.did, item.ownerDid)) ||
+        people.find((p) => isSameRootIdentity(p.did, targetDid))
+    );
+}
 
 export const BoardTab: React.FC<BoardTabProps> = ({
     items,
@@ -44,6 +59,7 @@ export const BoardTab: React.FC<BoardTabProps> = ({
     onPay,
     onOwnerClick,
     onEditOwnAd,
+    onMutePerson,
     mediaAutoLoadMaxHops = 2,
     wifiOnly = false,
 }) => {
@@ -51,6 +67,7 @@ export const BoardTab: React.FC<BoardTabProps> = ({
     const { getActiveBalanceForDid } = useCreatorBalances();
     const [searchQuery, setSearchQuery] = useState('');
     const [filterKind, setFilterKind] = useState<BoardFilter>('all');
+    const [filterCategory, setFilterCategory] = useState<BoardCategoryFilter>('all');
     const [internalMaxDistance, setInternalMaxDistance] = useState<number | null>(null);
 
     const effectiveMaxDistance = maxDistanceKm !== undefined ? maxDistanceKm : internalMaxDistance;
@@ -72,19 +89,47 @@ export const BoardTab: React.FC<BoardTabProps> = ({
         return map;
     }, [people]);
 
+    const categoryOptions = useMemo(() => {
+        const counts = new Map<AdCategory, number>();
+        let hasConcreteCategory = false;
+        for (const item of items) {
+            const cat: AdCategory = item.ad.category ?? 'other';
+            if (cat !== 'other') {
+                hasConcreteCategory = true;
+            }
+            counts.set(cat, (counts.get(cat) ?? 0) + 1);
+        }
+        if (!hasConcreteCategory) return [];
+        return AD_CATEGORIES
+            .filter((cat) => (counts.get(cat) ?? 0) > 0)
+            .map((cat) => ({ category: cat, count: counts.get(cat) ?? 0 }));
+    }, [items]);
+
+    const effectiveFilterCategory: BoardCategoryFilter =
+        filterCategory === 'all' || categoryOptions.some((o) => o.category === filterCategory)
+            ? filterCategory
+            : 'all';
+
     const filteredItems = useMemo(() => {
         const result = items.filter((item) => {
             // Kind filter
             if (filterKind !== 'all' && item.ad.kind !== filterKind) {
                 return false;
             }
-            // Search query filter (title & text)
+            // Category filter
+            if (effectiveFilterCategory !== 'all' && (item.ad.category ?? 'other') !== effectiveFilterCategory) {
+                return false;
+            }
+            const ownerPerson = resolveOwnerPerson(people, item);
+            const ownerCity = ownerPerson?.profile.address?.city?.trim() || '';
+            // Search query filter (title, text, owner name & city)
             if (searchQuery.trim()) {
                 const query = searchQuery.trim().toLowerCase();
                 const titleMatch = item.ad.title.toLowerCase().includes(query);
                 const textMatch = item.ad.text ? item.ad.text.toLowerCase().includes(query) : false;
                 const ownerMatch = item.ownerName.toLowerCase().includes(query);
-                if (!titleMatch && !textMatch && !ownerMatch) {
+                const cityMatch = ownerCity ? ownerCity.toLowerCase().includes(query) : false;
+                if (!titleMatch && !textMatch && !ownerMatch && !cityMatch) {
                     return false;
                 }
             }
@@ -94,11 +139,6 @@ export const BoardTab: React.FC<BoardTabProps> = ({
                     return true;
                 }
                 if (!item.ad.isRemote) {
-                    const targetDid = item.recipientDid || item.ownerDid;
-                    const ownerPerson =
-                        (people || []).find((p) => isExactSameUserId(p.recipientDid || p.did, targetDid)) ||
-                        (people || []).find((p) => isExactSameUserId(p.did, item.ownerDid)) ||
-                        (people || []).find((p) => isSameRootIdentity(p.did, targetDid));
                     const ownerCoords = ownerPerson?.profile.coordinates;
                     if (!ownerCoords) {
                         return false;
@@ -121,7 +161,7 @@ export const BoardTab: React.FC<BoardTabProps> = ({
         }
 
         return result;
-    }, [items, people, filterKind, searchQuery, effectiveMaxDistance, myCoordinates, hasCoords]);
+    }, [items, people, filterKind, effectiveFilterCategory, searchQuery, effectiveMaxDistance, myCoordinates, hasCoords]);
 
     const isBoardEmptyOverall = items.length === 0;
 
@@ -178,6 +218,22 @@ export const BoardTab: React.FC<BoardTabProps> = ({
                                 data-testid="board-search-input"
                             />
                         </div>
+                        {categoryOptions.length > 0 && (
+                            <select
+                                value={effectiveFilterCategory}
+                                onChange={(e) => setFilterCategory(e.target.value as BoardCategoryFilter)}
+                                className="px-3 py-2 rounded-xl text-xs font-medium bg-white border border-theme-subtle text-theme-secondary focus:outline-none focus:ring-2 focus:ring-theme-primary/30 cursor-pointer shrink-0"
+                                data-testid="board-category-select"
+                                aria-label={t('marketplace.adCategoryLabel', 'Kategorie')}
+                            >
+                                <option value="all">{t('marketplace.categoryFilterAll', 'Alle Kategorien')}</option>
+                                {categoryOptions.map(({ category: cat, count }) => (
+                                    <option key={cat} value={cat}>
+                                        {`${t(AD_CATEGORY_LABEL_KEYS[cat])} (${count})`}
+                                    </option>
+                                ))}
+                            </select>
+                        )}
                         {hasCoords && (
                             <select
                                 value={effectiveMaxDistance === null ? '' : String(effectiveMaxDistance)}
@@ -254,6 +310,13 @@ export const BoardTab: React.FC<BoardTabProps> = ({
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                     {filteredItems.map((item) => {
                         const targetOwnerDid = item.recipientDid || item.ownerDid;
+                        const ownerPerson = resolveOwnerPerson(people, item);
+                        const ownerCity = ownerPerson?.profile.address?.city?.trim() || null;
+                        const ownerCoords = ownerPerson?.profile.coordinates;
+                        const distanceKm =
+                            !item.isOwn && !item.ad.isRemote && hasCoords && ownerCoords
+                                ? calculateDistanceKm(myCoordinates, ownerCoords)
+                                : null;
                         return (
                             <AdCard
                                 key={item.ad.id}
@@ -263,6 +326,8 @@ export const BoardTab: React.FC<BoardTabProps> = ({
                                 trust={item.trust}
                                 daysLeft={item.daysLeft}
                                 isOwn={item.isOwn}
+                                ownerCity={ownerCity}
+                                distanceKm={distanceKm}
                                 authorHops={
                                     item.isOwn
                                         ? 0
@@ -275,6 +340,7 @@ export const BoardTab: React.FC<BoardTabProps> = ({
                                 onInquire={onInquire}
                                 onPay={onPay ? () => onPay(targetOwnerDid) : undefined}
                                 onOwnerClick={onOwnerClick}
+                                onMutePerson={!item.isOwn ? onMutePerson : undefined}
                             />
                         );
                     })}
@@ -341,6 +407,7 @@ export const BoardTab: React.FC<BoardTabProps> = ({
                         onClick={() => {
                             setSearchQuery('');
                             setFilterKind('all');
+                            setFilterCategory('all');
                             setEffectiveMaxDistance(null);
                         }}
                         className="flex items-center gap-1.5 mx-auto"

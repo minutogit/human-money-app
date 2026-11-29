@@ -698,6 +698,7 @@ fn test_resigning_card_preserves_image_token_and_decryptability() {
     let ad = Ad {
         id: "0123456789abcdef".to_string(),
         kind: AdKind::Offer,
+        category: Default::default(),
         title: "Offer with photo".to_string(),
         text: Some("Details".to_string()),
         pricing: None,
@@ -773,6 +774,7 @@ fn test_fit_bytes_wire_filter_excludes_picture_and_ad() {
     let ad = Ad {
         id: "abcdef0123456789".to_string(),
         kind: AdKind::Offer,
+        category: Default::default(),
         title: "Excluded Ad".to_string(),
         text: None,
         pricing: None,

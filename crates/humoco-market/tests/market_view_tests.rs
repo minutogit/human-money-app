@@ -50,6 +50,7 @@ fn make_test_ad(id: &str, title: &str, published_at: u64, expires_at: u64) -> Ad
     Ad {
         id: id.to_string(),
         kind: AdKind::Offer,
+        category: Default::default(),
         title: title.to_string(),
         text: None,
         pricing: None,
@@ -629,6 +630,7 @@ fn test_skills_deduplication_and_needs_preservation() {
                 CardItem::Ad(Ad {
                     id: new_ad_id(),
                     kind: AdKind::Offer,
+                    category: Default::default(),
                     title: "Active Apple Ad".to_string(),
                     text: None,
                     pricing: None,
@@ -711,6 +713,7 @@ fn test_filter_expired_ads_and_board_sorting() {
                 CardItem::Ad(Ad {
                     id: "0000000000000001".to_string(),
                     kind: AdKind::Offer,
+                    category: Default::default(),
                     title: "Active Older Ad".to_string(),
                     text: None,
                     pricing: None,
@@ -729,6 +732,7 @@ fn test_filter_expired_ads_and_board_sorting() {
                 CardItem::Ad(Ad {
                     id: "0000000000000002".to_string(),
                     kind: AdKind::Offer,
+                    category: Default::default(),
                     title: "Expired Ad".to_string(),
                     text: None,
                     pricing: None,
@@ -764,6 +768,7 @@ fn test_filter_expired_ads_and_board_sorting() {
             CardItem::Ad(Ad {
                 id: "0000000000000003".to_string(),
                 kind: AdKind::Request,
+                category: Default::default(),
                 title: "Active Newer Renewed Ad".to_string(),
                 text: None,
                 pricing: None,

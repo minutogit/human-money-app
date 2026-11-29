@@ -74,6 +74,7 @@ fn offer_ad_input(title: &str, duration_days: u64, published: Option<bool>) -> F
     FrontendAdInput {
         id: None,
         kind: humoco_market::AdKind::Offer,
+        category: Default::default(),
         title: title.to_string(),
         text: None,
         pricing: None,
@@ -203,6 +204,7 @@ fn test_ad_limit_enforced_and_edit_preserves_timestamps() {
     let edit_input = FrontendAdInput {
         id: Some(target_id.clone()),
         kind: humoco_market::AdKind::Request,
+        category: Default::default(),
         title: "Service 1 (Updated)".to_string(),
         text: Some("Updated description".to_string()),
         pricing: Some("15 Minuto".to_string()),
@@ -258,6 +260,7 @@ fn test_event_ad_lifecycle_and_validation() {
     let missing_date = FrontendAdInput {
         id: None,
         kind: humoco_market::AdKind::Event,
+        category: Default::default(),
         title: "Stammtisch".to_string(),
         text: None,
         pricing: None,
@@ -278,6 +281,7 @@ fn test_event_ad_lifecycle_and_validation() {
     let offer_with_date = FrontendAdInput {
         id: None,
         kind: humoco_market::AdKind::Offer,
+        category: Default::default(),
         title: "Honig".to_string(),
         text: None,
         pricing: None,
@@ -298,6 +302,7 @@ fn test_event_ad_lifecycle_and_validation() {
     let too_far = FrontendAdInput {
         id: None,
         kind: humoco_market::AdKind::Event,
+        category: Default::default(),
         title: "Far future".to_string(),
         text: None,
         pricing: None,
@@ -319,6 +324,7 @@ fn test_event_ad_lifecycle_and_validation() {
     let valid_event = FrontendAdInput {
         id: None,
         kind: humoco_market::AdKind::Event,
+        category: Default::default(),
         title: "Minuto Stammtisch".to_string(),
         text: Some("T".repeat(500)),
         pricing: Some("Kostenlos".to_string()),
@@ -349,6 +355,7 @@ fn test_event_ad_lifecycle_and_validation() {
     let edit_event = FrontendAdInput {
         id: Some(ev_id.clone()),
         kind: humoco_market::AdKind::Event,
+        category: Default::default(),
         title: "Minuto Stammtisch (Verschoben)".to_string(),
         text: None,
         pricing: None,
@@ -908,6 +915,7 @@ async fn test_full_marketplace_flow_import_forward_and_board() {
     let ad_req = FrontendAdInput {
         id: None,
         kind: humoco_market::AdKind::Offer,
+        category: Default::default(),
         title: "Fresh Baguettes".to_string(),
         text: Some("Daily baked".to_string()),
         pricing: Some("3 M".to_string()),
@@ -1380,6 +1388,7 @@ fn test_save_profile_p8_privacy_guardrails_and_inquiry_sync() {
     let ad_input = FrontendAdInput {
         id: None,
         kind: humoco_market::AdKind::Offer,
+        category: Default::default(),
         title: "Neighborhood Bike Help".to_string(),
         text: None,
         pricing: None,
@@ -1546,6 +1555,7 @@ async fn test_k1_k2_market_cache_error_propagation_and_access_mode_guards() {
         FrontendAdInput {
             id: None,
             kind: humoco_market::AdKind::Offer,
+            category: Default::default(),
             title: "Sourdough".to_string(),
             text: None,
             pricing: None,
@@ -1616,6 +1626,7 @@ async fn test_k1_k2_market_cache_error_propagation_and_access_mode_guards() {
         FrontendAdInput {
             id: None,
             kind: humoco_market::AdKind::Offer,
+            category: Default::default(),
             title: "Authorized DailyPay Ad".to_string(),
             text: None,
             pricing: None,
@@ -2777,6 +2788,7 @@ async fn s11_q2_timeout_zero_marketplace_view_and_ad_image_from_caches() {
             humoco_market::CardItem::Ad(humoco_market::Ad {
                 id: "ad01020304050607".to_string(),
                 kind: humoco_market::AdKind::Offer,
+                category: Default::default(),
                 title: "Cached Pottery".to_string(),
                 text: None,
                 pricing: None,
@@ -3071,6 +3083,7 @@ fn wave4_market_view_enriches_address_book_and_get_known_card_names() {
     let ad = humoco_market::Ad {
         id: "0123456789abcdef".to_string(),
         kind: humoco_market::AdKind::Offer,
+        category: Default::default(),
         title: "Fresh Bread".to_string(),
         text: Some("Sourdough".to_string()),
         pricing: Some("5 Min".to_string()),
@@ -3247,6 +3260,7 @@ fn wave5_market_view_preserves_card_organization_on_nickname() {
                 humoco_market::CardItem::Ad(humoco_market::Ad {
                     id: "0123456789abcdef".to_string(),
                     kind: humoco_market::AdKind::Offer,
+                    category: Default::default(),
                     title: "Fresh Bread".to_string(),
                     text: Some("Sourdough".to_string()),
                     pricing: Some("5 Min".to_string()),
@@ -3337,6 +3351,7 @@ async fn wave5_upsert_ad_last_item_auto_unpublishes_cleanly() {
         FrontendAdInput {
             id: None,
             kind: humoco_market::AdKind::Offer,
+            category: Default::default(),
             title: "Only Ad".to_string(),
             text: None,
             pricing: None,
@@ -3364,6 +3379,7 @@ async fn wave5_upsert_ad_last_item_auto_unpublishes_cleanly() {
         FrontendAdInput {
             id: Some(ad_id),
             kind: humoco_market::AdKind::Offer,
+            category: Default::default(),
             title: "Only Ad".to_string(),
             text: None,
             pricing: None,
@@ -3429,6 +3445,7 @@ fn seed_media_cache_fixture(tag: &str) -> MediaCachePruneFixture {
         active_ads.push(humoco_market::Ad {
             id: format!("{:016x}", idx + 1),
             kind: humoco_market::AdKind::Offer,
+            category: Default::default(),
             title: format!("Item {idx}"),
             text: None,
             pricing: None,
@@ -3666,4 +3683,144 @@ fn own_media_blob_is_deleted_on_last_reference_and_kept_while_shared() {
             ))
         ));
     }
+}
+
+#[test]
+fn upsert_ad_preserves_and_updates_category() {
+    let dir = temp_test_dir("ad_category_roundtrip");
+    let pw = "TestPassword123!";
+    let alice_svc = setup_test_app(dir.path(), "Alice", ALICE_PHRASE, pw);
+    let state = create_test_state(alice_svc);
+
+    let mut ad = offer_ad_input("Bike Repair", 30, Some(false));
+    ad.category = humoco_market::AdCategory::Crafts;
+    let p1 = upsert_ad_impl(ad, Some(pw.to_string()), &state).unwrap();
+    assert_eq!(p1.ads.len(), 1);
+    assert_eq!(p1.ads[0].category, humoco_market::AdCategory::Crafts);
+
+    let mut edit = offer_ad_input("Cargo Bike Share", 30, Some(false));
+    edit.id = Some(p1.ads[0].id.clone());
+    edit.category = humoco_market::AdCategory::Mobility;
+    let p2 = upsert_ad_impl(edit, Some(pw.to_string()), &state).unwrap();
+    assert_eq!(p2.ads[0].category, humoco_market::AdCategory::Mobility);
+
+    let reloaded = get_my_market_profile_impl(Some(pw.to_string()), &state).unwrap();
+    assert_eq!(reloaded.ads[0].category, humoco_market::AdCategory::Mobility);
+}
+
+#[test]
+fn muted_person_is_hidden_with_resolved_name_and_unmute_restores_offline() {
+    let dir = temp_test_dir("muted_person_snapshot");
+    let pw = "TestPassword123!";
+    let alice_svc = setup_test_app(dir.path(), "Alice", ALICE_PHRASE, pw);
+    let state = create_test_state(alice_svc);
+
+    let bob_sk = SigningKey::from_bytes(&[0x44; 32]);
+    let bob_did = human_money_core::crypto::create_user_id(&bob_sk.verifying_key(), None).unwrap();
+    let now = chrono::Utc::now().timestamp().max(0) as u64;
+    let bob_card = humoco_market::sign_sd_card(
+        humoco_market::CardPayloadInput {
+            did: bob_did.clone(),
+            v: 1,
+            valid_until: now + 90 * 86_400,
+            max_hops: 2,
+            ad_count: 1,
+            allow_inquiries: true,
+            drops: vec![],
+        },
+        vec![
+            (
+                humoco_market::CardItem::Name {
+                    first_name: Some("Bob".to_string()),
+                    last_name: Some("Baker".to_string()),
+                },
+                2,
+            ),
+            (
+                humoco_market::CardItem::Ad(humoco_market::Ad {
+                    id: "0123456789abcdef".to_string(),
+                    kind: humoco_market::AdKind::Offer,
+                    category: humoco_market::AdCategory::Food,
+                    title: "Sourdough Bread".to_string(),
+                    text: None,
+                    pricing: None,
+                    published_at: now - 60,
+                    renewed_at: None,
+                    expires_at: now + 30 * 86_400,
+                    allow_inquiries: true,
+                    is_remote: false,
+                    image_token: None,
+                    event_at: None,
+                    event_all_day: false,
+                }),
+                2,
+            ),
+        ],
+        &bob_sk,
+    )
+    .unwrap();
+    let bob_wire = humoco_market::render_wire(&bob_card, 1, humoco_market::WireFilter::Full)
+        .expect("render bob wire");
+
+    {
+        let mut s = state.service.lock().unwrap();
+        let mut store = humoco_market::CardStore::default();
+        humoco_market::accept_envelope(
+            &mut store,
+            &humoco_market::CardEnvelope {
+                card_wire: bob_wire,
+                hops: 1,
+            },
+            now,
+            2000,
+            None,
+            &|_| false,
+        );
+        state.save_card_store(&mut s, &store, Some(pw)).unwrap();
+    }
+
+    // Positive baseline: Bob is visible, unmuted, and forwardable
+    let baseline = get_market_view_impl(Some(pw.to_string()), &state).unwrap();
+    assert!(baseline.people.iter().any(|p| p.did == bob_did));
+    assert!(baseline.board.iter().any(|b| b.owner_did == bob_did));
+    assert!(baseline.muted_people.is_empty());
+    assert!(export_forward_card_impl(bob_did.clone(), Some(pw.to_string()), &state).is_ok());
+
+    // Mute Bob
+    crate::services::settings_service::patch_ui_preferences_impl(
+        crate::settings::UiPreferencesPatch {
+            muted_market_dids: Some(vec![bob_did.clone()]),
+            ..Default::default()
+        },
+        Some(pw.to_string()),
+        &state,
+    )
+    .unwrap();
+
+    let after_mute = get_market_view_impl(Some(pw.to_string()), &state).unwrap();
+    assert!(!after_mute.people.iter().any(|p| p.did == bob_did));
+    assert!(!after_mute.board.iter().any(|b| b.owner_did == bob_did));
+    assert_eq!(after_mute.muted_people.len(), 1);
+    assert_eq!(after_mute.muted_people[0].did, bob_did);
+    assert_eq!(after_mute.muted_people[0].display_name, "Bob Baker");
+    assert_frontend_err_msg(
+        export_forward_card_impl(bob_did.clone(), Some(pw.to_string()), &state),
+        "Cannot forward a hidden person's card",
+    );
+
+    // Unmute restores Bob immediately offline from retained CardStore
+    crate::services::settings_service::patch_ui_preferences_impl(
+        crate::settings::UiPreferencesPatch {
+            muted_market_dids: Some(vec![]),
+            ..Default::default()
+        },
+        Some(pw.to_string()),
+        &state,
+    )
+    .unwrap();
+
+    let after_unmute = get_market_view_impl(Some(pw.to_string()), &state).unwrap();
+    assert!(after_unmute.people.iter().any(|p| p.did == bob_did));
+    assert!(after_unmute.board.iter().any(|b| b.owner_did == bob_did));
+    assert!(after_unmute.muted_people.is_empty());
 }

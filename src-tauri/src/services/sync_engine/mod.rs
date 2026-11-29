@@ -2387,6 +2387,165 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn test_muted_person_card_is_not_forwarded_while_non_muted_is_forwarded() {
+        let base_dir = temp_test_dir("muted_non_forward");
+        let password = "TestPassword123!";
+
+        let alice_service =
+            setup_test_app(&base_dir.join("alice"), "Alice", ALICE_PHRASE, password);
+        let bob_service = setup_test_app(&base_dir.join("bob"), "Bob", BOB_PHRASE, password);
+
+        let alice_state = create_test_state(alice_service);
+        let bob_state = create_test_state(bob_service);
+
+        let bob_did = bob_state
+            .service
+            .lock()
+            .unwrap()
+            .with_wallet(|w| w.get_user_id().to_string())
+            .unwrap();
+
+        let draft = prepare_sync_setup_impl(
+            None,
+            None,
+            None,
+            None,
+            Some(password.to_string()),
+            &alice_state,
+        )
+        .unwrap();
+        let server =
+            MockSyncServer::start(draft.data_dir.clone(), draft.admin_pubkey.clone()).await;
+        let finalize_status = finalize_sync_setup_impl(
+            server.base_url.clone(),
+            Some(password.to_string()),
+            &alice_state,
+        )
+        .await
+        .unwrap();
+
+        set_selected_upload_syncs_impl(
+            vec![finalize_status.descriptor.clone()],
+            Some(password.to_string()),
+            &alice_state,
+        )
+        .await
+        .unwrap();
+
+        let now_secs = sync_client::current_unix_timestamp();
+        let muted_env =
+            build_signed_test_card_envelope(77, now_secs, now_secs + 365 * 86_400, 1, 1);
+        let muted_did = humoco_market::verify_sd_card(&muted_env.card_wire)
+            .unwrap()
+            .payload
+            .did;
+        let allowed_env =
+            build_signed_test_card_envelope(78, now_secs, now_secs + 365 * 86_400, 1, 1);
+        let allowed_did = humoco_market::verify_sd_card(&allowed_env.card_wire)
+            .unwrap()
+            .payload
+            .did;
+
+        {
+            let mut s = alice_state.service.lock().unwrap();
+            alice_state
+                .save_contact(
+                    &mut s,
+                    FrontendContact {
+                        did: bob_did.clone(),
+                        profile: FrontendUserProfile {
+                            first_name: Some("Bob".to_string()),
+                            ..Default::default()
+                        },
+                        tags: vec![],
+                        added_at: "2026-01-01T00:00:00Z".into(),
+                        notes: None,
+                        trust_level: Some(2),
+                        desired_hops: Some(3),
+                        has_peer_list: false,
+                        peer_list_updated_at: None,
+                        syncs: vec![],
+                    },
+                    Some(password),
+                )
+                .unwrap();
+
+            let mut store = humoco_market::CardStore::default();
+            for env in [&muted_env, &allowed_env] {
+                humoco_market::accept_envelope(&mut store, env, now_secs, 2000, None, &|_| false);
+            }
+            let bytes = serde_json::to_vec(&store).unwrap();
+            s.save_blob(
+                crate::state::StorageTier::Cache,
+                crate::state::STORE_MARKET_CARDS.key,
+                &bytes,
+                Some(password),
+            )
+            .unwrap();
+        }
+
+        crate::services::settings_service::patch_ui_preferences_impl(
+            crate::settings::UiPreferencesPatch {
+                muted_market_dids: Some(vec![muted_did.clone()]),
+                ..Default::default()
+            },
+            Some(password.to_string()),
+            &alice_state,
+        )
+        .unwrap();
+
+        sync_channel_members_impl(Some(password), &alice_state)
+            .await
+            .unwrap();
+
+        let alice_sync =
+            sync_market_channels_impl(None, Some(true), Some(password.to_string()), &alice_state)
+                .await
+                .unwrap();
+        assert!(alice_sync.uploaded_to >= 1);
+
+        {
+            let mut s = bob_state.service.lock().unwrap();
+            bob_state
+                .mutate_security_policy(&mut s, Some(password), |policy| {
+                    policy.market_selected_syncs = vec![finalize_status.descriptor.clone()];
+                })
+                .unwrap();
+        }
+        let bob_sync =
+            sync_market_channels_impl(None, None, Some(password.to_string()), &bob_state)
+                .await
+                .unwrap();
+        assert_eq!(bob_sync.imported_cards, 1);
+
+        let bob_store: humoco_market::CardStore = {
+            let mut s = bob_state.service.lock().unwrap();
+            let raw = s
+                .load_blob(
+                    crate::state::StorageTier::Cache,
+                    crate::state::STORE_MARKET_CARDS.key,
+                    Some(password),
+                )
+                .unwrap();
+            serde_json::from_slice(&raw).unwrap()
+        };
+        assert!(
+            bob_store
+                .cards
+                .values()
+                .any(|c| c.card.payload.did == allowed_did),
+            "Non-muted peer card must still be forwarded"
+        );
+        assert!(
+            !bob_store
+                .cards
+                .values()
+                .any(|c| c.card.payload.did == muted_did),
+            "Muted person card must NOT be forwarded"
+        );
+    }
+
+    #[tokio::test]
     async fn test_sync_admin_status_requires_finalized_live_server() {
         let base_dir = temp_test_dir("admin_status_finalized");
         let password = "pw";
@@ -2899,6 +3058,7 @@ pub(crate) mod tests {
             FrontendAdInput {
                 id: None,
                 kind: humoco_market::AdKind::Offer,
+                category: Default::default(),
                 title: "Wildflower Honey".to_string(),
                 text: Some("Fresh harvest".to_string()),
                 pricing: Some("5 M".to_string()),
@@ -4420,6 +4580,7 @@ pub(crate) mod tests {
             FrontendAdInput {
                 id: None,
                 kind: humoco_market::AdKind::Offer,
+                category: Default::default(),
                 title: "Sourdough Bread".to_string(),
                 text: None,
                 pricing: Some("5 M".to_string()),

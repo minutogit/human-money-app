@@ -218,6 +218,7 @@ fn apply_existing_ad_update(
     let old_kind = existing.kind;
     let old_token = existing.image_token.clone();
     existing.kind = ad_input.kind;
+    existing.category = ad_input.category;
     existing.title = title_trimmed;
     existing.text = ad_input.text;
     existing.pricing = ad_input.pricing;
@@ -285,6 +286,7 @@ fn insert_new_ad_entry(
         ad: humoco_market::Ad {
             id,
             kind: ad_input.kind,
+            category: ad_input.category,
             title: ad_input.title.trim().to_string(),
             text: ad_input.text,
             pricing: ad_input.pricing,

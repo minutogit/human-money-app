@@ -192,6 +192,7 @@ fn test_h21_card_store_future_bounds_and_inquiry_message_validation() {
     let ad = Ad {
         id: "0123456789abcdef".to_string(),
         kind: AdKind::Offer,
+        category: Default::default(),
         title: "Future Ad".to_string(),
         text: None,
         pricing: None,

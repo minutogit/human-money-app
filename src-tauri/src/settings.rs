@@ -77,6 +77,8 @@ impl Default for StoredPublicSync {
     }
 }
 
+pub const MAX_MUTED_MARKET_DIDS: usize = 500;
+
 /// UI and market/sync usability preferences editable under `DailyPay`.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
@@ -105,6 +107,8 @@ pub struct UiPreferences {
     pub post_accept_from_contacts: bool,
     #[serde(default = "default_media_auto_load_max_hops")]
     pub media_auto_load_max_hops: u8,
+    #[serde(default)]
+    pub muted_market_dids: Vec<String>,
 }
 
 impl Default for UiPreferences {
@@ -122,6 +126,7 @@ impl Default for UiPreferences {
             wot_share_via_sync: true,
             post_accept_from_contacts: true,
             media_auto_load_max_hops: default_media_auto_load_max_hops(),
+            muted_market_dids: Vec::new(),
         }
     }
 }
@@ -307,6 +312,7 @@ pub struct UiPreferencesPatch {
     pub wot_share_via_sync: Option<bool>,
     pub post_accept_from_contacts: Option<bool>,
     pub media_auto_load_max_hops: Option<u8>,
+    pub muted_market_dids: Option<Vec<String>>,
 }
 
 impl UiPreferencesPatch {
@@ -317,6 +323,25 @@ impl UiPreferencesPatch {
                 return Err(
                     "Invalid last_used_directory value: contains control characters".to_string(),
                 );
+            }
+        }
+        if let Some(ref dids) = self.muted_market_dids {
+            if dids.len() > MAX_MUTED_MARKET_DIDS {
+                return Err(format!(
+                    "muted_market_dids exceeds maximum of {}",
+                    MAX_MUTED_MARKET_DIDS
+                ));
+            }
+            for raw in dids {
+                let trimmed = raw.trim();
+                if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+                    return Err(
+                        "Invalid muted_market_dids entry: must be a non-empty DID without control characters"
+                            .to_string(),
+                    );
+                }
+                human_money_core::ValidatedUserId::parse(trimmed)
+                    .map_err(|e| format!("Invalid muted_market_dids entry: {}", e))?;
             }
         }
         Ok(())
@@ -370,6 +395,20 @@ impl UiPreferencesPatch {
         }
         if let Some(v) = self.media_auto_load_max_hops {
             target.media_auto_load_max_hops = v.min(3);
+        }
+        if let Some(ref dids) = self.muted_market_dids {
+            let mut seen = std::collections::HashSet::new();
+            let mut normalized = Vec::with_capacity(dids.len().min(MAX_MUTED_MARKET_DIDS));
+            for raw in dids {
+                let trimmed = raw.trim();
+                if !trimmed.is_empty() && seen.insert(trimmed.to_string()) {
+                    normalized.push(trimmed.to_string());
+                    if normalized.len() >= MAX_MUTED_MARKET_DIDS {
+                        break;
+                    }
+                }
+            }
+            target.muted_market_dids = normalized;
         }
     }
 }

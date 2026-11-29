@@ -142,7 +142,7 @@ pub fn get_app_config_impl(state: &AppState) -> Result<AppConfigDto, FrontendErr
 }
 
 pub fn patch_ui_preferences_impl(
-    patch: UiPreferencesPatch,
+    mut patch: UiPreferencesPatch,
     password: Option<String>,
     state: &AppState,
 ) -> Result<UiPreferences, FrontendError> {
@@ -151,6 +151,27 @@ pub fn patch_ui_preferences_impl(
     let (mut service, resolved_pw) =
         state.authorize_and_lock_secret(RequiredAccess::DailyPay, password.as_deref())?;
     let pw = resolved_pw.as_deref().map(String::as_str);
+    if let Some(ref dids) = patch.muted_market_dids {
+        let own_did = service
+            .with_wallet(|w| w.get_user_id().to_string())
+            .map_err(FrontendError::from)?;
+        let canonical_own =
+            crate::state::canonicalize_did(&own_did).map_err(FrontendError::from)?;
+        let mut seen = std::collections::HashSet::new();
+        let mut canonical_list = Vec::with_capacity(dids.len());
+        for raw in dids {
+            let can = crate::state::canonicalize_did(raw).map_err(FrontendError::from)?;
+            if can == canonical_own {
+                return Err(FrontendError::from(
+                    "Cannot mute your own identity".to_string(),
+                ));
+            }
+            if seen.insert(can.clone()) {
+                canonical_list.push(can);
+            }
+        }
+        patch.muted_market_dids = Some(canonical_list);
+    }
     let mut wake = crate::state::SyncWakeRequest::default();
     let updated = state
         .mutate_ui_preferences(&mut service, pw, |prefs| {
@@ -158,12 +179,15 @@ pub fn patch_ui_preferences_impl(
             let was_market = prefs.market_sync_enabled;
             let was_wot_sync = prefs.wot_share_via_sync;
             let was_post_contacts = prefs.post_accept_from_contacts;
+            let prev_muted = prefs.muted_market_dids.clone();
             patch.apply_to(prefs);
             let wifi_unlocked = was_wifi_only && !prefs.market_poll_wifi_only;
+            let muted_changed = prefs.muted_market_dids != prev_muted;
             wake = crate::state::SyncWakeRequest {
                 seal: wifi_unlocked,
                 sync_backup: wifi_unlocked,
                 market: wifi_unlocked
+                    || muted_changed
                     || (!was_market && prefs.market_sync_enabled)
                     || (!was_wot_sync && prefs.wot_share_via_sync),
                 post: wifi_unlocked || (!was_post_contacts && prefs.post_accept_from_contacts),
@@ -1169,5 +1193,66 @@ mod tests {
         );
         drop(post_guard);
         assert_eq!((&mut handle).await.unwrap().unwrap(), 5);
+    }
+
+    #[test]
+    fn patch_ui_preferences_muted_dids_rejects_self_mute_and_canonicalizes_peers() {
+        let dir = crate::test_support::temp_test_dir("muted_dids_self_guard");
+        let pw = "TestPassword123!";
+        let service = crate::test_support::setup_test_app(
+            dir.as_path(),
+            "Alice",
+            crate::test_support::ALICE_PHRASE,
+            pw,
+        );
+        let state = crate::test_support::create_test_state(service);
+
+        let own_did = state
+            .service
+            .lock()
+            .unwrap()
+            .with_wallet(|w| w.get_user_id().to_string())
+            .unwrap();
+        let own_canonical = crate::state::canonicalize_did(&own_did).unwrap();
+        let own_vk = human_money_core::crypto::get_pubkey_from_user_id(&own_canonical).unwrap();
+        let own_sub = human_money_core::crypto::create_user_id(&own_vk, Some("sub1")).unwrap();
+
+        // Self-mute must fail with exact error (both canonical and subaccount-prefixed)
+        for self_variant in [own_canonical.clone(), own_sub] {
+            let err = patch_ui_preferences_impl(
+                UiPreferencesPatch {
+                    muted_market_dids: Some(vec![self_variant]),
+                    ..Default::default()
+                },
+                Some(pw.to_string()),
+                &state,
+            )
+            .unwrap_err();
+            assert_eq!(err.message, "Cannot mute your own identity");
+        }
+
+        // Positive baseline: valid peer DIDs (including subaccount prefix + duplicate) canonicalize and dedup
+        let peer_sk_1 = ed25519_dalek::SigningKey::from_bytes(&[0x31; 32]);
+        let peer_sk_2 = ed25519_dalek::SigningKey::from_bytes(&[0x32; 32]);
+        let peer1_can =
+            human_money_core::crypto::create_user_id(&peer_sk_1.verifying_key(), None).unwrap();
+        let peer1_sub =
+            human_money_core::crypto::create_user_id(&peer_sk_1.verifying_key(), Some("shop"))
+                .unwrap();
+        let peer2_can =
+            human_money_core::crypto::create_user_id(&peer_sk_2.verifying_key(), None).unwrap();
+
+        reset_wake(&state);
+        let updated = patch_ui_preferences_impl(
+            UiPreferencesPatch {
+                muted_market_dids: Some(vec![peer1_sub, peer1_can.clone(), peer2_can.clone()]),
+                ..Default::default()
+            },
+            Some(pw.to_string()),
+            &state,
+        )
+        .unwrap();
+        assert_eq!(updated.muted_market_dids, vec![peer1_can, peer2_can]);
+        assert!(state.sync_control_snapshot().pending_wake.market);
     }
 }

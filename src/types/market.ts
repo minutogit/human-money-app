@@ -27,9 +27,42 @@ export interface Skill {
 
 export type AdKind = 'offer' | 'request' | 'event';
 
+export type AdCategory =
+    | 'food'
+    | 'goods'
+    | 'crafts'
+    | 'services'
+    | 'mobility'
+    | 'spaces'
+    | 'community'
+    | 'other';
+
+export const AD_CATEGORIES: readonly AdCategory[] = [
+    'food',
+    'goods',
+    'crafts',
+    'services',
+    'mobility',
+    'spaces',
+    'community',
+    'other',
+] as const;
+
+export const AD_CATEGORY_LABEL_KEYS: Record<AdCategory, string> = {
+    food: 'marketplace.category.food',
+    goods: 'marketplace.category.goods',
+    crafts: 'marketplace.category.crafts',
+    services: 'marketplace.category.services',
+    mobility: 'marketplace.category.mobility',
+    spaces: 'marketplace.category.spaces',
+    community: 'marketplace.category.community',
+    other: 'marketplace.category.other',
+};
+
 export interface Ad {
     id: string;
     kind: AdKind;
+    category?: AdCategory;
     title: string;
     text?: string | null;
     pricing?: string | null;
@@ -80,6 +113,7 @@ export interface FrontendSaveMyMarketProfileRequest {
 export interface FrontendAdInput {
     id?: string;
     kind: AdKind;
+    category?: AdCategory;
     title: string;
     text?: string | null;
     pricing?: string | null;
@@ -181,11 +215,17 @@ export interface FrontendKnownCardSummary {
     activeAdsCount: number;
 }
 
+export interface FrontendMutedMarketPerson {
+    did: string;
+    displayName: string;
+}
+
 export interface FrontendMarketSnapshot {
     board: FrontendBoardItem[];
     people: FrontendMarketPerson[];
     now: number;
     storedCardCount?: number;
+    mutedPeople?: FrontendMutedMarketPerson[];
 }
 
 export interface FrontendForwardCardExport {

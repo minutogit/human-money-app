@@ -153,6 +153,8 @@ impl From<humoco_market::MarketSkill> for FrontendMarketSkill {
 pub struct FrontendMyAd {
     pub id: String,
     pub kind: humoco_market::AdKind,
+    #[serde(default)]
+    pub category: humoco_market::AdCategory,
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
@@ -190,6 +192,7 @@ impl FrontendMyAd {
         Self {
             id: ad.id.clone(),
             kind: ad.kind,
+            category: ad.category,
             title: ad.title.clone(),
             text: ad.text.clone(),
             pricing: ad.pricing.clone(),
@@ -270,6 +273,8 @@ where
 pub struct FrontendAdInput {
     pub id: Option<String>,
     pub kind: humoco_market::AdKind,
+    #[serde(default)]
+    pub category: humoco_market::AdCategory,
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
@@ -589,6 +594,13 @@ impl From<humoco_market::MarketPerson> for FrontendMarketPerson {
     }
 }
 
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FrontendMutedMarketPerson {
+    pub did: String,
+    pub display_name: String,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct FrontendMarketSnapshot {
@@ -596,6 +608,8 @@ pub struct FrontendMarketSnapshot {
     pub people: Vec<FrontendMarketPerson>,
     #[serde(default)]
     pub stored_card_count: usize,
+    #[serde(default)]
+    pub muted_people: Vec<FrontendMutedMarketPerson>,
     pub now: u64,
 }
 

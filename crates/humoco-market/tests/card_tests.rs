@@ -75,6 +75,7 @@ fn sample_items() -> Vec<(CardItem, u8)> {
             CardItem::Ad(Ad {
                 id: new_ad_id(),
                 kind: AdKind::Offer,
+                category: Default::default(),
                 title: "Fresh Sourdough Bread".to_string(),
                 text: Some("Ready for pickup this Friday afternoon".to_string()),
                 pricing: Some("1 Minuto".to_string()),
@@ -267,6 +268,7 @@ fn test_no_ads_wire_filter_fits_7168_with_8_skills() {
         CardItem::Ad(Ad {
             id: new_ad_id(),
             kind: AdKind::Offer,
+            category: Default::default(),
             title: "Omitted Ad".to_string(),
             text: Some("Text".to_string()),
             pricing: None,
@@ -515,6 +517,7 @@ fn test_limits_skills_and_ads() {
                 CardItem::Ad(Ad {
                     id: format!("{:016x}", i + 1),
                     kind: AdKind::Offer,
+                    category: Default::default(),
                     title: format!("Ad {}", i),
                     text: None,
                     pricing: None,
@@ -538,6 +541,7 @@ fn test_limits_skills_and_ads() {
         CardItem::Ad(Ad {
             id: format!("{:016x}", 11),
             kind: AdKind::Offer,
+            category: Default::default(),
             title: "Ad 11".to_string(),
             text: None,
             pricing: None,
@@ -569,6 +573,7 @@ fn test_event_ad_validation_and_500_char_text() {
         CardItem::Ad(Ad {
             id: new_ad_id(),
             kind: AdKind::Event,
+            category: Default::default(),
             title: "Minuto Stammtisch".to_string(),
             text: Some("E".repeat(500)),
             pricing: Some("Kostenlos".to_string()),
@@ -590,6 +595,7 @@ fn test_event_ad_validation_and_500_char_text() {
         CardItem::Ad(Ad {
             id: new_ad_id(),
             kind: AdKind::Event,
+            category: Default::default(),
             title: "Missing date".to_string(),
             text: None,
             pricing: None,
@@ -614,6 +620,7 @@ fn test_event_ad_validation_and_500_char_text() {
         CardItem::Ad(Ad {
             id: new_ad_id(),
             kind: AdKind::Event,
+            category: Default::default(),
             title: "Late event".to_string(),
             text: None,
             pricing: None,
@@ -638,6 +645,7 @@ fn test_event_ad_validation_and_500_char_text() {
         CardItem::Ad(Ad {
             id: new_ad_id(),
             kind: AdKind::Offer,
+            category: Default::default(),
             title: "Bad offer".to_string(),
             text: None,
             pricing: None,
@@ -669,6 +677,7 @@ fn test_ad_duration_and_validity_invariants() {
         CardItem::Ad(Ad {
             id: new_ad_id(),
             kind: AdKind::Offer,
+            category: Default::default(),
             title: "Long Ad".to_string(),
             text: None,
             pricing: None,
@@ -693,6 +702,7 @@ fn test_ad_duration_and_validity_invariants() {
         CardItem::Ad(Ad {
             id: new_ad_id(),
             kind: AdKind::Offer,
+            category: Default::default(),
             title: "Beyond Valid".to_string(),
             text: None,
             pricing: None,
@@ -718,6 +728,7 @@ fn test_ad_duration_and_validity_invariants() {
         CardItem::Ad(Ad {
             id: duplicate_id.clone(),
             kind: AdKind::Offer,
+            category: Default::default(),
             title: "Ad 1".to_string(),
             text: None,
             pricing: None,
@@ -736,6 +747,7 @@ fn test_ad_duration_and_validity_invariants() {
         CardItem::Ad(Ad {
             id: duplicate_id,
             kind: AdKind::Request,
+            category: Default::default(),
             title: "Ad 2".to_string(),
             text: None,
             pricing: None,
@@ -760,6 +772,7 @@ fn test_ad_duration_and_validity_invariants() {
         CardItem::Ad(Ad {
             id: new_ad_id(),
             kind: AdKind::Offer,
+            category: Default::default(),
             title: "Expired Ad".to_string(),
             text: None,
             pricing: None,

@@ -182,9 +182,18 @@ pub fn get_market_view_impl(
         .map(|k| crate::state::canonicalize_did(k).unwrap_or_else(|_| k.clone()))
         .collect();
 
+    let muted_set: std::collections::HashSet<String> = ui_prefs
+        .muted_market_dids
+        .iter()
+        .map(|d| crate::state::canonicalize_did(d).unwrap_or_else(|_| d.clone()))
+        .filter(|d| !d.is_empty())
+        .collect();
+
     let (raw_persons, own_did, wallet_owner_name) = service
         .with_wallet(|wallet| {
             let own_did = wallet.get_user_id().to_string();
+            let can_own =
+                crate::state::canonicalize_did(&own_did).unwrap_or_else(|_| own_did.clone());
             let prof = wallet.profile.to_public_profile();
             let owner_name = wallet_owner_display_name(&prof);
             let vouchers: Vec<&human_money_core::Voucher> = wallet
@@ -200,9 +209,13 @@ pub fn get_market_view_impl(
                     return humoco_market::TrustTier::Hidden;
                 }
 
+                let can_did =
+                    crate::state::canonicalize_did(did).unwrap_or_else(|_| did.to_string());
+                if can_did != can_own && muted_set.contains(&can_did) {
+                    return humoco_market::TrustTier::Hidden;
+                }
+
                 if let Some(ref r) = reg {
-                    let can_did =
-                        crate::state::canonicalize_did(did).unwrap_or_else(|_| did.to_string());
                     if r.own_contacts.get(&can_did).is_some_and(|c| c.level >= 1) {
                         return humoco_market::TrustTier::Trusted;
                     }
@@ -326,10 +339,33 @@ pub fn get_market_view_impl(
         .collect();
     attach_sync_sources_to_persons(&mut persons, &sync_state.sync_sources_by_did);
 
+    let mut muted_people = Vec::new();
+    let mut seen_muted = std::collections::HashSet::new();
+    for raw_did in &ui_prefs.muted_market_dids {
+        let can_did = crate::state::canonicalize_did(raw_did).unwrap_or_else(|_| raw_did.clone());
+        if can_did.is_empty() || can_did == canonical_own_did || !seen_muted.insert(can_did.clone())
+        {
+            continue;
+        }
+        let display_name = crate::state::lookup_contact_name(Some(&address_book), &can_did)
+            .or_else(|| {
+                crate::state::find_card_in_store(&store, &can_did).and_then(|sc| {
+                    let prof = humoco_market::extract_public_profile(&sc.card);
+                    crate::state::format_public_profile_name(&prof)
+                })
+            })
+            .unwrap_or_default();
+        muted_people.push(crate::models::FrontendMutedMarketPerson {
+            did: can_did,
+            display_name,
+        });
+    }
+
     Ok(FrontendMarketSnapshot {
         board,
         people: persons,
         stored_card_count: store.cards.len(),
+        muted_people,
         now,
     })
 }
@@ -381,6 +417,18 @@ pub fn export_forward_card_impl(
 
     let validated_did = human_money_core::ValidatedUserId::parse(&did)
         .map_err(|e| FrontendError::from(format!("Invalid DID: {}", e)))?;
+    let ui_prefs = state
+        .get_or_load_ui_preferences(&mut service, pw)
+        .map_err(FrontendError::from)?;
+    let target_can = crate::state::canonicalize_did(validated_did.as_str())
+        .unwrap_or_else(|_| validated_did.as_str().to_string());
+    if ui_prefs.muted_market_dids.iter().any(|d| {
+        crate::state::canonicalize_did(d).unwrap_or_else(|_| d.clone()) == target_can
+    }) {
+        return Err(FrontendError::from(
+            "Cannot forward a hidden person's card".to_string(),
+        ));
+    }
 
     let stored = crate::state::find_card_in_store(&store, validated_did.as_str())
         .ok_or_else(|| FrontendError::from("Card not found in store".to_string()))?;

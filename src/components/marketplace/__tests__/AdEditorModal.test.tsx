@@ -1,5 +1,5 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { AdEditorModal } from '../AdEditorModal';
 import { UiModeProvider } from '../../../context/UiModeContext';
 import { FrontendMyAd } from '../../../types';
@@ -17,6 +17,10 @@ describe('AdEditorModal Component', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('renders Simple mode with price chips, hides duration tabs & allowInquiries toggle, and saves new ad', () => {
@@ -62,6 +66,7 @@ describe('AdEditorModal Component', () => {
 
     expect(onSave).toHaveBeenCalledWith({
       kind: 'request',
+      category: 'other',
       title: 'Suche Werkzeugkoffer',
       text: 'Brauche Ratschenkasten für Samstag',
       pricing: '25 Minuto',
@@ -150,6 +155,7 @@ describe('AdEditorModal Component', () => {
     expect(onSave).toHaveBeenCalledWith({
       id: 'ad-existing',
       kind: 'offer',
+      category: 'other',
       title: 'Brennholz Buche',
       text: 'Trockenes Buchenholz abzugeben',
       pricing: '80 Minuto / Ster',
@@ -833,5 +839,53 @@ describe('AdEditorModal Component', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('selects and submits category on create and pre-fills category on edit', async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const { rerender } = render(
+      <UiModeProvider initialMode="simple">
+        <AdEditorModal isOpen={true} onClose={vi.fn()} onSave={onSave} />
+      </UiModeProvider>
+    );
+
+    const categorySelect = screen.getByTestId('ad-category-select') as HTMLSelectElement;
+    expect(categorySelect.value).toBe('other');
+
+    fireEvent.change(categorySelect, { target: { value: 'crafts' } });
+    fireEvent.change(screen.getByTestId('ad-title-input'), { target: { value: 'Fahrradreparatur' } });
+    fireEvent.click(screen.getByTestId('ad-submit-button'));
+
+    await waitFor(() => {
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: 'offer',
+          category: 'crafts',
+          title: 'Fahrradreparatur',
+        })
+      );
+    });
+
+    const nowSecs = Math.floor(Date.now() / 1000);
+    rerender(
+      <UiModeProvider initialMode="simple">
+        <AdEditorModal
+          isOpen={true}
+          onClose={vi.fn()}
+          onSave={onSave}
+          editingAd={{
+            id: 'ad-edit-cat',
+            kind: 'offer',
+            category: 'mobility',
+            title: 'Lastenrad teilen',
+            publishedAt: nowSecs - 100,
+            expiresAt: nowSecs + 86400 * 30,
+            allowInquiries: true,
+          }}
+        />
+      </UiModeProvider>
+    );
+
+    expect((screen.getByTestId('ad-category-select') as HTMLSelectElement).value).toBe('mobility');
   });
 });

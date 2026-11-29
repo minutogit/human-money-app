@@ -53,6 +53,7 @@ struct CardUploadContext {
     own_coords: Option<(f64, f64)>,
     trust_by_did: HashMap<String, u8>,
     offenders: HashSet<String>,
+    muted: HashSet<String>,
     active_media_blobs: Vec<(String, Vec<u8>)>,
 }
 
@@ -1559,6 +1560,13 @@ fn load_card_upload_context(
                 Vec::new()
             };
 
+            let muted: HashSet<String> = ui_prefs
+                .muted_market_dids
+                .iter()
+                .map(|d| canonicalize_did(d).unwrap_or_else(|_| d.clone()))
+                .filter(|d| !d.is_empty())
+                .collect();
+
             Ok(CardUploadContext {
                 own_card_opt,
                 readers,
@@ -1569,6 +1577,7 @@ fn load_card_upload_context(
                 own_coords,
                 trust_by_did,
                 offenders,
+                muted,
                 active_media_blobs,
             })
         },
@@ -1849,7 +1858,10 @@ pub(crate) async fn sync_card_upload_channel(
             }
             let can = canonicalize_did(&sc.card.payload.did)
                 .unwrap_or_else(|_| sc.card.payload.did.clone());
-            if my_can_did.as_deref() == Some(can.as_str()) || ctx.offenders.contains(&can) {
+            if my_can_did.as_deref() == Some(can.as_str())
+                || ctx.offenders.contains(&can)
+                || ctx.muted.contains(&can)
+            {
                 continue;
             }
             if let Some(sole_pk) = sole_reader_pk {

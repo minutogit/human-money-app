@@ -636,6 +636,7 @@ fn sd_card_fit_bytes_excludes_picture_ad_and_unknown_items() {
     let ad = Ad {
         id: "0123456789abcdef".to_string(),
         kind: AdKind::Offer,
+        category: Default::default(),
         title: "Fresh Honey".to_string(),
         text: None,
         pricing: None,
@@ -682,4 +683,73 @@ fn sd_card_fit_bytes_excludes_picture_ad_and_unknown_items() {
     assert!(!fit.contains(&pic_raw));
     assert!(!fit.contains(&ad_raw));
     assert!(!fit.contains(&unknown_raw));
+}
+
+#[test]
+fn golden_ad_category_wire_format_and_strict_deserialization() {
+    use humoco_market::{sign_sd_card, verify_sd_card, AdCategory, CardItem, CardPayloadInput};
+
+    let other_ad = Ad {
+        id: "0123456789abcdef".to_string(),
+        kind: AdKind::Offer,
+        category: AdCategory::Other,
+        title: "Honey".to_string(),
+        text: None,
+        pricing: None,
+        published_at: 1_795_000_000,
+        renewed_at: None,
+        expires_at: 1_798_000_000,
+        allow_inquiries: false,
+        is_remote: false,
+        image_token: None,
+        event_at: None,
+        event_all_day: false,
+    };
+    let other_json = serde_json::to_value(&other_ad).unwrap();
+    assert!(
+        other_json.get("category").is_none(),
+        "AdCategory::Other must be omitted on the wire to save bytes"
+    );
+
+    let crafts_ad = Ad {
+        category: AdCategory::Crafts,
+        ..other_ad.clone()
+    };
+    let crafts_json = serde_json::to_value(&crafts_ad).unwrap();
+    assert_eq!(crafts_json["category"], json!("crafts"));
+
+    // Signing and verifying through SdCard must preserve the non-default category
+    let sk = SigningKey::from_bytes(&[0x55; 32]);
+    let did = create_user_id(&sk.verifying_key(), None).unwrap();
+    let card = sign_sd_card(
+        CardPayloadInput {
+            did,
+            v: 1,
+            valid_until: 1_800_000_000,
+            max_hops: 2,
+            ad_count: 1,
+            allow_inquiries: true,
+            drops: vec![],
+        },
+        vec![(CardItem::Ad(crafts_ad.clone()), 2)],
+        &sk,
+    )
+    .unwrap();
+    let wire = render_wire(&card, 1, humoco_market::WireFilter::Full).unwrap();
+    let verified = verify_sd_card(&wire).unwrap();
+    let items = decoded_items(&verified);
+    let parsed_ad = items
+        .into_iter()
+        .find_map(|(item, _)| match item {
+            CardItem::Ad(ad) => Some(ad),
+            _ => None,
+        })
+        .expect("decoded ad present");
+    assert_eq!(parsed_ad.category, AdCategory::Crafts);
+
+    // Unknown category strings must fail strict deserialization
+    let mut bad_json = crafts_json;
+    bad_json["category"] = json!("unknown_category_xyz");
+    let err = serde_json::from_value::<Ad>(bad_json).unwrap_err();
+    assert!(err.to_string().contains("unknown variant"));
 }
