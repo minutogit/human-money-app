@@ -46,23 +46,33 @@ describe('Header Component', () => {
         expect(heading).not.toHaveTextContent('common.appName');
     });
 
-    it('resolves status-aware Header title keys for unconfirmed, replay, and quarantined receive_success views', () => {
+    it('uses concise section titles on fullscreen status views instead of duplicating hero headings', () => {
         const basePayload = {
             senderId: 'did:key:zSender',
             transferSummary: { summableAmounts: { Taler: '10' }, countableItems: {} },
             involvedVouchers: ['v1'],
         };
-        expect(resolveHeaderTitleKey({
+        const pendingTitle = resolveHeaderTitleKey({
             view: 'receive_success',
             payload: { ...basePayload, newlyCommitted: false },
-        })).toBe('transfer.checkout.pendingTrustTitle');
-        expect(resolveHeaderTitleKey({
-            view: 'receive_success',
-            payload: { ...basePayload, isReplay: true },
-        })).toBe('transfer.checkout.replayTitle');
-        expect(resolveHeaderTitleKey({
+        });
+        expect(pendingTitle).toBe('transfer.receive');
+        expect(pendingTitle).not.toBe('transfer.receiveSuccess.transferComplete');
+
+        const conflictTitle = resolveHeaderTitleKey({
             view: 'receive_success',
             payload: { ...basePayload, isReplay: true, verifiableConflicts: { v1: [] } },
-        })).toBe('transfer.receiveSuccess.securityWarning');
+        });
+        expect(conflictTitle).toBe('transfer.receive');
+        expect(conflictTitle).not.toBe('transfer.receiveSuccess.securityWarning');
+
+        const sendSuccessTitle = resolveHeaderTitleKey({
+            view: 'transfer_success',
+            recipientId: 'did:key:zRecip',
+            summary: '10 Taler',
+            bundleData: [1],
+        });
+        expect(sendSuccessTitle).toBe('transfer.send');
+        expect(sendSuccessTitle).not.toBe('transfer.success.title');
     });
 });

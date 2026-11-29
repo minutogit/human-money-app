@@ -649,7 +649,7 @@ uuid = "minuto-uuid-123"`,
     render(<SignRequestView voucherData={mockVoucherDetails} onBack={mockOnBack} />);
 
     expect(
-      await screen.findByText('Standard Violation: The specified role is not authorized for this asset.')
+      await screen.findByText('Standard Violation: The specified role is not authorized for this voucher.')
     ).toBeInTheDocument();
     expect(screen.getByText('Creator cannot co-sign')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Sign Now/i })).toBeDisabled();

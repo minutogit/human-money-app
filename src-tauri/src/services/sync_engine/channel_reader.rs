@@ -1281,21 +1281,40 @@ pub async fn probe_public_sync_impl(
     )?;
 
     let (access_pubkey, authorized_channels) = if let Some(id_ctx) = id_ctx_opt {
-        let (_r_sk, _r_vk, access_pubkey) =
-            humoco_market::derive_public_drop_keypair(&id_ctx.master_seed, &canonical_url)
-                .map_err(|e| FrontendError::from(e.to_string()))?;
+        let mut stealth_channels = Vec::new();
+        if let Ok(stealth_pk) =
+            humoco_market::derive_member_stealth_pubkey(&id_ctx.my_ed_sk, &clean_drop_pub)
+        {
+            stealth_channels = probe_public_sync_capabilities(
+                &probe_client,
+                &canonical_url,
+                &stealth_pk,
+                id_ctx.my_prefix.as_deref(),
+                state,
+                &auth.token,
+                pw,
+            )
+            .await;
+        }
+        if !stealth_channels.is_empty() {
+            (String::new(), stealth_channels)
+        } else {
+            let (_r_sk, _r_vk, access_pubkey) =
+                humoco_market::derive_public_drop_keypair(&id_ctx.master_seed, &canonical_url)
+                    .map_err(|e| FrontendError::from(e.to_string()))?;
 
-        let authorized_channels = probe_public_sync_capabilities(
-            &probe_client,
-            &canonical_url,
-            &access_pubkey,
-            id_ctx.my_prefix.as_deref(),
-            state,
-            &auth.token,
-            pw,
-        )
-        .await;
-        (access_pubkey, authorized_channels)
+            let authorized_channels = probe_public_sync_capabilities(
+                &probe_client,
+                &canonical_url,
+                &access_pubkey,
+                id_ctx.my_prefix.as_deref(),
+                state,
+                &auth.token,
+                pw,
+            )
+            .await;
+            (access_pubkey, authorized_channels)
+        }
     } else {
         (String::new(), Vec::new())
     };
@@ -1328,13 +1347,14 @@ pub async fn save_public_sync_impl(
 
     let auth = state.authorize_session(crate::state::RequiredAccess::Full, password.as_deref())?;
     let pw = auth.pw();
-    let id_ctx = state.with_session_required(
+    let (id_ctx, existing_public_has_key) = state.with_session_required(
         &auth.token,
         "Active wallet changed before public sync could be prepared",
         |service| {
             let policy = state
                 .get_or_load_security_policy(service, pw)
                 .map_err(FrontendError::from)?;
+            let mut has_pub_key = false;
             if let Some(existing) = policy
                 .public_syncs
                 .iter()
@@ -1347,14 +1367,24 @@ pub async fn save_public_sync_impl(
                         canonical_url, pinned, clean_drop_pub
                     )));
                 }
+                has_pub_key = !existing.access_pubkey.trim().is_empty();
             }
-            SyncIdentityContext::from_service(service, pw)
+            if let Some(existing) = policy
+                .market_selected_syncs
+                .iter()
+                .find(|d| normalize_sync_url(&d.write_url) == canonical_url)
+            {
+                let pinned = existing.drop_pub.trim();
+                if !pinned.is_empty() && !drop_pub_matches(pinned, &clean_drop_pub) {
+                    return Err(FrontendError::from(format!(
+                        "Public sync key pin mismatch for {}: existing {}, got {}",
+                        canonical_url, pinned, clean_drop_pub
+                    )));
+                }
+            }
+            Ok((SyncIdentityContext::from_service(service, pw)?, has_pub_key))
         },
     )?;
-
-    let (_r_sk, _r_vk, access_pubkey) =
-        humoco_market::derive_public_drop_keypair(&id_ctx.master_seed, &canonical_url)
-            .map_err(|e| FrontendError::from(e.to_string()))?;
 
     let probe_client = sync_client::create_sync_probe_client();
     let info_opt = sync_client::fetch_sync_info(&probe_client, &canonical_url)
@@ -1381,16 +1411,80 @@ pub async fn save_public_sync_impl(
         .filter(|u| !u.is_empty() && sync_client::validate_sync_url(u).is_ok())
         .or_else(|| info_opt.as_ref().and_then(|i| i.register_url.clone()));
 
-    let authorized_channels = probe_public_sync_capabilities(
-        &probe_client,
-        &canonical_url,
-        &access_pubkey,
-        id_ctx.my_prefix.as_deref(),
-        state,
-        &auth.token,
-        pw,
-    )
-    .await;
+    let mut used_stealth = false;
+    let mut authorized_channels = Vec::new();
+    let mut resolved_r_pub: Option<String> = None;
+
+    if existing_public_has_key {
+        let (_r_sk, _r_vk, r_pub) =
+            humoco_market::derive_public_drop_keypair(&id_ctx.master_seed, &canonical_url)
+                .map_err(|e| FrontendError::from(e.to_string()))?;
+        let r_channels = probe_public_sync_capabilities(
+            &probe_client,
+            &canonical_url,
+            &r_pub,
+            id_ctx.my_prefix.as_deref(),
+            state,
+            &auth.token,
+            pw,
+        )
+        .await;
+        resolved_r_pub = Some(r_pub);
+        authorized_channels = r_channels;
+    }
+
+    if authorized_channels.is_empty() {
+        if let Ok(stealth_pk) =
+            humoco_market::derive_member_stealth_pubkey(&id_ctx.my_ed_sk, &clean_drop_pub)
+        {
+            let stealth_channels = probe_public_sync_capabilities(
+                &probe_client,
+                &canonical_url,
+                &stealth_pk,
+                id_ctx.my_prefix.as_deref(),
+                state,
+                &auth.token,
+                pw,
+            )
+            .await;
+            if !stealth_channels.is_empty() {
+                used_stealth = true;
+                authorized_channels = stealth_channels;
+            }
+        }
+    }
+
+    let access_pubkey = if used_stealth {
+        String::new()
+    } else {
+        let r_pub = match resolved_r_pub {
+            Some(existing_r) => existing_r,
+            None => {
+                let (_r_sk, _r_vk, derived_r) = humoco_market::derive_public_drop_keypair(
+                    &id_ctx.master_seed,
+                    &canonical_url,
+                )
+                .map_err(|e| FrontendError::from(e.to_string()))?;
+                authorized_channels = probe_public_sync_capabilities(
+                    &probe_client,
+                    &canonical_url,
+                    &derived_r,
+                    id_ctx.my_prefix.as_deref(),
+                    state,
+                    &auth.token,
+                    pw,
+                )
+                .await;
+                derived_r
+            }
+        };
+        if authorized_channels.is_empty() && clean_register_url.is_none() && !existing_public_has_key {
+            // Private sync without public registration page: keep access_pubkey empty so UI hides R_hex64 copy button
+            String::new()
+        } else {
+            r_pub
+        }
+    };
 
     let final_enabled = {
         // Serialize SecurityPolicy + OwnMarketProfile RMW under market_op_lock, and drop it before
@@ -1401,42 +1495,15 @@ pub async fn save_public_sync_impl(
             "Active wallet changed before public sync could be saved",
             |service| {
                 let now_secs = sync_client::current_unix_timestamp();
-                let mut stored = StoredPublicSync {
-                    write_url: canonical_url.clone(),
-                    read_url: norm_read_url.clone(),
-                    drop_pub: clean_drop_pub.clone(),
-                    register_url: clean_register_url.clone(),
-                    access_pubkey: access_pubkey.clone(),
-                    enabled,
-                    authorized_channels: authorized_channels.clone(),
-                    status: if !authorized_channels.is_empty() {
-                        "active".to_string()
-                    } else {
-                        "pending_auth".to_string()
-                    },
-                    ..Default::default()
-                };
-
-                if let Some(ref info) = info_opt {
-                    if let Some(ref notice) = info.revocation {
-                        if sync_client::verify_revocation_notice(notice, &clean_drop_pub).is_ok() {
-                            apply_revocation_notice(&mut stored, notice, now_secs);
-                        }
-                    }
-                }
-                if is_endpoint_revoked(&stored.status) {
-                    stored.enabled = false;
-                }
-
                 let mut policy = state
                     .get_or_load_security_policy(service, pw)
                     .map_err(FrontendError::from)?;
-                if let Some(pos) = policy
-                    .public_syncs
+
+                if let Some(existing) = policy
+                    .market_selected_syncs
                     .iter()
-                    .position(|d| normalize_sync_url(&d.write_url) == canonical_url)
+                    .find(|d| normalize_sync_url(&d.write_url) == canonical_url)
                 {
-                    let existing = &mut policy.public_syncs[pos];
                     let pinned = existing.drop_pub.trim();
                     if !pinned.is_empty() && !drop_pub_matches(pinned, &clean_drop_pub) {
                         return Err(FrontendError::from(format!(
@@ -1444,30 +1511,132 @@ pub async fn save_public_sync_impl(
                             canonical_url, pinned, clean_drop_pub
                         )));
                     }
-                    if crate::state::is_revocation_effective(existing, now_secs) {
-                        stored.status = "revoked".to_string();
-                        stored.enabled = false;
-                        stored.sunset_at = existing.sunset_at;
-                        stored.revocation_reason = existing.revocation_reason.clone();
-                        stored.replacement = existing.replacement.clone();
-                    } else if existing.status.eq_ignore_ascii_case("deprecating")
-                        && info_opt.is_none()
-                    {
-                        stored.status = existing.status.clone();
-                        stored.sunset_at = existing.sunset_at;
-                        stored.revocation_reason = existing.revocation_reason.clone();
-                        stored.replacement = existing.replacement.clone();
-                    }
-                    policy.public_syncs[pos] = stored;
-                } else {
-                    policy.public_syncs.push(stored);
                 }
 
-                let stored_enabled = policy
+                let verified_revocation = info_opt.as_ref().and_then(|info| {
+                    info.revocation.as_ref().filter(|notice| {
+                        sync_client::verify_revocation_notice(notice, &clean_drop_pub).is_ok()
+                    })
+                });
+                let existing_public_pos = policy
                     .public_syncs
                     .iter()
-                    .find(|d| normalize_sync_url(&d.write_url) == canonical_url)
-                    .is_some_and(|d| d.enabled);
+                    .position(|d| normalize_sync_url(&d.write_url) == canonical_url);
+                let is_existing_public_revoked = existing_public_pos
+                    .is_some_and(|pos| crate::state::is_revocation_effective(&mut policy.public_syncs[pos], now_secs));
+                let is_newly_revoked = verified_revocation.is_some_and(|notice| {
+                    notice.effective_at <= now_secs
+                });
+
+                let stored_enabled = if used_stealth && !is_existing_public_revoked && !is_newly_revoked {
+                    // Promote/save as stealth sync in market_selected_syncs and purge any stale public_syncs entry
+                    let mut desc = FrontendSyncDescriptor {
+                        write_url: canonical_url.clone(),
+                        read_url: norm_read_url.clone(),
+                        slot_id: None,
+                        drop_pub: clean_drop_pub.clone(),
+                        last_seen_at: Some(now_secs),
+                        last_error_at: None,
+                        fail_count: 0,
+                        status: "active".to_string(),
+                        last_probed_at: Some(now_secs),
+                        ..Default::default()
+                    };
+                    if let Some(notice) = verified_revocation {
+                        apply_revocation_notice(&mut desc, notice, now_secs);
+                    }
+                    if let Some(pos) = policy
+                        .market_selected_syncs
+                        .iter()
+                        .position(|d| normalize_sync_url(&d.write_url) == canonical_url)
+                    {
+                        if crate::state::is_revocation_effective(
+                            &mut policy.market_selected_syncs[pos],
+                            now_secs,
+                        ) {
+                            let existing_sel = &policy.market_selected_syncs[pos];
+                            desc.status = "revoked".to_string();
+                            desc.sunset_at = existing_sel.sunset_at;
+                            desc.revocation_reason = existing_sel.revocation_reason.clone();
+                            desc.replacement = existing_sel.replacement.clone();
+                        }
+                        policy.market_selected_syncs[pos] = desc;
+                    } else {
+                        policy.market_selected_syncs.push(desc);
+                    }
+                    policy
+                        .public_syncs
+                        .retain(|d| normalize_sync_url(&d.write_url) != canonical_url);
+                    if enabled {
+                        policy
+                            .disabled_sync_urls
+                            .retain(|u| normalize_sync_url(u) != canonical_url);
+                    } else if !policy
+                        .disabled_sync_urls
+                        .iter()
+                        .any(|u| normalize_sync_url(u) == canonical_url)
+                    {
+                        policy.disabled_sync_urls.insert(canonical_url.clone());
+                    }
+                    enabled
+                } else {
+                    let mut stored = StoredPublicSync {
+                        write_url: canonical_url.clone(),
+                        read_url: norm_read_url.clone(),
+                        drop_pub: clean_drop_pub.clone(),
+                        register_url: clean_register_url.clone(),
+                        access_pubkey: access_pubkey.clone(),
+                        enabled,
+                        authorized_channels: authorized_channels.clone(),
+                        status: if !authorized_channels.is_empty() {
+                            "active".to_string()
+                        } else {
+                            "pending_auth".to_string()
+                        },
+                        ..Default::default()
+                    };
+
+                    if let Some(notice) = verified_revocation {
+                        apply_revocation_notice(&mut stored, notice, now_secs);
+                    }
+                    if is_endpoint_revoked(&stored.status) {
+                        stored.enabled = false;
+                    }
+
+                    if let Some(pos) = existing_public_pos {
+                        let existing = &mut policy.public_syncs[pos];
+                        let pinned = existing.drop_pub.trim();
+                        if !pinned.is_empty() && !drop_pub_matches(pinned, &clean_drop_pub) {
+                            return Err(FrontendError::from(format!(
+                                "Public sync key pin mismatch for {}: existing {}, got {}",
+                                canonical_url, pinned, clean_drop_pub
+                            )));
+                        }
+                        if crate::state::is_revocation_effective(existing, now_secs) {
+                            stored.status = "revoked".to_string();
+                            stored.enabled = false;
+                            stored.sunset_at = existing.sunset_at;
+                            stored.revocation_reason = existing.revocation_reason.clone();
+                            stored.replacement = existing.replacement.clone();
+                        } else if existing.status.eq_ignore_ascii_case("deprecating")
+                            && info_opt.is_none()
+                        {
+                            stored.status = existing.status.clone();
+                            stored.sunset_at = existing.sunset_at;
+                            stored.revocation_reason = existing.revocation_reason.clone();
+                            stored.replacement = existing.replacement.clone();
+                        }
+                        policy.public_syncs[pos] = stored;
+                    } else {
+                        policy.public_syncs.push(stored);
+                    }
+
+                    policy
+                        .public_syncs
+                        .iter()
+                        .find(|d| normalize_sync_url(&d.write_url) == canonical_url)
+                        .is_some_and(|d| d.enabled)
+                };
 
                 let updated_profile = super::admin::build_resigned_own_card_profile_for_policy(
                     state, service, &policy, pw,
@@ -1529,12 +1698,23 @@ pub async fn remove_public_sync_impl(
     let canonical_url = humoco_market::canonicalize_write_url(&write_url)
         .map_err(|e| FrontendError::from(e.to_string()))?;
 
-    if delete_remote_slots {
-        let id_ctx = state.with_session_required(
-            &auth.token,
-            "Active wallet changed before public sync deletion could be prepared",
-            |service| SyncIdentityContext::from_service(service, pw),
-        )?;
+    let (id_ctx, has_remote_public_key) = state.with_session_required(
+        &auth.token,
+        "Active wallet changed before public sync deletion could be prepared",
+        |service| {
+            let policy = state
+                .get_or_load_security_policy(service, pw)
+                .map_err(FrontendError::from)?;
+            let has_key = policy
+                .public_syncs
+                .iter()
+                .find(|d| normalize_sync_url(&d.write_url) == canonical_url)
+                .is_some_and(|d| !d.access_pubkey.trim().is_empty());
+            Ok((SyncIdentityContext::from_service(service, pw)?, has_key))
+        },
+    )?;
+
+    if delete_remote_slots && has_remote_public_key {
         let (r_sk, _, _) =
             humoco_market::derive_public_drop_keypair(&id_ctx.master_seed, &canonical_url)
                 .map_err(|e| FrontendError::from(e.to_string()))?;

@@ -20,10 +20,7 @@ use crate::models::{
     FrontendThreadMessage, TransactionRecord,
 };
 use crate::services::common::{are_dids_equal, load_all_standard_tomls};
-use crate::services::recovery_service::{
-    load_guardian_vault, load_recovery_owner_state, save_guardian_vault_with_cache,
-    save_recovery_owner_state_with_cache,
-};
+use crate::services::recovery_service::{load_guardian_vault, save_guardian_vault_with_cache};
 use crate::state::{AppState, StoredPostState};
 
 use super::{
@@ -1356,100 +1353,21 @@ fn handle_guardian_assign(
     post_state: &mut StoredPostState,
     stats: &mut PostDispatchStats,
 ) -> bool {
-    let entry =
-        match serde_json::from_slice::<humoco_market::GuardianVaultEntry>(ctx.decrypted_bytes) {
-            Ok(e) => e,
-            Err(e) => {
-                stats
-                    .errors
-                    .push(format!("Failed to parse GuardianVaultEntry: {}", e));
-                return true;
-            }
-        };
-    if !are_dids_equal(ctx.sender_did, &entry.owner_did) {
-        stats.errors.push(format!(
-            "Guardian assign sender DID mismatch: {} != {}",
-            ctx.sender_did, entry.owner_did
-        ));
-        return true;
-    }
-
-    let trust_check: Result<bool, String> = match ctx.state.with_session(ctx.session, |service| {
-        let is_offender = match service.with_wallet(|w| {
-            matches!(
-                w.check_reputation(ctx.sender_did),
-                human_money_core::models::conflict::TrustStatus::KnownOffender(_)
-            )
-        }) {
-            Ok(v) => v,
-            Err(e) => {
-                return Ok(Err(format!(
-                    "Guardian assign deferred (wallet unavailable): {}",
-                    e
-                )));
-            }
-        };
-        if is_offender {
-            return Ok(Ok(false));
-        }
-        match ctx.state.load_contacts(service, ctx.password) {
-            Ok(list) => Ok(Ok(list.iter().any(|c| {
-                are_dids_equal(&c.did, ctx.sender_did) && c.trust_level.unwrap_or(0) >= 1
-            }))),
-            Err(e) => Ok(Err(format!(
-                "Guardian assign deferred (failed to load contacts): {}",
-                e
-            ))),
-        }
-    }) {
-        Ok(Some(res)) => res,
-        Ok(None) => Err("Guardian assign deferred: active wallet session changed".to_string()),
-        Err(e) => Err(format!("Guardian assign deferred: {}", e.message)),
-    };
-
-    let is_trusted_non_offender = match trust_check {
-        Ok(trusted) => trusted,
-        Err(err_msg) => {
-            stats.errors.push(err_msg);
-            return false;
-        }
-    };
-
-    if !is_trusted_non_offender {
-        stats.errors.push(format!(
-            "Guardian assign from untrusted sender or known offender: {}",
-            ctx.sender_did
-        ));
-        return true;
-    }
-
-    if let Err(e) = humoco_market::verify_guardian_vault_entry(&entry) {
-        stats
-            .errors
-            .push(format!("Invalid guardian vault entry: {}", e));
-        return true;
-    }
-
-    let save_res: Result<(), (String, bool)> =
+    let save_res: Result<humoco_market::GuardianVaultEntry, (String, bool)> =
         match ctx.state.with_session(ctx.session, |service| {
-            Ok(match load_guardian_vault(service, ctx.password) {
-                Ok(mut vault) => match vault.upsert_ward(entry.clone()) {
-                    Ok(()) => {
-                        save_guardian_vault_with_cache(ctx.state, service, &vault, ctx.password)
-                            .map_err(|e| {
-                                (
-                                    format!("Failed to save guardian vault: {}", e.message),
-                                    false,
-                                )
-                            })
-                    }
-                    Err(e) => Err((format!("Failed to upsert guardian ward: {}", e), true)),
-                },
-                Err(e) => Err((
-                    format!("Failed to load guardian vault: {}", e.message),
-                    false,
-                )),
-            })
+            Ok(
+                crate::services::recovery_service::verify_and_store_guardian_assign(
+                    ctx.state,
+                    service,
+                    ctx.sender_did,
+                    ctx.decrypted_bytes,
+                    ctx.password,
+                )
+                .map_err(|e| {
+                    let mark_processed = !e.is_transient();
+                    (e.message().to_string(), mark_processed)
+                }),
+            )
         }) {
             Ok(Some(res)) => res,
             Ok(None) => Err((
@@ -1460,7 +1378,7 @@ fn handle_guardian_assign(
         };
 
     match save_res {
-        Ok(()) => {
+        Ok(entry) => {
             let ack = humoco_market::GuardianVaultAck {
                 owner_did: entry.owner_did,
                 rotation_epoch: entry.rotation_epoch,
@@ -1493,8 +1411,9 @@ fn handle_guardian_ack(
     post_state: &mut StoredPostState,
     stats: &mut PostDispatchStats,
 ) -> bool {
-    let ack = match serde_json::from_slice::<humoco_market::GuardianVaultAck>(ctx.decrypted_bytes) {
-        Ok(a) => a,
+    let ack_parse = serde_json::from_slice::<humoco_market::GuardianVaultAck>(ctx.decrypted_bytes);
+    let clamped_ts = match &ack_parse {
+        Ok(ack) => super::clamp_post_ts(ack.acked_at, ctx.now_secs),
         Err(e) => {
             stats
                 .errors
@@ -1503,51 +1422,20 @@ fn handle_guardian_ack(
         }
     };
     match ctx.state.with_session(ctx.session, |service| {
-        let owner_opt = match load_recovery_owner_state(service, ctx.password) {
-            Ok(opt) => opt,
-            Err(e) => {
-                return Ok(Err(format!(
-                    "Failed to load recovery owner state: {}",
-                    e.message
-                )));
-            }
-        };
-        if let Some(mut owner_state) = owner_opt {
-            let same_account = matches!(
-                (
-                    humoco_market::canonicalize_owner_account_id(&ack.owner_did),
-                    humoco_market::canonicalize_owner_account_id(&ctx.my_identity.user_id),
-                ),
-                (Ok(a), Ok(b)) if a == b
-            );
-            if ack.rotation_epoch == owner_state.rotation_epoch && same_account {
-                let mut modified = false;
-                for g in &mut owner_state.guardians {
-                    if are_dids_equal(&g.user_id, ctx.sender_did) {
-                        g.status = crate::models::GuardianAssignmentStatus::Confirmed {
-                            acked_at: super::clamp_post_ts(ack.acked_at, ctx.now_secs),
-                        };
-                        modified = true;
-                    }
-                }
-                if modified {
-                    if let Err(e) = save_recovery_owner_state_with_cache(
-                        ctx.state,
-                        service,
-                        &owner_state,
-                        ctx.password,
-                    ) {
-                        return Ok(Err(format!(
-                            "Failed to save recovery owner state: {}",
-                            e.message
-                        )));
-                    }
-                }
-            }
-        }
-        Ok(Ok(()))
+        Ok(
+            crate::services::recovery_service::verify_and_apply_guardian_ack(
+                ctx.state,
+                service,
+                &ctx.my_identity.user_id,
+                ctx.sender_did,
+                ctx.decrypted_bytes,
+                clamped_ts,
+                ctx.password,
+            )
+            .map_err(|e| e.message),
+        )
     }) {
-        Ok(Some(Ok(()))) => {}
+        Ok(Some(Ok(_))) => {}
         Ok(Some(Err(msg))) => {
             stats.errors.push(msg);
             return false;

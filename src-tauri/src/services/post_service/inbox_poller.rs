@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use tauri::Emitter;
 
 use ed25519_dalek::VerifyingKey;
 use human_money_core::crypto::get_pubkey_from_user_id;
@@ -918,7 +919,10 @@ async fn download_post_slots(
                 incomplete_sources.insert(direct_source);
                 had_any_incomplete_poll = true;
                 record_post_sync_error(state, &read_url, &e, &mut max_retry_after_secs);
-                if !e.is_local_validation() {
+                let is_auth_rejection = e
+                    .http_status()
+                    .is_some_and(|s| s == 401 || s == 403);
+                if !e.is_local_validation() && !is_auth_rejection {
                     health_updates.push((read_url.clone(), false));
                 }
                 errors.push(format!(
@@ -1057,7 +1061,10 @@ async fn download_post_slots(
                 incomplete_sources.insert(norm_read);
                 had_any_incomplete_poll = true;
                 record_post_sync_error(state, &read_url, &e, &mut max_retry_after_secs);
-                if !e.is_local_validation() {
+                let is_auth_rejection = e
+                    .http_status()
+                    .is_some_and(|s| s == 401 || s == 403);
+                if !e.is_local_validation() && !is_auth_rejection {
                     health_updates.push((read_url.clone(), false));
                 }
                 errors.push(format!(
@@ -1390,17 +1397,21 @@ pub async fn sync_post_channels_with_options_impl(
         stats.errors.extend(download_errors);
 
         if !post_sync_health_updates.is_empty() {
-            let committed = state.with_session(&session, |service| {
-                state.record_contact_sync_health_batch(
+            let health_changed = state.with_session(&session, |service| {
+                Ok(state.record_contact_sync_health_batch(
                     service,
                     &post_sync_health_updates,
                     now_secs,
                     pw,
-                );
-                Ok(())
+                ))
             })?;
-            if committed.is_none() {
+            let Some(changed) = health_changed else {
                 return Ok(FrontendPostSyncResult::default());
+            };
+            if changed {
+                if let Some(app_handle) = app {
+                    let _ = app_handle.emit("humoco://sync-status-updated", serde_json::Value::Null);
+                }
             }
         }
 

@@ -9,22 +9,32 @@ const variants = {
     danger: 'bg-theme-error text-white border-transparent hover:opacity-90 focus:ring-theme-error',
 };
 
-// Define the sizes and their corresponding styles
-const sizes = {
-    lg: 'px-8 py-4 text-lg font-bold rounded-2xl',
-    md: 'px-6 py-2.5 text-base font-semibold rounded-xl',
-    sm: 'px-4 py-2 text-sm font-medium rounded-lg',
-    xs: 'px-3 py-1.5 text-[11px] font-bold rounded-md',
+// Define the sizes split into padding and base typography/shape so explicit px-/py- overrides work cleanly
+const sizeTokens = {
+    lg: { px: 'px-8', py: 'py-4', rest: 'text-lg font-bold rounded-2xl' },
+    md: { px: 'px-6', py: 'py-2.5', rest: 'text-base font-semibold rounded-xl' },
+    sm: { px: 'px-4', py: 'py-2', rest: 'text-sm font-medium rounded-lg' },
+    xs: { px: 'px-3', py: 'py-1.5', rest: 'text-[11px] font-bold rounded-md' },
 };
 
 // Define the component's props, including the new variant and size props
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
     variant?: keyof typeof variants;
-    size?: keyof typeof sizes;
+    size?: keyof typeof sizeTokens;
 }
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     ({ className, children, variant = 'primary', size = 'md', ...props }, ref) => {
+        const sizeDef = sizeTokens[size];
+        const hasCustomPx = Boolean(className && /\bpx-/.test(className));
+        const hasCustomPy = Boolean(className && /\bpy-/.test(className));
+        const resolvedSizeClass = [
+            hasCustomPx ? '' : sizeDef.px,
+            hasCustomPy ? '' : sizeDef.py,
+            sizeDef.rest,
+        ]
+            .filter(Boolean)
+            .join(' ');
 
         // Combine base styles with variant, size, and any additional classes
         const finalClassName = [
@@ -35,7 +45,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
             'disabled:cursor-not-allowed disabled:opacity-60',
             'active:scale-[0.98]',
             variants[variant],
-            sizes[size],
+            resolvedSizeClass,
             className,
         ].filter(Boolean).join(' ');
 

@@ -764,6 +764,8 @@ pub fn run() {
             approve_guardian_recovery_request,
             complete_social_recovery,
             inspect_emergency_kit_uri,
+            export_guardian_share_package,
+            import_recovery_package,
             verify_recovery_rehearsal,
             snooze_recovery_rehearsal,
             export_sync_update_zip,

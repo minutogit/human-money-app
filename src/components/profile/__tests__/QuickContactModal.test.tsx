@@ -1,8 +1,8 @@
 // src/components/__tests__/QuickContactModal.test.tsx
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { save } from '@tauri-apps/plugin-dialog';
-import { writeFile } from '@tauri-apps/plugin-fs';
+import { open, save } from '@tauri-apps/plugin-dialog';
+import { readFile, writeFile } from '@tauri-apps/plugin-fs';
 import { QuickContactModal } from '../QuickContactModal';
 import { UiModeProvider } from '../../../context/UiModeContext';
 import { profileService } from '../../../services/profileService';
@@ -19,6 +19,7 @@ vi.mock('../../../services/marketService', () => ({
     marketService: {
         getMyMarketProfile: vi.fn().mockResolvedValue(null),
         setCardPublished: vi.fn(),
+        importContactCard: vi.fn(),
     },
 }));
 
@@ -411,23 +412,40 @@ describe('QuickContactModal Component', () => {
             expect.objectContaining({ view: 'receive_bundle' }),
         );
 
-        // File-select .hmcard with cancelled auth must likewise remain in modal without routing to receive_bundle
+        // File-select .hmcard via Tauri file dialog (openFileAsBytes) with cancelled auth must remain in modal
         mockQuickProtectAction.mockResolvedValueOnce(undefined);
-        const fileInput = screen.getByTestId('quick-modal-file-input') as HTMLInputElement;
         const cardBytes = new TextEncoder().encode('{"card_wire":"file.payload.sig"}');
-        const cardFile = new File([cardBytes], 'alice.hmcard', { type: 'application/json' });
-        Object.defineProperty(cardFile, 'arrayBuffer', {
-            value: vi.fn().mockResolvedValue(cardBytes.buffer),
-        });
-        fireEvent.change(fileInput, { target: { files: [cardFile] } });
+        vi.mocked(open).mockResolvedValueOnce('/tmp/alice.hmcard');
+        vi.mocked(readFile).mockResolvedValueOnce(cardBytes);
+
+        fireEvent.click(screen.getByTestId('quick-modal-select-file-btn'));
 
         await waitFor(() => {
+            expect(open).toHaveBeenCalledTimes(1);
             expect(mockQuickProtectAction).toHaveBeenCalledTimes(2);
         });
         expect(onClose).not.toHaveBeenCalled();
         expect(onNavigate).not.toHaveBeenCalledWith(
             expect.objectContaining({ view: 'receive_bundle' }),
         );
+
+        // Selecting a .wot package via openFileAsBytes closes modal and forwards droppedFile to receive_bundle
+        const wotBytes = new TextEncoder().encode(JSON.stringify({ lists: ['did:key:z1'] }));
+        vi.mocked(open).mockResolvedValueOnce('/tmp/friends.wot');
+        vi.mocked(readFile).mockResolvedValueOnce(wotBytes);
+
+        fireEvent.click(screen.getByTestId('quick-modal-select-file-btn'));
+
+        await waitFor(() => {
+            expect(onNavigate).toHaveBeenCalledWith({
+                view: 'receive_bundle',
+                droppedFile: {
+                    name: 'friends.wot',
+                    bytes: Array.from(wotBytes),
+                },
+            });
+            expect(onClose).toHaveBeenCalledTimes(1);
+        });
     });
 
     it('renders edit-card button when publishing fails with error.market.emptyCard', async () => {

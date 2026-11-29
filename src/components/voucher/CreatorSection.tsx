@@ -12,6 +12,7 @@ interface CreatorSectionProps {
   creator: PublicProfile;
   trustStatus: TrustStatus;
   isContact: boolean;
+  isOwnVoucher?: boolean;
   onManageContact: () => void;
 }
 
@@ -19,6 +20,7 @@ export function CreatorSection({
   creator,
   trustStatus,
   isContact,
+  isOwnVoucher = false,
   onManageContact
 }: CreatorSectionProps) {
   const { t } = useTranslation();
@@ -32,16 +34,18 @@ export function CreatorSection({
             <span className="font-black text-xs uppercase tracking-widest">{t('voucher.creatorHeader')}</span>
             <HelpIcon topic="voucherCreator" size={13} />
           </div>
-          <Button 
-            variant="outline" 
-            size="xs" 
-            data-testid="creator-manage-contact-btn"
-            aria-label={isContact ? t('contacts.editContact') : t('history.saveAsContact')}
-            className="h-8 rounded-lg"
-            onClick={onManageContact}
-          >
-            {isContact ? <MoreVertical size={14} /> : <UserPlus size={14} />}
-          </Button>
+          {!isOwnVoucher && (
+            <Button 
+              variant="outline" 
+              size="xs" 
+              data-testid="creator-manage-contact-btn"
+              aria-label={isContact ? t('contacts.editContact') : t('history.saveAsContact')}
+              className="h-8 rounded-lg"
+              onClick={onManageContact}
+            >
+              {isContact ? <MoreVertical size={14} /> : <UserPlus size={14} />}
+            </Button>
+          )}
         </div>
       }>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 p-2">

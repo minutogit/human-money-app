@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
+import type { TFunction } from 'i18next';
 import {
     classifyHumocoFile,
+    getReceiveFileDialogFilters,
     isSupportedHumocoFileName,
     classifyExtension,
     isReceiveImportKind,
@@ -154,8 +156,10 @@ describe('humocoFileClassifier', () => {
     it('checks extension filters and receive import eligibility accurately', () => {
         expect(isSupportedHumocoFileName('backup.hmcbackup', true)).toBe(true);
         expect(isSupportedHumocoFileName('backup.hmcbackup', false)).toBe(false);
+        expect(isSupportedHumocoFileName('recovery_share.hmcrec', false)).toBe(true);
         expect(isSupportedHumocoFileName('  PAYMENT.TRANSFER  ', false)).toBe(true);
         expect(classifyExtension('NOTES.TXT')).toBe('unknown');
+        expect(classifyExtension('share.hmcrec')).toBe('recovery');
 
         expect(isReceiveImportKind('transfer')).toBe(true);
         expect(isReceiveImportKind('ask')).toBe(true);
@@ -163,6 +167,13 @@ describe('humocoFileClassifier', () => {
         expect(isReceiveImportKind('wot')).toBe(true);
         expect(isReceiveImportKind('proof')).toBe(true);
         expect(isReceiveImportKind('card')).toBe(true);
+        expect(isReceiveImportKind('recovery')).toBe(true);
+
+        const mockT = ((k: string, opts?: { defaultValue?: string }) =>
+            opts?.defaultValue ?? k) as TFunction;
+        const filters = getReceiveFileDialogFilters(mockT);
+        expect(filters[0].extensions).toContain('hmcrec');
+        expect(filters.some((f) => f.extensions.includes('hmcrec') && f.extensions.length === 1)).toBe(true);
 
         expect(isReceiveImportKind('standard')).toBe(false);
         expect(isReceiveImportKind('backup')).toBe(false);
@@ -229,6 +240,16 @@ describe('humocoFileClassifier', () => {
                 expectedKind: 'standard',
                 expectedContainer: 'VoucherStandardDefinition',
             },
+            {
+                payload: JSON.stringify({ c: { Generic: 'guardian_assign_v1' } }),
+                expectedKind: 'recovery',
+                expectedContainer: 'guardian_assign_v1',
+            },
+            {
+                payload: JSON.stringify({ c: { Generic: 'guardian_ack_v1' } }),
+                expectedKind: 'recovery',
+                expectedContainer: 'guardian_ack_v1',
+            },
         ];
 
         for (const c of cases) {
@@ -238,6 +259,13 @@ describe('humocoFileClassifier', () => {
                 containerType: c.expectedContainer,
             });
         }
+
+        expect(
+            classifyHumocoFile({
+                fileName: '42',
+                bytes: toBytes(JSON.stringify({ c: { Generic: 'unrelated_generic_v1' } })),
+            }),
+        ).toEqual({ kind: 'unknown', source: 'unknown' });
 
         expect(
             classifyHumocoFile({

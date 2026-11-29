@@ -613,4 +613,40 @@ describe('StatusChip Component', () => {
             window.removeEventListener('humoco:transient-sync-toast', onToast);
         }
     });
+
+    it('P1: probes contact syncs before manual sync when failingCount > 0 so status recovers immediately', async () => {
+        vi.mocked(backupService.getBackupStatus).mockResolvedValue(healthyBackup);
+        vi.mocked(marketService.getSyncOverviewStatus).mockResolvedValue({
+            connectedCount: 1,
+            pendingCount: 0,
+            failingCount: 1,
+            friendSyncs: 1,
+            publicSyncs: 0,
+            hasOwnSync: true,
+            lastSyncAt: Math.floor(Date.now() / 1000),
+        });
+        vi.mocked(marketService.probeContactSyncs).mockResolvedValueOnce([]);
+        vi.mocked(marketService.syncMarketChannels).mockResolvedValue({
+            status: 'completed',
+            uploadedTo: 0,
+            polledSyncs: 1,
+            decryptedSlots: 0,
+            importedCards: 0,
+            newAds: 0,
+            importedWotLists: 0,
+            errors: [],
+        });
+
+        render(<StatusChip />);
+        await waitFor(() => {
+            expect(screen.getByTestId('status-chip-button')).toBeInTheDocument();
+        });
+        fireEvent.click(screen.getByTestId('status-chip-button'));
+        fireEvent.click(screen.getByTestId('status-chip-sync-now-btn'));
+
+        await waitFor(() => {
+            expect(marketService.probeContactSyncs).toHaveBeenCalledWith(true);
+            expect(marketService.syncMarketChannels).toHaveBeenCalled();
+        });
+    });
 });

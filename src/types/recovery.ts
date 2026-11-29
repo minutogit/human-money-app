@@ -168,3 +168,22 @@ export interface RecoveryCompletionResultDto {
     localCollision: LocalProfileCollisionDto | null;
     resolvedSyncTargets: ResolvedSyncTargetDto[];
 }
+
+export interface ExportedRecoveryPackageDto {
+    packageBytes: number[];
+    suggestedFilename: string;
+    guardianDid: string;
+    guardianDisplayName: string;
+}
+
+export interface ImportedRecoveryPackageDto {
+    kind: 'guardian_assign' | 'guardian_ack' | string;
+    ownerDid?: string | null;
+    ownerName?: string | null;
+    ackPackageBytes?: number[] | null;
+    suggestedAckFilename?: string | null;
+    guardianDid?: string | null;
+    confirmedCount?: number | null;
+    requiredThreshold?: number | null;
+    totalGuardians?: number | null;
+}

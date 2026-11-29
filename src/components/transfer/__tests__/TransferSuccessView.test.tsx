@@ -377,4 +377,35 @@ describe('TransferSuccessView Component (Dual-Delivery & SST-V4 Retry)', () => {
     fireEvent.click(revealBtn);
     expect(revealItemInDir).toHaveBeenCalledWith('/tmp/local.transfer');
   });
+
+  it('P1: translates backend deposit error codes returned in res.errors instead of showing raw keys', async () => {
+    vi.mocked(postService.depositTransferToPost).mockResolvedValueOnce({
+      depositedTo: 0,
+      recipientDepositedTo: 0,
+      msgId: 'msg-err-1',
+      deferredCount: 0,
+      queuedForNextFlush: false,
+      errors: ['error.sync.unreachable'],
+    });
+
+    render(
+      <UiModeProvider initialMode="simple">
+        <TransferSuccessView
+          bundleData={dummyBundleData}
+          recipientId={recipientId}
+          summary="10.00 Minuto"
+          bundleId={bundleId}
+          initialDepositedTo={0}
+          onDone={vi.fn()}
+        />
+      </UiModeProvider>
+    );
+
+    fireEvent.click(screen.getByTestId('retry-deposit-button'));
+
+    await waitFor(() => {
+      expect(screen.getByText('Sync service is currently unreachable.')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('error.sync.unreachable')).not.toBeInTheDocument();
+  });
 });

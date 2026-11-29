@@ -523,6 +523,9 @@ describe('humocoUri Utilities', () => {
       expect(normalizeSyncUrlInput('mailto:alice@example.org')).toBe('');
       expect(normalizeSyncUrlInput('https://user:pass@evil.example/sync.php')).toBe('');
       expect(normalizeSyncUrlInput('sync.example.org:8443')).toBe('https://sync.example.org:8443/sync.php');
+      expect(normalizeSyncUrlInput('http://127.0.0.1:18081/d-0123456789abcdef')).toBe('http://127.0.0.1:18081/sync.php');
+      expect(normalizeSyncUrlInput('https://sync.example.org/sub/d-A1B2C3D4E5F60718/')).toBe('https://sync.example.org/sub/sync.php');
+      expect(normalizeSyncUrlInput('https://sync.example.org/d-xyz')).toBe('https://sync.example.org/d-xyz/sync.php');
 
       expect(
         parseContactCard(`humoco://contact?did=${encodeURIComponent(sampleDid)}&sync=javascript:alert(1)&sync=https://s1.example`)?.syncUrls

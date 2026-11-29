@@ -308,7 +308,7 @@ export async function commitAndDepositTransfer({
             depositedTo = depositRes.depositedTo;
             recipientDepositedTo = depositRes.recipientDepositedTo;
             if (depositRes.errors?.length) {
-                depositError = depositRes.errors.join('; ');
+                depositError = depositRes.errors.map((e) => translateError(e, translate)).join('; ');
                 logger.warn(`Post deposit completed with ${depositRes.errors.length} error(s)`);
             }
             runPostSyncPass().catch(() => {});

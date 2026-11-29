@@ -14,7 +14,7 @@ use crate::services::common::{
 use crate::services::market_service::sync_own_card_drops_on_settings_change;
 use crate::services::recovery_service::enqueue_guardian_locator_updates_if_configured;
 use crate::services::sync_endpoints::{
-    descriptors_compatible_for_policy, is_endpoint_revoked,
+    descriptors_compatible_for_policy, descriptors_overlap, is_endpoint_revoked,
     resolve_active_prioritized_sync_descriptors, resolve_all_sync_candidates,
     sanitize_untrusted_sync_descriptors, sync_endpoint_key, validate_upload_sync_descriptor,
 };
@@ -647,7 +647,14 @@ pub(crate) async fn probe_contact_syncs_with_session(
                 crate::services::common::load_active_own_sync_descriptor(state, service, password);
             let ab = load_store_or_default(service, STORE_ADDRESS_BOOK, password)
                 .map_err(FrontendError::from)?;
-            let targets: Vec<(String, String, FrontendSyncDescriptor)> = ab
+            let disabled_set: HashSet<String> = s
+                .disabled_sync_urls
+                .iter()
+                .map(|u| normalize_sync_url(u))
+                .filter(|u| !u.is_empty())
+                .collect();
+            let mut seen_target_urls: HashSet<String> = HashSet::new();
+            let mut targets: Vec<(String, String, FrontendSyncDescriptor)> = ab
                 .contacts
                 .into_iter()
                 .flat_map(|(c_key, c)| {
@@ -656,7 +663,72 @@ pub(crate) async fn probe_contact_syncs_with_session(
                         (c_key.clone(), norm, ep)
                     })
                 })
+                .inspect(|(_, norm, _)| {
+                    if !norm.is_empty() {
+                        seen_target_urls.insert(norm.clone());
+                    }
+                })
                 .collect();
+
+            // Pre-seed seen_target_urls with already-known own/selected/active-public syncs
+            // so CardStore Hop-2 discovery budget is spent only on genuinely new endpoints.
+            let mut card_discovery_seen_urls = seen_target_urls.clone();
+            if let Some(ref own) = own_sync_fe {
+                let norm = normalize_sync_url(&own.write_url);
+                if !norm.is_empty() {
+                    card_discovery_seen_urls.insert(norm);
+                }
+            }
+            for sel in &s.market_selected_syncs {
+                let norm = normalize_sync_url(&sel.write_url);
+                if !norm.is_empty() {
+                    card_discovery_seen_urls.insert(norm);
+                }
+            }
+            for p in &s.public_syncs {
+                if !p.status.trim().eq_ignore_ascii_case("pending_auth") {
+                    let norm = normalize_sync_url(&p.write_url);
+                    if !norm.is_empty() {
+                        card_discovery_seen_urls.insert(norm);
+                    }
+                }
+            }
+
+            // P1: Collect organic discovery candidates from validated Hop-2 cards in CardStore (max 8 per run).
+            if let Ok(Some(card_store)) =
+                crate::state::load_store_opt::<humoco_market::CardStore>(
+                    service,
+                    STORE_MARKET_CARDS,
+                    password,
+                )
+            {
+                const MAX_CARD_STORE_DISCOVERY_PROBES: usize = 8;
+                let mut added_discovery = 0usize;
+                'cards: for sc in card_store.cards.values() {
+                    for ep in sanitize_untrusted_sync_descriptors(
+                        &sc.card.payload.drops,
+                        humoco_market::MAX_CARD_DROPS,
+                    ) {
+                        let norm = normalize_sync_url(&ep.write_url);
+                        if norm.is_empty()
+                            || is_endpoint_revoked(&ep.status)
+                            || crate::services::sync_endpoints::is_url_in_disabled_set(
+                                &disabled_set,
+                                &ep,
+                            )
+                            || !card_discovery_seen_urls.insert(norm.clone())
+                        {
+                            continue;
+                        }
+                        // Sentinel empty contact_key keeps address_book clean while allowing full auto-activation
+                        targets.push((String::new(), norm, ep));
+                        added_discovery += 1;
+                        if added_discovery >= MAX_CARD_STORE_DISCOVERY_PROBES {
+                            break 'cards;
+                        }
+                    }
+                }
+            }
             Ok((id_ctx, s, own_sync_fe, targets))
         },
     )?;
@@ -788,6 +860,7 @@ pub(crate) async fn probe_contact_syncs_with_session(
             .unwrap_or_default();
 
         let mut top3_changed = false;
+        let mut unlocked_first_sync = false;
         let updated_policy =
             state.mutate_security_policy_for_session(session, password, |policy| {
                 let before_top3 = resolve_active_prioritized_sync_descriptors(
@@ -808,9 +881,12 @@ pub(crate) async fn probe_contact_syncs_with_session(
                     }
                 }
 
-                let public_norm_urls: HashSet<String> = policy
+                // Only non-pending public syncs (active/revoked/deprecating) block stealth auto-activation;
+                // a pending_auth private entry at the same URL gets promoted once stealth auth succeeds.
+                let blocking_public_norm_urls: HashSet<String> = policy
                     .public_syncs
                     .iter()
+                    .filter(|p| !p.status.trim().eq_ignore_ascii_case("pending_auth"))
                     .map(|p| normalize_sync_url(&p.write_url))
                     .filter(|u| !u.is_empty())
                     .collect();
@@ -830,7 +906,7 @@ pub(crate) async fn probe_contact_syncs_with_session(
                         continue;
                     }
                     if own_write_norm.as_deref() == Some(norm_ep.as_str())
-                        || public_norm_urls.contains(&norm_ep)
+                        || blocking_public_norm_urls.contains(&norm_ep)
                         || crate::services::sync_endpoints::is_url_in_disabled_set(
                             &disabled_set,
                             ep,
@@ -838,11 +914,22 @@ pub(crate) async fn probe_contact_syncs_with_session(
                     {
                         continue;
                     }
-                    let already_selected = policy
+                    let overlapping_selected = policy
                         .market_selected_syncs
                         .iter()
-                        .any(|s| descriptors_compatible_for_policy(s, ep));
-                    if already_selected {
+                        .find(|s| descriptors_overlap(s, ep));
+                    if let Some(existing_sel) = overlapping_selected {
+                        if descriptors_compatible_for_policy(existing_sel, ep) {
+                            let before_pub = policy.public_syncs.len();
+                            policy.public_syncs.retain(|p| {
+                                !(p.status.trim().eq_ignore_ascii_case("pending_auth")
+                                    && normalize_sync_url(&p.write_url) == norm_ep)
+                            });
+                            if policy.public_syncs.len() != before_pub {
+                                modified = true;
+                            }
+                        }
+                        // Reject key-pin mismatch (different pinned drop_pub at same URL)
                         continue;
                     }
                     let new_entry = FrontendSyncDescriptor {
@@ -859,9 +946,11 @@ pub(crate) async fn probe_contact_syncs_with_session(
                         revocation_reason: ep.revocation_reason.clone(),
                         replacement: ep.replacement.clone(),
                     };
+                    let mut promoted = false;
                     if policy.market_selected_syncs.len() < humoco_market::MAX_CARD_DROPS {
                         policy.market_selected_syncs.push(new_entry);
                         modified = true;
+                        promoted = true;
                     } else if let Some(rev_idx) = policy
                         .market_selected_syncs
                         .iter()
@@ -869,6 +958,7 @@ pub(crate) async fn probe_contact_syncs_with_session(
                     {
                         policy.market_selected_syncs[rev_idx] = new_entry;
                         modified = true;
+                        promoted = true;
                     } else if policy.sync_priority_urls.is_empty() {
                         let new_trust = trust_by_norm_write.get(&norm_ep).copied().unwrap_or(0);
                         let worst =
@@ -901,8 +991,15 @@ pub(crate) async fn probe_contact_syncs_with_session(
                             if worst_paused || new_trust > worst_trust {
                                 policy.market_selected_syncs[worst_idx] = new_entry;
                                 modified = true;
+                                promoted = true;
                             }
                         }
+                    }
+                    if promoted {
+                        policy.public_syncs.retain(|p| {
+                            !(p.status.trim().eq_ignore_ascii_case("pending_auth")
+                                && normalize_sync_url(&p.write_url) == norm_ep)
+                        });
                     }
                 }
 
@@ -950,7 +1047,20 @@ pub(crate) async fn probe_contact_syncs_with_session(
                         None,
                         Some(humoco_market::MAX_CARD_DROPS),
                     );
-                    top3_changed = before_top3 != after_top3;
+                    let route_sig = |list: &[FrontendSyncDescriptor]| -> Vec<(String, String, String, bool)> {
+                        list.iter()
+                            .map(|d| {
+                                (
+                                    normalize_sync_url(&d.write_url),
+                                    normalize_sync_url(&d.read_url),
+                                    d.drop_pub.trim().to_ascii_lowercase(),
+                                    is_endpoint_revoked(&d.status),
+                                )
+                            })
+                            .collect()
+                    };
+                    top3_changed = route_sig(&before_top3) != route_sig(&after_top3);
+                    unlocked_first_sync = before_top3.is_empty() && !after_top3.is_empty();
                 }
                 modified
             })?;
@@ -968,6 +1078,8 @@ pub(crate) async fn probe_contact_syncs_with_session(
                 let _ =
                     enqueue_guardian_locator_updates_if_configured(state, session, password).await;
                 state.wake_sync_coordinator(crate::state::SyncWakeRequest {
+                    market: unlocked_first_sync,
+                    post: unlocked_first_sync,
                     sync_backup: true,
                     ..Default::default()
                 });

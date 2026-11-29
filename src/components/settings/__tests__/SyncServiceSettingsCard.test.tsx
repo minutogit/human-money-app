@@ -1399,4 +1399,78 @@ describe('SyncServiceSettingsCard Component', () => {
         expect(screen.getAllByRole('button', { name: /Unlock on website/i })).toHaveLength(1);
         expect(screen.getAllByRole('button', { name: /Check activation/i })).toHaveLength(1);
     });
+
+    it('P0: copies writeUrl as friend link, renders probe 404 as role=alert, and hides key/remote-delete for private pending_auth', async () => {
+        const adminStatus: FrontendSyncAdminStatus = {
+            descriptor: {
+                writeUrl: 'https://alice.example/sync.php',
+                readUrl: 'https://alice.example/d-0123456789abcdef',
+                dropPub: 'c'.repeat(64),
+                status: 'active',
+                failCount: 0,
+            },
+            adminPubkey: 'd'.repeat(64),
+            dataDir: 'd-0123456789abcdef',
+            maxMembers: 50,
+            maxTotalStorageMb: 500,
+            maxUserStorageMb: 20,
+            usedBytes: 1024,
+            maxBytes: 500 * 1024 * 1024,
+            softWarning: false,
+            cardPolicy: { directMin: 2, hop2Enabled: true, bridgeMin: 2, hop2Min: 2 },
+            allow: [],
+            totalMemberCount: 1,
+            revocation: null,
+        };
+        vi.mocked(marketService.getSyncAdminStatus).mockResolvedValue(adminStatus);
+        vi.mocked(marketService.probePublicSync).mockRejectedValueOnce(new Error('HTTP 404 Not Found'));
+
+        const cfg = createDefaultConfig();
+        cfg.securityPolicy.publicSyncs = [
+            {
+                readUrl: 'https://priv.example/d-1111222233334444',
+                writeUrl: 'https://priv.example/sync.php',
+                dropPub: 'e'.repeat(64),
+                registerUrl: null,
+                accessPubkey: '',
+                enabled: false,
+                authorizedChannels: [],
+                status: 'pending_auth',
+            },
+        ];
+        vi.mocked(settingsService.getConfig).mockResolvedValue(cfg);
+
+        render(
+            <UiModeProvider initialMode="expert">
+                <SyncServiceSettingsCard config={cfg} onConfigUpdated={vi.fn()} />
+            </UiModeProvider>
+        );
+
+        await waitFor(() => {
+            expect(screen.getByText('https://priv.example/sync.php')).toBeInTheDocument();
+        });
+        expect(screen.getByText(/ask the operator to add you as a trusted contact/i)).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Copy key/i })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Unlock on website/i })).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Check activation/i })).toBeInTheDocument();
+
+        // Deleting a private pending_auth sync must not offer remote deletion checkbox (no accessPubkey)
+        fireEvent.click(screen.getByRole('button', { name: /Delete/i }));
+        expect(screen.queryByLabelText(/Also delete all my stored data/i)).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /Cancel/i }));
+
+        // Probing a 404 endpoint must display a role="alert" error
+        const urlInput = screen.getByPlaceholderText(/https:\/\//i);
+        fireEvent.change(urlInput, { target: { value: 'https://bad.example/sync.php' } });
+        fireEvent.click(screen.getByRole('button', { name: /Verbinden & Prüfen|Connect & Probe/i }));
+        const alertEl = await screen.findByRole('alert');
+        expect(alertEl).toHaveTextContent(/404/i);
+
+        // Host tab: Copy friend link copies writeUrl (NOT readUrl)
+        fireEvent.click(screen.getByRole('tab', { name: /Host Own Service/i }));
+        fireEvent.click(screen.getByRole('button', { name: /Copy Link for Friends/i }));
+        await waitFor(() => {
+            expect(copyToClipboard).toHaveBeenCalledWith('https://alice.example/sync.php');
+        });
+    });
 });

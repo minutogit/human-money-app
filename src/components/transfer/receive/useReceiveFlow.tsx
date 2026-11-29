@@ -9,7 +9,7 @@ import { postService } from '../../../services/postService';
 import { backupService } from '../../../services/backupService';
 import { useSession } from '../../../context/SessionContext';
 import { useOptionalNavigation } from '../../../context/NavigationContext';
-import { openFileAsBytes } from '../../../utils/fileIo';
+import { openFileAsBytes, saveBytesToFile } from '../../../utils/fileIo';
 import {
     classifyHumocoFile,
     extractHumocoDeepLink,
@@ -174,6 +174,77 @@ export function useReceiveFlow({ onBack, onReceiveSuccess, droppedFile, onFinish
                         };
                         setFeedbackMsg(statusMsgMap[outcome.status] ?? outcome.status);
                     }
+                } else if (outcome.kind === 'recoveryImported') {
+                    finishPendingLaunchItem();
+                    const rec = outcome.result;
+                    if (rec.kind === 'guardian_assign') {
+                        const ackBytes = rec.ackPackageBytes;
+                        const ackName = rec.suggestedAckFilename || 'recovery_ack.hmcrec';
+                        const saveAck = async () => {
+                            if (!ackBytes || ackBytes.length === 0) return;
+                            try {
+                                const saved = await saveBytesToFile(ackBytes, {
+                                    defaultFilename: ackName,
+                                    filters: [
+                                        {
+                                            name: t('transfer.importFile.recoveryFilter', {
+                                                defaultValue: 'Wiederherstellungs-Paket (.hmcrec)',
+                                            }),
+                                            extensions: ['hmcrec'],
+                                        },
+                                    ],
+                                    uiPreferences: config?.uiPreferences,
+                                    protectAction,
+                                });
+                                if (saved) {
+                                    setFeedbackMsg(
+                                        t('backup.recoveryAckExportedFeedback', {
+                                            filename: ackName,
+                                        }),
+                                    );
+                                }
+                            } catch (saveErr) {
+                                setFeedbackMsg(translateError(saveErr, t));
+                            }
+                        };
+                        modalsRef.current?.setResultModal({
+                            isOpen: true,
+                            title: t('backup.recoveryShareImportedTitle'),
+                            content: (
+                                <div className="space-y-2 text-sm font-medium text-theme-secondary">
+                                    <p>
+                                        {t('backup.recoveryShareImportedDesc', {
+                                            name: rec.ownerName || rec.ownerDid || '',
+                                        })}
+                                    </p>
+                                    {ackBytes && ackBytes.length > 0 && (
+                                        <p className="text-xs text-theme-light">
+                                            {t('backup.recoveryShareImportedAckHint')}
+                                        </p>
+                                    )}
+                                </div>
+                            ),
+                            confirmText:
+                                ackBytes && ackBytes.length > 0
+                                    ? t('backup.saveAckPackageButton')
+                                    : t('common.ok'),
+                            onConfirmAction: ackBytes && ackBytes.length > 0 ? saveAck : undefined,
+                        });
+                    } else {
+                        modalsRef.current?.setResultModal({
+                            isOpen: true,
+                            title: t('backup.recoveryAckImportedTitle'),
+                            content: (
+                                <p className="text-sm font-medium text-theme-secondary">
+                                    {t('backup.recoveryAckImportedDesc', {
+                                        confirmed: rec.confirmedCount ?? 0,
+                                        threshold: rec.requiredThreshold ?? 0,
+                                    })}
+                                </p>
+                            ),
+                            confirmText: t('common.ok'),
+                        });
+                    }
                 }
             } catch (e) {
                 const errorStr = stringifyError(e);
@@ -231,6 +302,7 @@ export function useReceiveFlow({ onBack, onReceiveSuccess, droppedFile, onFinish
         },
         [
             clearSelection,
+            config?.uiPreferences,
             ensureStandardsToml,
             finishPendingLaunchItem,
             navigate,

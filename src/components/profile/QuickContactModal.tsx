@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, AlertCircle, Globe, QrCode, ClipboardPaste, UploadCloud } from 'lucide-react';
 import { UserAvatar } from '../ui/UserAvatar';
@@ -20,10 +20,12 @@ import { backupService } from '../../services/backupService';
 import { useOptionalSession } from '../../context/SessionContext';
 import { buildContactUri, parseContactCard } from '../../utils/humocoUri';
 import { readFromClipboard } from '../../utils/clipboard';
+import { openFileAsBytes } from '../../utils/fileIo';
 import {
     classifyHumocoFile,
     extractHumocoDeepLink,
     formatCardImportStatusFeedback,
+    getReceiveFileDialogFilters,
 } from '../../utils/humocoFileClassifier';
 import { logger } from '../../utils/log';
 import { isBackendError, stringifyError, translateError } from '../../utils/errorHelper';
@@ -46,7 +48,6 @@ export const QuickContactModal: React.FC<QuickContactModalProps> = ({
 }) => {
     const { t } = useTranslation();
     const session = useOptionalSession();
-    const fileInputRef = useRef<HTMLInputElement | null>(null);
 
     const [modalMode, setModalMode] = useState<ModalMode>(initialMode);
     const [activeTab, setActiveTab] = useState<ShareTab>('qr');
@@ -199,15 +200,18 @@ export const QuickContactModal: React.FC<QuickContactModalProps> = ({
         }
     };
 
-    const handleSelectIncomingFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        e.target.value = '';
-        if (!file) return;
+    const handleSelectIncomingFile = async () => {
         setPasteError(null);
         setIsProcessingReceive(true);
         try {
-            const bytes = Array.from(new Uint8Array(await file.arrayBuffer()));
-            const classification = classifyHumocoFile({ fileName: file.name, bytes });
+            const picked = await openFileAsBytes({
+                filters: getReceiveFileDialogFilters(t),
+                protectAction: session?.protectAction,
+            });
+            if (!picked) return;
+            const fileName = picked.path.split(/[\\/]/).pop() || 'eingefuegt.humoco';
+            const bytes = picked.bytes;
+            const classification = classifyHumocoFile({ fileName, bytes });
             if (classification.kind === 'deeplink' && classification.deepLink) {
                 onClose();
                 window.dispatchEvent(new CustomEvent('humoco:deeplink', { detail: classification.deepLink }));
@@ -243,7 +247,7 @@ export const QuickContactModal: React.FC<QuickContactModalProps> = ({
                 onClose();
                 onNavigate?.({
                     view: 'receive_bundle',
-                    droppedFile: { name: file.name, bytes },
+                    droppedFile: { name: fileName, bytes },
                 });
                 return;
             }
@@ -455,13 +459,6 @@ export const QuickContactModal: React.FC<QuickContactModalProps> = ({
                         ) : null
                     ) : (
                         <div className="space-y-4" data-testid="quick-receive-panel">
-                            <input
-                                ref={fileInputRef}
-                                type="file"
-                                className="hidden"
-                                onChange={(e) => void handleSelectIncomingFile(e)}
-                                data-testid="quick-modal-file-input"
-                            />
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                 <Button
                                     type="button"
@@ -479,7 +476,7 @@ export const QuickContactModal: React.FC<QuickContactModalProps> = ({
                                     type="button"
                                     variant="outline"
                                     size="sm"
-                                    onClick={() => fileInputRef.current?.click()}
+                                    onClick={() => void handleSelectIncomingFile()}
                                     disabled={isProcessingReceive}
                                     data-testid="quick-modal-select-file-btn"
                                     className="gap-1.5 justify-center"

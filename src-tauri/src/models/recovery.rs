@@ -243,3 +243,26 @@ pub struct RecoveryCompletionResultDto {
     pub local_collision: Option<crate::models::LocalProfileCollisionDto>,
     pub resolved_sync_targets: Vec<crate::models::ResolvedSyncTargetDto>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportedRecoveryPackageDto {
+    pub package_bytes: Vec<u8>,
+    pub suggested_filename: String,
+    pub guardian_did: String,
+    pub guardian_display_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedRecoveryPackageDto {
+    pub kind: String, // "guardian_assign" | "guardian_ack"
+    pub owner_did: Option<String>,
+    pub owner_name: Option<String>,
+    pub ack_package_bytes: Option<Vec<u8>>,
+    pub suggested_ack_filename: Option<String>,
+    pub guardian_did: Option<String>,
+    pub confirmed_count: Option<usize>,
+    pub required_threshold: Option<u8>,
+    pub total_guardians: Option<u8>,
+}

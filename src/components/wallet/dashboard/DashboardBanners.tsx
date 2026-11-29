@@ -696,24 +696,33 @@ export function DashboardBanners({
             {quarantinedCount > 0 && (
                 <Card
                     variant="glass"
-                    className="py-2 px-4 flex items-center justify-between border-l-4 border-l-rose-500"
+                    className="p-0 border-l-4 border-l-rose-500 overflow-hidden"
                     hover
-                    onClick={() => onNavigate({ view: 'conflict_list' })}
                 >
-                    <div className="flex items-center gap-4">
-                        <div className="p-2 rounded-xl bg-rose-500 text-white">
-                            <AlertCircle size={20} />
+                    <button
+                        type="button"
+                        data-testid="dashboard-quarantine-banner-btn"
+                        onClick={() => onNavigate({ view: 'conflict_list' })}
+                        className="w-full py-2.5 px-4 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-rose-50/40 dark:hover:bg-rose-950/20 transition-colors"
+                    >
+                        <div className="flex items-center gap-3 min-w-0">
+                            <div className="p-2 rounded-xl bg-rose-500 text-white shrink-0">
+                                <AlertCircle size={20} />
+                            </div>
+                            <div className="min-w-0">
+                                <p className="font-bold text-sm text-theme-secondary">
+                                    {quarantinedCount === 1
+                                        ? t('dashboard.quarantineLockedSingle', { count: 1 })
+                                        : t('dashboard.quarantineLocked', { count: quarantinedCount })}
+                                </p>
+                                <p className="text-xs opacity-70">{t('dashboard.quarantineDesc')}</p>
+                            </div>
                         </div>
-                        <div>
-                            <p className="font-bold text-sm text-theme-secondary">
-                                {quarantinedCount === 1
-                                    ? t('dashboard.quarantineLockedSingle', { count: 1 })
-                                    : t('dashboard.quarantineLocked', { count: quarantinedCount })}
-                            </p>
-                            <p className="text-xs opacity-70">{t('dashboard.quarantineDesc')}</p>
-                        </div>
-                    </div>
-                    <ArrowUpRight size={18} className="opacity-30" />
+                        <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-700 dark:text-rose-300 shrink-0">
+                            <span>{t('statusChip.checkConflictsBtn', 'Konflikte prüfen')}</span>
+                            <ArrowUpRight size={16} />
+                        </span>
+                    </button>
                 </Card>
             )}
 

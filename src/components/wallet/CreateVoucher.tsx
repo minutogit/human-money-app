@@ -63,7 +63,8 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
         handleLoadProfile,
         validate,
         prepareVoucherData,
-        setIsLoading
+        setIsLoading,
+        requiresOfflineOnlyConfirm,
     } = useVoucherCreation();
 
     const [feedback, setFeedback] = useState<{ type: 'error' | 'success', msg: string } | null>(null);
@@ -295,7 +296,15 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
                                 <span className="text-xs font-bold">{t('voucher.create.missingPrefix')}{getMissingFieldNames(errors)}</span>
                             </div>
                         )}
-                        <Button type="submit" disabled={isLoading || isParsingStandard} className="w-full sm:w-auto sm:min-w-[320px] py-5 rounded-3xl shadow-premium-lg text-lg gap-3">
+                        <Button
+                            type="submit"
+                            disabled={
+                                isLoading ||
+                                isParsingStandard ||
+                                (requiresOfflineOnlyConfirm && !allowOfflineOnly)
+                            }
+                            className="w-full sm:w-auto sm:min-w-[320px] py-5 rounded-3xl shadow-premium-lg text-lg gap-3"
+                        >
                             {isLoading ? <Clock className="animate-spin" size={24} /> : <PlusCircle size={24} />}
                             {isLoading ? t('voucher.create.creating') : t('voucher.create')}
                         </Button>

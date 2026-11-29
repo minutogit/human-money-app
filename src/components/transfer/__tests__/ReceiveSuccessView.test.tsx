@@ -710,4 +710,71 @@ describe('ReceiveSuccessView payment evidence', () => {
     expect(screen.queryByText(/Offline-only voucher \(N = 0\)/)).not.toBeInTheDocument();
     expect(screen.getByTestId('goods-release-card')).toHaveTextContent(/No server connection\.|Keine Server-Verbindung vorhanden/i);
   });
+
+  it('never shows yellow witness reassurance together with red quarantined/victim warning when both witness summary and quarantine verdict exist', () => {
+    const { rerender } = render(
+      <UiModeProvider initialMode="simple">
+        <ReceiveSuccessView
+          payload={{
+            ...payload,
+            conflictSummaries: [
+              {
+                proofId: 'proof-mix-1',
+                offenderId: 'did:key:zOffender',
+                forkPointPrevHash: '00'.repeat(32),
+                reportTimestamp: '2026-01-01T00:00:00Z',
+                conflictRole: 'witness',
+                localOverride: false,
+                endorsementCount: 1,
+                isTestVoucher: false,
+              },
+            ],
+            checkoutVerdict: {
+              outcome: 'Quarantined:Double spend',
+              canReleaseGoodsAutomatically: false,
+              requiresMerchantApproval: false,
+              isGoodsReleaseAuthorized: false,
+            },
+          }}
+          onDone={vi.fn()}
+        />
+      </UiModeProvider>,
+    );
+
+    expect(screen.getByTestId('goods-release-card')).toHaveTextContent(
+      /WARE NICHT HERAUSGEBEN|DO NOT HAND OVER GOODS/i,
+    );
+    expect(
+      screen.queryByText(/Security Insight: Fraud Detected Elsewhere|Sicherheits-Information: Betrug an anderer Stelle erkannt/i),
+    ).not.toBeInTheDocument();
+
+    // Positive baseline: pure unquarantined witness still shows reassurance without red goods block
+    rerender(
+      <UiModeProvider initialMode="simple">
+        <ReceiveSuccessView
+          payload={{
+            ...payload,
+            conflictSummaries: [
+              {
+                proofId: 'proof-wit-only',
+                offenderId: 'did:key:zOffender',
+                forkPointPrevHash: '00'.repeat(32),
+                reportTimestamp: '2026-01-01T00:00:00Z',
+                conflictRole: 'witness',
+                localOverride: false,
+                endorsementCount: 1,
+                isTestVoucher: false,
+              },
+            ],
+          }}
+          onDone={vi.fn()}
+        />
+      </UiModeProvider>,
+    );
+
+    expect(
+      screen.getByText(/Security Insight: Fraud Detected Elsewhere|Sicherheits-Information: Betrug an anderer Stelle erkannt/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/WARE NICHT HERAUSGEBEN|DO NOT HAND OVER GOODS/i)).not.toBeInTheDocument();
+  });
 });

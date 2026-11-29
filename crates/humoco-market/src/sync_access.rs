@@ -422,8 +422,17 @@ pub fn canonicalize_write_url(raw_url: &str) -> Result<String, MarketError> {
     };
 
     // Normalize path: always ensure the endpoint ends in /sync.php, whether
-    // user passed "example.com", "example.com/sync", "example.com/sync/", or "example.com/sync/sync.php"
-    let clean_path = parsed.path().trim_end_matches('/');
+    // user passed "example.com", "example.com/sync", "example.com/sync/", or "example.com/sync/sync.php".
+    // Also strip a trailing read_url drop data directory segment (/d-<16hex>) if pasted from a friend link.
+    let mut clean_path = parsed.path().trim_end_matches('/');
+    if let Some((parent, last_seg)) = clean_path.rsplit_once('/') {
+        let is_drop_dir = last_seg.len() == 18
+            && last_seg.starts_with("d-")
+            && last_seg[2..].bytes().all(|b| b.is_ascii_hexdigit());
+        if is_drop_dir {
+            clean_path = parent;
+        }
+    }
     let canonical_path = if clean_path.is_empty() {
         "/sync.php".to_string()
     } else if clean_path.ends_with("/sync.php") {

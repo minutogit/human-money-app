@@ -8,6 +8,7 @@ import { useUiMode } from '../../context/UiModeContext';
 import { profileService } from '../../services/profileService';
 import { integrityService } from '../../services/integrityService';
 import { postService } from '../../services/postService';
+import { voucherService } from '../../services/voucherService';
 import { error } from "@tauri-apps/plugin-log";
 import { stringifyError } from '../../utils/errorHelper';
 import { openOwnProfileEditor } from '../../utils/syncEvents';
@@ -70,14 +71,23 @@ export const Sidebar: React.FC<SidebarProps> = ({ openClaimsCount }) => {
     if (openClaimsCount !== undefined || !isLoggedIn) return;
     let isMounted = true;
     const loadClaimsCount = () => {
-      integrityService
-        .getDoubleSpendConflicts()
-        .then((conflicts) => {
+      const summariesPromise =
+        typeof voucherService?.getSummaries === 'function'
+          ? Promise.resolve(voucherService.getSummaries()).catch(() => [])
+          : Promise.resolve([]);
+      Promise.all([
+        integrityService.getDoubleSpendConflicts().catch(() => []),
+        summariesPromise,
+      ])
+        .then(([conflicts, summaries]) => {
           if (!isMounted) return;
           const unresolved = (conflicts || []).filter(
             (c) => !c.localOverride && (!c.conflictRole || c.conflictRole === 'victim')
           ).length;
-          setFetchedClaimsCount(unresolved);
+          const quarantined = Array.isArray(summaries)
+            ? summaries.filter((v) => v.status === 'quarantined').length
+            : 0;
+          setFetchedClaimsCount(Math.max(unresolved, quarantined));
         })
         .catch(() => {});
     };
@@ -181,12 +191,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ openClaimsCount }) => {
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-72 transform bg-white dark:bg-gray-900 shadow-2xl transition-all duration-300 ease-in-out will-change-transform md:relative ${
+        className={`fixed inset-y-0 left-0 z-40 w-72 md:w-64 lg:w-72 transform bg-white dark:bg-gray-900 shadow-2xl transition-all duration-300 ease-in-out will-change-transform md:relative ${
           isSidebarOpen ? "translate-x-0" : "max-md:-translate-x-full"
         } md:translate-x-0 flex flex-col border-r border-theme-subtle`}
       >
         {/* Profile Header */}
-        <div className="p-3 border-b border-theme-subtle bg-bg-app/30 flex items-center justify-between gap-2 shrink-0">
+        <div className="p-2.5 border-b border-theme-subtle bg-bg-app/30 flex items-center justify-between gap-2 shrink-0">
           <div
             onClick={() => {
               if (!hasCachedSession && sessionTimeoutSeconds !== 0) {
@@ -289,18 +299,18 @@ export const Sidebar: React.FC<SidebarProps> = ({ openClaimsCount }) => {
         </div>
 
         {/* Navigation Content */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-4 pt-3 pb-4 space-y-5">
+        <div className="flex-1 min-h-0 overflow-y-auto px-3 pt-2 pb-2 space-y-3">
           {navGroups.map((group) => {
             const visibleItems = group.items.filter(
               (item) => item.mode !== 'expert' || isExpert
             );
             if (visibleItems.length === 0) return null;
             return (
-            <div key={group.label} className="space-y-2">
-              <h3 className="px-4 text-[11px] font-bold text-theme-placeholder uppercase tracking-[0.15em]">
+            <div key={group.label} className="space-y-1">
+              <h3 className="px-3 text-[11px] font-bold text-theme-placeholder uppercase tracking-[0.15em]">
                 {group.label}
               </h3>
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 {visibleItems.map((item) => {
                   const active = isActive(item.id);
                   return (
@@ -310,7 +320,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ openClaimsCount }) => {
                         navigate(item.view);
                         setSidebarOpen(false);
                       }}
-                      className={`w-full group flex items-center justify-between px-4 py-2 rounded-xl transition-all duration-200 cursor-pointer ${
+                      className={`w-full group flex items-center justify-between px-3 py-1.5 rounded-xl transition-all duration-200 cursor-pointer ${
                         active 
                           ? "bg-theme-primary/10 text-theme-primary font-semibold shadow-sm" 
                           : "text-theme-light hover:bg-bg-app hover:text-theme-secondary"
@@ -443,7 +453,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ openClaimsCount }) => {
         </div>
 
         {/* Footer Section */}
-        <div className="p-3 mt-auto border-t border-theme-subtle bg-bg-app/10 space-y-1 shrink-0">
+        <div className="p-2.5 mt-auto border-t border-theme-subtle bg-bg-app/10 space-y-0.5 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -453,7 +463,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ openClaimsCount }) => {
               });
               setSidebarOpen(false);
             }}
-            className={`w-full flex items-center gap-3 px-4 py-2 rounded-xl transition-all duration-200 cursor-pointer ${
+            className={`w-full flex items-center gap-3 px-3 py-1.5 rounded-xl transition-all duration-200 cursor-pointer ${
               currentView === 'help_center'
                 ? "bg-theme-primary/10 text-theme-primary font-semibold"
                 : "text-theme-light hover:bg-bg-app hover:text-theme-secondary"
@@ -469,7 +479,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ openClaimsCount }) => {
               navigate({ view: 'settings' });
               setSidebarOpen(false);
             }}
-            className={`w-full flex items-center gap-3 px-4 py-2 rounded-xl transition-all duration-200 cursor-pointer ${
+            className={`w-full flex items-center gap-3 px-3 py-1.5 rounded-xl transition-all duration-200 cursor-pointer ${
               currentView === 'settings' 
                 ? "bg-theme-primary/10 text-theme-primary font-semibold" 
                 : "text-theme-light hover:bg-bg-app hover:text-theme-secondary"
@@ -486,7 +496,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ openClaimsCount }) => {
               navigate({ view: 'bug_report' });
               setSidebarOpen(false);
             }}
-            className={`w-full flex items-center gap-3 px-4 py-2 rounded-xl transition-all duration-200 cursor-pointer ${
+            className={`w-full flex items-center gap-3 px-3 py-1.5 rounded-xl transition-all duration-200 cursor-pointer ${
               currentView === 'bug_report'
                 ? "bg-theme-primary/10 text-theme-primary font-semibold"
                 : "text-theme-light hover:bg-bg-app hover:text-theme-secondary"
@@ -499,7 +509,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ openClaimsCount }) => {
           
           <button 
             onClick={handleLogout}
-            className="w-full group flex items-center gap-3 px-4 py-2 rounded-xl text-theme-light hover:bg-red-50 hover:text-theme-error transition-all duration-200 cursor-pointer"
+            className="w-full group flex items-center gap-3 px-3 py-1.5 rounded-xl text-theme-light hover:bg-red-50 hover:text-theme-error transition-all duration-200 cursor-pointer"
             data-testid="sidebar-logout-button"
           >
             <LogOut size={18} className="text-theme-placeholder group-hover:text-theme-error" />

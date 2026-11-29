@@ -128,7 +128,7 @@ export function TransferSuccessView({
                     );
                 }
                 if (res.errors && res.errors.length > 0) {
-                    setRedepositError(res.errors.join('; '));
+                    setRedepositError(res.errors.map((e) => translateError(e, t)).join('; '));
                 }
             }
         } catch (e) {

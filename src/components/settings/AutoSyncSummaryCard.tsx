@@ -511,17 +511,19 @@ export const AutoSyncSummaryCard: React.FC<AutoSyncSummaryCardProps> = ({
                                             <span>{t('settings.syncPublicOpenRegister')}</span>
                                         </Button>
                                     )}
-                                    <Button
-                                        type="button"
-                                        size="xs"
-                                        variant="secondary"
-                                        onClick={() => void handleCopyPendingKey(drop)}
-                                        data-testid="auto-sync-copy-access-key-btn"
-                                        className="gap-1.5 text-xs"
-                                    >
-                                        <Copy size={12} />
-                                        <span>{t('settings.syncPublicCopyKey')}</span>
-                                    </Button>
+                                    {drop.accessPubkey && (
+                                        <Button
+                                            type="button"
+                                            size="xs"
+                                            variant="secondary"
+                                            onClick={() => void handleCopyPendingKey(drop)}
+                                            data-testid="auto-sync-copy-access-key-btn"
+                                            className="gap-1.5 text-xs"
+                                        >
+                                            <Copy size={12} />
+                                            <span>{t('settings.syncPublicCopyKey')}</span>
+                                        </Button>
+                                    )}
                                     <Button
                                         type="button"
                                         size="xs"

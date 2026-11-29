@@ -603,4 +603,40 @@ describe('AddContactModal Component', () => {
     expect(marketService.getMarketView).not.toHaveBeenCalled();
     expect(marketService.getKnownCardNames).not.toHaveBeenCalled();
   });
+
+  it('displays inline smartError inside paste_input view on empty clipboard and invalid submit', async () => {
+    (readFromClipboard as Mock)
+      .mockResolvedValueOnce({ text: '', error: 'denied' })
+      .mockResolvedValueOnce({ text: '   ', error: undefined });
+
+    render(
+      <UiModeProvider initialMode="expert">
+        <AddContactModal
+          isOpen={true}
+          onClose={mockOnClose}
+          onOpenManualAdd={mockOnOpenManualAdd}
+          onContactAdded={mockOnContactAdded}
+          onSuccess={mockOnSuccess}
+          onError={mockOnError}
+        />
+      </UiModeProvider>
+    );
+
+    fireEvent.click(screen.getByTestId('add-tile-clipboard'));
+    await waitFor(() => {
+      expect(screen.getByTestId('paste-input-view')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Aus Zwischenablage|Paste from Clipboard|From Clipboard/i }));
+    const emptyErr = await screen.findByTestId('paste-add-error');
+    expect(emptyErr).toHaveTextContent(/Zwischenablage|Clipboard/i);
+
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'invalid-payload-xyz' } });
+    expect(screen.queryByTestId('paste-add-error')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Übernehmen|Apply|Import/i }));
+    expect(await screen.findByTestId('paste-add-error')).toHaveTextContent(
+      /Ungültiges Kontakt- oder Visitenkarten-Format|Invalid contact card or business card format/i,
+    );
+  });
 });

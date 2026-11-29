@@ -20,6 +20,7 @@ export interface ResultModalState {
     confirmText: string;
     voucherId?: string;
     proofId?: string;
+    onConfirmAction?: () => Promise<void> | void;
 }
 
 export interface PendingPasswordImportState {
@@ -156,7 +157,9 @@ export function useReceiveModals({
         confirmResultModal: () => {
             if (!resultModal) return;
             onFinishPendingLaunchItem?.();
-            if (resultModal.proofId && navigate) {
+            if (resultModal.onConfirmAction) {
+                void resultModal.onConfirmAction();
+            } else if (resultModal.proofId && navigate) {
                 navigate({
                     view: 'conflict_details',
                     proofId: resultModal.proofId,

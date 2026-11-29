@@ -32,6 +32,18 @@ fn default_policy_for_channel(channel: &str) -> humoco_market::MemberPolicy {
     }
 }
 
+fn apply_policy_to_all_channels(
+    policies: &mut BTreeMap<String, humoco_market::MemberPolicy>,
+    cp: &humoco_market::MemberPolicy,
+) {
+    for ch in ["card", "wot", "post", "lock"] {
+        policies.insert(ch.to_string(), cp.clone());
+    }
+    let mut backup_policy = cp.clone();
+    backup_policy.hop2_enabled = false;
+    policies.insert("backup".to_string(), backup_policy);
+}
+
 fn validate_admin_quotas(
     max_total_storage_mb: usize,
     max_members: usize,
@@ -569,10 +581,8 @@ pub fn prepare_sync_setup_impl(
     validate_admin_quotas(max_storage_mb, max_mem, max_user_mb)?;
 
     let mut policies = BTreeMap::new();
-    policies.insert("card".to_string(), card_policy.clone().into());
-    for ch in ["wot", "backup", "post", "lock"] {
-        policies.insert(ch.to_string(), default_policy_for_channel(ch));
-    }
+    let card_policy_inner: humoco_market::MemberPolicy = card_policy.clone().into();
+    apply_policy_to_all_channels(&mut policies, &card_policy_inner);
 
     let stored_admin = StoredSyncAdmin {
         descriptor: humoco_market::DropDescriptor {
@@ -1097,7 +1107,7 @@ pub async fn update_sync_admin_config_impl(
     let next_max_user_mb = update.max_user_storage_mb;
 
     if let Some(ref cp) = next_card_policy {
-        admin.policies.insert("card".to_string(), cp.clone());
+        apply_policy_to_all_channels(&mut admin.policies, cp);
     }
     if let Some(ref allow) = next_allow {
         admin.allow = allow.clone();
@@ -1153,7 +1163,7 @@ pub async fn update_sync_admin_config_impl(
                 ));
             }
             if let Some(cp) = next_card_policy.clone() {
-                fresh_admin.policies.insert("card".to_string(), cp);
+                apply_policy_to_all_channels(&mut fresh_admin.policies, &cp);
             }
             if let Some(allow) = next_allow.clone() {
                 fresh_admin.allow = allow;
@@ -1518,5 +1528,30 @@ mod tests {
             compute_channel_members_hash(&["aa".to_string(), "bb".to_string()]),
             compute_channel_members_hash(&["bb".to_string(), "aa".to_string()])
         );
+    }
+
+    #[test]
+    fn p0_apply_policy_to_all_channels_propagates_non_backup_and_keeps_backup_hop1() {
+        let mut policies = BTreeMap::new();
+        let custom_policy = humoco_market::MemberPolicy {
+            direct_min: 1,
+            hop2_enabled: true,
+            bridge_min: 1,
+            hop2_min: 2,
+        };
+        apply_policy_to_all_channels(&mut policies, &custom_policy);
+
+        for ch in ["card", "wot", "post", "lock"] {
+            assert_eq!(
+                policies.get(ch),
+                Some(&custom_policy),
+                "channel {ch} must adopt the updated policy identically"
+            );
+        }
+        let backup = policies.get("backup").expect("backup policy present");
+        assert_eq!(backup.direct_min, 1);
+        assert_eq!(backup.bridge_min, 1);
+        assert_eq!(backup.hop2_min, 2);
+        assert!(!backup.hop2_enabled, "backup must never allow hop2");
     }
 }

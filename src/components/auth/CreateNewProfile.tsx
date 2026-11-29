@@ -372,7 +372,12 @@ export function CreateNewProfile({
                                 </Button>
                                 <Button
                                     type="submit"
-                                    disabled={isLoading}
+                                    disabled={
+                                        isLoading ||
+                                        !password ||
+                                        password.length < 8 ||
+                                        password !== confirmPassword
+                                    }
                                     data-testid="onboarding-finish-button"
                                     className="flex-[2] py-5 rounded-3xl shadow-premium-lg text-lg gap-3"
                                 >

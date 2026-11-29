@@ -570,6 +570,11 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
                                     </p>
                                 </div>
                             </button>
+                            {smartError && (
+                                <p className="sm:col-span-2 text-xs font-medium text-rose-600" data-testid="expert-add-error">
+                                    {smartError}
+                                </p>
+                            )}
                         </div>
                     }
                 />
@@ -596,7 +601,10 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
                         <Textarea
                             rows={4}
                             value={pasteText}
-                            onChange={(e) => setPasteText(e.target.value)}
+                            onChange={(e) => {
+                                setPasteText(e.target.value);
+                                if (smartError) setSmartError(null);
+                            }}
                             placeholder={t(
                                 'contacts.pasteInputPlaceholder',
                                 'Füge hier den humoco://-Link, die Benutzer-ID oder den Code der Visitenkarte ein...'
@@ -604,6 +612,11 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
                             className="w-full font-mono text-xs"
                             autoFocus
                         />
+                        {smartError && (
+                            <p className="text-xs font-medium text-rose-600" data-testid="paste-add-error">
+                                {smartError}
+                            </p>
+                        )}
                     </div>
 
                     <div className="flex items-center justify-between gap-3 pt-2">
@@ -620,8 +633,15 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
                                 variant="outline"
                                 size="sm"
                                 onClick={async () => {
-                                    const { text } = await readFromClipboard();
-                                    if (text) setPasteText(text);
+                                    const { text, error } = await readFromClipboard();
+                                    if (error || !text || !text.trim()) {
+                                        setSmartError(
+                                            t('common.pasteClipboardEmpty', 'Zwischenablage ist leer oder nicht lesbar.'),
+                                        );
+                                        return;
+                                    }
+                                    setSmartError(null);
+                                    setPasteText(text);
                                 }}
                             >
                                 {t('contacts.pasteFromClipboardBtn', 'Aus Zwischenablage')}

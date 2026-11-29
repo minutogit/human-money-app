@@ -659,3 +659,36 @@ fn test_channelless_admin_actions_omit_channel_line() {
         )
     );
 }
+
+#[test]
+fn test_canonicalize_write_url_strips_trailing_drop_data_dir_segment() {
+    assert_eq!(
+        canonicalize_write_url("http://127.0.0.1:18081/d-0123456789abcdef").unwrap(),
+        "http://127.0.0.1:18081/sync.php"
+    );
+    assert_eq!(
+        canonicalize_write_url("https://sync.example/sub/d-A1B2C3D4E5F60718/").unwrap(),
+        "https://sync.example/sub/sync.php"
+    );
+    // Non-drop segments (wrong length, non-'d-' prefix, non-hex suffix) or inner path segments must be preserved intact
+    assert_eq!(
+        canonicalize_write_url("https://sync.example/d-xyz").unwrap(),
+        "https://sync.example/d-xyz/sync.php"
+    );
+    assert_eq!(
+        canonicalize_write_url("https://sync.example/x-0123456789abcdef").unwrap(),
+        "https://sync.example/x-0123456789abcdef/sync.php"
+    );
+    assert_eq!(
+        canonicalize_write_url("https://sync.example/d-0123456789abcdzz").unwrap(),
+        "https://sync.example/d-0123456789abcdzz/sync.php"
+    );
+    assert_eq!(
+        canonicalize_write_url("https://sync.example/d-012345").unwrap(),
+        "https://sync.example/d-012345/sync.php"
+    );
+    assert_eq!(
+        canonicalize_write_url("https://sync.example/d-0123456789abcdef/sync.php").unwrap(),
+        "https://sync.example/d-0123456789abcdef/sync.php"
+    );
+}

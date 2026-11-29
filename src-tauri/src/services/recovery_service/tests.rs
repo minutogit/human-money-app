@@ -1744,3 +1744,193 @@ async fn s09_x1_enqueue_guardian_locator_updates_aborts_when_session_superseded(
         "S09-X1: superseded locator update must not enqueue into the new session's outbox"
     );
 }
+
+#[tokio::test]
+async fn p2_offline_hmcrec_package_roundtrip_and_full_seed_recovery() {
+    let dir = TempDirGuard::new("p2_offline_hmcrec_roundtrip");
+    let base_dir = &*dir;
+    let pass = "StrongPassword123!";
+
+    let (alice_state, alice_did) = create_wallet_state(base_dir, "Alice", ALICE_PHRASE, pass);
+    let (bob_state, bob_did) = create_wallet_state(base_dir, "Bob", BOB_PHRASE, pass);
+    let (carol_state, carol_did) = create_wallet_state(base_dir, "Carol", CHARLIE_PHRASE, pass);
+    let (dave_state, dave_did) = create_wallet_state(base_dir, "Dave", READER1_PHRASE, pass);
+
+    for st in [&alice_state, &bob_state, &carol_state, &dave_state] {
+        st.service.lock().unwrap().unlock_session(pass, 300).unwrap();
+    }
+
+    save_trusted_contacts(&alice_state, pass, &[(&bob_did, "Bob", 2), (&carol_did, "Carol", 2), (&dave_did, "Dave", 2)]);
+    save_trusted_contacts(&bob_state, pass, &[(&alice_did, "Alice", 2)]);
+    save_trusted_contacts(&carol_state, pass, &[(&alice_did, "Alice", 2)]);
+
+    setup_social_recovery_guardians_with_params(
+        pass.to_string(),
+        vec![bob_did.clone(), carol_did.clone(), dave_did],
+        2,
+        [1, 2, 3],
+        default_answers(),
+        RecoveryKdfParams::new_fast_test(),
+        &alice_state,
+        None,
+    )
+    .await
+    .unwrap();
+
+    // 1. Alice exports offline .hmcrec ASSIGN packages for Bob and Carol
+    let bob_exp = export_guardian_share_package_impl(bob_did.clone(), Some(pass), &alice_state).unwrap();
+    let carol_exp = export_guardian_share_package_impl(carol_did.clone(), Some(pass), &alice_state).unwrap();
+    assert!(bob_exp.suggested_filename.ends_with(".hmcrec"));
+    assert!(carol_exp.suggested_filename.ends_with(".hmcrec"));
+
+    // 2. Bob & Carol import offline packages and receive sealed .hmcrec ACK packages
+    let bob_imp = import_recovery_package_impl(bob_exp.package_bytes, Some(pass), &bob_state)
+        .await
+        .unwrap();
+    assert_eq!(bob_imp.kind, "guardian_assign");
+    let bob_ack_bytes = bob_imp.ack_package_bytes.expect("Bob ACK bytes");
+
+    let carol_imp = import_recovery_package_impl(carol_exp.package_bytes, Some(pass), &carol_state)
+        .await
+        .unwrap();
+    assert_eq!(carol_imp.kind, "guardian_assign");
+    let carol_ack_bytes = carol_imp.ack_package_bytes.expect("Carol ACK bytes");
+
+    // 3. Alice imports both offline ACKs -> confirmed_guardians_count reaches 2
+    let ack1 = import_recovery_package_impl(bob_ack_bytes, Some(pass), &alice_state)
+        .await
+        .unwrap();
+    assert_eq!(ack1.kind, "guardian_ack");
+    assert_eq!(ack1.confirmed_count, Some(1));
+
+    let ack2 = import_recovery_package_impl(carol_ack_bytes, Some(pass), &alice_state)
+        .await
+        .unwrap();
+    assert_eq!(ack2.kind, "guardian_ack");
+    assert_eq!(ack2.confirmed_count, Some(2));
+
+    let status = get_recovery_protection_status_impl(Some(pass), &alice_state).unwrap();
+    assert_eq!(status.confirmed_guardians_count, 2);
+
+    // 4. Fresh device collects release links from Bob & Carol and completes full recovery offline
+    let session_file = base_dir.join("active_recovery_session.json");
+    let sess = start_social_recovery_session_impl(Some("Alice".into()), Some("restore_new_device".into()), None, &session_file).unwrap();
+    let bob_rel = approve_guardian_recovery_request_impl(sess.request_uri.clone(), alice_did.clone(), Some(pass), &bob_state).unwrap();
+    let carol_rel = approve_guardian_recovery_request_impl(sess.request_uri, alice_did.clone(), Some(pass), &carol_state).unwrap();
+
+    import_guardian_recovery_reply_impl(bob_rel.reply_uri, &session_file).unwrap();
+    let after_2 = import_guardian_recovery_reply_impl(carol_rel.reply_uri, &session_file).unwrap();
+    assert!(after_2.has_enough_shares);
+
+    let new_dev = base_dir.join("new_dev");
+    let new_w = new_dev.join("wallet_data");
+    fs::create_dir_all(&new_w).unwrap();
+    let new_state = create_test_state(AppService::new(&new_w).unwrap());
+    let completed = complete_social_recovery_impl(
+        alice_did.clone(),
+        1,
+        default_answers(),
+        None,
+        "restore_new_device".to_string(),
+        "NewPass123!".to_string(),
+        Some("Alice Restored".into()),
+        None,
+        "inst-offline-p2".to_string(),
+        Some(true),
+        None,
+        &session_file,
+        &new_state,
+        &new_dev,
+        &new_w,
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(completed.outcome, "restored_seed_only");
+    let restored_did = new_state.service.lock().unwrap().with_wallet(|w| w.get_user_id().to_string()).unwrap();
+    assert_eq!(restored_did, alice_did);
+}
+
+#[tokio::test]
+async fn p2_offline_hmcrec_rejects_tampered_wrong_recipient_and_untrusted_sender() {
+    let dir = TempDirGuard::new("p2_offline_hmcrec_neg");
+    let base_dir = &*dir;
+    let pass = "StrongPassword123!";
+
+    let (alice_state, alice_did) = create_wallet_state(base_dir, "Alice", ALICE_PHRASE, pass);
+    let (bob_state, bob_did) = create_wallet_state(base_dir, "Bob", BOB_PHRASE, pass);
+    let (carol_state, carol_did) = create_wallet_state(base_dir, "Carol", CHARLIE_PHRASE, pass);
+    let (dave_state, dave_did) = create_wallet_state(base_dir, "Dave", READER1_PHRASE, pass);
+
+    for st in [&alice_state, &bob_state, &carol_state, &dave_state] {
+        st.service.lock().unwrap().unlock_session(pass, 300).unwrap();
+    }
+
+    save_trusted_contacts(&alice_state, pass, &[(&bob_did, "Bob", 2), (&carol_did, "Carol", 2), (&dave_did, "Dave", 2)]);
+    // Bob only has Trust level 0 for Alice!
+    save_trusted_contacts(&bob_state, pass, &[(&alice_did, "Alice", 0)]);
+    save_trusted_contacts(&carol_state, pass, &[(&alice_did, "Alice", 2)]);
+
+    setup_social_recovery_guardians_with_params(
+        pass.to_string(),
+        vec![bob_did.clone(), carol_did, dave_did],
+        2,
+        [1, 2, 3],
+        default_answers(),
+        RecoveryKdfParams::new_fast_test(),
+        &alice_state,
+        None,
+    )
+    .await
+    .unwrap();
+
+    let bob_exp = export_guardian_share_package_impl(bob_did, Some(pass), &alice_state).unwrap();
+
+    // 1. Tampered container bytes rejected
+    let mut tampered = bob_exp.package_bytes.clone();
+    let mid = tampered.len() / 2;
+    tampered[mid] ^= 0xff;
+    let err_tamper = import_recovery_package_impl(tampered, Some(pass), &bob_state)
+        .await
+        .unwrap_err();
+    assert!(
+        err_tamper.message.contains("Invalid .hmcrec")
+            || err_tamper.message.contains("signature")
+            || err_tamper.message.contains("integrity")
+            || err_tamper.message.contains("decrypt")
+            || err_tamper.message.contains("Deserialize")
+            || err_tamper.message.contains("JSON"),
+        "unexpected tamper err: {}",
+        err_tamper.message
+    );
+
+    // 2. Wrong recipient (Carol opening Bob's package) must fail with decryption/recipient error
+    let err_wrong_rcpt = import_recovery_package_impl(bob_exp.package_bytes.clone(), Some(pass), &carol_state)
+        .await
+        .unwrap_err();
+    let wrong_rcpt_lower = err_wrong_rcpt.message.to_lowercase();
+    assert!(
+        wrong_rcpt_lower.contains("decrypt")
+            || wrong_rcpt_lower.contains("cipher")
+            || wrong_rcpt_lower.contains("recipient")
+            || wrong_rcpt_lower.contains("key")
+            || wrong_rcpt_lower.contains("open"),
+        "unexpected wrong-recipient err: {}",
+        err_wrong_rcpt.message
+    );
+
+    // 3. Trust level 0 rejected with explicit trust error and empty GuardianVault
+    let err_untrusted = import_recovery_package_impl(bob_exp.package_bytes, Some(pass), &bob_state)
+        .await
+        .unwrap_err();
+    assert!(
+        err_untrusted.message.contains("trust < 1"),
+        "expected untrusted sender error, got: {}",
+        err_untrusted.message
+    );
+    let bob_vault = {
+        let mut s = bob_state.service.lock().unwrap();
+        load_guardian_vault(&mut s, Some(pass)).unwrap()
+    };
+    assert!(bob_vault.wards.is_empty(), "rejected assign must not mutate GuardianVault");
+}

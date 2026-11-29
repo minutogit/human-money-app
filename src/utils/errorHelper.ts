@@ -32,6 +32,9 @@ export function translateError(error: unknown, t: TFunction): string {
     });
   }
   if (typeof error === 'string') {
+    if (error.startsWith('error.')) {
+      return t(error, { defaultValue: error });
+    }
     return error;
   }
   if (error instanceof Error) {

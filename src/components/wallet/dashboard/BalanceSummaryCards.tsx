@@ -144,7 +144,7 @@ export function BalanceSummaryCards({
                 </div>
 
                 {isLoading ? (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                         {[1, 2].map((i) => (
                             <div
                                 key={i}
@@ -200,7 +200,7 @@ export function BalanceSummaryCards({
                         </div>
                     </Card>
                 ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                         {balances.map((balance, idx) => {
                             const count = voucherCountsByStandard[balance.standardUuid] || 0;
                             return (

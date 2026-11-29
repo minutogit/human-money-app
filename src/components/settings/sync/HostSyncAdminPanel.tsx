@@ -191,7 +191,8 @@ export const HostSyncAdminPanel: React.FC<HostSyncAdminPanelProps> = ({
             : 0;
 
     const handleCopyFriendLink = async () => {
-        const ok = await copyToClipboard(adminStatus.descriptor.readUrl);
+        const shareUrl = adminStatus.descriptor.writeUrl || adminStatus.descriptor.readUrl;
+        const ok = await copyToClipboard(shareUrl);
         if (ok) {
             setCopiedLink(true);
             setTimeout(() => setCopiedLink(false), 2000);
@@ -229,13 +230,14 @@ export const HostSyncAdminPanel: React.FC<HostSyncAdminPanelProps> = ({
                         <h4 className="font-bold text-emerald-950 text-sm">
                             {t('settings.syncHostActiveTitle')}
                         </h4>
-                        <p className="font-mono text-[11px] text-emerald-800 break-all">
-                            {adminStatus.descriptor.readUrl}
+                        <p className="font-mono text-[11px] text-emerald-800 break-all" data-testid="sync-host-primary-url">
+                            {adminStatus.descriptor.writeUrl || adminStatus.descriptor.readUrl}
                         </p>
                         {adminStatus.descriptor.writeUrl &&
+                            adminStatus.descriptor.readUrl &&
                             adminStatus.descriptor.writeUrl !== adminStatus.descriptor.readUrl && (
                                 <p className="font-mono text-[10px] text-emerald-700/90 break-all">
-                                    {t('settings.syncHostWriteUrlLabel')}: {adminStatus.descriptor.writeUrl}
+                                    {adminStatus.descriptor.readUrl}
                                 </p>
                             )}
                         {adminStatus.serverVersion && (

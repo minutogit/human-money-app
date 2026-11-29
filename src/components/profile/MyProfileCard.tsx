@@ -229,7 +229,7 @@ export const MyProfileCard: React.FC<MyProfileCardProps> = ({
             } border border-theme-subtle space-y-4`}
             data-testid={effectiveProfile.published ? "my-published-card-summary" : "my-local-card-summary"}
         >
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
                 <div className="flex items-center gap-3.5 min-w-0">
                     <UserAvatar
                         size={48}
@@ -267,7 +267,7 @@ export const MyProfileCard: React.FC<MyProfileCardProps> = ({
                     </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 self-end sm:self-auto">
+                <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
                     <label
                         className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white border border-theme-subtle cursor-pointer text-xs font-semibold text-theme-secondary select-none hover:border-theme-primary/40 transition-colors"
                         title={t(

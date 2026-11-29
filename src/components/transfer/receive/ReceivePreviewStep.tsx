@@ -12,6 +12,7 @@ import { Advanced } from '../../ui/Advanced';
 import { TechId } from '../../ui/TechId';
 import { ImportStandardModal } from '../../standards/ImportStandardModal';
 import ContactDialog from '../../contacts/ContactDialog';
+import { useContactResolver } from '../../../hooks/useContactResolver';
 import type {
     Contact,
     ToleranceReceiveConfirmation,
@@ -89,16 +90,20 @@ export function ReceivePreviewStep({
     onSaveContactFromWot,
 }: ReceivePreviewStepProps) {
     const { t } = useTranslation();
+    const { resolveIdentity } = useContactResolver();
 
     const isProvider = wotImportModalData?.isProviderFilter;
     const senderProfile = wotImportModalData?.senderProfile;
+    const rawSenderProfileName = senderProfile
+        ? senderProfile.firstName || senderProfile.lastName
+            ? `${senderProfile.firstName || ''} ${senderProfile.lastName || ''}`.trim()
+            : senderProfile.organization || null
+        : null;
     const senderDisplayName = isProvider
         ? wotImportModalData?.providerName || wotImportModalData?.senderDid || ''
-        : senderProfile
-          ? senderProfile.firstName || senderProfile.lastName
-              ? `${senderProfile.firstName || ''} ${senderProfile.lastName || ''}`.trim()
-              : senderProfile.organization || wotImportModalData?.senderDid || ''
-          : wotImportModalData?.senderDid || '';
+        : wotImportModalData?.senderDid
+          ? resolveIdentity(wotImportModalData.senderDid, rawSenderProfileName)
+          : rawSenderProfileName || '';
 
     const passwordModalTitle =
         pendingPasswordImport?.type === 'transfer'

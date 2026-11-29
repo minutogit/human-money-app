@@ -162,10 +162,10 @@ export const BoardTab: React.FC<BoardTabProps> = ({
 
             {/* Filter toolbar: Search input + Radius select (when location configured) + Kind chips */}
             {!isBoardEmptyOverall && (
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
                     {/* Search box & Radius select */}
-                    <div className="flex items-center gap-2 flex-1 max-w-xl">
-                        <div className="relative flex-1">
+                    <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0 lg:max-w-xl">
+                        <div className="relative flex-1 min-w-[160px]">
                             <Search
                                 size={16}
                                 className="absolute left-3.5 top-1/2 -translate-y-1/2 text-theme-light pointer-events-none"
@@ -196,7 +196,7 @@ export const BoardTab: React.FC<BoardTabProps> = ({
                     </div>
 
                     {/* Filter chips: Alle / Angebote / Gesuche / Termine */}
-                    <div className="inline-flex flex-wrap rounded-xl p-1 bg-bg-app border border-theme-subtle self-start sm:self-auto">
+                    <div className="inline-flex flex-wrap rounded-xl p-1 bg-bg-app border border-theme-subtle self-start lg:self-auto">
                         <button
                             type="button"
                             onClick={() => setFilterKind('all')}

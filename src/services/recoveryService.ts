@@ -4,7 +4,9 @@ import {
     ApproveGuardianRecoveryResultDto,
     ConfirmEmergencySheetResultDto,
     ExportedMnemonicKitDto,
+    ExportedRecoveryPackageDto,
     GuardianRecoveryRequestInspectionDto,
+    ImportedRecoveryPackageDto,
     InspectedEmergencyKitDto,
     RecoveryCompletionResultDto,
     RecoveryProtectionStatusDto,
@@ -154,6 +156,26 @@ export const recoveryService = {
             localInstanceId: params.localInstanceId,
             allowEmptyFallback: params.allowEmptyFallback ?? null,
             replaceFolderName: params.replaceFolderName ?? null,
+        });
+    },
+
+    exportGuardianSharePackage: async (
+        guardianDid: string,
+        password?: string
+    ): Promise<ExportedRecoveryPackageDto> => {
+        return await invoke<ExportedRecoveryPackageDto>('export_guardian_share_package', {
+            guardianDid,
+            password: password ?? null,
+        });
+    },
+
+    importRecoveryPackage: async (
+        containerBytes: number[],
+        password?: string
+    ): Promise<ImportedRecoveryPackageDto> => {
+        return await invoke<ImportedRecoveryPackageDto>('import_recovery_package', {
+            containerBytes,
+            password: password ?? null,
         });
     },
 };

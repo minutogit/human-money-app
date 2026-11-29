@@ -698,11 +698,16 @@ pub(crate) fn resolve_all_sync_candidates(
 
         if let Some(existing_key) = find_existing_key(&ordered_keys, &map, &desc) {
             if let Some(existing) = map.get_mut(&existing_key) {
-                if existing.kind != SyncEndpointKind::Own && desc.slot_id.is_some() {
+                // Never allow an unconfirmed/pending public_syncs entry to hijack or downgrade
+                // an already authorized Own or Contact stealth endpoint at the same URL.
+                if is_pending && existing.is_authorized {
+                    continue;
+                }
+                if existing.kind != SyncEndpointKind::Own && !is_pending && desc.slot_id.is_some() {
                     existing.kind = SyncEndpointKind::Public;
                     existing.source_label = host_label;
                 }
-                if existing.descriptor.slot_id.is_none() {
+                if !is_pending && existing.descriptor.slot_id.is_none() {
                     existing.descriptor.slot_id = desc.slot_id.clone();
                 }
                 merge_descriptor_status(existing, &desc);
@@ -713,6 +718,8 @@ pub(crate) fn resolve_all_sync_candidates(
                 existing.is_paused = existing.is_paused || is_paused;
                 existing.is_authorized = !is_endpoint_revoked(&existing.descriptor.status)
                     && !is_pending
+                    && (existing.descriptor.slot_id.is_some()
+                        || existing.kind != SyncEndpointKind::Public)
                     && is_valid_usable_descriptor(&existing.descriptor);
             }
         } else {
@@ -1588,5 +1595,48 @@ mod tests {
         );
         let top3_urls: Vec<&str> = top3.iter().map(|d| d.write_url.as_str()).collect();
         assert_eq!(top3_urls, ranked_urls);
+    }
+
+    #[test]
+    fn p0_pending_public_sync_never_hijacks_authorized_stealth_endpoint() {
+        let drop_pub = test_ed25519_pub_hex(0x71);
+        let stealth_write = "https://friends.example.org/sync.php".to_string();
+        let stealth_read = "https://friends.example.org/d-1122334455667788".to_string();
+
+        let contact_sync = FrontendSyncDescriptor {
+            write_url: stealth_write.clone(),
+            read_url: stealth_read.clone(),
+            slot_id: None,
+            drop_pub: drop_pub.clone(),
+            status: "active".to_string(),
+            last_seen_at: Some(100),
+            ..Default::default()
+        };
+
+        let policy = crate::settings::SecurityPolicy {
+            market_selected_syncs: vec![contact_sync.clone()],
+            public_syncs: vec![crate::settings::StoredPublicSync {
+                write_url: stealth_write.clone(),
+                read_url: stealth_read.clone(),
+                drop_pub: drop_pub.clone(),
+                register_url: None,
+                access_pubkey: test_ed25519_pub_hex(0x88),
+                enabled: false,
+                authorized_channels: vec![],
+                status: "pending_auth".to_string(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        let contacts = vec![(contact_sync.clone(), Some(2), "Alice".to_string())];
+        let candidates = resolve_all_sync_candidates(&policy, None, &contacts, Some("pc"));
+        assert_eq!(candidates.len(), 1);
+        let c = &candidates[0];
+        assert_eq!(c.kind, SyncEndpointKind::Contact);
+        assert_eq!(c.descriptor.slot_id, None);
+        assert_eq!(c.status, "active");
+        assert!(c.is_authorized);
+        assert_eq!(c.active_rank, Some(1));
     }
 }

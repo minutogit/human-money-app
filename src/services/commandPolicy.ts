@@ -191,6 +191,8 @@ export const COMMAND_ACCESS_POLICY = {
     setup_social_recovery_guardians: "full",
     revoke_social_recovery: "full",
     approve_guardian_recovery_request: "full",
+    export_guardian_share_package: "full",
+    import_recovery_package: "full",
 } as const satisfies Record<string, CommandAccessTier>;
 
 export type RegisteredTauriCommand = keyof typeof COMMAND_ACCESS_POLICY;

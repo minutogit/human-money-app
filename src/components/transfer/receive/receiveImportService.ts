@@ -4,12 +4,14 @@ import { voucherService } from '../../../services/voucherService';
 import { wotService } from '../../../services/wotService';
 import { integrityService } from '../../../services/integrityService';
 import { marketService } from '../../../services/marketService';
+import { recoveryService } from '../../../services/recoveryService';
 import { parseStandardInfo } from '../../../hooks/useParsedStandards';
 import { ReceiveImportKind } from '../../../utils/humocoFileClassifier';
 import { isBackendError, stringifyError } from '../../../utils/errorHelper';
 import { APP_EVENTS, emitAppEvent } from '../../../utils/appEvents';
 import type { ProtectActionFn } from '../../../utils/fileIo';
 import type {
+    ImportedRecoveryPackageDto,
     PendingReceiveCommit,
     ReceiveCommitMode,
     ReceiveSuccessPayload,
@@ -88,6 +90,7 @@ export type ReceiveImportOutcome =
     | { kind: 'wotImported'; result: WotImportResultDto }
     | { kind: 'proofImported'; proofId: string }
     | { kind: 'cardImported'; status: string; did?: string | null }
+    | { kind: 'recoveryImported'; result: ImportedRecoveryPackageDto }
     | { kind: 'cancelled' };
 
 export interface ExecuteReceiveImportParams {
@@ -181,6 +184,21 @@ export async function executeReceiveImport({
         });
         return importRes
             ? { kind: 'proofImported', proofId: importRes.proofId }
+            : { kind: 'cancelled' };
+    }
+
+    if (type === 'recovery') {
+        const recoveryResult = await protectAction(
+            async (walletPassword) => {
+                return await recoveryService.importRecoveryPackage(
+                    fileData,
+                    walletPassword || undefined,
+                );
+            },
+            { requireFullAccess: true },
+        );
+        return recoveryResult
+            ? { kind: 'recoveryImported', result: recoveryResult }
             : { kind: 'cancelled' };
     }
 

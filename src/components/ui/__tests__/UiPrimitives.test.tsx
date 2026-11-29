@@ -5,6 +5,7 @@ import { SegmentedTabs, SegmentedTabItem } from '../SegmentedTabs';
 import { ModalShell } from '../ModalShell';
 import { HelpIcon } from '../HelpIcon';
 import { PageLoadingState, PageEmptyState, PageErrorState } from '../PageState';
+import { Button } from '../Button';
 
 describe('AlertBanner', () => {
   it('renders all style variants with correct color classes and omits dismiss button without onDismiss', () => {
@@ -486,6 +487,29 @@ describe('HelpIcon and HelpModal', () => {
 
     expect(modalShellBackdrop.className).toContain('z-[100]');
     expect(helpModalBackdrop.className).toContain('z-[110]');
+  });
+});
+
+describe('Button padding overrides', () => {
+  it('omits conflicting default px-/py- tokens when explicit overrides are supplied while keeping defaults otherwise', () => {
+    const { rerender } = render(<Button size="md">Default</Button>);
+    let btn = screen.getByRole('button', { name: 'Default' });
+    expect(btn.className).toContain('px-6');
+    expect(btn.className).toContain('py-2.5');
+
+    rerender(<Button size="md" className="px-2 py-4">Custom</Button>);
+    btn = screen.getByRole('button', { name: 'Custom' });
+    expect(btn.className).not.toContain('px-6');
+    expect(btn.className).not.toContain('py-2.5');
+    expect(btn.className).toContain('px-2');
+    expect(btn.className).toContain('py-4');
+
+    // Partial override: overriding only px keeps default py
+    rerender(<Button size="md" className="px-2.5">Partial</Button>);
+    btn = screen.getByRole('button', { name: 'Partial' });
+    expect(btn.className).not.toContain('px-6');
+    expect(btn.className).toContain('py-2.5');
+    expect(btn.className).toContain('px-2.5');
   });
 });
 

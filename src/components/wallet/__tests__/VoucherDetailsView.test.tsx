@@ -638,6 +638,7 @@ describe('VoucherDetailsView L2 unreachable holder guidance (S04-Q2)', () => {
         });
         expect(screen.queryByTestId('voucher-creator-market-banner')).not.toBeInTheDocument();
         expect(screen.queryByTestId('voucher-expired-courtesy-banner')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('creator-manage-contact-btn')).not.toBeInTheDocument();
         expect(
             screen.queryByRole('button', { name: /Redeem at Issuer|Beim Aussteller einlösen/i }),
         ).not.toBeInTheDocument();

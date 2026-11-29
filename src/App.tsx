@@ -502,6 +502,14 @@ function AppContent() {
         }
     }, [isLoggedIn, appState.view, navigate]);
 
+    const mainRef = useRef<HTMLElement | null>(null);
+
+    useEffect(() => {
+        if (mainRef.current) {
+            mainRef.current.scrollTop = 0;
+        }
+    }, [appState.view]);
+
     useEffect(() => {
         const handleHelpCenterNav = (e: Event) => {
             const customEvent = e as CustomEvent<{ topic?: HelpTopicId }>;
@@ -530,7 +538,7 @@ function AppContent() {
                         >
                         <div className="flex flex-1 flex-col min-w-0 h-full overflow-hidden">
                             <Header />
-                            <main className="w-full flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 lg:px-8 pb-6">
+                            <main ref={mainRef} className="w-full flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 lg:px-8 pb-6">
                                 {!isLoggedIn && (hasDeferredLink || hasDeferredFile || pendingDroppedFile || launchQueue.length > 0) && (
                                     <div className="max-w-xl mx-auto mt-3 mb-2" data-testid="pending-deeplink-banner">
                                         <AlertBanner

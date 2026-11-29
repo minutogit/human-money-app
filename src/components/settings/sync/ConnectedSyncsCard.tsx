@@ -197,12 +197,6 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
                         <Input
                             value={inputUrl}
                             onChange={(e) => onInputUrlChange(e.target.value)}
-                            onBlur={() => {
-                                if (inputUrl.trim()) {
-                                    const norm = normalizeSyncUrlInput(inputUrl);
-                                    if (norm && norm !== inputUrl) onInputUrlChange(norm);
-                                }
-                            }}
                             placeholder={t('settings.syncAddPlaceholder')}
                             className="text-xs flex-1 font-mono"
                             onKeyDown={(e) => {
@@ -254,6 +248,8 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
 
                 {probeResult && (
                     <div
+                        role={probeResult.status === 'error' ? 'alert' : 'status'}
+                        data-testid="sync-probe-result"
                         className={`p-2.5 rounded-xl border text-xs flex items-start gap-2 ${
                             probeResult.status === 'success'
                                 ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
@@ -394,7 +390,12 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
                                             )}
                                             {matchingPublic && (matchingPublic.authorizedChannels || []).length === 0 && (
                                                 <span className="text-[10px] text-theme-light block mt-0.5">
-                                                    {t('settings.syncPublicPendingKey')}
+                                                    {!matchingPublic.accessPubkey && !hasRegisterUrl
+                                                        ? t(
+                                                              'settings.syncPrivatePendingHint',
+                                                              'Privater Dienst: Bitte den Betreiber, dich als Kontakt hinzuzufügen (Stufe ≥ 2), und klicke dann auf „Freischaltung prüfen“.',
+                                                          )
+                                                        : t('settings.syncPublicPendingKey')}
                                                 </span>
                                             )}
                                         </div>
@@ -453,7 +454,7 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
                                                     type="button"
                                                     onClick={() => {
                                                         onClearDeletePublicDropError?.();
-                                                        setDeletePublicRemoteData(true);
+                                                        setDeletePublicRemoteData(Boolean(matchingPublic.accessPubkey));
                                                         setPendingPublicDelete(matchingPublic);
                                                     }}
                                                     className="text-theme-placeholder hover:text-rose-600 p-1 rounded transition-colors"
@@ -523,19 +524,21 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
                                 {pendingPublicDelete.writeUrl}
                             </p>
                         )}
-                        <label className={`flex items-start gap-2 text-xs text-theme-primary pt-1 ${isDeletingPublicDrop ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}>
-                            <input
-                                type="checkbox"
-                                checked={deletePublicRemoteData}
-                                disabled={isDeletingPublicDrop}
-                                onChange={(e) => {
-                                    onClearDeletePublicDropError?.();
-                                    setDeletePublicRemoteData(e.target.checked);
-                                }}
-                                className="mt-0.5 rounded border-theme-subtle text-theme-primary focus:ring-theme-primary disabled:opacity-50"
-                            />
-                            <span>{t('settings.syncPublicDeleteRemoteLabel')}</span>
-                        </label>
+                        {pendingPublicDelete?.accessPubkey && (
+                            <label className={`flex items-start gap-2 text-xs text-theme-primary pt-1 ${isDeletingPublicDrop ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}>
+                                <input
+                                    type="checkbox"
+                                    checked={deletePublicRemoteData}
+                                    disabled={isDeletingPublicDrop}
+                                    onChange={(e) => {
+                                        onClearDeletePublicDropError?.();
+                                        setDeletePublicRemoteData(e.target.checked);
+                                    }}
+                                    className="mt-0.5 rounded border-theme-subtle text-theme-primary focus:ring-theme-primary disabled:opacity-50"
+                                />
+                                <span>{t('settings.syncPublicDeleteRemoteLabel')}</span>
+                            </label>
+                        )}
                         {deletePublicDropError && (
                             <div
                                 data-testid="public-sync-delete-error"

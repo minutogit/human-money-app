@@ -1,7 +1,7 @@
 // src/components/settings/IdentityRecoveryCard.tsx
 import React, { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ShieldCheck, FileText, Users, Trash2, UserCheck } from 'lucide-react';
+import { ShieldCheck, FileText, Users, Trash2, UserCheck, Download, Upload } from 'lucide-react';
 import { RecoveryProtectionStatusDto } from '../../types';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
@@ -12,6 +12,7 @@ import { EmergencyKitModal } from '../auth/EmergencyKitModal';
 import { useSession } from '../../context/SessionContext';
 import { recoveryService } from '../../services/recoveryService';
 import { translateError } from '../../utils/errorHelper';
+import { openFileAsBytes, saveBytesToFile } from '../../utils/fileIo';
 
 export const IdentityRecoveryCard: React.FC = () => {
     const { t } = useTranslation();
@@ -24,6 +25,8 @@ export const IdentityRecoveryCard: React.FC = () => {
     const [isRevokingGuardians, setIsRevokingGuardians] = useState(false);
     const [isRevokeModalOpen, setIsRevokeModalOpen] = useState(false);
     const [revokeFeedback, setRevokeFeedback] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
+    const [exportingGuardianDid, setExportingGuardianDid] = useState<string | null>(null);
+    const [isImportingRecoveryFile, setIsImportingRecoveryFile] = useState(false);
 
     const loadProtectionStatus = useCallback(async () => {
         if (typeof recoveryService?.getRecoveryProtectionStatus !== 'function') return;
@@ -64,18 +67,129 @@ export const IdentityRecoveryCard: React.FC = () => {
         }
     };
 
+    const handleExportGuardianPackage = async (guardianDid: string) => {
+        setExportingGuardianDid(guardianDid);
+        setRevokeFeedback(null);
+        try {
+            const exported = await protectAction(
+                async (pwd) => {
+                    return await recoveryService.exportGuardianSharePackage(
+                        guardianDid,
+                        pwd || undefined,
+                    );
+                },
+                { requireFullAccess: true },
+            );
+            if (!exported) return;
+            const saved = await saveBytesToFile(exported.packageBytes, {
+                defaultFilename: exported.suggestedFilename || 'recovery_share.hmcrec',
+                filters: [
+                    {
+                        name: t('transfer.importFile.recoveryFilter', {
+                            defaultValue: 'Wiederherstellungs-Paket (.hmcrec)',
+                        }),
+                        extensions: ['hmcrec'],
+                    },
+                ],
+                protectAction,
+            });
+            if (saved) {
+                setRevokeFeedback({
+                    type: 'success',
+                    text: t('backup.exportGuardianShareSuccess', {
+                        name: exported.guardianDisplayName || guardianDid,
+                    }),
+                });
+            }
+        } catch (err) {
+            setRevokeFeedback({ type: 'error', text: translateError(err, t) });
+        } finally {
+            setExportingGuardianDid(null);
+        }
+    };
+
+    const handleImportRecoveryAckOrAssign = async () => {
+        setIsImportingRecoveryFile(true);
+        setRevokeFeedback(null);
+        try {
+            const file = await openFileAsBytes({
+                filters: [
+                    {
+                        name: t('transfer.importFile.recoveryFilter', {
+                            defaultValue: 'Wiederherstellungs-Paket (.hmcrec)',
+                        }),
+                        extensions: ['hmcrec'],
+                    },
+                ],
+                protectAction,
+            });
+            if (!file) return;
+            const imported = await protectAction(
+                async (pwd) => {
+                    return await recoveryService.importRecoveryPackage(
+                        file.bytes,
+                        pwd || undefined,
+                    );
+                },
+                { requireFullAccess: true },
+            );
+            if (!imported) return;
+            await loadProtectionStatus();
+            if (imported.kind === 'guardian_ack') {
+                setRevokeFeedback({
+                    type: 'success',
+                    text: t('backup.recoveryAckImportedDesc', {
+                        confirmed: imported.confirmedCount ?? 0,
+                        threshold: imported.requiredThreshold ?? 0,
+                    }),
+                });
+            } else {
+                const saved =
+                    imported.ackPackageBytes && imported.ackPackageBytes.length > 0
+                        ? await saveBytesToFile(imported.ackPackageBytes, {
+                              defaultFilename:
+                                  imported.suggestedAckFilename || 'recovery_ack.hmcrec',
+                              filters: [
+                                  {
+                                      name: t('transfer.importFile.recoveryFilter', {
+                                          defaultValue: 'Wiederherstellungs-Paket (.hmcrec)',
+                                      }),
+                                      extensions: ['hmcrec'],
+                                  },
+                              ],
+                              protectAction,
+                          })
+                        : null;
+                setRevokeFeedback({
+                    type: 'success',
+                    text: saved
+                        ? t('backup.recoveryAckExportedFeedback', {
+                              filename: imported.suggestedAckFilename || 'recovery_ack.hmcrec',
+                          })
+                        : t('backup.recoveryShareImportedDesc', {
+                              name: imported.ownerName || imported.ownerDid || '',
+                          }),
+                });
+            }
+        } catch (err) {
+            setRevokeFeedback({ type: 'error', text: translateError(err, t) });
+        } finally {
+            setIsImportingRecoveryFile(false);
+        }
+    };
+
     return (
         <div id="settings-recovery-section" className="space-y-6">
             <Card
                 header={
-                    <div className="flex items-center justify-between gap-2 w-full">
+                    <div className="flex flex-wrap items-center justify-between gap-2 w-full">
                         <div className="flex items-center gap-2 min-w-0">
                             <ShieldCheck size={18} className="text-theme-primary shrink-0" />
                             <span className="font-black text-xs uppercase tracking-widest truncate">
                                 {t('backup.socialRecoveryTitle')}
                             </span>
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
                             <span
                                 data-testid="identity-recovery-status-badge"
                                 className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
@@ -116,7 +230,7 @@ export const IdentityRecoveryCard: React.FC = () => {
                     </div>
                 ) : (
                     <>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                         {/* Emergency Sheet Card */}
                         <div className="p-4 rounded-2xl border border-theme-subtle bg-bg-surface flex flex-col justify-between space-y-4">
                             <div className="space-y-2">
@@ -184,7 +298,7 @@ export const IdentityRecoveryCard: React.FC = () => {
                                     {t('backup.socialRecoveryDesc')}
                                 </p>
                             </div>
-                            <div className="flex gap-2">
+                            <div className="flex flex-wrap gap-2">
                                 <Button
                                     type="button"
                                     variant="secondary"
@@ -195,15 +309,29 @@ export const IdentityRecoveryCard: React.FC = () => {
                                     <span>{t('backup.manageGuardiansButton')}</span>
                                 </Button>
                                 {protectionStatus?.guardians && protectionStatus.guardians.length > 0 && (
-                                    <Button
-                                        type="button"
-                                        variant="danger"
-                                        onClick={() => setIsRevokeModalOpen(true)}
-                                        className="text-xs py-2 px-3"
-                                        title={t('backup.revokeGuardiansButton')}
-                                    >
-                                        <Trash2 size={14} />
-                                    </Button>
+                                    <>
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            data-testid="import-recovery-ack-btn"
+                                            disabled={isImportingRecoveryFile}
+                                            onClick={() => void handleImportRecoveryAckOrAssign()}
+                                            className="text-xs py-2 gap-1.5"
+                                        >
+                                            <Upload size={14} />
+                                            <span>{t('backup.importRecoveryAckButton')}</span>
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            variant="danger"
+                                            onClick={() => setIsRevokeModalOpen(true)}
+                                            className="text-xs py-2 px-3"
+                                            title={t('backup.revokeGuardiansButton')}
+                                        >
+                                            <Trash2 size={14} />
+                                        </Button>
+                                    </>
                                 )}
                             </div>
                         </div>
@@ -215,38 +343,54 @@ export const IdentityRecoveryCard: React.FC = () => {
                             <h5 className="text-[10px] font-black uppercase tracking-wider text-theme-light">
                                 {t('backup.emergencyKitGuardianNames')}
                             </h5>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
                                 {protectionStatus.guardians.map((g) => {
                                     const isConfirmed = g.status.status === 'confirmed';
                                     const isStale = g.isStale90d;
                                     return (
                                         <div
                                             key={g.userId}
-                                            className="p-2.5 rounded-xl border border-theme-subtle/70 bg-bg-app flex items-center justify-between text-xs"
+                                            className="p-2.5 rounded-xl border border-theme-subtle/70 bg-bg-app flex flex-col gap-2 text-xs"
                                         >
-                                            <div className="min-w-0 pr-2">
-                                                <p className="font-bold text-theme-secondary truncate">
-                                                    {g.displayName || g.userId.slice(0, 16) + '...'}
-                                                </p>
-                                                <p className="text-[10px] text-theme-light font-mono truncate">
-                                                    {g.userId.slice(0, 20)}...
-                                                </p>
-                                            </div>
-                                            <span
-                                                className={`text-[9px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
-                                                    isStale
-                                                        ? 'bg-amber-100 text-amber-800'
+                                            <div className="flex items-center justify-between gap-2">
+                                                <div className="min-w-0 pr-2">
+                                                    <p className="font-bold text-theme-secondary truncate">
+                                                        {g.displayName || g.userId.slice(0, 16) + '...'}
+                                                    </p>
+                                                    <p className="text-[10px] text-theme-light font-mono truncate">
+                                                        {g.userId.slice(0, 20)}...
+                                                    </p>
+                                                </div>
+                                                <span
+                                                    className={`text-[9px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
+                                                        isStale
+                                                            ? 'bg-amber-100 text-amber-800'
+                                                            : isConfirmed
+                                                            ? 'bg-emerald-100 text-emerald-800'
+                                                            : 'bg-slate-100 text-slate-600'
+                                                    }`}
+                                                >
+                                                    {isStale
+                                                        ? t('backup.guardianStatusStale90d')
                                                         : isConfirmed
-                                                        ? 'bg-emerald-100 text-emerald-800'
-                                                        : 'bg-slate-100 text-slate-600'
-                                                }`}
-                                            >
-                                                {isStale
-                                                    ? t('backup.guardianStatusStale90d')
-                                                    : isConfirmed
-                                                    ? t('backup.guardianStatusConfirmed')
-                                                    : t('backup.guardianStatusPending')}
-                                            </span>
+                                                        ? t('backup.guardianStatusConfirmed')
+                                                        : t('backup.guardianStatusPending')}
+                                                </span>
+                                            </div>
+                                            {!isConfirmed && (
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="xs"
+                                                    data-testid={`export-guardian-share-btn-${g.userId}`}
+                                                    disabled={exportingGuardianDid === g.userId}
+                                                    onClick={() => void handleExportGuardianPackage(g.userId)}
+                                                    className="w-full justify-center gap-1.5"
+                                                >
+                                                    <Download size={12} />
+                                                    <span>{t('backup.exportGuardianShareButton')}</span>
+                                                </Button>
+                                            )}
                                         </div>
                                     );
                                 })}
@@ -287,7 +431,7 @@ export const IdentityRecoveryCard: React.FC = () => {
                         </div>
 
                         {protectionStatus?.guardianWards && protectionStatus.guardianWards.length > 0 && (
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
                                 {protectionStatus.guardianWards.map((ward) => (
                                     <div
                                         key={ward.ownerDid}

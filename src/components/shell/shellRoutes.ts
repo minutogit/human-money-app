@@ -36,8 +36,8 @@ export const VIEW_TITLE_KEYS: Record<string, string> = {
     send_vouchers: "transfer.title",
     receive_bundle: "transfer.receive",
     voucher_details: "wallet.title",
-    receive_success: "transfer.receiveSuccess.transferComplete",
-    transfer_success: "transfer.success.title",
+    receive_success: "transfer.receive",
+    transfer_success: "transfer.send",
     sign_request: "voucher.signRequest.title",
     support: "common.supportMenu",
     bug_report: "common.bugReportTitle",
@@ -45,19 +45,5 @@ export const VIEW_TITLE_KEYS: Record<string, string> = {
 };
 
 export function resolveHeaderTitleKey(appState: AppState): string {
-    if (appState.view === "receive_success") {
-        const p = appState.payload;
-        const isVictim = p.conflictSummaries
-            ? p.conflictSummaries.some((c) => c.conflictRole === "victim" && !c.localOverride)
-            : Boolean(p.verifiableConflicts && Object.keys(p.verifiableConflicts).length > 0);
-        const isQuarantined =
-            isVictim || Boolean(p.checkoutVerdict?.outcome?.startsWith("Quarantined"));
-        if (isQuarantined) return "transfer.receiveSuccess.securityWarning";
-        if (p.isReplay) return "transfer.checkout.replayTitle";
-        if (p.newlyCommitted === false) return "transfer.checkout.pendingTrustTitle";
-        if (p.receiveKind === "claim") return "transfer.receiveSuccess.claimComplete";
-        if (p.receiveKind === "redeem") return "transfer.receiveSuccess.redeemComplete";
-        return "transfer.receiveSuccess.transferComplete";
-    }
     return VIEW_TITLE_KEYS[appState.view] ?? "common.appName";
 }

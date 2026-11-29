@@ -13,6 +13,7 @@ export type HumocoFileKind =
     | 'standard'
     | 'proof'
     | 'card'
+    | 'recovery'
     | 'backup'
     | 'deeplink'
     | 'unknown';
@@ -51,6 +52,7 @@ export const RECEIVE_FILE_EXTENSIONS = [
     '.hmcs',
     '.hmcproof',
     '.hmcard',
+    '.hmcrec',
     '.humoco',
 ] as const;
 
@@ -62,6 +64,7 @@ export const SUPPORTED_DROP_EXTENSIONS = [
 const EXTENSION_KIND_MAP: ReadonlyArray<readonly [string, HumocoFileKind]> = [
     ['.hmcbackup', 'backup'],
     ['.hmcard', 'card'],
+    ['.hmcrec', 'recovery'],
     ['.hmcproof', 'proof'],
     ['.wot', 'wot'],
     ['.hmcwot', 'wot'],
@@ -180,6 +183,17 @@ function classifyJsonObject(obj: Record<string, unknown>): HumocoFileClassificat
         };
     }
 
+    if (typeof obj.c === 'object' && obj.c !== null) {
+        const genericTag = (obj.c as { Generic?: unknown }).Generic;
+        if (genericTag === 'guardian_assign_v1' || genericTag === 'guardian_ack_v1') {
+            return {
+                kind: 'recovery',
+                source: 'magic',
+                containerType: genericTag,
+            };
+        }
+    }
+
     if (typeof obj.card_wire === 'string') {
         return { kind: 'card', source: 'magic', containerType: 'CardEnvelope' };
     }
@@ -279,7 +293,8 @@ export function isReceiveImportKind(kind: HumocoFileKind): kind is ReceiveImport
         kind === 'sig' ||
         kind === 'wot' ||
         kind === 'proof' ||
-        kind === 'card'
+        kind === 'card' ||
+        kind === 'recovery'
     );
 }
 
@@ -308,6 +323,7 @@ export function getReceiveFileDialogFilters(t: TFunction): FileDialogFilter[] {
                 'hmcwot',
                 'hmcproof',
                 'hmcard',
+                'hmcrec',
             ],
         },
         {
@@ -337,6 +353,10 @@ export function getReceiveFileDialogFilters(t: TFunction): FileDialogFilter[] {
         {
             name: t('marketplace.cardFilterName', { defaultValue: 'Visitenkarte (.hmcard)' }),
             extensions: ['hmcard'],
+        },
+        {
+            name: t('transfer.importFile.recoveryFilter', { defaultValue: 'Wiederherstellungs-Paket (.hmcrec)' }),
+            extensions: ['hmcrec'],
         },
         {
             name: t('common.allFiles', { defaultValue: 'Alle Dateien' }),

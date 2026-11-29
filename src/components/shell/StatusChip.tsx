@@ -15,6 +15,7 @@ import { backupService } from "../../services/backupService";
 import { marketService } from "../../services/marketService";
 import { postService } from "../../services/postService";
 import { integrityService } from "../../services/integrityService";
+import { voucherService } from "../../services/voucherService";
 import { useNavigation } from "../../context/NavigationContext";
 import { useSession } from "../../context/SessionContext";
 import { FrontendAutoBackupStatusDto, FrontendSyncOverviewStatus } from "../../types";
@@ -143,20 +144,28 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
         }
     }, [isAuthenticated, maybeTriggerGentleDailySync]);
 
-    // Fetch voucher conflicts count (unresolved victim conflicts requiring action)
+    // Fetch voucher conflicts count (unresolved victim conflicts + locally quarantined vouchers)
     const refreshConflicts = useCallback(async () => {
         if (!isAuthenticated || typeof integrityService?.getDoubleSpendConflicts !== "function") {
             setConflictsCount(0);
             return;
         }
         try {
-            const conflicts = await integrityService.getDoubleSpendConflicts();
+            const [conflicts, summaries] = await Promise.all([
+                integrityService.getDoubleSpendConflicts(),
+                typeof voucherService?.getSummaries === "function"
+                    ? Promise.resolve(voucherService.getSummaries()).catch(() => [])
+                    : Promise.resolve([]),
+            ]);
             const unresolved = Array.isArray(conflicts)
                 ? conflicts.filter(
                       (c) => !c.localOverride && (!c.conflictRole || c.conflictRole === "victim")
                   ).length
                 : 0;
-            setConflictsCount(unresolved);
+            const quarantined = Array.isArray(summaries)
+                ? summaries.filter((v) => v.status === "quarantined").length
+                : 0;
+            setConflictsCount(Math.max(unresolved, quarantined));
         } catch {
             // Retain last known count
         }
@@ -363,6 +372,13 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
         if (isManualSyncing || !isAuthenticated) return;
         setIsManualSyncing(true);
         try {
+            if (
+                (syncOverview.failingCount ?? 0) > 0 &&
+                typeof marketService?.probeContactSyncs === "function"
+            ) {
+                await Promise.resolve(marketService.probeContactSyncs(true)).catch(() => null);
+                await refreshSync();
+            }
             await runManualSyncChannelsWithFeedback(t);
             await refreshSync();
         } finally {

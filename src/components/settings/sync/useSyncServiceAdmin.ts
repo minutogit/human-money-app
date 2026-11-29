@@ -304,7 +304,7 @@ export function useSyncServiceAdmin({ config, onConfigUpdated }: UseSyncServiceA
             },
             password
         );
-        await refreshPublicSyncSettings();
+        await Promise.all([refreshPublicSyncSettings(), refreshDiscoveredDrops()]);
         return { info, hasAuth };
     };
 
@@ -542,6 +542,10 @@ export function useSyncServiceAdmin({ config, onConfigUpdated }: UseSyncServiceA
 
     const handleProbeContactSyncs = () =>
         runAction(setIsProbingContacts, async () => {
+            await marketService.syncMarketChannels?.({
+                forceUpload: false,
+                background: false,
+            }).catch(() => null);
             await marketService.probeContactSyncs(true);
             await refreshDiscoveredDrops();
             setFeedback({

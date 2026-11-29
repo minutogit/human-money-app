@@ -216,17 +216,24 @@ export function ReceiveSuccessView({ payload, pendingCommit, launchItem, onFinis
         }
     };
 
-    const isVictim = activePayload.conflictSummaries 
-        ? activePayload.conflictSummaries.some(c => c.conflictRole === 'victim' && !c.localOverride) 
-        : (activePayload.verifiableConflicts && Object.keys(activePayload.verifiableConflicts).length > 0);
-    
-    const isWitnessOnly = activePayload.conflictSummaries 
-        ? (activePayload.conflictSummaries.some(c => c.conflictRole === 'witness' && !c.localOverride) && !isVictim) 
-        : false;
+    const hasVictimSummary = Boolean(
+        activePayload.conflictSummaries?.some((c) => c.conflictRole === 'victim' && !c.localOverride),
+    );
+    const hasVerifiableConflicts = Boolean(
+        activePayload.verifiableConflicts && Object.keys(activePayload.verifiableConflicts).length > 0,
+    );
+    const isVictim = hasVictimSummary || hasVerifiableConflicts;
 
     const checkoutVerdict = activePayload.checkoutVerdict;
     const outcome = checkoutVerdict?.outcome;
     const isQuarantined = isVictim || Boolean(outcome && outcome.startsWith('Quarantined'));
+    const isWitnessOnly =
+        !isQuarantined &&
+        Boolean(
+            activePayload.conflictSummaries?.some(
+                (c) => c.conflictRole === 'witness' && !c.localOverride,
+            ),
+        );
     const isReplay = !isQuarantined && activePayload.isReplay === true;
     const isPendingCommit =
         !isQuarantined && !isReplay && activePayload.newlyCommitted === false && !manualApprovalGranted;

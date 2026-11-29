@@ -331,6 +331,7 @@ export function VoucherDetailsView() {
                         <CreatorSection
                             creator={voucher.creator}
                             trustStatus={state.trustStatus}
+                            isOwnVoucher={isOwnVoucher}
                             isContact={state.contacts.some(
                                 (c) =>
                                     isExactSameUserId(c.did, voucher.creator.id) ||

@@ -475,6 +475,25 @@ pub async fn sync_market_channels_with_options(
         });
     }
 
+    // Release market_op_lock before running follow-up discovery probes to prevent lock contention/stalls
+    let active_write_count = crate::services::sync_endpoints::resolve_active_prioritized_sync_descriptors(
+        &security_policy,
+        own_sync_fe.as_ref(),
+        &[],
+        id_ctx.my_prefix.as_deref(),
+        None,
+        None,
+    )
+    .len();
+    drop(_market_guard);
+
+    if imported_cards > 0
+        && active_write_count < humoco_market::MAX_CARD_DROPS
+        && state.is_generation_current(session.generation)
+    {
+        let _ = card_sync::probe_contact_syncs_with_session(session, false, pw, state).await;
+    }
+
     let status = if skip_poll && uploaded_to == 0 {
         MarketSyncStatus::SkippedCooldown
     } else {
@@ -5389,6 +5408,259 @@ pub(crate) mod tests {
         assert!(
             s_devs.iter().all(|(_, d)| saved.iter().any(|s| s.write_url == d.write_url)),
             "all 3 healthy authorized Contact syncs must be retained even when unreachable pinned #1 is pending_auth"
+        );
+    }
+
+    #[tokio::test]
+    async fn p0_private_sync_stealth_detect_promotion_and_local_remove() {
+        let dir = TempDirGuard(temp_test_dir("p0_private_stealth_promo"));
+        let pw = "StrongPassword123!";
+        let bob_state = create_test_state(setup_test_app(&dir.0, "Bob", BOB_PHRASE, pw));
+        let drop_pub = crate::test_support::test_ed25519_pub_hex(0x9e);
+        let srv = MockSyncServer::start("d-priv".to_string(), drop_pub.clone()).await;
+        let wurl = format!("{}/sync.php", srv.base_url);
+        let rurl = format!("{}/d-priv", srv.base_url);
+
+        // 1. Before operator approves Bob: private server (register_url = None) -> pending_auth with empty access_pubkey
+        let saved_pending = save_public_sync_impl(
+            wurl.clone(),
+            rurl.clone(),
+            drop_pub.clone(),
+            None,
+            true,
+            Some(pw.to_string()),
+            &bob_state,
+        )
+        .await
+        .unwrap();
+        assert!(saved_pending.authorized_channels.is_empty());
+        assert!(saved_pending.access_pubkey.is_empty());
+        {
+            let mut s = bob_state.lock_service().unwrap();
+            let pol = bob_state
+                .get_or_load_security_policy(&mut s, Some(pw))
+                .unwrap();
+            assert_eq!(pol.public_syncs.len(), 1);
+            assert_eq!(pol.public_syncs[0].status, "pending_auth");
+            assert!(pol.public_syncs[0].access_pubkey.is_empty());
+            assert!(pol.market_selected_syncs.is_empty());
+        }
+
+        // 2. Deleting private pending_auth locally must not call remote DELETE with empty access_pubkey
+        remove_public_sync_impl(wurl.clone(), true, Some(pw.to_string()), &bob_state)
+            .await
+            .unwrap();
+        {
+            let mut s = bob_state.lock_service().unwrap();
+            let pol = bob_state
+                .get_or_load_security_policy(&mut s, Some(pw))
+                .unwrap();
+            assert!(pol.public_syncs.is_empty());
+        }
+
+        // 3. Re-add pending, then operator adds Bob's stealth pubkey; re-save promotes to market_selected_syncs
+        save_public_sync_impl(
+            wurl.clone(),
+            rurl.clone(),
+            drop_pub.clone(),
+            None,
+            true,
+            Some(pw.to_string()),
+            &bob_state,
+        )
+        .await
+        .unwrap();
+
+        let bob_stealth = {
+            let s = bob_state.lock_service().unwrap();
+            let bsk = s
+                .with_wallet_and_identity(|_, id| id.signing_key.clone())
+                .unwrap();
+            humoco_market::derive_member_stealth_pubkey(&bsk, &drop_pub).unwrap()
+        };
+        srv.members.lock().unwrap().push(bob_stealth);
+
+        let probed = probe_public_sync_impl(wurl.clone(), Some(pw.to_string()), &bob_state)
+            .await
+            .unwrap();
+        assert!(!probed.authorized_channels.is_empty());
+        assert!(probed.access_pubkey.is_empty());
+
+        let promoted = save_public_sync_impl(
+            wurl.clone(),
+            rurl.clone(),
+            drop_pub.clone(),
+            None,
+            true,
+            Some(pw.to_string()),
+            &bob_state,
+        )
+        .await
+        .unwrap();
+        assert!(!promoted.authorized_channels.is_empty());
+
+        let mut s = bob_state.lock_service().unwrap();
+        let pol = bob_state
+            .get_or_load_security_policy(&mut s, Some(pw))
+            .unwrap();
+        assert!(
+            pol.public_syncs.is_empty(),
+            "promoted stealth sync must be removed from public_syncs"
+        );
+        assert_eq!(pol.market_selected_syncs.len(), 1);
+        assert_eq!(pol.market_selected_syncs[0].write_url, wurl);
+        assert_eq!(pol.market_selected_syncs[0].slot_id, None);
+        assert_eq!(pol.market_selected_syncs[0].status, "active");
+    }
+
+    #[tokio::test]
+    async fn p1_cardstore_hop2_organic_discovery_auto_activates_filters_ssrf_and_yields_to_direct_trust() {
+        let dir = TempDirGuard(temp_test_dir("p1_hop2_discovery"));
+        let pw = "StrongPassword123!";
+        let frank_state = create_test_state(setup_test_app(&dir.0, "Frank", CHARLIE_PHRASE, pw));
+        let frank_sk = {
+            let s = frank_state.lock_service().unwrap();
+            s.with_wallet_and_identity(|_, id| id.signing_key.clone()).unwrap()
+        };
+
+        // 1. Setup S_B (new authorized stealth sync advertised on a hop-2 card) + SSRF URL
+        let sb_pub = crate::test_support::test_ed25519_pub_hex(0x41);
+        let srv_sb = MockSyncServer::start("d-sb".to_string(), sb_pub.clone()).await;
+        let frank_sb_stealth = humoco_market::derive_member_stealth_pubkey(&frank_sk, &sb_pub).unwrap();
+        srv_sb.members.lock().unwrap().push(frank_sb_stealth);
+
+        let bob_sk = ed25519_dalek::SigningKey::from_bytes(&[0x42u8; 32]);
+        let bob_did = human_money_core::crypto::create_user_id(&bob_sk.verifying_key(), None).unwrap();
+        let mut card = humoco_market::sign_sd_card(
+            humoco_market::CardPayloadInput {
+                did: bob_did.clone(),
+                v: 1,
+                valid_until: 2_000_000_000,
+                max_hops: 2,
+                ad_count: 0,
+                allow_inquiries: true,
+                drops: vec![humoco_market::DropDescriptor {
+                    write_url: format!("{}/sync.php", srv_sb.base_url),
+                    read_url: format!("{}/d-sb", srv_sb.base_url),
+                    slot_id: None,
+                    drop_pub: sb_pub.clone(),
+                }],
+            },
+            Vec::new(),
+            &bob_sk,
+        )
+        .unwrap();
+        // Inject an SSRF metadata URL before saving in CardStore to prove sanitize_untrusted_sync_descriptors blocks it
+        card.payload.drops.insert(
+            0,
+            humoco_market::DropDescriptor {
+                write_url: "https://169.254.169.254/latest/meta-data/sync.php".to_string(),
+                read_url: "https://169.254.169.254/d".to_string(),
+                slot_id: None,
+                drop_pub: sb_pub.clone(),
+            },
+        );
+        let mut store = humoco_market::CardStore::default();
+        store.cards.insert(
+            bob_did,
+            humoco_market::StoredCard {
+                card,
+                card_wire: String::new(),
+                hops: 2,
+                received_at: 1_760_000_000,
+            },
+        );
+        {
+            let mut s = frank_state.lock_service().unwrap();
+            crate::state::save_store(&mut s, crate::state::STORE_MARKET_CARDS, &store, Some(pw))
+                .unwrap();
+        }
+
+        // Frank has 0 contacts and 0 own syncs, yet probing picks up S_B from CardStore and filters SSRF
+        probe_contact_syncs_impl(false, Some(pw.to_string()), &frank_state)
+            .await
+            .unwrap();
+        {
+            let mut s = frank_state.lock_service().unwrap();
+            let pol = frank_state
+                .get_or_load_security_policy(&mut s, Some(pw))
+                .unwrap();
+            assert_eq!(pol.market_selected_syncs.len(), 1);
+            assert_eq!(
+                pol.market_selected_syncs[0].write_url,
+                format!("{}/sync.php", srv_sb.base_url)
+            );
+            assert_eq!(pol.market_selected_syncs[0].slot_id, None);
+            assert_eq!(pol.market_selected_syncs[0].status, "active");
+        }
+
+        // 2. Adding 3 direct Trust=3 contact syncs displaces the hop-2 (trust=0) sync cleanly
+        let mut direct_srvs = Vec::new();
+        let mut direct_urls = Vec::new();
+        {
+            for (i, b) in [0x51u8, 0x52, 0x53].into_iter().enumerate() {
+                let pk = crate::test_support::test_ed25519_pub_hex(b);
+                let srv = MockSyncServer::start(format!("d-dir-{i}"), pk.clone()).await;
+                srv.members
+                    .lock()
+                    .unwrap()
+                    .push(humoco_market::derive_member_stealth_pubkey(&frank_sk, &pk).unwrap());
+                let c_sk = ed25519_dalek::SigningKey::from_bytes(&[0x61 + i as u8; 32]);
+                let c_did =
+                    human_money_core::crypto::create_user_id(&c_sk.verifying_key(), None).unwrap();
+                let w = format!("{}/sync.php", srv.base_url);
+                direct_urls.push(w.clone());
+                let mut s = frank_state.lock_service().unwrap();
+                frank_state
+                    .save_contact(
+                        &mut s,
+                        FrontendContact {
+                            did: c_did,
+                            profile: FrontendUserProfile::default(),
+                            tags: vec![],
+                            added_at: chrono::Utc::now().to_rfc3339(),
+                            notes: None,
+                            trust_level: Some(3),
+                            desired_hops: Some(1),
+                            has_peer_list: false,
+                            peer_list_updated_at: None,
+                            syncs: vec![FrontendSyncDescriptor {
+                                write_url: w,
+                                read_url: format!("{}/d-dir-{i}", srv.base_url),
+                                drop_pub: pk,
+                                status: "unverified".to_string(),
+                                ..Default::default()
+                            }],
+                        },
+                        Some(pw),
+                    )
+                    .unwrap();
+                direct_srvs.push(srv);
+            }
+        }
+
+        probe_contact_syncs_impl(false, Some(pw.to_string()), &frank_state)
+            .await
+            .unwrap();
+        let mut s = frank_state.lock_service().unwrap();
+        let pol_after = frank_state
+            .get_or_load_security_policy(&mut s, Some(pw))
+            .unwrap();
+        assert_eq!(pol_after.market_selected_syncs.len(), 3);
+        let selected_urls: HashSet<&str> = pol_after
+            .market_selected_syncs
+            .iter()
+            .map(|d| d.write_url.as_str())
+            .collect();
+        for du in &direct_urls {
+            assert!(
+                selected_urls.contains(du.as_str()),
+                "direct trust-3 sync {du} must displace hop-2 sync"
+            );
+        }
+        assert!(
+            !selected_urls.contains(format!("{}/sync.php", srv_sb.base_url).as_str()),
+            "hop-2 discovered sync must be evicted once 3 higher-trust direct syncs are active"
         );
     }
 }

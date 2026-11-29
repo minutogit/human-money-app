@@ -560,7 +560,7 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                     </AlertBanner>
                 )}
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8">
                     {/* Voucher Summary */}
                     <Card header={
                         <div className="flex items-center gap-2">
@@ -570,11 +570,11 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                     }>
                         <div className="space-y-4">
                             <div className="p-4 bg-theme-primary/5 rounded-2xl border border-theme-primary/10">
-                                <div className="flex items-center justify-between mb-1">
+                                <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                                     <span className="text-[10px] font-black uppercase tracking-widest text-theme-light">{t('voucher.signRequest.value')}</span>
-                                    <div className="bg-emerald-500 text-white px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-widest">{t('voucher.signRequest.validAsset')}</div>
+                                    <div className="bg-emerald-500 text-white px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-widest shrink-0">{t('voucher.signRequest.validAsset')}</div>
                                 </div>
-                                <p className="text-2xl font-black text-theme-primary tracking-tight">
+                                <p className="text-2xl font-black text-theme-primary tracking-tight break-words">
                                     {formatAmount(
                                         voucherData.voucher.nominalValue.amount,
                                         parsedStandard?.immutable?.features?.amountDecimalPlaces ??
@@ -585,20 +585,20 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                             </div>
                             
                             <div className="space-y-3 px-1">
-                                <div className="flex items-center justify-between text-xs font-medium">
-                                    <span className="text-theme-light flex items-center gap-1.5"><ShieldCheck size={14}/> {t('voucher.standardLabel')}</span>
-                                    <span className="text-theme-secondary font-bold">{voucherData.displayStandardName}</span>
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium">
+                                    <span className="text-theme-light flex items-center gap-1.5 shrink-0"><ShieldCheck size={14}/> {t('voucher.standardLabel')}</span>
+                                    <span className="text-theme-secondary font-bold min-w-0 break-words text-right">{voucherData.displayStandardName}</span>
                                 </div>
-                                <div className="flex items-center justify-between text-xs font-medium">
-                                    <span className="text-theme-light flex items-center gap-1.5"><User size={14}/> {t('voucher.creatorHeader')}</span>
-                                    <span className="text-theme-secondary font-bold">{voucherData.voucher.creator.firstName} {voucherData.voucher.creator.lastName}</span>
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium">
+                                    <span className="text-theme-light flex items-center gap-1.5 shrink-0"><User size={14}/> {t('voucher.creatorHeader')}</span>
+                                    <span className="text-theme-secondary font-bold min-w-0 break-words text-right">{voucherData.voucher.creator.firstName} {voucherData.voucher.creator.lastName}</span>
                                 </div>
-                                <div className="flex items-center justify-between text-xs font-medium">
-                                    <span className="text-theme-light flex items-center gap-1.5"><Calendar size={14}/> {t('voucher.signRequest.created')}</span>
-                                    <span className="text-theme-secondary font-bold">{formatDateTime(voucherData.voucher.creationDate)}</span>
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium">
+                                    <span className="text-theme-light flex items-center gap-1.5 shrink-0"><Calendar size={14}/> {t('voucher.signRequest.created')}</span>
+                                    <span className="text-theme-secondary font-bold min-w-0 text-right">{formatDateTime(voucherData.voucher.creationDate)}</span>
                                 </div>
-                                <div className="flex items-center justify-between text-xs font-medium">
-                                    <span className="text-theme-light flex items-center gap-1.5"><ShieldCheck size={14}/> {t('voucher.signRequest.requesterTrustLabel')}</span>
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium">
+                                    <span className="text-theme-light flex items-center gap-1.5 shrink-0"><ShieldCheck size={14}/> {t('voucher.signRequest.requesterTrustLabel')}</span>
                                     <TrustBadge trust={previewTrust} size="sm" />
                                 </div>
                             </div>

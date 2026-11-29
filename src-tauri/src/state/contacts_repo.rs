@@ -694,7 +694,7 @@ impl AppState {
         if let (true, Some(policy)) = (policy_updated, policy_opt) {
             let _ = self.save_security_policy(service, policy, password);
         }
-        updated
+        updated || policy_updated
     }
 
     pub fn prune_orphaned_market_selected_syncs(

@@ -3,9 +3,10 @@ use tauri::{Manager, State};
 
 use crate::models::{
     ActiveRecoverySessionDto, ApproveGuardianRecoveryResultDto, ConfirmEmergencySheetResultDto,
-    ExportedMnemonicKitDto, FrontendError, GuardianRecoveryRequestInspectionDto,
-    InspectedEmergencyKitDto, RecoveryCompletionResultDto, RecoveryProtectionStatusDto,
-    RehearsalCheckResultDto, RevokeSocialRecoveryResultDto, SetupSocialRecoveryResultDto,
+    ExportedMnemonicKitDto, ExportedRecoveryPackageDto, FrontendError,
+    GuardianRecoveryRequestInspectionDto, ImportedRecoveryPackageDto, InspectedEmergencyKitDto,
+    RecoveryCompletionResultDto, RecoveryProtectionStatusDto, RehearsalCheckResultDto,
+    RevokeSocialRecoveryResultDto, SetupSocialRecoveryResultDto,
 };
 use crate::services::recovery_service;
 use crate::state::AppState;
@@ -229,6 +230,33 @@ pub async fn complete_social_recovery(
         &app_dir,
         &wallet_data_dir,
         Some(&app),
+    )
+    .await
+}
+
+#[tauri::command]
+pub fn export_guardian_share_package(
+    guardian_did: String,
+    password: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<ExportedRecoveryPackageDto, FrontendError> {
+    recovery_service::export_guardian_share_package_impl(
+        guardian_did,
+        password.as_deref(),
+        &state,
+    )
+}
+
+#[tauri::command]
+pub async fn import_recovery_package(
+    container_bytes: Vec<u8>,
+    password: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<ImportedRecoveryPackageDto, FrontendError> {
+    recovery_service::import_recovery_package_impl(
+        container_bytes,
+        password.as_deref(),
+        &state,
     )
     .await
 }

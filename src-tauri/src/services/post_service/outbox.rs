@@ -803,21 +803,38 @@ async fn upload_single_post_target(
                     merged.oversized_tags,
                 )),
                 Ok(PutSlotOutcome::PreconditionFailed { .. }) => {
-                    Err(PostUploadTargetError::from(format!(
-                        "Upload to {} failed 412 Precondition Failed twice",
-                        sync_desc.write_url
-                    )))
+                    Err(PostUploadTargetError::from("error.sync.conflict".to_string()))
                 }
                 Err(e) => Err(PostUploadTargetError {
-                    message: format!("Upload retry to {} failed: {}", sync_desc.write_url, e),
+                    message: sync_error_to_deposit_code(&e).to_string(),
                     sync_error: Some(e),
                 }),
             }
         }
         Err(e) => Err(PostUploadTargetError {
-            message: format!("Upload to {} failed: {}", sync_desc.write_url, e),
+            message: sync_error_to_deposit_code(&e).to_string(),
             sync_error: Some(e),
         }),
+    }
+}
+
+fn sync_error_to_deposit_code(err: &crate::sync_client::SyncClientError) -> &'static str {
+    use crate::sync_client::SyncClientError;
+    match err {
+        SyncClientError::Transport(_) => "error.sync.unreachable",
+        SyncClientError::RateLimited { .. } => "error.sync.rateLimitedDeposit",
+        SyncClientError::HttpStatus { status, .. } => match *status {
+            401 | 403 => "error.sync.unauthorized",
+            409 | 412 => "error.sync.conflict",
+            429 => "error.sync.rateLimitedDeposit",
+            s if s >= 500 => "error.sync.unreachable",
+            _ => "error.sync.uploadFailed",
+        },
+        SyncClientError::LocalValidation(_) => "error.sync.localValidation",
+        SyncClientError::InvalidPayload(_) | SyncClientError::UnsupportedFutureFormat { .. } => {
+            "error.sync.invalidPayload"
+        }
+        SyncClientError::ResponseTooLarge { .. } => "error.sync.uploadFailed",
     }
 }
 
@@ -991,10 +1008,7 @@ async fn flush_post_slots_with_scope(
         }
 
         if state.is_origin_cooling_down(&sync_desc.write_url, std::time::Instant::now()) {
-            errors.push(format!(
-                "Upload to {} deferred: server origin cooling down after HTTP 429",
-                sync_desc.write_url
-            ));
+            errors.push("error.sync.rateLimitedDeposit".to_string());
             continue;
         }
         match upload_single_post_target(
@@ -1060,6 +1074,11 @@ async fn flush_post_slots_with_scope(
                     .sync_error
                     .as_ref()
                     .is_some_and(|sync_err| sync_err.is_local_validation());
+                let is_auth_rejection = err
+                    .sync_error
+                    .as_ref()
+                    .and_then(|sync_err| sync_err.http_status())
+                    .is_some_and(|s| s == 401 || s == 403);
                 if let Some(ref sync_err) = err.sync_error {
                     state.record_origin_cooldown_for_sync_error(&sync_desc.write_url, sync_err);
                     if let Some(secs) = sync_err.retry_after_secs() {
@@ -1067,9 +1086,13 @@ async fn flush_post_slots_with_scope(
                             Some(max_retry_after_secs.map_or(secs, |prev| prev.max(secs)));
                     }
                 }
-                if !is_local_validation {
+                if !is_local_validation && !is_auth_rejection {
                     health_updates.push((sync_desc.write_url.clone(), false));
                 }
+                warn!(
+                    "PoST deposit upload to {} failed ({}): {:?}",
+                    sync_desc.write_url, err.message, err.sync_error
+                );
                 errors.push(err.message);
             }
         }
@@ -1177,10 +1200,11 @@ async fn persist_and_flush_post_box(
     let mut errors = outcome.errors;
     let (deposited_to, recipient_deposited_to) =
         if outcome.deposited_to > 0 && target_deposited_to == 0 && !queued_for_next_flush {
-            errors.push(format!(
+            warn!(
                 "Message {} was excluded or omitted during PoST flush and not deposited",
                 msg_id
-            ));
+            );
+            errors.push("error.sync.uploadFailed".to_string());
             (0, 0)
         } else {
             (target_deposited_to, target_recipient_deposited_to)
@@ -2383,5 +2407,52 @@ mod unit_tests {
         )
         .unwrap_err();
         assert_ne!(corrupt_err.code, "error.storage.unsupportedFutureFormat");
+    }
+
+    #[test]
+    fn p1_sync_error_to_deposit_code_maps_all_variants_without_raw_english_text() {
+        use super::sync_error_to_deposit_code;
+        use crate::sync_client::SyncClientError;
+
+        assert_eq!(
+            sync_error_to_deposit_code(&SyncClientError::Transport("dns fail".into())),
+            "error.sync.unreachable"
+        );
+        assert_eq!(
+            sync_error_to_deposit_code(&SyncClientError::HttpStatus {
+                status: 403,
+                retry_after_secs: None,
+                context: String::new(),
+                snippet: String::new(),
+            }),
+            "error.sync.unauthorized"
+        );
+        assert_eq!(
+            sync_error_to_deposit_code(&SyncClientError::HttpStatus {
+                status: 412,
+                retry_after_secs: None,
+                context: String::new(),
+                snippet: String::new(),
+            }),
+            "error.sync.conflict"
+        );
+        assert_eq!(
+            sync_error_to_deposit_code(&SyncClientError::RateLimited {
+                status: 429,
+                retry_after_secs: 30,
+                context: String::new(),
+                snippet: String::new(),
+            }),
+            "error.sync.rateLimitedDeposit"
+        );
+        assert_eq!(
+            sync_error_to_deposit_code(&SyncClientError::HttpStatus {
+                status: 503,
+                retry_after_secs: None,
+                context: String::new(),
+                snippet: String::new(),
+            }),
+            "error.sync.unreachable"
+        );
     }
 }

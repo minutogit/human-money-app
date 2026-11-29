@@ -678,7 +678,9 @@ export function normalizeSyncUrlInput(raw: string): string {
     authority = authority.slice(0, -3);
   }
 
-  const cleanPath = rawPath.replace(/\/+$/, '');
+  const cleanPath = rawPath
+    .replace(/\/+$/, '')
+    .replace(/\/d-[0-9a-fA-F]{16}$/, '');
   let canonicalPath: string;
   if (!cleanPath || cleanPath === '') {
     canonicalPath = '/sync.php';
