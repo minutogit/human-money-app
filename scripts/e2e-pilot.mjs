@@ -14,8 +14,10 @@ function usage() {
   node scripts/e2e-pilot.mjs fill <addr-file> <@ref> <value>
   node scripts/e2e-pilot.mjs select <addr-file> <@ref> <value-or-label>
   node scripts/e2e-pilot.mjs key <addr-file> <key>
-  node scripts/e2e-pilot.mjs queue-open <addr-file> <path|null>
-  node scripts/e2e-pilot.mjs queue-save <addr-file> <path|null>
+  node scripts/e2e-pilot.mjs scroll-top <addr-file>
+  node scripts/e2e-pilot.mjs queue-open <addr-file> <path|null> [--append]
+  node scripts/e2e-pilot.mjs queue-save <addr-file> <path|null> [--append]
+  node scripts/e2e-pilot.mjs queue-clear <addr-file> [open|save|all]
   node scripts/e2e-pilot.mjs clipboard-get <addr-file>
   node scripts/e2e-pilot.mjs clipboard-set <addr-file> <text>
   node scripts/e2e-pilot.mjs resize <addr-file> <width> <height>
@@ -227,9 +229,9 @@ function checkVisibilityAndOcclusion(el) {
     const clampedY = Math.min(Math.max(cy, 1), vh - 1);
     const hit = hitTestPoint(el, clampedX, clampedY);
     if (hit.occluded && hit.stickyBlocked && !isStickyElement(el)) {
-        return { visible: true, occluded: false, outOfViewport: true, blocker: null, rect: r };
+        return { visible: true, occluded: false, outOfViewport: true, stickyBlocked: true, blocker: hit.blocker, rect: r };
     }
-    return { visible: true, occluded: hit.occluded, outOfViewport: false, blocker: hit.blocker, rect: r };
+    return { visible: true, occluded: hit.occluded, outOfViewport: false, stickyBlocked: Boolean(hit.stickyBlocked), blocker: hit.blocker, rect: r };
 }
 
 function isInteractive(el) {
@@ -320,6 +322,33 @@ function describeInteractive(el, vis) {
     return '- ' + parts.join(' ');
 }
 
+function getPrimaryScrollInfo() {
+    const candidates = [];
+    const mainEl = document.querySelector('main');
+    if (mainEl) candidates.push(mainEl);
+    if (document.scrollingElement) candidates.push(document.scrollingElement);
+    for (const node of document.querySelectorAll('div, section')) {
+        const st = getComputedStyle(node);
+        if ((st.overflowY === 'auto' || st.overflowY === 'scroll') && node.scrollHeight > node.clientHeight + 2) {
+            candidates.push(node);
+        }
+    }
+    let best = null;
+    for (const c of candidates) {
+        const top = Math.round(c.scrollTop || 0);
+        const maxTop = Math.max(0, Math.round((c.scrollHeight || 0) - (c.clientHeight || 0)));
+        if (!best || top > best.top || (best.top === 0 && maxTop > best.maxTop)) {
+            best = { top, maxTop };
+        }
+    }
+    const top = best ? best.top : Math.round(window.scrollY || 0);
+    const maxTop = best ? best.maxTop : 0;
+    const percent = maxTop > 0 ? Math.min(100, Math.round((top / maxTop) * 100)) : 0;
+    return { top, maxTop, percent, scrolled: top > 4 };
+}
+
+const scrollInfo = getPrimaryScrollInfo();
+
 function walk(root, insideModalOnly) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
     let node;
@@ -352,7 +381,8 @@ function walk(root, insideModalOnly) {
                 if (vis.occluded) {
                     const nm = getAccessibleName(el).slice(0, 60);
                     if (!topModal || topModal.contains(el)) {
-                        recordAnomaly('occluded_interactive', tag + ' ' + JSON.stringify(nm) + ' blocked by ' + vis.blocker);
+                        const kind = vis.stickyBlocked && scrollInfo.scrolled ? 'scrolled_sticky_overlap' : 'occluded_interactive';
+                        recordAnomaly(kind, tag + ' ' + JSON.stringify(nm) + ' blocked by ' + vis.blocker);
                     }
                     continue;
                 }
@@ -410,6 +440,7 @@ window.__HUMOCO_E2E_REFS__ = refs;
 return {
     title: document.title,
     viewport: { width: vw, height: vh },
+    scroll: scrollInfo,
     activeModal: topModal ? cleanText(topModal.getAttribute('aria-label') || topModal.querySelector('h1,h2,h3')?.innerText || 'Modal') : null,
     lines,
     anomalies,
@@ -475,7 +506,10 @@ async function main() {
             return;
         }
 
-        console.log(`=== ${snap.title || 'App'} (${snap.viewport.width}x${snap.viewport.height})${snap.activeModal ? ` | MODAL: ${snap.activeModal}` : ''} ===`);
+        const scrollTag = snap.scroll
+            ? ` | scroll=${snap.scroll.top}/${snap.scroll.maxTop}px (${snap.scroll.percent}%)${snap.scroll.scrolled ? ' [SCROLLED]' : ''}`
+            : '';
+        console.log(`=== ${snap.title || 'App'} (${snap.viewport.width}x${snap.viewport.height})${scrollTag}${snap.activeModal ? ` | MODAL: ${snap.activeModal}` : ''} ===`);
         if (wantDiff && prev?.lines) {
             const diff = computeSimpleDiff(prev.lines, snap.lines);
             console.log(diff.length ? diff.join('\n') : '(no visible text changes)');
@@ -583,18 +617,56 @@ async function main() {
         return;
     }
 
+    if (cmd === 'scroll-top') {
+        const res = await pilotEval(
+            addrFile,
+            `window.scrollTo(0, 0);
+            if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
+            const main = document.querySelector('main');
+            if (main) main.scrollTop = 0;
+            let resetCount = 0;
+            for (const el of document.querySelectorAll('main, div, section')) {
+                const st = getComputedStyle(el);
+                if ((st.overflowY === 'auto' || st.overflowY === 'scroll') && el.scrollTop > 0) {
+                    el.scrollTop = 0;
+                    resetCount++;
+                }
+            }
+            await new Promise((r) => setTimeout(r, 80));
+            return { ok: true, resetCount };`
+        );
+        console.log(JSON.stringify(res));
+        return;
+    }
+
+    if (cmd === 'queue-clear') {
+        const scope = rest[0] || 'all';
+        if (!['open', 'save', 'all'].includes(scope)) usage();
+        const remaining = await pilotEval(
+            addrFile,
+            `const q = Array.isArray(window.__HUMOCO_E2E_DIALOG_QUEUE__) ? window.__HUMOCO_E2E_DIALOG_QUEUE__ : [];
+            window.__HUMOCO_E2E_DIALOG_QUEUE__ = ${JSON.stringify(scope)} === 'all' ? [] : q.filter((item) => item && item.kind !== ${JSON.stringify(scope)});
+            return window.__HUMOCO_E2E_DIALOG_QUEUE__.length;`
+        );
+        console.log(JSON.stringify({ cleared: scope, queueLength: remaining }));
+        return;
+    }
+
     if (cmd === 'queue-open' || cmd === 'queue-save') {
-        const rawPath = rest[0];
+        const append = rest.includes('--append');
+        const rawPath = rest.find((arg) => arg !== '--append');
         if (rawPath === undefined) usage();
         const resolved = rawPath === 'null' ? null : path.resolve(rawPath);
         const kind = cmd === 'queue-open' ? 'open' : 'save';
         const len = await pilotEval(
             addrFile,
-            `window.__HUMOCO_E2E_DIALOG_QUEUE__ = window.__HUMOCO_E2E_DIALOG_QUEUE__ || [];
-            window.__HUMOCO_E2E_DIALOG_QUEUE__.push({ kind: ${JSON.stringify(kind)}, path: ${JSON.stringify(resolved)} });
-            return window.__HUMOCO_E2E_DIALOG_QUEUE__.length;`
+            `const prev = Array.isArray(window.__HUMOCO_E2E_DIALOG_QUEUE__) ? window.__HUMOCO_E2E_DIALOG_QUEUE__ : [];
+            const next = ${append ? 'prev' : `prev.filter((item) => item && item.kind !== ${JSON.stringify(kind)})`};
+            next.push({ kind: ${JSON.stringify(kind)}, path: ${JSON.stringify(resolved)} });
+            window.__HUMOCO_E2E_DIALOG_QUEUE__ = next;
+            return next.length;`
         );
-        console.log(JSON.stringify({ queued: kind, path: resolved, queueLength: len }));
+        console.log(JSON.stringify({ queued: kind, path: resolved, append, queueLength: len }));
         return;
     }
 

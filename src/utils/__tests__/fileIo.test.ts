@@ -243,4 +243,27 @@ describe('fileIo & settingsUtils Android content:// safety', () => {
             delete window.__HUMOCO_E2E_CLIPBOARD__;
         }
     });
+
+    it('replaces unconsumed same-kind override entries cleanly when queue entries share kind', async () => {
+        window.__HUMOCO_E2E_DIALOG_QUEUE__ = [
+            { kind: 'save', path: '/tmp/humoco-sim/exchange/new.ask' },
+            { kind: 'open', path: '/tmp/humoco-sim/exchange/latest.transfer' },
+        ];
+        try {
+            vi.mocked(readFile).mockResolvedValueOnce(new Uint8Array([4, 5]));
+            vi.mocked(writeFile).mockResolvedValueOnce(undefined);
+
+            const opened = await openFileAsBytes();
+            expect(opened?.path).toBe('/tmp/humoco-sim/exchange/latest.transfer');
+            expect(window.__HUMOCO_E2E_DIALOG_QUEUE__).toEqual([
+                { kind: 'save', path: '/tmp/humoco-sim/exchange/new.ask' },
+            ]);
+
+            const saved = await saveBytesToFile([7], { defaultFilename: 'fallback.ask' });
+            expect(saved?.path).toBe('/tmp/humoco-sim/exchange/new.ask');
+            expect(window.__HUMOCO_E2E_DIALOG_QUEUE__).toEqual([]);
+        } finally {
+            delete window.__HUMOCO_E2E_DIALOG_QUEUE__;
+        }
+    });
 });
