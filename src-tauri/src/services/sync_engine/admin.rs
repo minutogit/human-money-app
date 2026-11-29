@@ -907,6 +907,18 @@ pub async fn finalize_sync_setup_impl(
         },
     )?;
 
+    drop(_market_guard);
+    if let Err(e) = crate::services::recovery_service::enqueue_guardian_locator_updates_if_configured(
+        state, session, pw,
+    )
+    .await
+    {
+        log::warn!(
+            "Failed to enqueue guardian locator updates after sync setup: {}",
+            e.message
+        );
+    }
+
     Ok(build_admin_status_dto(
         saved_admin,
         stats,
@@ -1402,6 +1414,18 @@ pub async fn revoke_own_sync_server_impl(
                 save_stored_sync_admin(state, service, &fresh_admin, pw)
             },
         )?;
+    }
+
+    drop(_market_guard);
+    if let Err(e) = crate::services::recovery_service::enqueue_guardian_locator_updates_if_configured(
+        state, session, pw,
+    )
+    .await
+    {
+        log::warn!(
+            "Failed to enqueue guardian locator updates after sync revocation: {}",
+            e.message
+        );
     }
 
     if !state.is_generation_current(session.generation) {

@@ -41,6 +41,7 @@ struct FlushContext {
     recipient_dids_by_write_url:
         std::collections::HashMap<String, std::collections::HashSet<String>>,
     slot_etags_by_write_url: std::collections::BTreeMap<String, String>,
+    sync_state: crate::state::StoredSyncState,
     value_outflow_blocked: bool,
     blocked_offender_dids: std::collections::HashSet<String>,
     now_secs: u64,
@@ -573,6 +574,10 @@ fn collect_flush_context(
                 }
                 let deduped_targets = recipient_targets;
 
+                let sync_state = state
+                    .load_sync_state_or_cached(service, password)
+                    .unwrap_or_default();
+
                 Ok(FlushContext {
                     id_ctx,
                     upload_targets: deduped_targets,
@@ -580,6 +585,7 @@ fn collect_flush_context(
                     recipient_write_urls,
                     recipient_dids_by_write_url,
                     slot_etags_by_write_url: poll_cache.slot_etags_by_write_url,
+                    sync_state,
                     value_outflow_blocked,
                     blocked_offender_dids,
                     now_secs: sync_client::current_unix_timestamp(),
@@ -701,6 +707,7 @@ async fn upload_single_post_target(
     remove_tags: &[[u8; 16]],
     packed: humoco_market::PackedPostSlot,
     if_match: Option<&str>,
+    max_slot_bytes: usize,
     now_secs: u64,
 ) -> Result<UploadSlotResult, PostUploadTargetError> {
     let signer = DropChannelSigner {
@@ -769,7 +776,7 @@ async fn upload_single_post_target(
                 remote_bytes.as_deref(),
                 local_entries,
                 remove_tags,
-                DROP_POST_MAX_BYTES,
+                max_slot_bytes,
             )
             .map_err(|e| {
                 PostUploadTargetError::from(format!("Failed to merge post slot on 412: {}", e))
@@ -826,6 +833,7 @@ fn sync_error_to_deposit_code(err: &crate::sync_client::SyncClientError) -> &'st
         SyncClientError::HttpStatus { status, .. } => match *status {
             401 | 403 => "error.sync.unauthorized",
             409 | 412 => "error.sync.conflict",
+            413 => "error.sync.payloadTooLarge",
             429 => "error.sync.rateLimitedDeposit",
             s if s >= 500 => "error.sync.unreachable",
             _ => "error.sync.uploadFailed",
@@ -920,6 +928,7 @@ async fn flush_post_slots_with_scope(
     let mut all_deferred_tags = std::collections::HashSet::new();
     let mut reported_oversize_tags = std::collections::HashSet::new();
     let mut updated_slot_etags: Vec<(String, String, String)> = Vec::new();
+    let baseline_channel_max_bytes = flush_ctx.sync_state.channel_max_bytes_by_write_url.clone();
 
     let tag_to_recipient: std::collections::HashMap<[u8; 16], &str> = post_state
         .outbox_entries
@@ -977,123 +986,189 @@ async fn flush_post_slots_with_scope(
             continue;
         }
 
-        let packed = match pack_post_slot(
-            &flush_ctx.id_ctx.master_seed,
-            &target_entries,
-            DROP_POST_MAX_BYTES,
-        ) {
-            Ok(p) => p,
-            Err(e) => {
-                errors.push(format!("Failed to encode post slot: {}", e));
-                continue;
-            }
-        };
-
-        for t in &packed.oversized_tags {
-            if reported_oversize_tags.insert(*t) {
-                errors.push(format!(
-                    "Post outbox entry {} exceeds {} byte slot limit and cannot be deposited",
-                    hex::encode(t),
-                    DROP_POST_MAX_BYTES
-                ));
-            }
-        }
-        if !packed.deferred_tags.is_empty() {
-            warn!(
-                "Post slot headroom reached for {}: packed={}, deferred={}",
-                sync_desc.write_url,
-                packed.included_tags.len(),
-                packed.deferred_tags.len()
-            );
-        }
-
         if state.is_origin_cooling_down(&sync_desc.write_url, std::time::Instant::now()) {
             errors.push("error.sync.rateLimitedDeposit".to_string());
             continue;
         }
-        match upload_single_post_target(
-            &client,
-            &flush_ctx.id_ctx,
-            sync_desc,
-            &target_entries,
-            &remove_tags,
-            packed,
-            if_match.as_deref(),
-            flush_ctx.now_secs,
-        )
-        .await
-        {
-            Ok((etag, included_tags, deferred_tags, oversized_tags)) => {
-                deposited_to += 1;
-                if is_own_target {
-                    own_targets_succeeded += 1;
+
+        let mut effective_post_max_bytes =
+            crate::services::sync_engine::channel_reader::ensure_cached_channel_max_bytes(
+                &client,
+                &mut flush_ctx.sync_state,
+                &flush_ctx.id_ctx,
+                sync_desc,
+                flush_ctx.id_ctx.my_prefix.as_deref(),
+                "post",
+                DROP_POST_MAX_BYTES,
+            )
+            .await;
+
+        for attempt in 0..=1 {
+            let packed = match pack_post_slot(
+                &flush_ctx.id_ctx.master_seed,
+                &target_entries,
+                effective_post_max_bytes,
+            ) {
+                Ok(p) => p,
+                Err(e) => {
+                    errors.push(format!("Failed to encode post slot: {}", e));
+                    break;
                 }
-                if is_recipient_target {
-                    recipient_deposited_to += 1;
+            };
+
+            if packed.included_tags.is_empty()
+                && !packed.oversized_tags.is_empty()
+                && remove_tags.is_empty()
+            {
+                for t in &packed.oversized_tags {
+                    if reported_oversize_tags.insert(*t) {
+                        warn!(
+                            "Post outbox entry {} exceeds {} byte slot limit at {} and cannot be deposited",
+                            hex::encode(t),
+                            effective_post_max_bytes,
+                            sync_desc.write_url
+                        );
+                        errors.push("error.sync.payloadTooLarge".to_string());
+                    }
                 }
-                for t in &included_tags {
-                    *uploaded_counts_by_tag.entry(*t).or_insert(0) += 1;
-                    if is_recipient_target {
-                        let target_dids = flush_ctx.recipient_dids_by_write_url.get(&norm_url);
-                        let matches_recipient = target_dids.is_none_or(|dids| {
-                            tag_to_recipient
-                                .get(t)
-                                .is_some_and(|rcpt| dids.contains(*rcpt))
-                        });
-                        if matches_recipient {
-                            recipient_uploaded_tags.insert(*t);
-                            *recipient_uploaded_counts_by_tag.entry(*t).or_insert(0) += 1;
+                break;
+            }
+
+            if !packed.deferred_tags.is_empty() {
+                warn!(
+                    "Post slot headroom reached for {}: packed={}, deferred={}, max_bytes={}",
+                    sync_desc.write_url,
+                    packed.included_tags.len(),
+                    packed.deferred_tags.len(),
+                    effective_post_max_bytes
+                );
+            }
+
+            let pack_oversized = packed.oversized_tags.clone();
+            match upload_single_post_target(
+                &client,
+                &flush_ctx.id_ctx,
+                sync_desc,
+                &target_entries,
+                &remove_tags,
+                packed,
+                if_match.as_deref(),
+                effective_post_max_bytes,
+                flush_ctx.now_secs,
+            )
+            .await
+            {
+                Ok((etag, included_tags, deferred_tags, merge_oversized)) => {
+                    for t in pack_oversized.iter().chain(merge_oversized.iter()) {
+                        if reported_oversize_tags.insert(*t) {
+                            warn!(
+                                "Post outbox entry {} exceeds {} byte slot limit at {}",
+                                hex::encode(t),
+                                effective_post_max_bytes,
+                                sync_desc.write_url
+                            );
+                            errors.push("error.sync.payloadTooLarge".to_string());
                         }
                     }
-                }
-                for t in deferred_tags {
-                    all_deferred_tags.insert(t);
-                }
-                for t in &oversized_tags {
-                    if reported_oversize_tags.insert(*t) {
-                        errors.push(format!(
-                            "Post outbox entry {} exceeds {} byte slot limit after merge",
-                            hex::encode(t),
-                            DROP_POST_MAX_BYTES
-                        ));
+                    deposited_to += 1;
+                    if is_own_target {
+                        own_targets_succeeded += 1;
                     }
-                }
-                health_updates.push((sync_desc.write_url.clone(), true));
-                if let Some(et) = etag {
-                    flush_ctx
-                        .slot_etags_by_write_url
-                        .remove(&sync_desc.write_url);
-                    flush_ctx
-                        .slot_etags_by_write_url
-                        .insert(norm_url.clone(), et.clone());
-                    updated_slot_etags.push((sync_desc.write_url.clone(), norm_url, et));
-                }
-            }
-            Err(err) => {
-                let is_local_validation = err
-                    .sync_error
-                    .as_ref()
-                    .is_some_and(|sync_err| sync_err.is_local_validation());
-                let is_auth_rejection = err
-                    .sync_error
-                    .as_ref()
-                    .and_then(|sync_err| sync_err.http_status())
-                    .is_some_and(|s| s == 401 || s == 403);
-                if let Some(ref sync_err) = err.sync_error {
-                    state.record_origin_cooldown_for_sync_error(&sync_desc.write_url, sync_err);
-                    if let Some(secs) = sync_err.retry_after_secs() {
-                        max_retry_after_secs =
-                            Some(max_retry_after_secs.map_or(secs, |prev| prev.max(secs)));
+                    if is_recipient_target {
+                        recipient_deposited_to += 1;
                     }
+                    for t in &included_tags {
+                        *uploaded_counts_by_tag.entry(*t).or_insert(0) += 1;
+                        if is_recipient_target {
+                            let target_dids = flush_ctx.recipient_dids_by_write_url.get(&norm_url);
+                            let matches_recipient = target_dids.is_none_or(|dids| {
+                                tag_to_recipient
+                                    .get(t)
+                                    .is_some_and(|rcpt| dids.contains(*rcpt))
+                            });
+                            if matches_recipient {
+                                recipient_uploaded_tags.insert(*t);
+                                *recipient_uploaded_counts_by_tag.entry(*t).or_insert(0) += 1;
+                            }
+                        }
+                    }
+                    for t in deferred_tags {
+                        all_deferred_tags.insert(t);
+                    }
+                    health_updates.push((sync_desc.write_url.clone(), true));
+                    if let Some(et) = etag {
+                        flush_ctx
+                            .slot_etags_by_write_url
+                            .remove(&sync_desc.write_url);
+                        flush_ctx
+                            .slot_etags_by_write_url
+                            .insert(norm_url.clone(), et.clone());
+                        updated_slot_etags.push((sync_desc.write_url.clone(), norm_url.clone(), et));
+                    }
+                    break;
                 }
-                if !is_local_validation && !is_auth_rejection {
-                    health_updates.push((sync_desc.write_url.clone(), false));
+                Err(err) => {
+                    let is_413 = err
+                        .sync_error
+                        .as_ref()
+                        .and_then(|sync_err| sync_err.http_status())
+                        == Some(413);
+                    if let Some(ref sync_err) = err.sync_error {
+                        state.record_origin_cooldown_for_sync_error(&sync_desc.write_url, sync_err);
+                        if let Some(secs) = sync_err.retry_after_secs() {
+                            max_retry_after_secs =
+                                Some(max_retry_after_secs.map_or(secs, |prev| prev.max(secs)));
+                        }
+                    }
+                    if is_413 {
+                        let key = crate::services::sync_engine::channel_reader::channel_max_bytes_key(
+                            &sync_desc.write_url,
+                            "post",
+                        );
+                        flush_ctx.sync_state.channel_max_bytes_by_write_url.remove(&key);
+                        if attempt == 0
+                            && !state
+                                .is_origin_cooling_down(&sync_desc.write_url, std::time::Instant::now())
+                        {
+                            let prev_effective = effective_post_max_bytes;
+                            let reprobed =
+                                crate::services::sync_engine::channel_reader::ensure_cached_channel_max_bytes(
+                                    &client,
+                                    &mut flush_ctx.sync_state,
+                                    &flush_ctx.id_ctx,
+                                    sync_desc,
+                                    flush_ctx.id_ctx.my_prefix.as_deref(),
+                                    "post",
+                                    DROP_POST_MAX_BYTES,
+                                )
+                                .await;
+                            effective_post_max_bytes = if reprobed < prev_effective {
+                                reprobed
+                            } else {
+                                (prev_effective / 2).max(1024)
+                            };
+                            continue;
+                        }
+                    }
+                    let is_local_validation = err
+                        .sync_error
+                        .as_ref()
+                        .is_some_and(|sync_err| sync_err.is_local_validation());
+                    let is_auth_rejection = err
+                        .sync_error
+                        .as_ref()
+                        .and_then(|sync_err| sync_err.http_status())
+                        .is_some_and(|s| s == 401 || s == 403);
+                    if !is_local_validation && !is_auth_rejection {
+                        health_updates.push((sync_desc.write_url.clone(), false));
+                    }
+                    warn!(
+                        "PoST deposit upload to {} failed ({}): {:?}",
+                        sync_desc.write_url, err.message, err.sync_error
+                    );
+                    errors.push(err.message);
+                    break;
                 }
-                warn!(
-                    "PoST deposit upload to {} failed ({}): {:?}",
-                    sync_desc.write_url, err.message, err.sync_error
-                );
-                errors.push(err.message);
             }
         }
     }
@@ -1127,6 +1202,27 @@ async fn flush_post_slots_with_scope(
                     .insert(norm_url.clone(), et.clone());
             }
             super::save_post_poll_cache_with_service(state, service, &poll_cache, password)?;
+            Ok(())
+        });
+    }
+
+    if flush_ctx.sync_state.channel_max_bytes_by_write_url != baseline_channel_max_bytes {
+        let updated_map = &flush_ctx.sync_state.channel_max_bytes_by_write_url;
+        let _ = state.with_session(session, |service| {
+            let mut latest_sync = state
+                .load_sync_state_or_cached(service, password)
+                .unwrap_or_default();
+            for (k, v) in updated_map {
+                latest_sync
+                    .channel_max_bytes_by_write_url
+                    .insert(k.clone(), *v);
+            }
+            for old_k in baseline_channel_max_bytes.keys() {
+                if !updated_map.contains_key(old_k) {
+                    latest_sync.channel_max_bytes_by_write_url.remove(old_k);
+                }
+            }
+            let _ = state.save_sync_state(service, &latest_sync, password);
             Ok(())
         });
     }

@@ -286,7 +286,7 @@ export function TransferSuccessView({
                                 </p>
                                 {redepositError && (
                                     <p className="text-xs text-amber-800 font-medium leading-relaxed">
-                                        {redepositError}
+                                        {t('transfer.depositedPartialWarning', { details: redepositError })}
                                     </p>
                                 )}
                             </div>

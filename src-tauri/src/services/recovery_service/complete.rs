@@ -16,7 +16,7 @@ use crate::models::{
 use crate::services::{
     backup_service::{
         finalize_restored_wallet_and_reconcile_l2, find_local_profile_collision_impl,
-        probe_sync_backup_impl, user_ids_from_metadata_dir,
+        user_ids_from_metadata_dir,
     },
     fs_helpers::{
         is_canonical_child_of, is_safe_filename_component, record_profile_metadata_in_dir,
@@ -123,7 +123,7 @@ async fn unseal_recovery_master_payload(
         }
         other => {
             log::warn!("Recovery master payload unseal failed: {}", other);
-            FrontendError::from(other)
+            map_recovery_market_error(other, "error.recovery.invalidShareData")
         }
     })?;
 
@@ -242,7 +242,7 @@ fn collect_recovery_sync_inputs(
     session: &ActiveRecoverySessionFile,
     owner_did: &str,
     rotation_epoch: u32,
-) -> Vec<String> {
+) -> Vec<crate::services::backup_service::PastedSyncInput> {
     let mut candidate_descriptors = Vec::new();
     for r in &session.replies {
         if is_same_account_id(&r.entry.owner_did, owner_did)
@@ -265,8 +265,14 @@ fn collect_recovery_sync_inputs(
         }
     }
     candidate_descriptors
-        .iter()
-        .filter_map(|d| serde_json::to_string(d).ok())
+        .into_iter()
+        .map(|d| crate::services::backup_service::PastedSyncInput {
+            write_url: Some(d.write_url),
+            read_url: (!d.read_url.trim().is_empty()).then_some(d.read_url),
+            drop_pub: (!d.drop_pub.trim().is_empty()).then_some(d.drop_pub),
+            slot_id: d.slot_id.filter(|s| !s.trim().is_empty()),
+            register_url: None,
+        })
         .collect()
 }
 
@@ -415,7 +421,7 @@ async fn complete_found_sync_backup(
 
 #[allow(clippy::too_many_arguments)]
 async fn resolve_new_device_sync_phase(
-    sync_inputs: Vec<String>,
+    sync_inputs: Vec<crate::services::backup_service::PastedSyncInput>,
     phrase: &str,
     normalized_bip39_passphrase: Option<&str>,
     master_payload: &RecoveryMasterPayload,
@@ -440,7 +446,7 @@ async fn resolve_new_device_sync_phase(
     let fe_lang: crate::models::MnemonicLanguage = lang.into();
 
     let (resolved_targets, local_collision) = if has_sync_inputs {
-        let probe = probe_sync_backup_impl(
+        let probe = crate::services::backup_service::probe_sync_backup_from_inputs(
             sync_inputs,
             phrase.to_string(),
             normalized_bip39_passphrase.map(str::to_string),

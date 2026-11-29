@@ -204,6 +204,8 @@ export function ConflictListView({ onBack, onViewConflict }: ConflictListViewPro
 
     const victimConflicts = conflicts.filter(c => c.conflictRole === "victim");
     const witnessConflicts = conflicts.filter(c => c.conflictRole === "witness");
+    const [witnessOpenOverride, setWitnessOpenOverride] = useState<boolean | null>(null);
+    const witnessOpen = witnessOpenOverride ?? victimConflicts.length === 0;
 
     return (
         <PageLayout
@@ -276,7 +278,12 @@ export function ConflictListView({ onBack, onViewConflict }: ConflictListViewPro
                                     <h2 className="text-lg font-bold text-theme-light flex items-center gap-2">
                                         {t('conflict.witnessConflictsHeader', { count: witnessConflicts.length })}
                                     </h2>
-                                    <details className="group">
+                                    <details
+                                        data-testid="witness-conflicts-details"
+                                        open={witnessOpen}
+                                        onToggle={(e) => setWitnessOpenOverride(e.currentTarget.open)}
+                                        className="group"
+                                    >
                                         <summary className="list-none cursor-pointer flex items-center gap-2 text-theme-light hover:text-theme-primary transition-colors py-2 font-medium">
                                             <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 transform group-open:rotate-180 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />

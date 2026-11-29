@@ -25,12 +25,12 @@ export function DashboardActionsGrid({
     return (
         <>
             <div
-                className="fixed bottom-0 inset-x-0 z-30 p-2.5 sm:p-3 bg-white/95 dark:bg-gray-900/95 backdrop-blur-md border-t border-theme-subtle flex items-center justify-center gap-1.5 sm:gap-2.5 md:static md:p-0 md:bg-transparent md:border-0 md:mb-6"
+                className="fixed bottom-0 inset-x-0 z-30 p-2.5 sm:p-3 bg-white/95 dark:bg-gray-900/95 backdrop-blur-md border-t border-theme-subtle flex flex-wrap items-center justify-center gap-1.5 sm:gap-2.5 md:static md:p-0 md:bg-transparent md:border-0 md:mb-6"
                 data-testid="dashboard-primary-actions"
             >
                 <Button
                     onClick={() => onProtectedNavigate({ view: 'send_vouchers' })}
-                    className="flex-1 min-w-0 lg:flex-initial lg:min-w-[140px] px-2 sm:px-3.5 text-xs sm:text-sm md:text-base gap-1 sm:gap-2 shadow-sm"
+                    className="flex-1 min-w-[115px] lg:flex-initial lg:min-w-[140px] px-2.5 sm:px-3.5 text-xs sm:text-sm lg:text-base gap-1 sm:gap-2 shadow-sm"
                     size="md"
                     data-testid="dashboard-action-send"
                 >
@@ -39,7 +39,7 @@ export function DashboardActionsGrid({
                 </Button>
                 <Button
                     onClick={() => onNavigate({ view: 'receive_bundle' })}
-                    className="flex-1 min-w-0 lg:flex-initial lg:min-w-[140px] px-2 sm:px-3.5 text-xs sm:text-sm md:text-base gap-1 sm:gap-2 shadow-sm"
+                    className="flex-1 min-w-[115px] lg:flex-initial lg:min-w-[140px] px-2.5 sm:px-3.5 text-xs sm:text-sm lg:text-base gap-1 sm:gap-2 shadow-sm"
                     variant="secondary"
                     size="md"
                     data-testid="dashboard-action-receive"
@@ -54,7 +54,7 @@ export function DashboardActionsGrid({
                             previousView: { view: 'logged_in' },
                         })
                     }
-                    className="flex-1 min-w-0 lg:flex-initial lg:min-w-[140px] px-2 sm:px-3.5 text-xs sm:text-sm md:text-base gap-1 sm:gap-2 shadow-sm"
+                    className="flex-1 min-w-[115px] lg:flex-initial lg:min-w-[140px] px-2.5 sm:px-3.5 text-xs sm:text-sm lg:text-base gap-1 sm:gap-2 shadow-sm"
                     variant="secondary"
                     size="md"
                     data-testid="dashboard-action-create"

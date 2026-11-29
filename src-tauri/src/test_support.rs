@@ -77,6 +77,8 @@ pub(crate) struct MockSyncServer {
     pub admin_pubkey: Arc<Mutex<String>>,
     pub members: Arc<Mutex<Vec<String>>>,
     pub channel_members: Arc<Mutex<HashMap<String, Vec<String>>>>,
+    pub channel_max_bytes: Arc<Mutex<HashMap<String, usize>>>,
+    pub head_count: Arc<Mutex<usize>>,
     pub slots: Arc<Mutex<HashMap<String, Vec<u8>>>>,
     pub media_owners: Arc<Mutex<HashMap<String, String>>>,
     pub etags: Arc<Mutex<HashMap<String, String>>>,
@@ -173,6 +175,8 @@ impl MockSyncServer {
         let admin_pub = Arc::new(Mutex::new(admin_pubkey));
         let members = Arc::new(Mutex::new(Vec::<String>::new()));
         let channel_members = Arc::new(Mutex::new(HashMap::<String, Vec<String>>::new()));
+        let channel_max_bytes = Arc::new(Mutex::new(HashMap::<String, usize>::new()));
+        let head_count = Arc::new(Mutex::new(0usize));
         let slots = Arc::new(Mutex::new(HashMap::<String, Vec<u8>>::new()));
         let media_owners = Arc::new(Mutex::new(HashMap::<String, String>::new()));
         let etags = Arc::new(Mutex::new(HashMap::<String, String>::new()));
@@ -189,6 +193,8 @@ impl MockSyncServer {
         let s_admin_pub = Arc::clone(&admin_pub);
         let s_members = Arc::clone(&members);
         let s_channel_members = Arc::clone(&channel_members);
+        let s_channel_max_bytes = Arc::clone(&channel_max_bytes);
+        let s_head_count = Arc::clone(&head_count);
         let s_slots = Arc::clone(&slots);
         let s_media_owners = Arc::clone(&media_owners);
         let s_etags = Arc::clone(&etags);
@@ -211,6 +217,8 @@ impl MockSyncServer {
                         let admin_pub = Arc::clone(&s_admin_pub);
                         let members = Arc::clone(&s_members);
                         let channel_members = Arc::clone(&s_channel_members);
+                        let channel_max_bytes = Arc::clone(&s_channel_max_bytes);
+                        let head_count = Arc::clone(&s_head_count);
                         let slots = Arc::clone(&s_slots);
                         let media_owners = Arc::clone(&s_media_owners);
                         let etags = Arc::clone(&s_etags);
@@ -324,8 +332,15 @@ impl MockSyncServer {
                                     body_str.len(), body_str
                                 ).into_bytes()
                             } else if method == "HEAD" && path.starts_with("/sync.php") {
+                                *head_count.lock().unwrap() += 1;
                                 let req_pub = headers.get("x-drop-pubkey").cloned().unwrap_or_default();
                                 let ch = headers.get("x-channel").cloned().unwrap_or_else(|| "card".to_string());
+                                let ch_max_bytes = channel_max_bytes
+                                    .lock()
+                                    .unwrap()
+                                    .get(&ch)
+                                    .copied()
+                                    .unwrap_or(524_288);
                                 let prefix_opt = headers.get("x-drop-prefix").map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
                                 let key = match prefix_opt {
                                     Some(ref pfx) => format!("{}_{}.{}", req_pub, pfx, ch),
@@ -355,9 +370,10 @@ impl MockSyncServer {
                                     String::new()
                                 };
                                 format!(
-                                    "HTTP/1.1 200 OK\r\nCache-Control: no-store\r\nX-Drop-Authorized: {}\r\nX-Drop-Channels: {}\r\nX-Channel-Max-Bytes: 524288\r\n{}X-Slot-Occupied: {}\r\n{}Content-Length: 0\r\n\r\n",
+                                    "HTTP/1.1 200 OK\r\nCache-Control: no-store\r\nX-Drop-Authorized: {}\r\nX-Drop-Channels: {}\r\nX-Channel-Max-Bytes: {}\r\n{}X-Slot-Occupied: {}\r\n{}Content-Length: 0\r\n\r\n",
                                     if is_auth { "true" } else { "false" },
                                     auth_chs.join(","),
+                                    ch_max_bytes,
                                     ttl_hdr,
                                     if occupied { "true" } else { "false" },
                                     etag_hdr
@@ -489,6 +505,13 @@ impl MockSyncServer {
                                     is_pubkey_authorized_for_channel(&cm, &m, &pubkey, &channel)
                                 };
                                 if is_member {
+                                    let ch_max_opt =
+                                        channel_max_bytes.lock().unwrap().get(&channel).copied();
+                                    if ch_max_opt.is_some_and(|lim| body.len() > lim) {
+                                        "HTTP/1.1 413 Payload Too Large\r\nContent-Length: 0\r\n\r\n"
+                                            .as_bytes()
+                                            .to_vec()
+                                    } else {
                                     let key = if channel == "media" {
                                         match media_id_opt {
                                             Some(ref mid) => format!("{}.media", mid),
@@ -565,6 +588,7 @@ impl MockSyncServer {
                                                 new_etag, resp_json.len(), resp_json
                                             ).into_bytes()
                                         }
+                                    }
                                     }
                                 } else {
                                     b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n".to_vec()
@@ -735,6 +759,8 @@ impl MockSyncServer {
             admin_pubkey: admin_pub,
             members,
             channel_members,
+            channel_max_bytes,
+            head_count,
             slots,
             media_owners,
             etags,

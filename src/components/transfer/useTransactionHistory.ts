@@ -225,7 +225,12 @@ export function useTransactionHistory() {
                     );
                 }
                 if (res.errors.length > 0) {
-                    parts.push(res.errors.join('; '));
+                    const translatedErrors = res.errors.map((e) => translateError(e, t)).join('; ');
+                    parts.push(
+                        recipientCount > 0
+                            ? t('transfer.depositedPartialWarning', { details: translatedErrors })
+                            : translatedErrors,
+                    );
                 }
                 if (parts.length > 0) {
                     setRedepositFeedback((prev) => ({

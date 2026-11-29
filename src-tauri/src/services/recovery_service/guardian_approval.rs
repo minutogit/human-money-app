@@ -21,7 +21,8 @@ pub fn inspect_guardian_recovery_request_impl(
     password: Option<&str>,
     state: &AppState,
 ) -> Result<GuardianRecoveryRequestInspectionDto, FrontendError> {
-    let link = parse_recovery_request_uri(&request_uri).map_err(FrontendError::from)?;
+    let link = parse_recovery_request_uri(&request_uri)
+        .map_err(|e| map_recovery_market_error(e, "error.recovery.invalidRequestUri"))?;
     let now_secs = crate::sync_client::current_unix_timestamp();
     let is_stale_48h = link.is_stale_48h(now_secs);
     let sas_code = compute_recovery_sas(&link.pk_temp);
@@ -70,7 +71,8 @@ pub fn approve_guardian_recovery_request_impl(
     password: Option<&str>,
     state: &AppState,
 ) -> Result<ApproveGuardianRecoveryResultDto, FrontendError> {
-    let link = parse_recovery_request_uri(&request_uri).map_err(FrontendError::from)?;
+    let link = parse_recovery_request_uri(&request_uri)
+        .map_err(|e| map_recovery_market_error(e, "error.recovery.invalidRequestUri"))?;
     let sas_code = compute_recovery_sas(&link.pk_temp);
 
     let (entry, extra_descriptors, resolved_owner_name) = {

@@ -196,7 +196,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ openClaimsCount }) => {
         } md:translate-x-0 flex flex-col border-r border-theme-subtle`}
       >
         {/* Profile Header */}
-        <div className="p-2.5 border-b border-theme-subtle bg-bg-app/30 flex items-center justify-between gap-2 shrink-0">
+        <div className="p-2.5 border-b border-theme-subtle bg-bg-app/30 space-y-1.5 shrink-0">
+          <div className="flex items-center justify-between gap-2">
           <div
             onClick={() => {
               if (!hasCachedSession && sessionTimeoutSeconds !== 0) {
@@ -272,15 +273,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ openClaimsCount }) => {
                   )}
                 </div>
               )}
-              {isExpert && userId && (
-                <div
-                  className="mt-1 min-w-0 max-w-full"
-                  data-testid="sidebar-user-id"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <TechId value={userId} kind="did" compact truncateMiddle />
-                </div>
-              )}
             </div>
           </div>
           {hasCachedSession && (
@@ -295,6 +287,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ openClaimsCount }) => {
             >
               <Lock size={16} />
             </button>
+          )}
+          </div>
+          {isExpert && userId && (
+            <div
+              className="w-full min-w-0 px-0.5"
+              data-testid="sidebar-user-id"
+            >
+              <TechId value={userId} kind="did" compact truncateMiddle />
+            </div>
           )}
         </div>
 

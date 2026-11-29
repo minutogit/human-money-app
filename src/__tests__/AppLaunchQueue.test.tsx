@@ -417,4 +417,47 @@ describe('App FIFO launch queue with deferred ack (H9)', () => {
       initialRequestUri: reqUri,
     });
   });
+
+  it('keeps authenticated user logged in and shows feedback on recovery-reply or kit deep link', async () => {
+    const recoveryUri = 'humoco://recovery-reply?v=1&data=replydata';
+    const acked: string[] = [];
+
+    (invoke as Mock).mockImplementation(async (cmd: string, args?: { item?: string }) => {
+      if (cmd === 'peek_startup_launch_items') return [recoveryUri];
+      if (cmd === 'ack_startup_launch_item' && args?.item) {
+        acked.push(args.item);
+        return true;
+      }
+      return undefined;
+    });
+
+    mockSessionState.isAuthenticated = true;
+    mockNavState.appState = { view: 'logged_in' };
+    const first = render(<App />);
+
+    await waitFor(() => {
+      expect(acked).toEqual([recoveryUri]);
+    });
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.getByTestId('deeplink-feedback-banner')).toHaveTextContent(
+      'Recovery links and kits can only be used while logged out. Please log out first.',
+    );
+    first.unmount();
+
+    // Positive control: logged-out session navigates to restore_backup
+    mockNavigate.mockClear();
+    acked.length = 0;
+    mockSessionState.isAuthenticated = false;
+    mockNavState.appState = { view: 'needs_login' };
+    render(<App />);
+
+    await waitFor(() => {
+      expect(acked).toEqual([recoveryUri]);
+    });
+    expect(mockNavigate).toHaveBeenCalledWith({
+      view: 'restore_backup',
+      initialMethod: 'social',
+      initialPayload: recoveryUri,
+    });
+  });
 });

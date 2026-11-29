@@ -21,7 +21,8 @@ use crate::state::AppState;
 pub fn inspect_emergency_kit_uri_impl(
     uri: String,
 ) -> Result<InspectedEmergencyKitDto, FrontendError> {
-    let kit = parse_emergency_kit_uri(&uri).map_err(FrontendError::from)?;
+    let kit = parse_emergency_kit_uri(&uri)
+        .map_err(|e| map_recovery_market_error(e, "error.recovery.invalidEmergencyKitUri"))?;
     let entropy_bytes = zeroize::Zeroizing::new(
         hex::decode(&kit.entropy_hex).map_err(|e| FrontendError::from(e.to_string()))?,
     );

@@ -398,6 +398,31 @@ describe('SocialRecoveryFlow Component', () => {
             )
         ).toBeInTheDocument();
         expect(recoveryService.importGuardianRecoveryReply).not.toHaveBeenCalled();
+
+        fireEvent.change(screen.getByTestId('social-reply-input'), {
+            target: { value: '232-769' },
+        });
+        fireEvent.click(screen.getByTestId('social-add-reply-btn'));
+        expect(
+            screen.getByText(
+                'This 6-digit number is the verification code (SAS) for comparison, not a recovery reply link. Please paste the full humoco://recovery-reply link from your contact.'
+            )
+        ).toBeInTheDocument();
+        expect(recoveryService.importGuardianRecoveryReply).not.toHaveBeenCalled();
+
+        // Positive control: valid recovery-reply link still invokes backend
+        vi.mocked(recoveryService.importGuardianRecoveryReply).mockResolvedValueOnce(
+            SESSION_WITH_SHARES,
+        );
+        fireEvent.change(screen.getByTestId('social-reply-input'), {
+            target: { value: 'humoco://recovery-reply?v=1&data=valid' },
+        });
+        fireEvent.click(screen.getByTestId('social-add-reply-btn'));
+        await waitFor(() => {
+            expect(recoveryService.importGuardianRecoveryReply).toHaveBeenCalledWith(
+                'humoco://recovery-reply?v=1&data=valid',
+            );
+        });
     });
 
     it('disables completion submit until all 3 answers, profile name, and valid matching passwords are provided', async () => {

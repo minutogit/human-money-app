@@ -10,6 +10,35 @@ import { updateLastUsedDirectory } from './settingsUtils';
 const isContentUri = (path: string | null | undefined): boolean =>
     typeof path === 'string' && path.trim().toLowerCase().startsWith('content://');
 
+export function mapFileIoError(
+    err: unknown,
+    mode: 'read' | 'write',
+): { code: string; message: string } {
+    const message = stringifyError(err);
+    const lower = message.toLowerCase();
+    if (
+        lower.includes('enoent') ||
+        lower.includes('no such file') ||
+        lower.includes('os error 2)') ||
+        lower.includes('not found')
+    ) {
+        return { code: 'error.file.notFound', message };
+    }
+    if (
+        lower.includes('eacces') ||
+        lower.includes('eperm') ||
+        lower.includes('permission denied') ||
+        lower.includes('os error 13)') ||
+        lower.includes('read-only')
+    ) {
+        return { code: 'error.file.permissionDenied', message };
+    }
+    return {
+        code: mode === 'read' ? 'error.file.readFailed' : 'error.file.writeFailed',
+        message,
+    };
+}
+
 function isTauriRuntime(): boolean {
     return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
@@ -209,7 +238,11 @@ export async function saveBytesToFile(
     }
 
     if (filePath) {
-        await writeFile(filePath, bytes);
+        try {
+            await writeFile(filePath, bytes);
+        } catch (err) {
+            throw mapFileIoError(err, 'write');
+        }
         await persistLastUsedDirectory(filePath, options.uiPreferences, options.protectAction);
         return { path: filePath, downloaded: false };
     }
@@ -250,7 +283,12 @@ export async function openFileAsBytes(options: OpenFileOptions = {}): Promise<Op
         return null;
     }
     await persistLastUsedDirectory(selectedPath, options.uiPreferences, options.protectAction);
-    const fileUint8Array = await readFile(selectedPath);
+    let fileUint8Array: Uint8Array;
+    try {
+        fileUint8Array = await readFile(selectedPath);
+    } catch (err) {
+        throw mapFileIoError(err, 'read');
+    }
     return {
         path: selectedPath,
         bytes: Array.from(fileUint8Array),

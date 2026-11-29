@@ -295,10 +295,10 @@ export const GuardianSetupModal: React.FC<GuardianSetupModalProps> = ({
 
                 {/* Contact selection */}
                 <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                        <label className="text-xs font-bold text-theme-secondary uppercase tracking-wider flex items-center gap-1.5">
-                            <Users size={16} className="text-theme-primary" />
-                            1. {t('backup.selectGuardiansMinMax')}
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <label className="text-xs font-bold text-theme-secondary uppercase tracking-wider flex items-center gap-1.5 min-w-0">
+                            <Users size={16} className="text-theme-primary shrink-0" />
+                            <span>1. {t('backup.selectGuardiansMinMax')}</span>
                         </label>
                         <span className="text-xs font-bold text-theme-primary">
                             {selectedDids.length} / 5
@@ -496,7 +496,7 @@ export const GuardianSetupModal: React.FC<GuardianSetupModalProps> = ({
                     />
                 </div>
 
-                <div className="flex justify-end gap-3 pt-3">
+                <div className="flex flex-wrap justify-end gap-3 pt-3">
                     <Button type="button" variant="outline" onClick={onClose} disabled={isSubmitting}>
                         {t('common.cancel')}
                     </Button>

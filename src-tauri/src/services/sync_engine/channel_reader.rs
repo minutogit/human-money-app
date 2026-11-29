@@ -108,7 +108,7 @@ pub(crate) async fn ensure_cached_channel_max_bytes(
         return cached;
     }
     let signer = DropChannelSigner {
-        is_public: false,
+        is_public: drop_desc.slot_id.is_some(),
         master_seed: &id_ctx.master_seed,
         my_ed_sk: &id_ctx.my_ed_sk,
         drop_desc,

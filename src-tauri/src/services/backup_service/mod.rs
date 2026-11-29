@@ -32,7 +32,11 @@ pub(crate) use local_io::{
     stage_dropped_backup_bytes_impl, sync_backup_folder_impl, sync_wallet_backup_folder_impl,
     user_ids_from_metadata_dir,
 };
-pub(crate) use probe::{probe_sync_backup_for_app_impl, probe_sync_backup_impl};
+pub(crate) use probe::{
+    probe_sync_backup_for_app_impl, probe_sync_backup_from_inputs, PastedSyncInput,
+};
+#[cfg(test)]
+pub(crate) use probe::probe_sync_backup_impl;
 pub(crate) use restore::{
     dismiss_wallet_sync_alert_impl, finalize_restored_wallet_and_reconcile_l2,
     probe_wallet_backup_impl, reconcile_restored_wallet_l2_impl,
@@ -45,7 +49,7 @@ pub(crate) use sync_upload::{
     fetch_and_merge_backup_slot, get_backup_status_impl, run_auto_backup_sync_impl,
 };
 #[cfg(test)]
-use sync_upload::{
+pub(crate) use sync_upload::{
     is_older_than_14_days, merge_backup_delta_into_base, run_auto_backup_sync_with_standards_impl,
     sync_backup_with_standards_impl,
 };

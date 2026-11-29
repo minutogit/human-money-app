@@ -448,7 +448,7 @@ describe('BackupSettingsCard', () => {
         fireEvent.click(screen.getByRole('button', { name: /Export Backup File/i }));
 
         await waitFor(() => {
-            expect(screen.getByText(/No space left on device/i)).toBeInTheDocument();
+            expect(screen.getByText('Failed to save file.')).toBeInTheDocument();
         });
         expect(backupService.markBackupExported).not.toHaveBeenCalled();
         expect(onConfigUpdated).not.toHaveBeenCalled();

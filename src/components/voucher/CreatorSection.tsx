@@ -50,7 +50,7 @@ export function CreatorSection({
       }>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 p-2">
           <div className="space-y-6">
-            <InfoRow label={t('voucher.legalNameLabel')} icon={User}>{creator.firstName} {creator.lastName}</InfoRow>
+            <InfoRow label={t('voucher.legalNameLabel')} icon={User}>{[creator.firstName, creator.lastName].filter(Boolean).join(' ')}</InfoRow>
             {creator.id && (
               <Advanced>
                 <InfoRow label={t('voucher.accountIdLabel')} icon={Shield}>

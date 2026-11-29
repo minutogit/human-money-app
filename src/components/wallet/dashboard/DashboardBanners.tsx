@@ -373,7 +373,7 @@ export function DashboardBanners({
                     className="py-3 px-4 border-l-4 border-l-teal-500 bg-teal-50/40 space-y-2.5"
                     data-testid="pending-sign-requests-group-card"
                 >
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
                         <div className="flex items-center gap-3 min-w-0">
                             <div className="p-2 rounded-xl bg-teal-500 text-white shrink-0">
                                 <FileSignature size={20} />
@@ -385,7 +385,7 @@ export function DashboardBanners({
                                         defaultValue: '{{count}} offene Bürgschafts-Anfragen',
                                     })}
                                 </p>
-                                <p className="text-xs text-theme-light truncate">
+                                <p className="text-xs text-theme-light leading-snug">
                                     {t('dashboard.pendingSignRequestDesc')}
                                 </p>
                             </div>
@@ -396,7 +396,7 @@ export function DashboardBanners({
                             size="xs"
                             onClick={() => setShowAllSignRequests((prev) => !prev)}
                             data-testid="toggle-sign-requests-group-button"
-                            className="shrink-0 self-end sm:self-center gap-1"
+                            className="shrink-0 self-end lg:self-center gap-1"
                         >
                             {showAllSignRequests ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                             <span>
@@ -416,7 +416,7 @@ export function DashboardBanners({
                         <Card
                             key={req.msgId}
                             variant="glass"
-                            className="py-3 px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-l-4 border-l-teal-500 bg-teal-50/40"
+                            className="py-3 px-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-l-4 border-l-teal-500 bg-teal-50/40"
                             data-testid="pending-sign-request-card"
                         >
                             <div className="flex items-center gap-3 min-w-0">
@@ -424,15 +424,15 @@ export function DashboardBanners({
                                     <FileSignature size={20} />
                                 </div>
                                 <div className="min-w-0">
-                                    <p className="font-bold text-sm text-theme-secondary truncate">
+                                    <p className="font-bold text-sm text-theme-secondary leading-snug">
                                         {t('dashboard.pendingSignRequestTitle', { name: senderName })}
                                     </p>
-                                    <p className="text-xs text-theme-light truncate">
+                                    <p className="text-xs text-theme-light leading-snug">
                                         {t('dashboard.pendingSignRequestDesc')}
                                     </p>
                                 </div>
                             </div>
-                            <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                            <div className="flex flex-wrap items-center justify-end gap-2 self-end lg:self-center">
                                 <Button
                                     variant="outline"
                                     size="xs"

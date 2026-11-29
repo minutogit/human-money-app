@@ -408,4 +408,24 @@ describe('TransferSuccessView Component (Dual-Delivery & SST-V4 Retry)', () => {
     });
     expect(screen.queryByText('error.sync.unreachable')).not.toBeInTheDocument();
   });
+
+  it('shows translated partial deposit warning inside post-deposit-success-card when recipient delivery succeeded alongside partial errors', () => {
+    render(
+      <UiModeProvider initialMode="simple">
+        <TransferSuccessView
+          bundleData={dummyBundleData}
+          recipientId={recipientId}
+          summary="10.00 Minuto"
+          bundleId={bundleId}
+          initialDepositedTo={1}
+          initialRecipientDepositedTo={1}
+          depositError="Payload exceeds the sync server's size limit."
+          onDone={vi.fn()}
+        />
+      </UiModeProvider>
+    );
+
+    const card = screen.getByTestId('post-deposit-success-card');
+    expect(card).toHaveTextContent("Note: Delivery failed for some destinations (Payload exceeds the sync server's size limit.).");
+  });
 });

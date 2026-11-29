@@ -1045,6 +1045,7 @@ describe('Conflict Views (.hmcproof export and import)', () => {
       await waitFor(() => {
         expect(screen.getByText('Network Witness Reports (1)')).toBeInTheDocument();
       });
+      expect(screen.getByTestId('witness-conflicts-details')).toHaveAttribute('open');
 
       expect(
         screen.getByText('Network notice about another person’s voucher — your own balance is unaffected.')
@@ -1063,6 +1064,43 @@ describe('Conflict Views (.hmcproof export and import)', () => {
         ).toBeInTheDocument();
       });
       expect(mockOnViewConflict).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps witness conflicts collapsed initially when victim conflicts are also present', async () => {
+      (invoke as Mock).mockImplementation((cmd: string) => {
+        if (cmd === 'get_double_spend_conflicts') {
+          return Promise.resolve([
+            {
+              proofId: 'victim-proof-1',
+              offenderId: 'did:key:z6MkOffender',
+              forkPointPrevHash: 'hash-v',
+              affectedVoucherName: 'Minuto Victim',
+              reportTimestamp: '2024-01-01T00:00:00Z',
+              conflictRole: 'victim',
+              endorsementCount: 0,
+              localOverride: false,
+            },
+            {
+              proofId: 'witness-proof-1',
+              offenderId: 'did:key:z6MkOffender',
+              forkPointPrevHash: 'hash-w',
+              affectedVoucherName: 'Minuto Witness',
+              reportTimestamp: '2024-01-01T00:00:00Z',
+              conflictRole: 'witness',
+              endorsementCount: 0,
+              localOverride: false,
+            },
+          ]);
+        }
+        return Promise.resolve(undefined);
+      });
+
+      render(<ConflictListView onBack={mockOnBack} onViewConflict={mockOnViewConflict} />);
+
+      await waitFor(() => {
+        expect(screen.getByText('Network Witness Reports (1)')).toBeInTheDocument();
+      });
+      expect(screen.getByTestId('witness-conflicts-details')).not.toHaveAttribute('open');
     });
   });
 });

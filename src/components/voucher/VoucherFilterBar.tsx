@@ -75,9 +75,9 @@ export function VoucherFilterBar({
     return (
         <Card variant="glass" className="overflow-hidden border-none shadow-premium space-y-2 p-3 sm:p-4">
             {/* Top Bar: Search Input, Sort Select, Filter Toggle */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 sm:gap-3">
                 {/* Search Field */}
-                <div className="relative flex-1">
+                <div className="relative flex-1 min-w-[160px]">
                     <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-theme-light" />
                     <input
                         type="text"
@@ -98,7 +98,7 @@ export function VoucherFilterBar({
                 </div>
 
                 {/* Sort Option Dropdown */}
-                <div className="relative flex items-center min-w-[180px]">
+                <div className="relative flex items-center flex-1 sm:flex-initial min-w-[155px]">
                     <ArrowUpDown size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-theme-light pointer-events-none" />
                     <select
                         value={sortOption}

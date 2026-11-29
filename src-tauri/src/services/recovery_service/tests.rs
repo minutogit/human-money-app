@@ -934,16 +934,15 @@ async fn test_probe_sync_backup_unreachable_and_empty_guard() {
     .await;
     assert_frontend_err(empty_res, None, "Sync-Dienst-Adresse darf nicht leer sein");
 
-    // 2. Unreachable descriptor returns status = "unreachable" cleanly (never silent seed-only)
-    let unreachable_desc = serde_json::to_string(&DropDescriptor {
-        write_url: "http://127.0.0.1:9".to_string(),
-        read_url: "http://127.0.0.1:9".to_string(),
-        slot_id: Some("deadslot".to_string()),
-        drop_pub: "deadkey".to_string(),
-    })
-    .unwrap();
-    let unreach_res = probe_sync_backup_impl(
-        vec![unreachable_desc],
+    // 2. Unreachable typed PastedSyncInput returns status = "unreachable" with transport error (never URL parse failure)
+    let unreach_res = crate::services::backup_service::probe_sync_backup_from_inputs(
+        vec![crate::services::backup_service::PastedSyncInput {
+            write_url: Some("http://127.0.0.1:9/sync.php".to_string()),
+            read_url: Some("http://127.0.0.1:9/d-0123456789abcdef".to_string()),
+            drop_pub: Some("deadkey".to_string()),
+            slot_id: Some("deadslot".to_string()),
+            register_url: None,
+        }],
         ALICE_PHRASE.to_string(),
         None,
         None,
@@ -959,9 +958,154 @@ async fn test_probe_sync_backup_unreachable_and_empty_guard() {
         .error
         .expect("unreachable probe must include error details");
     assert!(
-        unreach_err.contains("http://127.0.0.1:9"),
+        unreach_err.contains("http://127.0.0.1:9/sync.php"),
         "expected error details referencing target URL, got: {unreach_err}"
     );
+    assert!(
+        !unreach_err.to_lowercase().contains("invalid url")
+            && !unreach_err.to_lowercase().contains("scheme"),
+        "unreachable probe must fail on network transport, not URL parsing: {unreach_err}"
+    );
+}
+
+#[tokio::test]
+async fn test_complete_social_recovery_restores_sync_backup_from_drop_descriptor() {
+    let base_dir = TempDirGuard::new("social_rec_sync_restore_test");
+    let pass = "TestPassword123!";
+
+    let (alice_state, alice_did) = create_wallet_state(&base_dir, "Privat", ALICE_PHRASE, pass);
+    let (bob_state, bob_did) = create_wallet_state(&base_dir, "Bob", BOB_PHRASE, pass);
+    let (carol_state, carol_did) = create_wallet_state(&base_dir, "Carol", CHARLIE_PHRASE, pass);
+    let (_dave_state, dave_did) = create_wallet_state(&base_dir, "Dave", READER1_PHRASE, pass);
+
+    save_trusted_contacts(
+        &alice_state,
+        pass,
+        &[
+            (&bob_did, "Bob", 2),
+            (&carol_did, "Carol", 2),
+            (&dave_did, "Dave", 2),
+        ],
+    );
+    save_trusted_contacts(&bob_state, pass, &[(&alice_did, "Alice", 2)]);
+    save_trusted_contacts(&carol_state, pass, &[(&alice_did, "Alice", 2)]);
+
+    let (_admin_sk, admin_vk, _) = humoco_market::derive_drop_admin_keypair(&[0x44u8; 32], 0);
+    let drop_pub = hex::encode(admin_vk.to_bytes());
+    let server =
+        crate::test_support::MockSyncServer::start("alice_socrec".to_string(), drop_pub.clone())
+            .await;
+
+    let stealth_pk = {
+        let s = alice_state.service.lock().unwrap();
+        let my_ed_sk = s
+            .with_wallet_and_identity(|_w, id| id.signing_key.clone())
+            .unwrap();
+        humoco_market::derive_member_stealth_pubkey(&my_ed_sk, &drop_pub).unwrap()
+    };
+    server.members.lock().unwrap().push(stealth_pk);
+
+    let write_url = format!("{}/sync.php", server.base_url);
+    let read_url = format!("{}/alice_socrec", server.base_url);
+    {
+        let mut s = alice_state.service.lock().unwrap();
+        alice_state
+            .mutate_security_policy(&mut s, Some(pass), |policy| {
+                policy.sync_backup_enabled = true;
+                policy.market_selected_syncs = vec![crate::models::FrontendSyncDescriptor {
+                    write_url: write_url.clone(),
+                    read_url: read_url.clone(),
+                    drop_pub: drop_pub.clone(),
+                    status: "active".to_string(),
+                    ..Default::default()
+                }];
+            })
+            .unwrap();
+    }
+
+    let sync_up = crate::services::backup_service::sync_backup_with_standards_impl(
+        Some(pass.to_string()),
+        None,
+        std::collections::HashMap::new(),
+        &alice_state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(sync_up.uploaded_to, 1);
+
+    setup_social_recovery_guardians_with_params(
+        pass.to_string(),
+        vec![bob_did.clone(), carol_did.clone(), dave_did],
+        2,
+        [1, 2, 3],
+        default_answers(),
+        RecoveryKdfParams::new_fast_test(),
+        &alice_state,
+        None,
+    )
+    .await
+    .unwrap();
+
+    let owner = load_owner_state_unwrap(&alice_state, pass);
+    assert!(
+        !owner.guardians[0]
+            .sealed_entry
+            .backup_sync_descriptors
+            .is_empty(),
+        "guardian entry must carry Alice's sync DropDescriptor"
+    );
+    deliver_sealed_entry_to_guardian(&owner, &bob_state, &bob_did, pass);
+    deliver_sealed_entry_to_guardian(&owner, &carol_state, &carol_did, pass);
+
+    let new_dev = base_dir.join("new_dev_sync");
+    let new_w = new_dev.join("wallet_data");
+    fs::create_dir_all(&new_w).unwrap();
+    let new_state = create_test_state(AppService::new(&new_w).unwrap());
+    let session_file = new_dev.join("active_recovery_session.json");
+
+    let sess = start_social_recovery_session_impl(None, None, None, &session_file).unwrap();
+    let bob_rep = approve_guardian_recovery_request_impl(
+        sess.request_uri.clone(),
+        alice_did.clone(),
+        Some(pass),
+        &bob_state,
+    )
+    .unwrap();
+    let carol_rep = approve_guardian_recovery_request_impl(
+        sess.request_uri,
+        alice_did.clone(),
+        Some(pass),
+        &carol_state,
+    )
+    .unwrap();
+
+    import_guardian_recovery_reply_impl(bob_rep.reply_uri, &session_file).unwrap();
+    import_guardian_recovery_reply_impl(carol_rep.reply_uri, &session_file).unwrap();
+
+    let res = complete_social_recovery_impl(
+        alice_did.clone(),
+        1,
+        default_answers(),
+        None,
+        "restore_new_device".to_string(),
+        "FreshPass!123".to_string(),
+        Some("Alice".to_string()),
+        None,
+        "inst-sync-ok".to_string(),
+        Some(false),
+        None,
+        &session_file,
+        &new_state,
+        &new_dev,
+        &new_w,
+        None,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(res.outcome, "restored_from_sync");
+    assert_eq!(res.resolved_sync_targets.len(), 1);
+    assert_eq!(res.resolved_sync_targets[0].write_url, write_url);
 }
 
 #[tokio::test]
@@ -1651,7 +1795,7 @@ async fn s07_f19_inconsistent_same_epoch_reply_rejected_and_tampered_share_not_w
     );
     assert_frontend_err(
         tamper_res,
-        Some("error.market.validation"),
+        Some("error.recovery.invalidShareData"),
         "Share commitment mismatch for index 2",
     );
 }
@@ -1933,4 +2077,23 @@ async fn p2_offline_hmcrec_rejects_tampered_wrong_recipient_and_untrusted_sender
         load_guardian_vault(&mut s, Some(pass)).unwrap()
     };
     assert!(bob_vault.wards.is_empty(), "rejected assign must not mutate GuardianVault");
+}
+
+#[test]
+fn test_import_guardian_reply_rejects_sas_code_with_recovery_error_code() {
+    let base_dir = TempDirGuard::new("recovery_sas_error_code");
+    let session_file = base_dir.join("active_recovery_session.json");
+    let sess = start_social_recovery_session_impl(None, None, None, &session_file).unwrap();
+    assert!(sess.request_uri.starts_with("humoco://recovery-req?"));
+
+    let res = import_guardian_recovery_reply_impl("232-769".to_string(), &session_file);
+    let err = res
+        .as_ref()
+        .expect_err("6-digit SAS code must not be accepted as a recovery reply URI");
+    assert_eq!(
+        err.code,
+        "error.recovery.invalidReplyUri",
+        "Expected contextual recovery error code instead of error.market.validation, got: {:?}",
+        err
+    );
 }

@@ -236,7 +236,7 @@ pub fn import_guardian_recovery_reply_impl(
     })?;
 
     let payload = open_and_verify_guardian_release_reply(&session.sk_temp, &reply_uri)
-        .map_err(FrontendError::from)?;
+        .map_err(|e| super::map_recovery_market_error(e, "error.recovery.invalidReplyUri"))?;
 
     let mut superseded_epoch = false;
     if !session.replies.is_empty() {

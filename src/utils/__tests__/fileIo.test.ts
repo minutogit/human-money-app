@@ -6,6 +6,7 @@ vi.unmock('../settingsUtils');
 
 import {
     canRevealInDir,
+    mapFileIoError,
     openFileAsBytes,
     pickDirectoryPath,
     pickFileOrDirectoryPath,
@@ -265,5 +266,49 @@ describe('fileIo & settingsUtils Android content:// safety', () => {
         } finally {
             delete window.__HUMOCO_E2E_DIALOG_QUEUE__;
         }
+    });
+
+    it('maps raw OS / Tauri fs errors to localized error.file.* BackendError codes on read and write', async () => {
+        expect(
+            mapFileIoError(new Error('failed to open file at path: /missing (os error 2)'), 'read'),
+        ).toEqual({
+            code: 'error.file.notFound',
+            message: 'failed to open file at path: /missing (os error 2)',
+        });
+        expect(
+            mapFileIoError('Permission denied (EACCES)', 'write'),
+        ).toEqual({
+            code: 'error.file.permissionDenied',
+            message: 'Permission denied (EACCES)',
+        });
+
+        vi.mocked(open).mockResolvedValueOnce('/tmp/missing.hmcrec');
+        vi.mocked(readFile).mockRejectedValueOnce(new Error('No such file or directory (os error 2)'));
+        await expect(openFileAsBytes()).rejects.toMatchObject({
+            code: 'error.file.notFound',
+            message: 'No such file or directory (os error 2)',
+        });
+
+        vi.mocked(save).mockResolvedValueOnce('/tmp/readonly/out.hmc');
+        vi.mocked(writeFile).mockRejectedValueOnce(new Error('Read-only file system'));
+        await expect(saveBytesToFile([1, 2], { defaultFilename: 'out.hmc' })).rejects.toMatchObject({
+            code: 'error.file.permissionDenied',
+            message: 'Read-only file system',
+        });
+
+        vi.mocked(save).mockResolvedValueOnce('/tmp/disk-full.hmc');
+        vi.mocked(writeFile).mockRejectedValueOnce(new Error('No space left on device'));
+        await expect(saveBytesToFile([1, 2], { defaultFilename: 'disk-full.hmc' })).rejects.toMatchObject({
+            code: 'error.file.writeFailed',
+            message: 'No space left on device',
+        });
+
+        // Positive control: readable file returns bytes without throwing
+        vi.mocked(open).mockResolvedValueOnce('/tmp/valid.hmcrec');
+        vi.mocked(readFile).mockResolvedValueOnce(new Uint8Array([9, 8, 7]));
+        await expect(openFileAsBytes()).resolves.toEqual({
+            path: '/tmp/valid.hmcrec',
+            bytes: [9, 8, 7],
+        });
     });
 });

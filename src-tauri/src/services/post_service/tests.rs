@@ -5234,3 +5234,144 @@ fn get_post_inbox_summary_excludes_undeposited_offline_outbox_entries() {
         "Only outbox entries uploaded to at least one sync server may appear as waiting in sync service"
     );
 }
+
+#[tokio::test]
+async fn flush_post_slots_reprobes_and_retries_after_http_413_and_reports_payload_too_large() {
+    let dir_guard = TempDirGuard(temp_test_dir("post_outbox_413_reprobe"));
+    let password = "TestPassword123!";
+    let alice_state = create_test_state(setup_test_app(
+        &dir_guard.0.join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    ));
+    let bob_svc = setup_test_app(&dir_guard.0.join("bob"), "Bob", BOB_PHRASE, password);
+    let (bob_did, bob_pk) = bob_svc
+        .with_wallet_and_identity(|w, id| (w.get_user_id().to_string(), id.public_key))
+        .unwrap();
+
+    let server = MockSyncServer::start("d-alice".to_string(), ADMIN_A.to_string()).await;
+    let (_write_url, _saved) = setup_test_sync(&server, DROP_PUB_A, password, &alice_state).await;
+
+    let signing_ctx = load_post_signing_context(&alice_state, Some(password)).unwrap();
+    let mut post_state = load_post_state(&alice_state, Some(password)).unwrap();
+    let session = alice_state.begin_session_op().unwrap();
+
+    // Prime the channel_max_bytes cache with default 524_288 from MockSyncServer HEAD.
+    enqueue_post_envelope(
+        &mut post_state,
+        &signing_ctx.identity.user_id,
+        &signing_ctx.sync_ctx.my_ed_sk,
+        &bob_did,
+        &bob_pk,
+        "msg-prime".to_string(),
+        None,
+        crate::state::OutboxMessageClass::Control,
+        &signing_ctx.own_reply_syncs,
+        vec![0u8; 64],
+        1_700_000_001,
+    )
+    .unwrap();
+    let prime_res = flush_post_slots_impl(
+        &alice_state,
+        &session,
+        &mut post_state,
+        None,
+        &[],
+        Some(password),
+    )
+    .await;
+    assert_eq!(prime_res.deposited_to, 1, "prime errors: {:?}", prime_res.errors);
+    post_state.outbox_entries.clear();
+
+    // Server lowers its post channel cap to 25_000 B while client cache still thinks 524_288 B.
+    server
+        .channel_max_bytes
+        .lock()
+        .unwrap()
+        .insert("post".to_string(), 25_000);
+    let heads_before_413 = *server.head_count.lock().unwrap();
+
+    for (msg_id, fill, ts) in [
+        ("msg-16k-tier-a", vec![1u8; 5_000], 1_700_000_010u64),
+        ("msg-16k-tier-b", vec![2u8; 5_000], 1_700_000_020u64),
+    ] {
+        enqueue_post_envelope(
+            &mut post_state,
+            &signing_ctx.identity.user_id,
+            &signing_ctx.sync_ctx.my_ed_sk,
+            &bob_did,
+            &bob_pk,
+            msg_id.to_string(),
+            None,
+            crate::state::OutboxMessageClass::Control,
+            &signing_ctx.own_reply_syncs,
+            fill,
+            ts,
+        )
+        .unwrap();
+    }
+    let tag_a = post_state.outbox_entries[0].entry.tag16;
+    let tag_b = post_state.outbox_entries[1].entry.tag16;
+
+    let outcome = flush_post_slots_impl(
+        &alice_state,
+        &session,
+        &mut post_state,
+        None,
+        &[],
+        Some(password),
+    )
+    .await;
+    assert_eq!(outcome.deposited_to, 1, "413 recovery errors: {:?}", outcome.errors);
+    assert!(outcome.errors.is_empty());
+    assert!(outcome.uploaded_counts_by_tag.contains_key(&tag_a));
+    assert!(outcome.deferred_tags.contains(&tag_b));
+    assert!(
+        *server.head_count.lock().unwrap() > heads_before_413,
+        "Expected cache invalidation to trigger a HEAD re-probe after HTTP 413"
+    );
+    {
+        let slots = server.slots.lock().unwrap();
+        let stored_blob = slots.values().next().expect("repacked slot uploaded");
+        assert!(stored_blob.len() <= 25_000);
+    }
+
+    // Single entry exceeding the probed 25_000 B cap must report error.sync.payloadTooLarge cleanly.
+    post_state.outbox_entries.clear();
+    enqueue_post_envelope(
+        &mut post_state,
+        &signing_ctx.identity.user_id,
+        &signing_ctx.sync_ctx.my_ed_sk,
+        &bob_did,
+        &bob_pk,
+        "msg-30k-oversized".to_string(),
+        None,
+        crate::state::OutboxMessageClass::Control,
+        &signing_ctx.own_reply_syncs,
+        vec![9u8; 30_000],
+        1_700_000_030,
+    )
+    .unwrap();
+    let heads_before_oversized = *server.head_count.lock().unwrap();
+    let oversized_res = flush_post_slots_impl(
+        &alice_state,
+        &session,
+        &mut post_state,
+        None,
+        &[],
+        Some(password),
+    )
+    .await;
+    assert_eq!(oversized_res.deposited_to, 0);
+    assert_eq!(
+        oversized_res.errors,
+        vec!["error.sync.payloadTooLarge".to_string()],
+        "Single oversized outbox entry must map to error.sync.payloadTooLarge"
+    );
+    assert_eq!(
+        *server.head_count.lock().unwrap(),
+        heads_before_oversized,
+        "Cached channel limit should avoid redundant HEAD probe before detecting oversized entry"
+    );
+}

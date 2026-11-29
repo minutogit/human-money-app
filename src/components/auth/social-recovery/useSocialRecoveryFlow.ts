@@ -146,6 +146,16 @@ export function useSocialRecoveryFlow({
                 setIsSubmitting(false);
                 return;
             }
+            if (/^\d{3}[-\s]?\d{3}$/.test(uri)) {
+                setErrorMsg(
+                    t(
+                        'backup.sasPastedInsteadOfReply',
+                        'This 6-digit code is only the verification code (SAS), not the recovery reply link. Please ask your contact for the full recovery-reply link.',
+                    ),
+                );
+                setIsSubmitting(false);
+                return;
+            }
 
             const seq = ++importSeqRef.current;
             try {

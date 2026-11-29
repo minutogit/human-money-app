@@ -548,4 +548,52 @@ describe('TransactionHistoryView', () => {
             postSummarySpy.mockRestore();
         }
     });
+
+    it('translates backend redeposit error codes into partial warning feedback on history redeposit', async () => {
+        vi.mocked(transferService.getHistory).mockResolvedValue([
+            {
+                id: 'tx-sent-redeposit',
+                direction: 'sent',
+                senderId: 'did:key:zMe',
+                recipientId: 'did:key:z6MkpTHR',
+                timestamp: '2026-11-21T10:00:00.000Z',
+                summableAmounts: { Minuto: '10.00' },
+                countableItems: {},
+                involvedVouchers: ['v-2'],
+                bundleId: 'bundle-redeposit-err',
+                bundleData: [4, 5, 6],
+            },
+        ]);
+        const { postService } = await import('../../../services/postService');
+        const postSummarySpy = vi.spyOn(postService, 'getPostInboxSummary').mockResolvedValueOnce({
+            pendingSignRequests: [],
+            pendingWotHandshakes: [],
+            pendingTolerancePayments: [],
+            messageThreads: [],
+            unsupportedMessages: [],
+            unacknowledgedPayments: ['bundle-redeposit-err'],
+        });
+        const redepositSpy = vi.spyOn(postService, 'depositTransferToPost').mockResolvedValueOnce({
+            depositedTo: 1,
+            recipientDepositedTo: 1,
+            msgId: 'msg-redeposited',
+            deferredCount: 0,
+            queuedForNextFlush: false,
+            errors: ['error.sync.payloadTooLarge'],
+        });
+
+        try {
+            renderWithMode('simple');
+            fireEvent.click(await screen.findByTestId('unacknowledged-payment-badge'));
+            fireEvent.click(await screen.findByTestId('history-redeposit-button'));
+
+            expect(
+                await screen.findByText(/transfer\.depositedPartialWarning/),
+            ).toBeInTheDocument();
+            expect(screen.queryByText(/error\.sync\.payloadTooLarge/)).not.toBeInTheDocument();
+        } finally {
+            redepositSpy.mockRestore();
+            postSummarySpy.mockRestore();
+        }
+    });
 });

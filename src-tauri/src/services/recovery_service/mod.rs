@@ -24,3 +24,19 @@ pub(crate) use session::{
 pub use setup::*;
 pub use storage::*;
 pub(crate) use storage::save_guardian_vault_with_cache;
+
+pub(super) fn map_recovery_market_error(
+    err: humoco_market::MarketError,
+    validation_code: &'static str,
+) -> crate::models::FrontendError {
+    if matches!(err, humoco_market::MarketError::UnsupportedFutureFormat { .. }) {
+        return crate::models::FrontendError::from(err);
+    }
+    let message = err.to_string();
+    let code = match &err {
+        humoco_market::MarketError::Crypto(_) => "error.recovery.cryptoFailed",
+        humoco_market::MarketError::PayloadTooLarge(_) => "error.recovery.payloadTooLarge",
+        _ => validation_code,
+    };
+    crate::models::FrontendError::with_code(code, message)
+}

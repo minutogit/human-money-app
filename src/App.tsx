@@ -208,6 +208,10 @@ function AppContent() {
         } else if (lowerUri.startsWith('humoco://contact?')) {
             navigate({ view: 'address_book', initialContactPayload: normalizedUri });
         } else if (lowerUri.startsWith('humoco://recovery-reply?') || lowerUri === 'humoco://recovery-reply') {
+            if (isAuthReadyRef.current) {
+                setDeepLinkFeedback(t('backup.recoveryOnlyLoggedOut'));
+                return 'ack';
+            }
             try {
                 const session = await recoveryService.getActiveRecoverySession();
                 if (session?.sessionMode === 'reset_local_password') {
@@ -219,6 +223,10 @@ function AppContent() {
                 navigate({ view: 'restore_backup', initialMethod: 'social', initialPayload: normalizedUri });
             }
         } else if (lowerUri.startsWith('humoco://kit?') || lowerUri === 'humoco://kit') {
+            if (isAuthReadyRef.current) {
+                setDeepLinkFeedback(t('backup.recoveryOnlyLoggedOut'));
+                return 'ack';
+            }
             if (appStateViewRef.current === 'needs_recovery') {
                 navigate({ view: 'needs_recovery', initialPayload: normalizedUri });
             } else {
