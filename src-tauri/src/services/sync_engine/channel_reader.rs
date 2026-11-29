@@ -1513,22 +1513,66 @@ pub async fn save_public_sync_impl(
                     }
                 }
 
+                let existing_public_pos = policy
+                    .public_syncs
+                    .iter()
+                    .position(|d| normalize_sync_url(&d.write_url) == canonical_url);
+                if let Some(pos) = existing_public_pos {
+                    let pinned = policy.public_syncs[pos].drop_pub.trim();
+                    if !pinned.is_empty() && !drop_pub_matches(pinned, &clean_drop_pub) {
+                        return Err(FrontendError::from(format!(
+                            "Public sync key pin mismatch for {}: existing {}, got {}",
+                            canonical_url, pinned, clean_drop_pub
+                        )));
+                    }
+                }
+
                 let verified_revocation = info_opt.as_ref().and_then(|info| {
                     info.revocation.as_ref().filter(|notice| {
                         sync_client::verify_revocation_notice(notice, &clean_drop_pub).is_ok()
                     })
                 });
-                let existing_public_pos = policy
-                    .public_syncs
-                    .iter()
-                    .position(|d| normalize_sync_url(&d.write_url) == canonical_url);
                 let is_existing_public_revoked = existing_public_pos
                     .is_some_and(|pos| crate::state::is_revocation_effective(&mut policy.public_syncs[pos], now_secs));
                 let is_newly_revoked = verified_revocation.is_some_and(|notice| {
                     notice.effective_at <= now_secs
                 });
 
-                let stored_enabled = if used_stealth && !is_existing_public_revoked && !is_newly_revoked {
+                let existing_selected_pos = policy
+                    .market_selected_syncs
+                    .iter()
+                    .position(|d| normalize_sync_url(&d.write_url) == canonical_url);
+                let replace_stealth_slot = if existing_selected_pos.is_some()
+                    || policy.market_selected_syncs.len() < humoco_market::MAX_CARD_DROPS
+                {
+                    None
+                } else {
+                    policy
+                        .market_selected_syncs
+                        .iter()
+                        .position(|s| is_endpoint_revoked(&s.status))
+                        .or_else(|| {
+                            policy.market_selected_syncs.iter().position(|s| {
+                                let norm_s = normalize_sync_url(&s.write_url);
+                                policy
+                                    .disabled_sync_urls
+                                    .iter()
+                                    .any(|u| normalize_sync_url(u) == norm_s)
+                            })
+                        })
+                        .or_else(|| {
+                            enabled.then_some(policy.market_selected_syncs.len().saturating_sub(1))
+                        })
+                };
+                let can_promote_stealth = existing_selected_pos.is_some()
+                    || policy.market_selected_syncs.len() < humoco_market::MAX_CARD_DROPS
+                    || replace_stealth_slot.is_some();
+
+                let stored_enabled = if used_stealth
+                    && !is_existing_public_revoked
+                    && !is_newly_revoked
+                    && can_promote_stealth
+                {
                     // Promote/save as stealth sync in market_selected_syncs and purge any stale public_syncs entry
                     let mut desc = FrontendSyncDescriptor {
                         write_url: canonical_url.clone(),
@@ -1545,11 +1589,7 @@ pub async fn save_public_sync_impl(
                     if let Some(notice) = verified_revocation {
                         apply_revocation_notice(&mut desc, notice, now_secs);
                     }
-                    if let Some(pos) = policy
-                        .market_selected_syncs
-                        .iter()
-                        .position(|d| normalize_sync_url(&d.write_url) == canonical_url)
-                    {
+                    if let Some(pos) = existing_selected_pos {
                         if crate::state::is_revocation_effective(
                             &mut policy.market_selected_syncs[pos],
                             now_secs,
@@ -1560,14 +1600,20 @@ pub async fn save_public_sync_impl(
                             desc.revocation_reason = existing_sel.revocation_reason.clone();
                             desc.replacement = existing_sel.replacement.clone();
                         }
+                    }
+                    let stealth_enabled =
+                        enabled && !is_newly_revoked && !is_endpoint_revoked(&desc.status);
+                    if let Some(pos) = existing_selected_pos {
                         policy.market_selected_syncs[pos] = desc;
+                    } else if let Some(slot_idx) = replace_stealth_slot {
+                        policy.market_selected_syncs[slot_idx] = desc;
                     } else {
                         policy.market_selected_syncs.push(desc);
                     }
                     policy
                         .public_syncs
                         .retain(|d| normalize_sync_url(&d.write_url) != canonical_url);
-                    if enabled {
+                    if stealth_enabled {
                         policy
                             .disabled_sync_urls
                             .retain(|u| normalize_sync_url(u) != canonical_url);
@@ -1578,7 +1624,7 @@ pub async fn save_public_sync_impl(
                     {
                         policy.disabled_sync_urls.insert(canonical_url.clone());
                     }
-                    enabled
+                    stealth_enabled
                 } else {
                     let mut stored = StoredPublicSync {
                         write_url: canonical_url.clone(),
@@ -1605,13 +1651,6 @@ pub async fn save_public_sync_impl(
 
                     if let Some(pos) = existing_public_pos {
                         let existing = &mut policy.public_syncs[pos];
-                        let pinned = existing.drop_pub.trim();
-                        if !pinned.is_empty() && !drop_pub_matches(pinned, &clean_drop_pub) {
-                            return Err(FrontendError::from(format!(
-                                "Public sync key pin mismatch for {}: existing {}, got {}",
-                                canonical_url, pinned, clean_drop_pub
-                            )));
-                        }
                         if crate::state::is_revocation_effective(existing, now_secs) {
                             stored.status = "revoked".to_string();
                             stored.enabled = false;

@@ -248,11 +248,14 @@ export function useReceiveFlow({ onBack, onReceiveSuccess, droppedFile, onFinish
                 }
             } catch (e) {
                 const errorStr = stringifyError(e);
+                const supportsBundlePassword =
+                    type === 'transfer' || type === 'ask' || type === 'sig' || type === 'wot';
                 const isPasswordRequired =
-                    errorStr.includes('Password required') ||
-                    errorStr.toLowerCase().includes('decrypt') ||
-                    errorStr.includes('SymmetricEncryption') ||
-                    errorStr.includes('MacError');
+                    supportsBundlePassword &&
+                    (errorStr.includes('Password required') ||
+                        errorStr.toLowerCase().includes('decrypt') ||
+                        errorStr.includes('SymmetricEncryption') ||
+                        errorStr.includes('MacError'));
                 if (isPasswordRequired) {
                     modalsRef.current?.setPendingPasswordImport({ fileData, type, name });
                     modalsRef.current?.setShowConfirm(true);

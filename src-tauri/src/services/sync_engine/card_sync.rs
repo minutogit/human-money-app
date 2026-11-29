@@ -914,6 +914,21 @@ pub(crate) async fn probe_contact_syncs_with_session(
                     {
                         continue;
                     }
+                    let public_pin_mismatch = policy.public_syncs.iter().any(|p| {
+                        crate::services::sync_endpoints::endpoints_overlap(
+                            &p.read_url,
+                            &p.write_url,
+                            &ep.read_url,
+                            &ep.write_url,
+                        ) && !p.drop_pub.trim().is_empty()
+                            && !crate::services::sync_endpoints::drop_pub_matches(
+                                &p.drop_pub,
+                                &ep.drop_pub,
+                            )
+                    });
+                    if public_pin_mismatch {
+                        continue;
+                    }
                     let overlapping_selected = policy
                         .market_selected_syncs
                         .iter()
@@ -923,7 +938,12 @@ pub(crate) async fn probe_contact_syncs_with_session(
                             let before_pub = policy.public_syncs.len();
                             policy.public_syncs.retain(|p| {
                                 !(p.status.trim().eq_ignore_ascii_case("pending_auth")
-                                    && normalize_sync_url(&p.write_url) == norm_ep)
+                                    && crate::services::sync_endpoints::endpoints_overlap(
+                                        &p.read_url,
+                                        &p.write_url,
+                                        &ep.read_url,
+                                        &ep.write_url,
+                                    ))
                             });
                             if policy.public_syncs.len() != before_pub {
                                 modified = true;
@@ -998,7 +1018,12 @@ pub(crate) async fn probe_contact_syncs_with_session(
                     if promoted {
                         policy.public_syncs.retain(|p| {
                             !(p.status.trim().eq_ignore_ascii_case("pending_auth")
-                                && normalize_sync_url(&p.write_url) == norm_ep)
+                                && crate::services::sync_endpoints::endpoints_overlap(
+                                    &p.read_url,
+                                    &p.write_url,
+                                    &ep.read_url,
+                                    &ep.write_url,
+                                ))
                         });
                     }
                 }

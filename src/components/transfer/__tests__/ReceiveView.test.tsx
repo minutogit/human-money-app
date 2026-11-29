@@ -494,4 +494,38 @@ amount_decimal_places = 4`,
     fireEvent.click(screen.getByTestId('receive-tab-request'));
     expect((screen.getByTestId('payment-request-amount-input') as HTMLInputElement).value).toBe('42');
   });
+
+  it('does not open symmetric bundle password prompt when recovery package fails with decrypt error', async () => {
+    (open as Mock).mockResolvedValueOnce('/path/to/guardian_assign.hmcrec');
+    const { readFile } = await import('@tauri-apps/plugin-fs');
+    const recBytes = new TextEncoder().encode(
+      JSON.stringify({ c: 'GuardianShare', ciphertext: 'opaque-asymmetric' }),
+    );
+    (readFile as Mock).mockResolvedValueOnce(recBytes);
+
+    let importRecoveryCalls = 0;
+    (invoke as Mock).mockImplementation((cmd: string) => {
+      if (cmd === 'get_voucher_standards') return Promise.resolve(mockStandards);
+      if (cmd === 'get_app_config') return Promise.resolve(mockConfig);
+      if (cmd === 'import_recovery_package') {
+        importRecoveryCalls += 1;
+        return Promise.reject(new Error('SymmetricEncryption(DecryptionFailed): decrypt failed'));
+      }
+      return Promise.resolve(undefined);
+    });
+
+    render(<ReceiveView onBack={mockOnBack} onReceiveSuccess={mockOnReceiveSuccess} />);
+    fireEvent.click(await screen.findByTestId('receive-tab-import'));
+    fireEvent.click(screen.getByRole('button', { name: /Select File/i }));
+
+    await waitFor(() => {
+      expect(importRecoveryCalls).toBe(1);
+    });
+
+    expect(
+      await screen.findByText(/SymmetricEncryption\(DecryptionFailed\): decrypt failed/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('Enter access password if required')).not.toBeInTheDocument();
+    expect(screen.queryByText('transfer.wotImport.title')).not.toBeInTheDocument();
+  });
 });

@@ -5663,4 +5663,198 @@ pub(crate) mod tests {
             "hop-2 discovered sync must be evicted once 3 higher-trust direct syncs are active"
         );
     }
+
+    #[tokio::test]
+    async fn p0_pending_public_sync_key_pin_mismatch_blocks_promotion() {
+        let dir = TempDirGuard(temp_test_dir("p0_pending_pin_mismatch"));
+        let pw = "StrongPassword123!";
+        let bob_state = create_test_state(setup_test_app(&dir.0, "Bob", BOB_PHRASE, pw));
+        let bob_sk = {
+            let s = bob_state.lock_service().unwrap();
+            s.with_wallet_and_identity(|_, id| id.signing_key.clone())
+                .unwrap()
+        };
+
+        // Server serves drop_pub = KEY_B and authorizes Bob's stealth pubkey for KEY_B
+        let key_a = crate::test_support::test_ed25519_pub_hex(0xa1);
+        let key_b = crate::test_support::test_ed25519_pub_hex(0xb2);
+        let srv = MockSyncServer::start("d-pin".to_string(), key_b.clone()).await;
+        srv.members
+            .lock()
+            .unwrap()
+            .push(humoco_market::derive_member_stealth_pubkey(&bob_sk, &key_b).unwrap());
+        let wurl = format!("{}/sync.php", srv.base_url);
+        let rurl = format!("{}/d-pin", srv.base_url);
+
+        // Bob has pinned KEY_A on this URL as a pending_auth private/public sync
+        {
+            let mut s = bob_state.lock_service().unwrap();
+            let mut pol = bob_state
+                .get_or_load_security_policy(&mut s, Some(pw))
+                .unwrap();
+            pol.public_syncs.push(crate::settings::StoredPublicSync {
+                write_url: wurl.clone(),
+                read_url: rurl.clone(),
+                drop_pub: key_a.clone(),
+                status: "pending_auth".to_string(),
+                enabled: true,
+                ..Default::default()
+            });
+            bob_state.save_security_policy(&mut s, pol, Some(pw)).unwrap();
+        }
+
+        // A contact advertises the same URL with KEY_B
+        let alice_sk = ed25519_dalek::SigningKey::from_bytes(&[0x71u8; 32]);
+        let alice_did =
+            human_money_core::crypto::create_user_id(&alice_sk.verifying_key(), None).unwrap();
+        {
+            let mut s = bob_state.lock_service().unwrap();
+            bob_state
+                .save_contact(
+                    &mut s,
+                    FrontendContact {
+                        did: alice_did,
+                        profile: FrontendUserProfile::default(),
+                        tags: vec![],
+                        added_at: chrono::Utc::now().to_rfc3339(),
+                        notes: None,
+                        trust_level: Some(3),
+                        desired_hops: Some(1),
+                        has_peer_list: false,
+                        peer_list_updated_at: None,
+                        syncs: vec![FrontendSyncDescriptor {
+                            write_url: wurl.clone(),
+                            read_url: rurl.clone(),
+                            drop_pub: key_b.clone(),
+                            status: "unverified".to_string(),
+                            ..Default::default()
+                        }],
+                    },
+                    Some(pw),
+                )
+                .unwrap();
+        }
+
+        probe_contact_syncs_impl(false, Some(pw.to_string()), &bob_state)
+            .await
+            .unwrap();
+
+        let mut s = bob_state.lock_service().unwrap();
+        let pol_after = bob_state
+            .get_or_load_security_policy(&mut s, Some(pw))
+            .unwrap();
+        assert!(
+            pol_after.market_selected_syncs.is_empty(),
+            "key-mismatched KEY_B endpoint must not be promoted over pending_auth pinned KEY_A"
+        );
+        assert_eq!(pol_after.public_syncs.len(), 1);
+        assert_eq!(pol_after.public_syncs[0].drop_pub, key_a);
+        assert_eq!(pol_after.public_syncs[0].status, "pending_auth");
+    }
+
+    #[tokio::test]
+    async fn p0_save_public_sync_stealth_respects_max_card_drops_and_pinned_public_key() {
+        let dir = TempDirGuard(temp_test_dir("p0_save_stealth_cap_pin"));
+        let pw = "StrongPassword123!";
+        let bob_state = create_test_state(setup_test_app(&dir.0, "Bob", BOB_PHRASE, pw));
+        let bob_sk = {
+            let s = bob_state.lock_service().unwrap();
+            s.with_wallet_and_identity(|_, id| id.signing_key.clone())
+                .unwrap()
+        };
+
+        // Pre-populate 3 active market_selected_syncs (at MAX_CARD_DROPS = 3)
+        let mut existing_srvs = Vec::new();
+        {
+            let mut pol_entries = Vec::new();
+            for (i, b) in [0xc1u8, 0xc2, 0xc3].into_iter().enumerate() {
+                let pk = crate::test_support::test_ed25519_pub_hex(b);
+                let srv = MockSyncServer::start(format!("d-cap-{i}"), pk.clone()).await;
+                pol_entries.push(FrontendSyncDescriptor {
+                    write_url: format!("{}/sync.php", srv.base_url),
+                    read_url: format!("{}/d-cap-{i}", srv.base_url),
+                    drop_pub: pk,
+                    status: "active".to_string(),
+                    last_probed_at: Some(100),
+                    ..Default::default()
+                });
+                existing_srvs.push(srv);
+            }
+            let mut s = bob_state.lock_service().unwrap();
+            let mut pol = bob_state
+                .get_or_load_security_policy(&mut s, Some(pw))
+                .unwrap();
+            pol.market_selected_syncs = pol_entries;
+            bob_state.save_security_policy(&mut s, pol, Some(pw)).unwrap();
+        }
+
+        // 1. Stealth-saving a 4th sync must keep market_selected_syncs.len() <= MAX_CARD_DROPS (3)
+        let pk4 = crate::test_support::test_ed25519_pub_hex(0xc4);
+        let srv4 = MockSyncServer::start("d-cap-3".to_string(), pk4.clone()).await;
+        srv4.members
+            .lock()
+            .unwrap()
+            .push(humoco_market::derive_member_stealth_pubkey(&bob_sk, &pk4).unwrap());
+        let w4 = format!("{}/sync.php", srv4.base_url);
+        let r4 = format!("{}/d-cap-3", srv4.base_url);
+        save_public_sync_impl(w4.clone(), r4.clone(), pk4, None, true, Some(pw.to_string()), &bob_state)
+            .await
+            .unwrap();
+
+        {
+            let mut s = bob_state.lock_service().unwrap();
+            let pol = bob_state
+                .get_or_load_security_policy(&mut s, Some(pw))
+                .unwrap();
+            assert_eq!(pol.market_selected_syncs.len(), humoco_market::MAX_CARD_DROPS);
+            assert!(
+                pol.market_selected_syncs.iter().any(|d| d.write_url == w4),
+                "newly saved stealth sync must occupy a bounded slot"
+            );
+        }
+
+        // 2. Saving a stealth sync matching a pending_auth URL with a mismatched drop_pub must fail
+        let key_old = crate::test_support::test_ed25519_pub_hex(0xd1);
+        let key_new = crate::test_support::test_ed25519_pub_hex(0xd2);
+        let srv_pin = MockSyncServer::start("d-pin2".to_string(), key_new.clone()).await;
+        srv_pin
+            .members
+            .lock()
+            .unwrap()
+            .push(humoco_market::derive_member_stealth_pubkey(&bob_sk, &key_new).unwrap());
+        let w_pin = format!("{}/sync.php", srv_pin.base_url);
+        let r_pin = format!("{}/d-pin2", srv_pin.base_url);
+        {
+            let mut s = bob_state.lock_service().unwrap();
+            let mut pol = bob_state
+                .get_or_load_security_policy(&mut s, Some(pw))
+                .unwrap();
+            pol.public_syncs.push(crate::settings::StoredPublicSync {
+                write_url: w_pin.clone(),
+                read_url: r_pin.clone(),
+                drop_pub: key_old.clone(),
+                status: "pending_auth".to_string(),
+                enabled: true,
+                ..Default::default()
+            });
+            bob_state.save_security_policy(&mut s, pol, Some(pw)).unwrap();
+        }
+
+        let err = save_public_sync_impl(
+            w_pin,
+            r_pin,
+            key_new,
+            None,
+            true,
+            Some(pw.to_string()),
+            &bob_state,
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            err.message.contains("key pin mismatch"),
+            "expected key pin mismatch error, got: {}",
+            err.message
+        );
+    }
 }
