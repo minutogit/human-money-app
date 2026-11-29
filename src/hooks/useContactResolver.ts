@@ -29,6 +29,7 @@ const EMPTY_CARD_MAP = new Map<string, FrontendKnownCardSummary>();
 let cachedSnapshot: ContactCacheSnapshot | null = null;
 let cachedAt = 0;
 let cacheEpoch = 0;
+let cacheResetEpoch = 0;
 let inFlightFetch: Promise<ContactCacheSnapshot> | null = null;
 let lastFetcherRef: unknown = null;
 let lastMockCallCount = 0;
@@ -88,21 +89,33 @@ function hasExternalFetcherReset(): boolean {
     return getMockCallCount(currentFetcher) < lastMockCallCount;
 }
 
-function getValidCacheSnapshot(): ContactCacheSnapshot | null {
+function getStaleCacheSnapshot(): ContactCacheSnapshot | null {
     if (!cachedSnapshot) return null;
     if (hasExternalFetcherReset()) {
         resetCacheState();
         return null;
     }
+    return cachedSnapshot;
+}
+
+function getValidCacheSnapshot(): ContactCacheSnapshot | null {
+    const snapshot = getStaleCacheSnapshot();
+    if (!snapshot) return null;
     const now = Date.now();
     if (now < cachedAt || now - cachedAt >= CACHE_TTL_MS) {
         return null;
     }
-    return cachedSnapshot;
+    return snapshot;
+}
+
+function markCacheStale(): void {
+    cachedAt = 0;
+    inFlightFetch = null;
 }
 
 function resetCacheState(): void {
     cacheEpoch += 1;
+    cacheResetEpoch += 1;
     cachedSnapshot = null;
     cachedAt = 0;
     inFlightFetch = null;
@@ -177,7 +190,7 @@ function ensureWindowListeners(): void {
     listenerWindow = window;
 
     window.addEventListener(APP_EVENTS.CONTACTS_UPDATED, () => {
-        resetCacheState();
+        markCacheStale();
         if (subscribers.size > 0) {
             void fetchContactsShared(true).catch((error) => {
                 void logger.error('Failed to refresh contacts after update', error);
@@ -186,7 +199,7 @@ function ensureWindowListeners(): void {
     });
 
     window.addEventListener(APP_EVENTS.MARKET_CARD_UPDATED, () => {
-        resetCacheState();
+        markCacheStale();
         if (subscribers.size > 0) {
             void fetchContactsShared(true).catch((error) => {
                 void logger.error('Failed to refresh cards after update', error);
@@ -206,7 +219,7 @@ function ensureWindowListeners(): void {
  */
 export function useContactResolver() {
     const { t } = useTranslation();
-    const initialSnapshot = getValidCacheSnapshot();
+    const initialSnapshot = getValidCacheSnapshot() ?? getStaleCacheSnapshot();
     const [contacts, setContacts] = useState<Contact[]>(
         () => initialSnapshot?.contacts ?? EMPTY_CONTACTS
     );
@@ -260,27 +273,34 @@ export function useContactResolver() {
         subscribers.add(syncFromCache);
 
         const valid = getValidCacheSnapshot();
+        const stale = !valid ? getStaleCacheSnapshot() : null;
         if (valid) {
             setContacts(valid.contacts);
             setContactMap(valid.contactMap);
             setCardMap(valid.cardMap);
             setIsLoading(false);
         } else {
-            setIsLoading(true);
-            const fetchEpoch = cacheEpoch;
+            if (stale) {
+                setContacts(stale.contacts);
+                setContactMap(stale.contactMap);
+                setCardMap(stale.cardMap);
+            }
+            setIsLoading(!stale);
+            const startResetEpoch = cacheResetEpoch;
             fetchContactsShared(false)
                 .then((snapshot) => {
-                    if (!active || fetchEpoch !== cacheEpoch) return;
-                    setContacts(snapshot.contacts);
-                    setContactMap(snapshot.contactMap);
-                    setCardMap(snapshot.cardMap);
+                    if (!active || startResetEpoch !== cacheResetEpoch) return;
+                    const latest = cachedSnapshot ?? snapshot;
+                    setContacts(latest.contacts);
+                    setContactMap(latest.contactMap);
+                    setCardMap(latest.cardMap);
                 })
                 .catch((error) => {
-                    if (!active || fetchEpoch !== cacheEpoch) return;
+                    if (!active || startResetEpoch !== cacheResetEpoch) return;
                     void logger.error('Failed to load contacts for resolver', error);
                 })
                 .finally(() => {
-                    if (active && fetchEpoch === cacheEpoch) {
+                    if (active && startResetEpoch === cacheResetEpoch) {
                         setIsLoading(false);
                     }
                 });

@@ -245,6 +245,25 @@ impl From<human_money_core::app_service::AppFacadeError> for FrontendError {
                 details.insert("uuid".to_string(), uuid.clone());
                 "error.standards.immutableConflict".to_string()
             }
+            human_money_core::app_service::AppFacadeError::App(
+                human_money_core::error::AppError::StandardAlreadyInstalled { uuid, revision },
+            ) => {
+                details.insert("uuid".to_string(), uuid.clone());
+                details.insert("revision".to_string(), revision.to_string());
+                "error.standards.alreadyInstalled".to_string()
+            }
+            human_money_core::app_service::AppFacadeError::Standard(_)
+            | human_money_core::app_service::AppFacadeError::App(
+                human_money_core::error::AppError::InvalidPayloadTypeVoucherStandardDefinition
+                | human_money_core::error::AppError::InvalidUtf8InStandardFile { .. }
+                | human_money_core::error::AppError::InvalidStandardUuid { .. },
+            ) => "error.standards.validationFailed".to_string(),
+            human_money_core::app_service::AppFacadeError::PasswordRequired => {
+                "error.auth.passwordRequired".to_string()
+            }
+            human_money_core::app_service::AppFacadeError::SymmetricEncryption(
+                human_money_core::services::crypto::SymmetricEncryptionError::DecryptionFailed,
+            ) => "error.auth.invalidPassword".to_string(),
             human_money_core::app_service::AppFacadeError::VoucherNotActive(status) => {
                 if matches!(
                     status,
@@ -1150,5 +1169,31 @@ mod tests {
             "Invalid English mnemonic: mnemonic has an invalid word count: 11".into(),
         ));
         assert_eq!(count_err.code, "error.auth.invalidMnemonicWordCount");
+
+        let already_err = FrontendError::from(AppFacadeError::App(
+            human_money_core::error::AppError::StandardAlreadyInstalled {
+                uuid: "u1".into(),
+                revision: 2,
+            },
+        ));
+        assert_eq!(already_err.code, "error.standards.alreadyInstalled");
+        assert_eq!(already_err.details.get("uuid").map(String::as_str), Some("u1"));
+        assert_eq!(
+            already_err.details.get("revision").map(String::as_str),
+            Some("2")
+        );
+
+        let pw_req = FrontendError::from(AppFacadeError::PasswordRequired);
+        assert_eq!(pw_req.code, "error.auth.passwordRequired");
+
+        let decrypt_err = FrontendError::from(AppFacadeError::SymmetricEncryption(
+            human_money_core::services::crypto::SymmetricEncryptionError::DecryptionFailed,
+        ));
+        assert_eq!(decrypt_err.code, "error.auth.invalidPassword");
+
+        let std_def_err = FrontendError::from(AppFacadeError::Standard(
+            human_money_core::error::StandardDefinitionError::InvalidSignature,
+        ));
+        assert_eq!(std_def_err.code, "error.standards.validationFailed");
     }
 }

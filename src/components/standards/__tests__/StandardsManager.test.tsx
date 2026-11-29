@@ -313,7 +313,7 @@ description = "Ein Minuto-Gutschein für eine Minute Arbeit."
         expect(inModal.getByText('Maximum 1000 units per voucher')).toBeInTheDocument();
         expect(inModal.getByText('1Y – 3Y')).toBeInTheDocument();
         expect(inModal.getByText('Yes')).toBeInTheDocument();
-        expect(inModal.getByText('stealth')).toBeInTheDocument();
+        expect(inModal.getByText('Stealth')).toBeInTheDocument();
 
         // Signatures required and roles
         expect(inModal.getByText('1–2')).toBeInTheDocument();
@@ -505,5 +505,47 @@ description = "Ein Minuto-Gutschein für eine Minute Arbeit."
             ).toBeInTheDocument();
         });
         expect(screen.getByText('Minuto Standard')).toBeInTheDocument();
+    });
+
+    it('surfaces non-password inspection errors directly instead of opening password prompt', async () => {
+        const fakeBytes = new Uint8Array([1, 2, 3, 4]);
+        vi.mocked(open).mockResolvedValueOnce('/tmp/dup.standard');
+        vi.mocked(readFile).mockResolvedValueOnce(fakeBytes);
+        vi.mocked(standardsService.inspectStandardFile).mockRejectedValueOnce({
+            code: 'error.standards.alreadyInstalled',
+            message: 'Standard already installed',
+        });
+
+        render(<StandardsManager />);
+        await waitFor(() => {
+            expect(screen.getByText('Minuto Standard')).toBeInTheDocument();
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: /Import Standard/i }));
+
+        await waitFor(() => {
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            expect(screen.getByText(/already installed/i)).toBeInTheDocument();
+        });
+    });
+
+    it('opens password prompt only when inspectStandardFile requires password', async () => {
+        const fakeBytes = new Uint8Array([5, 6, 7, 8]);
+        vi.mocked(open).mockResolvedValueOnce('/tmp/enc.standard');
+        vi.mocked(readFile).mockResolvedValueOnce(fakeBytes);
+        vi.mocked(standardsService.inspectStandardFile).mockRejectedValueOnce({
+            code: 'error.auth.passwordRequired',
+            message: 'Password required',
+        });
+
+        render(<StandardsManager />);
+        await waitFor(() => {
+            expect(screen.getByText('Minuto Standard')).toBeInTheDocument();
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: /Import Standard/i }));
+
+        const modal = await screen.findByRole('dialog');
+        expect(within(modal).getByText(/Standard Preview & Import/i)).toBeInTheDocument();
     });
 });

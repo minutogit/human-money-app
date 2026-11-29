@@ -74,7 +74,7 @@ const AddressBook: React.FC<AddressBookProps> = ({
     };
 
     const tagFiltersSlot = (
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 sm:pb-0 no-scrollbar scroll-smooth px-1 max-w-full">
+        <div className="flex flex-wrap items-center gap-2 pb-1 px-1 max-w-full">
             <button
                 type="button"
                 onClick={() => state.setSelectedTag(null)}

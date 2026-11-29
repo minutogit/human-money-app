@@ -14,6 +14,7 @@ import { useSession } from "../../context/SessionContext";
 import { stringifyError, translateError } from "../../utils/errorHelper";
 import { PageLayout } from "../ui/PageLayout";
 import { AlertBanner } from "../ui/AlertBanner";
+import { SegmentedTabs } from "../ui/SegmentedTabs";
 import { VoucherCard } from "../ui/VoucherCard";
 import { formatDate } from "../../utils/format";
 import { 
@@ -216,44 +217,24 @@ export function WalletView() {
             }
         >
             <div className="max-w-5xl mx-auto space-y-6">
-                <div className="inline-flex rounded-2xl bg-white/70 p-1 border border-theme-subtle/60 shadow-sm">
-                    <button
-                        type="button"
-                        data-testid="wallet-tab-vouchers"
-                        onClick={() => setActiveTab('vouchers')}
-                        className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-                            activeTab === 'vouchers'
-                                ? 'bg-theme-primary text-white shadow-sm'
-                                : 'text-theme-secondary hover:text-theme-primary'
-                        }`}
-                    >
-                        {t('wallet.tabs.vouchers')}
-                    </button>
-                    <button
-                        type="button"
-                        data-testid="wallet-tab-endorsements"
-                        onClick={() => setActiveTab('endorsements')}
-                        className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-                            activeTab === 'endorsements'
-                                ? 'bg-theme-primary text-white shadow-sm'
-                                : 'text-theme-secondary hover:text-theme-primary'
-                        }`}
-                    >
-                        <span>{t('wallet.tabs.endorsements')}</span>
-                        {activeEndorsementCount > 0 && (
-                            <span
-                                data-testid="wallet-endorsements-badge"
-                                className={`px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums ${
-                                    activeTab === 'endorsements'
-                                        ? 'bg-white/20 text-white'
-                                        : 'bg-theme-primary/10 text-theme-primary'
-                                }`}
-                            >
-                                {activeEndorsementCount}
-                            </span>
-                        )}
-                    </button>
-                </div>
+                <SegmentedTabs<'vouchers' | 'endorsements'>
+                    activeTab={activeTab}
+                    onChange={setActiveTab}
+                    tabs={[
+                        {
+                            id: 'vouchers',
+                            label: t('wallet.tabs.vouchers'),
+                            testId: 'wallet-tab-vouchers',
+                        },
+                        {
+                            id: 'endorsements',
+                            label: t('wallet.tabs.endorsements'),
+                            testId: 'wallet-tab-endorsements',
+                            badge: activeEndorsementCount > 0 ? activeEndorsementCount : undefined,
+                            badgeTestId: 'wallet-endorsements-badge',
+                        },
+                    ]}
+                />
 
                 {activeTab === 'endorsements' ? (
                     <EndorsementsTab externalState={endorsementState} />

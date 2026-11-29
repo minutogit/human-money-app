@@ -15,6 +15,7 @@ import { SeedPhraseInput, SeedPhraseValue } from '../SeedPhraseInput';
 
 export interface WordsAndSyncSourceFormProps {
     initialPayload?: string;
+    initialSeedValue?: Partial<SeedPhraseValue>;
     focusPrefixTrigger: number;
     seedIsValid: boolean;
     syncInput: string;
@@ -29,6 +30,7 @@ export interface WordsAndSyncSourceFormProps {
  */
 export const WordsAndSyncSourceForm: React.FC<WordsAndSyncSourceFormProps> = ({
     initialPayload,
+    initialSeedValue,
     focusPrefixTrigger,
     seedIsValid,
     syncInput,
@@ -45,6 +47,7 @@ export const WordsAndSyncSourceForm: React.FC<WordsAndSyncSourceFormProps> = ({
                 allowKitUri
                 showUserPrefix
                 initialPayload={initialPayload}
+                initialValue={initialSeedValue}
                 focusPrefixTrigger={focusPrefixTrigger}
                 onChange={onSeedChange}
                 idPrefix="restore-words"

@@ -25,6 +25,7 @@ import { ConfirmationModal } from '../ui/ConfirmationModal';
 import { Advanced } from '../ui/Advanced';
 import { MyProfileCard } from '../profile/MyProfileCard';
 import { formatEventDateTime, getAdKindBadgeClass } from '../../utils/adEventFormat';
+import { formatAdPricing } from '../../utils/adPricing';
 
 export interface MineTabProps {
     myProfile: FrontendMyMarketProfile;
@@ -228,10 +229,10 @@ export const MineTab: React.FC<MineTabProps> = ({
                             return (
                                 <div
                                     key={ad.id}
-                                    className="p-4 sm:p-5 rounded-2xl bg-white border border-theme-subtle flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xs"
+                                    className="p-4 sm:p-5 rounded-2xl bg-white border border-theme-subtle flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 shadow-xs"
                                     data-testid={`my-active-ad-${ad.id}`}
                                 >
-                                    <div className="space-y-1.5 min-w-0">
+                                    <div className="space-y-1.5 min-w-0 flex-1 w-full">
                                         <div className="flex items-center gap-2 flex-wrap">
                                             {renderKindBadge(ad)}
                                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
@@ -241,7 +242,7 @@ export const MineTab: React.FC<MineTabProps> = ({
                                             {renderTimingBadge(ad)}
                                             {ad.pricing && (
                                                 <span className="text-xs text-theme-primary font-semibold">
-                                                    · {ad.pricing}
+                                                    · {formatAdPricing(ad.pricing, t)}
                                                 </span>
                                             )}
                                         </div>
@@ -257,7 +258,7 @@ export const MineTab: React.FC<MineTabProps> = ({
                                     </div>
 
                                     {/* Action buttons */}
-                                    <div className="flex items-center gap-2 flex-wrap self-end sm:self-auto shrink-0">
+                                    <div className="flex items-center gap-2 flex-wrap w-full lg:w-auto lg:justify-end">
                                         {renderAdMessagesPill(ad.id)}
                                         {onToggleAdPublished && (
                                             <Button
@@ -333,10 +334,10 @@ export const MineTab: React.FC<MineTabProps> = ({
                             return (
                                 <div
                                     key={ad.id}
-                                    className="p-4 sm:p-5 rounded-2xl bg-slate-50/80 border border-dashed border-slate-300 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
+                                    className="p-4 sm:p-5 rounded-2xl bg-slate-50/80 border border-dashed border-slate-300 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4"
                                     data-testid={`my-draft-ad-${ad.id}`}
                                 >
-                                    <div className="space-y-1.5 min-w-0">
+                                    <div className="space-y-1.5 min-w-0 flex-1 w-full">
                                         <div className="flex items-center gap-2 flex-wrap">
                                             {renderKindBadge(ad)}
                                             <span
@@ -349,7 +350,7 @@ export const MineTab: React.FC<MineTabProps> = ({
                                             {renderTimingBadge(ad)}
                                             {ad.pricing && (
                                                 <span className="text-xs text-theme-primary font-semibold">
-                                                    · {ad.pricing}
+                                                    · {formatAdPricing(ad.pricing, t)}
                                                 </span>
                                             )}
                                         </div>
@@ -365,7 +366,7 @@ export const MineTab: React.FC<MineTabProps> = ({
                                     </div>
 
                                     {/* Draft actions */}
-                                    <div className="flex items-center gap-2 flex-wrap self-end sm:self-auto shrink-0">
+                                    <div className="flex items-center gap-2 flex-wrap w-full lg:w-auto lg:justify-end">
                                         {renderAdMessagesPill(ad.id)}
                                         {isExpiredEventDraft ? (
                                             <Button

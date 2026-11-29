@@ -8,6 +8,7 @@ import {
     UiPreferences,
 } from '../../../types';
 import { normalizeSyncUrlInput } from '../../../utils/humocoUri';
+import { formatSyncHostLabel } from '../../../utils/syncUrl';
 
 export const COMMUNITY_SYNC_PRESET_URL = 'https://sync.menschlich-miteinander.org/sync.php';
 export const HOST_SYNC_DRAFT_KEY = 'humoco_draft_host_webspace_url';
@@ -167,12 +168,7 @@ export function mergeUnifiedSyncEntries(
         const isRevoked = status === 'revoked';
         const isPaused = !isPending && !isRevoked && !pub.enabled;
         const isAuthorized = !isPending && !isRevoked;
-        let host = pub.writeUrl;
-        try {
-            host = new URL(pub.writeUrl).hostname || pub.writeUrl;
-        } catch {
-            // keep writeUrl fallback
-        }
+        const host = formatSyncHostLabel(pub.writeUrl);
         list.push({
             descriptor: {
                 writeUrl: pub.writeUrl,

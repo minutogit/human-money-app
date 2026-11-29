@@ -251,6 +251,7 @@ pub async fn discover_available_syncs_impl(
             register_url: c.register_url,
             access_pubkey: c.access_pubkey,
             authorized_channels: c.authorized_channels,
+            additional_source_count: c.additional_source_count,
         })
         .collect();
 

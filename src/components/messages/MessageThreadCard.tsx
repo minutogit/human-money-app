@@ -422,6 +422,8 @@ export const MessageThreadCard: React.FC<MessageThreadCardProps> = ({
                                                 e.stopPropagation();
                                                 void handleSend();
                                             }}
+                                            aria-label={t("messages.sendBtn", "Nachricht senden")}
+                                            title={t("messages.sendBtn", "Nachricht senden")}
                                             data-testid={`message-send-btn-${thread.threadId}`}
                                         >
                                             <Send size={13} />

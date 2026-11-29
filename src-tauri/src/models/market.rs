@@ -772,6 +772,8 @@ pub struct FrontendDiscoveredSync {
     pub access_pubkey: Option<String>,
     #[serde(default)]
     pub authorized_channels: Vec<String>,
+    #[serde(default)]
+    pub additional_source_count: usize,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]

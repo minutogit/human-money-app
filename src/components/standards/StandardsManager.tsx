@@ -10,11 +10,11 @@ import { ImportStandardModal } from './ImportStandardModal';
 import { StandardDetailsModal } from './StandardDetailsModal';
 import { FileCode, Download, Trash2, Plus, ShieldCheck, CheckCircle2, Eye } from 'lucide-react';
 import { logger } from '../../utils/log';
-import { translateError } from '../../utils/errorHelper';
+import { isBackendError, translateError } from '../../utils/errorHelper';
 import { openFileAsBytes } from '../../utils/fileIo';
 import { Advanced } from '../ui/Advanced';
 import { useOptionalSession } from '../../context/SessionContext';
-import { resolveStandardLocale } from '../../utils/standardI18n';
+import { formatStandardPreviewText, resolveStandardLocale } from '../../utils/standardI18n';
 
 export function StandardsManager() {
     const { t, i18n } = useTranslation();
@@ -110,8 +110,16 @@ export function StandardsManager() {
                 try {
                     const def = await standardsService.inspectStandardFile(bytes, null);
                     setImportModalData({ containerBytes: bytes, definition: def });
-                } catch {
-                    setImportModalData({ containerBytes: bytes });
+                } catch (inspectErr) {
+                    const isPasswordPromptNeeded =
+                        isBackendError(inspectErr) &&
+                        (inspectErr.code === 'error.auth.passwordRequired' ||
+                            inspectErr.code === 'error.auth.invalidPassword');
+                    if (isPasswordPromptNeeded) {
+                        setImportModalData({ containerBytes: bytes });
+                    } else {
+                        setError(translateError(inspectErr, t));
+                    }
                 }
             }
         } catch (e) {
@@ -204,24 +212,26 @@ export function StandardsManager() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     {standards.map((std) => {
                         const def = definitionsMap[std.id];
-                        const previewDesc = resolveStandardLocale(def, i18n.language)?.description;
+                        const previewDesc = formatStandardPreviewText(
+                            resolveStandardLocale(def, i18n.language)?.description,
+                        );
                         const unit = def?.immutable?.blueprint?.unit;
                         const revision = def?.mutable?.revision;
                         const isTestOnly = def?.immutable?.features?.testOnly;
 
                         return (
-                            <Card key={std.id} className="relative overflow-hidden flex flex-col justify-between p-6">
+                            <Card key={std.id} className="relative overflow-hidden flex flex-col justify-between p-5 sm:p-6">
                                 <div
                                     className="space-y-3 cursor-pointer group"
                                     onClick={() => setDetailsTarget(std)}
                                 >
-                                    <div className="flex items-start justify-between gap-3">
-                                        <div className="flex items-center gap-3 min-w-0">
+                                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
+                                        <div className="flex items-center gap-3 min-w-0 flex-1">
                                             <div className="p-3 bg-theme-primary/10 text-theme-primary rounded-2xl group-hover:scale-105 transition-transform shrink-0">
                                                 <ShieldCheck size={24} />
                                             </div>
-                                            <div className="min-w-0">
-                                                <h4 className="text-base font-black text-theme-primary tracking-tight truncate group-hover:text-theme-primary-hover transition-colors">
+                                            <div className="min-w-0 flex-1">
+                                                <h4 className="text-base font-black text-theme-primary tracking-tight break-words group-hover:text-theme-primary-hover transition-colors">
                                                     {std.displayName}
                                                 </h4>
                                                 <Advanced>
@@ -231,7 +241,7 @@ export function StandardsManager() {
                                                 </Advanced>
                                             </div>
                                         </div>
-                                        <div className="flex items-center gap-1.5 flex-wrap justify-end shrink-0">
+                                        <div className="flex items-center gap-1.5 flex-wrap sm:justify-end min-w-0">
                                             {unit && (
                                                 <span className="text-[10px] font-black uppercase tracking-wider bg-emerald-500/10 text-emerald-700 px-2.5 py-1 rounded-full border border-emerald-500/20">
                                                     {unit}
@@ -262,11 +272,11 @@ export function StandardsManager() {
                                 </div>
 
                                 {/* Actions */}
-                                <div className="flex items-center gap-2 pt-6 mt-4 border-t border-slate-100">
+                                <div className="flex flex-wrap items-center gap-2 pt-6 mt-4 border-t border-slate-100">
                                     <Button
                                         variant="outline"
                                         onClick={() => setDetailsTarget(std)}
-                                        className="flex-1 flex items-center justify-center gap-2 text-xs py-2.5"
+                                        className="flex-1 min-w-[7rem] flex items-center justify-center gap-2 text-xs py-2.5"
                                     >
                                         <Eye size={14} />
                                         <span>{t('standards.detailsButton')}</span>
@@ -275,7 +285,7 @@ export function StandardsManager() {
                                     <Button
                                         variant="secondary"
                                         onClick={() => setExportTarget({ id: std.id, name: std.displayName })}
-                                        className="flex-1 flex items-center justify-center gap-2 text-xs py-2.5"
+                                        className="flex-1 min-w-[7rem] flex items-center justify-center gap-2 text-xs py-2.5"
                                     >
                                         <Download size={14} />
                                         <span>{t('standards.export')}</span>
@@ -283,7 +293,7 @@ export function StandardsManager() {
 
                                     <button
                                         onClick={() => setDeleteTarget(std)}
-                                        className="p-2.5 rounded-xl border border-rose-200 text-rose-500 hover:bg-rose-50 hover:border-rose-300 transition-all cursor-pointer"
+                                        className="p-2.5 shrink-0 rounded-xl border border-rose-200 text-rose-500 hover:bg-rose-50 hover:border-rose-300 transition-all cursor-pointer"
                                         title={t('standards.delete')}
                                     >
                                         <Trash2 size={16} />

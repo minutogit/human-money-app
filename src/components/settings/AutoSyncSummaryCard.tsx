@@ -16,6 +16,7 @@ import { useOptionalSession } from '../../context/SessionContext';
 import { notifySyncStatusUpdated, SYNC_STATUS_UPDATED_EVENT } from '../../utils/syncEvents';
 import { copyToClipboard } from '../../utils/clipboard';
 import { translateError } from '../../utils/errorHelper';
+import { formatSyncHostLabel } from '../../utils/syncUrl';
 import { collectRevokedNotices, isSafeExternalSyncUrl } from './sync/syncHelpers';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
@@ -24,11 +25,8 @@ const COMMUNITY_SYNC_PRESET_URL = 'https://sync.menschlich-miteinander.org/sync.
 
 function extractHostname(rawUrl?: string | null): string | null {
     if (!rawUrl) return null;
-    try {
-        return new URL(rawUrl).hostname || rawUrl;
-    } catch {
-        return rawUrl;
-    }
+    const formatted = formatSyncHostLabel(rawUrl);
+    return formatted || rawUrl;
 }
 
 export interface AutoSyncSummaryCardProps {

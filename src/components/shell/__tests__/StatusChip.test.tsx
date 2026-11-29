@@ -5,6 +5,7 @@ import { backupService } from '../../../services/backupService';
 import { marketService } from '../../../services/marketService';
 import { integrityService } from '../../../services/integrityService';
 import { postService } from '../../../services/postService';
+import { settingsService } from '../../../services/settingsService';
 import { APP_EVENTS, emitAppEvent } from '../../../utils/appEvents';
 import { notifySyncStatusUpdated } from '../../../utils/syncEvents';
 
@@ -648,5 +649,74 @@ describe('StatusChip Component', () => {
             expect(marketService.probeContactSyncs).toHaveBeenCalledWith(true);
             expect(marketService.syncMarketChannels).toHaveBeenCalled();
         });
+    });
+
+    it('reports critical status instead of healthy when lifecycle.walletSyncAlert is fork_detected', async () => {
+        vi.mocked(backupService.getBackupStatus).mockResolvedValue(healthyBackup);
+        vi.mocked(marketService.getSyncOverviewStatus).mockResolvedValue({
+            connectedCount: 1,
+            pendingCount: 0,
+            failingCount: 0,
+            friendSyncs: 1,
+            publicSyncs: 0,
+            hasOwnSync: true,
+            lastSyncAt: Math.floor(Date.now() / 1000),
+        });
+        const configSpy = vi.spyOn(settingsService, 'getConfig').mockResolvedValue({
+            uiPreferences: {
+                uiMode: 'simple',
+                lastUsedDirectory: null,
+                balanceViewMode: 'spendable',
+                marketShowUnknown: true,
+                maxStoredCards: 2000,
+                marketSendCardOnPayment: false,
+                marketSyncEnabled: true,
+                shareMinLevel: 1,
+                marketPollWifiOnly: false,
+                wotShareViaSync: true,
+                postAcceptFromContacts: true,
+                mediaAutoLoadMaxHops: 2,
+            },
+            securityPolicy: {
+                sessionTimeoutSeconds: 900,
+                privacyDefault: 'ask',
+                devModeUnlocked: false,
+                autoBackupEnabled: true,
+                syncBackupEnabled: true,
+                backupSyncFolder: null,
+                backupProtectionMode: null,
+                marketSelectedSyncs: [],
+                publicSyncs: [],
+            },
+            lifecycle: {
+                pendingRestoreL2Reconciliation: false,
+                backupDirty: false,
+                walletSyncAlert: {
+                    kind: 'fork_detected',
+                    mirrorWriteUrl: 'http://127.0.0.1:18081/sync.php',
+                    remoteEpoch: 1,
+                    remoteTxNonce: 7,
+                    localEpoch: 0,
+                    localTxNonce: 157,
+                    detectedAt: '2026-11-29T16:00:00Z',
+                    hasSignedAckProof: false,
+                },
+            },
+        });
+
+        try {
+            render(<StatusChip />);
+            await waitFor(() => {
+                expect(screen.getByTestId('status-chip-button')).toHaveTextContent('Handlung nötig');
+            });
+            expect(screen.getByTestId('status-chip-button')).not.toHaveTextContent('Alles in Ordnung');
+
+            fireEvent.click(screen.getByTestId('status-chip-button'));
+            expect(screen.getByTestId('status-chip-row-sync')).toHaveTextContent('Profilstand abgewichen');
+            fireEvent.click(screen.getByRole('button', { name: 'Sicherung öffnen' }));
+            expect(mockNavigateToSettingsSection).toHaveBeenCalledWith('backup');
+        } finally {
+            configSpy.mockRestore();
+        }
     });
 });

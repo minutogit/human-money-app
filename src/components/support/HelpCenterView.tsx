@@ -223,7 +223,7 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ initialTopic, on
                 </div>
 
                 {/* Group Pills */}
-                <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+                <div className="flex flex-wrap items-center gap-2 pb-1 max-w-full">
                     <button
                         type="button"
                         onClick={() => {

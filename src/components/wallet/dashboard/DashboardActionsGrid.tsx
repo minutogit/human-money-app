@@ -25,7 +25,7 @@ export function DashboardActionsGrid({
     return (
         <>
             <div
-                className="fixed bottom-0 inset-x-0 z-30 p-2.5 sm:p-3 bg-white/95 dark:bg-gray-900/95 backdrop-blur-md border-t border-theme-subtle flex flex-wrap items-center justify-center gap-1.5 sm:gap-2.5 md:static md:p-0 md:bg-transparent md:border-0 md:mb-6"
+                className="flex flex-wrap items-center justify-center md:justify-start gap-2 sm:gap-2.5 mb-4"
                 data-testid="dashboard-primary-actions"
             >
                 <Button

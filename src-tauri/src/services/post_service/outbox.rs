@@ -117,7 +117,9 @@ fn record_recipient_target(
     }
 }
 
-fn map_seal_lock_error(reason: human_money_core::models::seal::SealLockReason) -> FrontendError {
+pub(crate) fn map_seal_lock_error(
+    reason: human_money_core::models::seal::SealLockReason,
+) -> FrontendError {
     match reason {
         human_money_core::models::seal::SealLockReason::SupersededByHandover {
             target_epoch,

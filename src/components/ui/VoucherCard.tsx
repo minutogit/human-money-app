@@ -104,6 +104,7 @@ export const VoucherCard = React.memo(({
     const displayAmount = (mode === 'adjustable' && isSelected && selectedAmount !== undefined) 
         ? selectedAmount 
         : voucher.currentAmount;
+    const isSelectable = mode === 'select' || mode === 'adjustable';
 
     return (
         <div className="relative group">
@@ -116,12 +117,27 @@ export const VoucherCard = React.memo(({
             <Card 
                 variant="default"
                 className={`p-0 overflow-hidden transition-all duration-500 ${
+                    isSelectable ? 'cursor-pointer hover:border-theme-primary/50' : ''
+                } ${
                     isExpanded ? 'ring-2 ring-theme-primary ring-offset-4 ring-offset-bg-app' : ''
                 } ${
                     isSelected ? 'bg-theme-primary/5 border-theme-primary ring-4 ring-theme-primary/10' : ''
                 }`}
                 hover={!isExpanded && mode === 'view'}
                 onClick={handleCardClick}
+                role={isSelectable ? 'button' : undefined}
+                tabIndex={isSelectable ? 0 : undefined}
+                aria-pressed={isSelectable ? isSelected : undefined}
+                onKeyDown={
+                    isSelectable
+                        ? (e) => {
+                              if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                                  e.preventDefault();
+                                  handleCardClick();
+                              }
+                          }
+                        : undefined
+                }
             >
                 <div className="flex">
                     {/* Left Side: Status Stripe */}

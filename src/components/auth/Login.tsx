@@ -60,7 +60,6 @@ export function Login({
                     flow.setDeletePassword('');
                     flow.setDeleteError('');
                 }}
-                zIndexClass="z-50"
             />
 
             <DeviceLockoutModal
@@ -80,7 +79,6 @@ export function Login({
                     flow.setShowCloneUI(false);
                     flow.setFeedback('', null);
                 }}
-                zIndexClass="z-50"
             />
 
             <LoginDeleteModals

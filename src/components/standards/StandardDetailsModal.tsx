@@ -4,7 +4,13 @@ import { VoucherStandardInfo, VoucherStandardDefinition } from '../../types';
 import { standardsService } from '../../services/standardsService';
 import { copyToClipboard } from '../../utils/clipboard';
 import { logger } from '../../utils/log';
-import { resolveRuleMessage, resolveStandardLocale } from '../../utils/standardI18n';
+import {
+    formatStandardPreviewText,
+    resolveRuleMessage,
+    resolveStandardLocale,
+    translateStandardPrivacyMode,
+} from '../../utils/standardI18n';
+import { translateSignatureRole } from '../../utils/signatureHints';
 import { ModalShell } from '../ui/ModalShell';
 import { Button } from '../ui/Button';
 import {
@@ -79,7 +85,7 @@ export function StandardDetailsModal({
 
     // Localized text resolution
     const localized = resolveStandardLocale(def, i18n.language);
-    const description = localized?.description;
+    const description = formatStandardPreviewText(localized?.description);
     const footnote = localized?.footnote;
     const collateralDesc = localized?.collateralDescription;
 
@@ -193,8 +199,8 @@ export function StandardDetailsModal({
                             <span className="text-[10px] font-black uppercase text-theme-light block mb-1">
                                 {t('standards.privacyModeLabel')}
                             </span>
-                            <span className="font-bold text-theme-primary capitalize block">
-                                {def.immutable?.features?.privacyMode}
+                            <span className="font-bold text-theme-primary block">
+                                {translateStandardPrivacyMode(def.immutable?.features?.privacyMode, t)}
                             </span>
                         </div>
                     </div>
@@ -224,7 +230,7 @@ export function StandardDetailsModal({
                                             key={idx}
                                             className="text-[11px] font-bold bg-theme-primary/10 text-theme-primary px-2.5 py-0.5 rounded-lg border border-theme-primary/20"
                                         >
-                                            {role}
+                                            {translateSignatureRole(role, t)}
                                         </span>
                                     ))}
                                 </div>

@@ -295,6 +295,7 @@ export interface FrontendDiscoveredSync {
     isAuthorized: boolean;
     isSelected: boolean;
     sourceLabel: string;
+    additionalSourceCount?: number;
     status?: SyncEndpointStatus | string;
     kind?: 'own' | 'contact' | 'public' | string;
     trustLevel?: number | null;

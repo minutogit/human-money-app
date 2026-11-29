@@ -16,9 +16,15 @@ import { marketService } from "../../services/marketService";
 import { postService } from "../../services/postService";
 import { integrityService } from "../../services/integrityService";
 import { voucherService } from "../../services/voucherService";
+import { settingsService } from "../../services/settingsService";
 import { useNavigation } from "../../context/NavigationContext";
 import { useSession } from "../../context/SessionContext";
-import { FrontendAutoBackupStatusDto, FrontendSyncOverviewStatus } from "../../types";
+import {
+    FrontendAutoBackupStatusDto,
+    FrontendLifecycleStateDto,
+    FrontendSyncOverviewStatus,
+} from "../../types";
+import { evaluateWalletSyncAlert } from "../../utils/walletSyncAlert";
 import { APP_EVENTS, useAppEvent } from "../../utils/appEvents";
 import { notifySyncStatusUpdated, SYNC_STATUS_UPDATED_EVENT } from "../../utils/syncEvents";
 import { formatLastSyncLabel } from "../../utils/appNotices";
@@ -67,6 +73,9 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
     // 4. Expiring ads state
     const [expiringAdsCount, setExpiringAdsCount] = useState<number>(0);
     const [minExpiringDays, setMinExpiringDays] = useState<number>(0);
+
+    // 5. Lifecycle sync lock / fork state
+    const [lifecycleState, setLifecycleState] = useState<FrontendLifecycleStateDto | null>(null);
 
     // Popover state
     const [isOpen, setIsOpen] = useState(false);
@@ -191,17 +200,31 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
         }
     }, [isAuthenticated]);
 
+    const refreshLifecycle = useCallback(async () => {
+        if (!isAuthenticated || typeof settingsService?.getConfig !== "function") {
+            return;
+        }
+        try {
+            const cfg = await settingsService.getConfig();
+            setLifecycleState(cfg?.lifecycle ?? null);
+        } catch {
+            // Silently retain last known lifecycle state
+        }
+    }, [isAuthenticated]);
+
     const refreshAll = useCallback(() => {
         if (!isAuthenticated) return;
         void refreshBackup();
         void refreshSync();
         void refreshConflicts();
         void refreshAds();
-    }, [isAuthenticated, refreshBackup, refreshSync, refreshConflicts, refreshAds]);
+        void refreshLifecycle();
+    }, [isAuthenticated, refreshBackup, refreshSync, refreshConflicts, refreshAds, refreshLifecycle]);
 
     useEffect(() => {
         if (!isAuthenticated) {
             hasTriggeredDailySyncRef.current = false;
+            setLifecycleState(null);
             setBackupStatus({
                 status: "notConfigured",
                 lastBackupAt: null,
@@ -236,6 +259,7 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
             } else {
                 void refreshSync();
             }
+            void refreshLifecycle();
         };
 
         window.addEventListener(SYNC_STATUS_UPDATED_EVENT, onSyncUpdated);
@@ -244,7 +268,7 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
             window.clearInterval(refreshInterval);
             window.removeEventListener(SYNC_STATUS_UPDATED_EVENT, onSyncUpdated);
         };
-    }, [isAuthenticated, refreshAll, refreshSync]);
+    }, [isAuthenticated, refreshAll, refreshLifecycle, refreshSync]);
 
     useAppEvent(
         APP_EVENTS.BACKUP_UPDATED,
@@ -273,6 +297,7 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
             void refreshBackup();
             void refreshSync();
             void refreshAds();
+            void refreshLifecycle();
         },
         isAuthenticated,
     );
@@ -362,11 +387,18 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
     };
 
     // Row 2: Sync-Dienst (unconfigured local mode is neutral info, not a warning)
+    const walletSyncAlert = lifecycleState?.walletSyncAlert ?? null;
+    const syncAlertSummary = evaluateWalletSyncAlert(lifecycleState, t);
     const syncHasIssue =
+        syncAlertSummary.isCriticalLock ||
         (syncOverview.failingCount ?? 0) > 0 ||
         (syncOverview.connectedCount === 0 && (syncOverview.pendingAuthCount ?? 0) > 0);
     const syncIsOptional = syncOverview.connectedCount === 0 && !syncHasIssue;
-    const syncLevel: StatusLevel = syncHasIssue ? "warning" : "healthy";
+    const syncLevel: StatusLevel = syncAlertSummary.isCriticalLock
+        ? "critical"
+        : syncHasIssue
+        ? "warning"
+        : "healthy";
 
     const handlePullSyncNow = async () => {
         if (isManualSyncing || !isAuthenticated) return;
@@ -387,6 +419,9 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
     };
 
     const getSyncSummary = (): string => {
+        if (syncAlertSummary.isCriticalLock && syncAlertSummary.statusChipLabel) {
+            return syncAlertSummary.statusChipLabel;
+        }
         if (syncOverview.connectedCount === 0) {
             if ((syncOverview.pendingAuthCount ?? 0) > 0) {
                 return t("statusChip.syncPendingAuth", "Sync wartet auf Freigabe.");
@@ -416,6 +451,7 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
     // Overall count & level
     const criticalCount =
         (backupLevel === "critical" ? 1 : 0) +
+        (syncLevel === "critical" ? 1 : 0) +
         (protectionLevel === "critical" ? 1 : 0);
 
     const adsIsWarning = expiringAdsCount > 0;
@@ -585,13 +621,19 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
                                 )}
                                 <Button
                                     size="xs"
-                                    variant="outline"
+                                    variant={syncAlertSummary.isCriticalLock ? "primary" : "outline"}
                                     onClick={() => {
                                         setIsOpen(false);
-                                        navigateToSettingsSection("sync");
+                                        navigateToSettingsSection(
+                                            syncAlertSummary.isForkDetected && walletSyncAlert
+                                                ? "backup"
+                                                : "sync",
+                                        );
                                     }}
                                 >
-                                    {syncOverview.connectedCount === 0
+                                    {syncAlertSummary.isForkDetected
+                                        ? t("dashboard.syncAlertOpenBackup", "Sicherung öffnen")
+                                        : syncOverview.connectedCount === 0
                                         ? t("statusChip.setup", "Einrichten")
                                         : t("statusChip.open", "Öffnen")}
                                 </Button>

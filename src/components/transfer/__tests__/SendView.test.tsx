@@ -1876,5 +1876,69 @@ amount_decimal_places = 4`,
     const err = await screen.findByTestId('recipient-selection-error');
     expect(err).toHaveTextContent(/select a contact from the suggestions|wähle einen Kontakt aus den Vorschlägen/i);
   });
+
+  it('SST-V4 Option B: unlocks manual selection & submit after auto-select skips KnownOffender-creator voucher', async () => {
+    const cleanVoucher: VoucherSummary = {
+      ...mockVouchers[0],
+      localInstanceId: 'clean-20',
+      currentAmount: '20.00',
+    };
+    const offenderSurvivorVoucher: VoucherSummary = {
+      ...mockVouchers[0],
+      localInstanceId: 'offender-active-50',
+      creatorId: 'did:key:zEveOffender',
+      currentAmount: '50.00',
+      trust: {
+        score: 0,
+        trustPercent: 0,
+        isOwnVoucher: false,
+        blockedByOffender: true,
+        additionalPathsCount: 0,
+        viaGuarantor: false,
+        bestPathNames: [],
+      },
+    };
+
+    const baseImpl = (invoke as Mock).getMockImplementation();
+    (invoke as Mock).mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'get_voucher_summaries') {
+        return Promise.resolve([cleanVoucher, offenderSurvivorVoucher]);
+      }
+      if (cmd === 'prepare_transfer_plan') {
+        return Promise.reject(new Error('Insufficient funds. Needed: 50, Available: 20.00'));
+      }
+      return baseImpl ? baseImpl(cmd, args) : Promise.resolve(undefined);
+    });
+
+    render(
+      <UiModeProvider initialMode="simple">
+        <SendView initialRecipientId="did:key:z456" />
+      </UiModeProvider>,
+    );
+
+    const amountInput = await screen.findByLabelText(/Target Amount|Zielbetrag/i);
+    fireEvent.change(amountInput, { target: { value: '50' } });
+
+    expect(
+      await screen.findByText(/automatically skipped|automatisch.*übersprungen/i),
+    ).toBeInTheDocument();
+
+    // Auto-select failure with 0 selected vouchers keeps Send disabled until user selects manually
+    expect(screen.getByRole('button', { name: /Send Vouchers|Gutscheine senden/i })).toBeDisabled();
+
+    fireEvent.click(screen.getByTestId('manual-voucher-selection-toggle'));
+    const cardAmountEl = await screen.findByText(/50[.,]00/);
+    const cardBtn = cardAmountEl.closest('[role="button"]') as HTMLElement;
+    expect(cardBtn).not.toBeNull();
+    fireEvent.keyDown(cardBtn, { key: 'Enter' });
+
+    expect(await screen.findByTestId('offender-voucher-selected-warning')).toBeInTheDocument();
+    expect(screen.queryByText(/automatically skipped|automatisch.*übersprungen/i)).not.toBeInTheDocument();
+    const sendBtn = screen.getByRole('button', { name: /Send Vouchers|Gutscheine senden/i });
+    expect(sendBtn).toBeEnabled();
+
+    fireEvent.click(sendBtn);
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
 });
 

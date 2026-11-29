@@ -15,6 +15,7 @@ import { isExactSameUserId } from '../../utils/userIdHelper';
 import { Button } from '../ui/Button';
 import { PageLayout } from '../ui/PageLayout';
 import { PageLoadingState } from '../ui/PageState';
+import { SegmentedTabs } from '../ui/SegmentedTabs';
 import { WotTrustCircleCard } from '../wot/WotTrustCircleCard';
 import { BoardTab } from './BoardTab';
 import { MarketplaceModals } from './MarketplaceModals';
@@ -94,7 +95,7 @@ export function MarketplaceView({
                 ) : null
             }
             actions={
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                     <Button
                         size="sm"
                         variant="outline"
@@ -112,9 +113,13 @@ export function MarketplaceView({
                     </Button>
                     <Button
                         size="sm"
-                        variant={view.isOptionsOpen ? 'primary' : 'outline'}
+                        variant={view.isOptionsOpen ? 'secondary' : 'outline'}
                         onClick={() => view.setIsOptionsOpen((prev) => !prev)}
-                        className="flex items-center gap-1.5"
+                        className={
+                            view.isOptionsOpen
+                                ? 'flex items-center gap-1.5 border-theme-primary bg-theme-primary/10 text-theme-secondary font-bold'
+                                : 'flex items-center gap-1.5'
+                        }
                         data-testid="toggle-marketplace-options-button"
                         title={t('marketplace.optionsTitle', 'Marktplatz-Optionen & Reichweite')}
                         aria-label={t('marketplace.optionsTitle', 'Marktplatz-Optionen & Reichweite')}
@@ -153,83 +158,43 @@ export function MarketplaceView({
 
                 {/* Segmented Control Tabs & Last Updated */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div className="inline-flex p-1 bg-theme-subtle/40 rounded-2xl border border-theme-subtle/60 shadow-xs self-center sm:self-auto">
-                        <button
-                            type="button"
-                            onClick={() => view.setActiveTab('board')}
-                            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-                                view.activeTab === 'board'
-                                    ? 'bg-white text-theme-secondary shadow-xs font-black'
-                                    : 'text-theme-light hover:text-theme-secondary'
-                            }`}
-                        >
-                            <LayoutGrid size={15} />
-                            <span>{t('marketplace.tabBoard', 'Pinnwand')}</span>
-                            {view.snapshot && view.snapshot.board.length > 0 && (
-                                <span
-                                    className={`px-1.5 py-0.2 rounded-full text-[10px] ${
-                                        view.activeTab === 'board'
-                                            ? 'bg-theme-primary/10 text-theme-primary font-bold'
-                                            : 'bg-theme-subtle/50 text-theme-light'
-                                    }`}
-                                >
-                                    {view.snapshot.board.length}
-                                </span>
-                            )}
-                        </button>
-
-                        <button
-                            type="button"
-                            onClick={() => view.setActiveTab('people')}
-                            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-                                view.activeTab === 'people'
-                                    ? 'bg-white text-theme-secondary shadow-xs font-black'
-                                    : 'text-theme-light hover:text-theme-secondary'
-                            }`}
-                        >
-                            <Users size={15} />
-                            <span>{t('marketplace.tabPeople', 'Menschen')}</span>
-                            {view.snapshot && view.snapshot.people.length > 0 && (
-                                <span
-                                    className={`px-1.5 py-0.2 rounded-full text-[10px] ${
-                                        view.activeTab === 'people'
-                                            ? 'bg-theme-primary/10 text-theme-primary font-bold'
-                                            : 'bg-theme-subtle/50 text-theme-light'
-                                    }`}
-                                >
-                                    {view.snapshot.people.length}
-                                </span>
-                            )}
-                        </button>
-
-                        <button
-                            type="button"
-                            onClick={() => {
-                                view.setActiveTab('mine');
+                    <SegmentedTabs<MarketplaceTab>
+                        className="self-center sm:self-auto"
+                        activeTab={view.activeTab}
+                        onChange={(tab) => {
+                            view.setActiveTab(tab);
+                            if (tab === 'mine') {
                                 view.setSelectedPersonDid(null);
                                 view.setInquiryTargetAd(null);
-                            }}
-                            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-                                view.activeTab === 'mine'
-                                    ? 'bg-white text-theme-secondary shadow-xs font-black'
-                                    : 'text-theme-light hover:text-theme-secondary'
-                            }`}
-                        >
-                            <User size={15} />
-                            <span>{t('marketplace.tabMine', 'Meins')}</span>
-                            {view.totalMineAdsCount > 0 && (
-                                <span
-                                    className={`px-1.5 py-0.2 rounded-full text-[10px] ${
-                                        view.activeTab === 'mine'
-                                            ? 'bg-theme-primary/10 text-theme-primary font-bold'
-                                            : 'bg-theme-subtle/50 text-theme-light'
-                                    }`}
-                                >
-                                    {view.totalMineAdsCount}
-                                </span>
-                            )}
-                        </button>
-                    </div>
+                            }
+                        }}
+                        tabs={[
+                            {
+                                id: 'board',
+                                label: t('marketplace.tabBoard', 'Pinnwand'),
+                                icon: <LayoutGrid size={15} />,
+                                badge:
+                                    view.snapshot && view.snapshot.board.length > 0
+                                        ? view.snapshot.board.length
+                                        : undefined,
+                            },
+                            {
+                                id: 'people',
+                                label: t('marketplace.tabPeople', 'Menschen'),
+                                icon: <Users size={15} />,
+                                badge:
+                                    view.snapshot && view.snapshot.people.length > 0
+                                        ? view.snapshot.people.length
+                                        : undefined,
+                            },
+                            {
+                                id: 'mine',
+                                label: t('marketplace.tabMine', 'Meins'),
+                                icon: <User size={15} />,
+                                badge: view.totalMineAdsCount > 0 ? view.totalMineAdsCount : undefined,
+                            },
+                        ]}
+                    />
                     {view.lastSyncAt && (
                         <span
                             className="text-[11px] text-theme-light self-center sm:self-auto"

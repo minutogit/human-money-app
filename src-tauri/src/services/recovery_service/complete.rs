@@ -159,9 +159,33 @@ fn complete_local_password_reset(
         )
     })?;
 
+    let existing_storage =
+        human_money_core::storage::FileStorage::new(wallet_data_dir.join(&target_folder));
+    let pre_existing_lock_reason = existing_storage
+        .load_seal(&human_money_core::storage::AuthMethod::Mnemonic(
+            phrase,
+            normalized_bip39_passphrase,
+            lang,
+        ))
+        .ok()
+        .flatten()
+        .and_then(|r| r.lock_reason);
+
     let pending_lock = state.acquire_profile_lock(&target_folder)?;
-    let reset_session = {
+    let (reset_session, resolved_profile_name) = {
         let mut service = state.lock_service()?;
+        let metadata_profile_name = service
+            .list_profiles()
+            .ok()
+            .and_then(|profiles| {
+                profiles
+                    .into_iter()
+                    .find(|p| p.folder_name == target_folder)
+                    .map(|p| p.profile_name)
+            })
+            .map(|n| n.trim().to_string())
+            .filter(|n| !n.is_empty());
+
         service
             .recover_wallet_and_set_new_password(
                 &target_folder,
@@ -177,6 +201,35 @@ fn complete_local_password_reset(
             .with_wallet_and_identity(|_, id| id.user_id.clone())
             .ok();
         let _ = record_profile_metadata_in_dir(wallet_data_dir, &target_folder, user_id);
+        if let Some(app) = app_opt {
+            if let Ok(config_dir) = app.path().app_config_dir() {
+                let _ = crate::pin_keystore::remove_entry(&config_dir, &target_folder);
+            }
+        }
+        if let Some(mut local_state) = load_recovery_owner_state(&mut service, Some(new_password))?
+        {
+            if local_state.rotation_epoch < rotation_epoch {
+                local_state.rotation_epoch = rotation_epoch;
+                let _ = save_recovery_owner_state_with_cache(
+                    state,
+                    &mut service,
+                    &local_state,
+                    Some(new_password),
+                );
+            }
+        }
+
+        if let Some(lock_reason) = pre_existing_lock_reason {
+            service
+                .persist_seal_lock_reason(lock_reason.clone(), Some(new_password))
+                .map_err(FrontendError::from)?;
+            delete_active_session_from_path(session_file_path);
+            state.rollback_failed_session(&mut service);
+            return Err(crate::services::post_service::outbox::map_seal_lock_error(
+                lock_reason,
+            ));
+        }
+
         let session_res = (|| -> Result<crate::session::SessionToken, FrontendError> {
             state
                 .initialize_profile_session(&mut service, new_password)
@@ -193,25 +246,10 @@ fn complete_local_password_reset(
                 return Err(err);
             }
         };
-        if let Some(app) = app_opt {
-            if let Ok(config_dir) = app.path().app_config_dir() {
-                let _ = crate::pin_keystore::remove_entry(&config_dir, &target_folder);
-            }
-        }
-
-        if let Some(mut local_state) = load_recovery_owner_state(&mut service, Some(new_password))?
-        {
-            if local_state.rotation_epoch < rotation_epoch {
-                local_state.rotation_epoch = rotation_epoch;
-                let _ = save_recovery_owner_state_with_cache(
-                    state,
-                    &mut service,
-                    &local_state,
-                    Some(new_password),
-                );
-            }
-        }
-        session
+        let resolved_name = metadata_profile_name
+            .or(profile_name)
+            .unwrap_or_else(|| target_folder.clone());
+        (session, resolved_name)
     };
 
     if let Some(app) = app_opt {
@@ -221,8 +259,8 @@ fn complete_local_password_reset(
     delete_active_session_from_path(session_file_path);
 
     Ok(RecoveryCompletionResultDto {
-        folder_name: target_folder.clone(),
-        profile_name: profile_name.unwrap_or(target_folder),
+        folder_name: target_folder,
+        profile_name: resolved_profile_name,
         mode,
         outcome: "password_reset".to_string(),
         backup_epoch: None,

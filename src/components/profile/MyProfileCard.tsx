@@ -216,9 +216,11 @@ export const MyProfileCard: React.FC<MyProfileCardProps> = ({
         effectiveProfile.profile.organization,
         effectiveProfile.profile.address?.city,
         effectiveProfile.skills.length > 0
-            ? t("marketplace.skillsCount", "{{count}} Fähigkeit(en)", {
-                  count: effectiveProfile.skills.length,
-              })
+            ? (effectiveProfile.skills.length === 1
+                  ? t("marketplace.skillsCountOne", "1 Fähigkeit")
+                  : t("marketplace.skillsCount", "{{count}} Fähigkeiten", {
+                        count: effectiveProfile.skills.length,
+                    }))
             : null,
     ].filter(Boolean);
 
@@ -254,7 +256,7 @@ export const MyProfileCard: React.FC<MyProfileCardProps> = ({
                                 </span>
                             )}
                         </div>
-                        <p className="text-xs text-theme-light truncate mt-0.5">
+                        <p className="text-xs text-theme-light mt-0.5 leading-relaxed break-words">
                             {!cardHasContent
                                 ? t(
                                       "marketplace.emptyCardHint",

@@ -18,6 +18,7 @@ import { TrustLevelRadioCards } from './TrustLevelRadioCards';
 import { localizeContactTag } from './contactTagUtils';
 import { readFromClipboard } from '../../utils/clipboard';
 import { parseContactCard, parseHumocoInput, normalizeSyncUrlInput } from '../../utils/humocoUri';
+import { formatSyncHostLabel } from '../../utils/syncUrl';
 import { isExactSameUserId, isSameRootIdentity } from '../../utils/userIdHelper';
 import { notifySyncStatusUpdated } from '../../utils/syncEvents';
 import { Clipboard, CheckCircle2, AlertCircle, Server, Trash2, MessageSquare } from 'lucide-react';
@@ -453,7 +454,6 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
             onClose={onClose}
             closeOnBackdrop={false}
             maxWidth="lg"
-            zIndexClass="z-50"
             className="bg-bg-app rounded-2xl"
             title={
                 <div className="flex items-center gap-4">
@@ -645,13 +645,7 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
                         {syncs.length > 0 && (
                             <div className="space-y-2">
                                 {syncs.map((d, index) => {
-                                    const host = (() => {
-                                        try {
-                                            return new URL(d.writeUrl || d.readUrl).hostname;
-                                        } catch {
-                                            return d.writeUrl || d.readUrl;
-                                        }
-                                    })();
+                                    const host = formatSyncHostLabel(d.writeUrl || d.readUrl);
                                     const syncKey = d.writeUrl || d.readUrl;
                                     const isRevoked = d.status === 'revoked';
                                     const isDeprecating = d.status === 'deprecating';

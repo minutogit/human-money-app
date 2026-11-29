@@ -428,4 +428,42 @@ describe('TransferSuccessView Component (Dual-Delivery & SST-V4 Retry)', () => {
     const card = screen.getByTestId('post-deposit-success-card');
     expect(card).toHaveTextContent("Note: Delivery failed for some destinations (Payload exceeds the sync server's size limit.).");
   });
+
+  it('displays saved contact name cleanly rather than Unknown person once resolved', async () => {
+    const contactService = (await import('../../../services/contactService')).contactService;
+    const contactsSpy = vi.spyOn(contactService, 'getContacts').mockResolvedValueOnce([
+      {
+        did: recipientId,
+        profile: {
+          id: recipientId,
+          firstName: 'Dave',
+          lastName: 'Builder',
+        },
+        tags: [],
+        addedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ]);
+    try {
+      render(
+        <UiModeProvider initialMode="simple">
+          <TransferSuccessView
+            bundleData={dummyBundleData}
+            recipientId={recipientId}
+            summary="10.00 Minuto"
+            bundleId={bundleId}
+            initialDepositedTo={1}
+            initialRecipientDepositedTo={1}
+            onDone={vi.fn()}
+          />
+        </UiModeProvider>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('delivered-to-heading')).toHaveTextContent(/Dave Builder/);
+      });
+      expect(screen.queryByText(/Unbekannte Person|Unknown person/i)).not.toBeInTheDocument();
+    } finally {
+      contactsSpy.mockRestore();
+    }
+  });
 });

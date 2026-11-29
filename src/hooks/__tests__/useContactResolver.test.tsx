@@ -229,9 +229,11 @@ describe('useContactResolver', () => {
             expect(contactService.getContacts).toHaveBeenCalledTimes(2);
             cachedHook.unmount();
 
-            // After >= 2000ms TTL: triggers fresh IPC fetch
+            // After >= 2000ms TTL: serves stale snapshot immediately on mount and refreshes in background
             nowSpy.mockReturnValue(12_001);
             const expiredHook = renderHook(() => useContactResolver());
+            expect(expiredHook.result.current.resolveIdentity(alice.did)).toBe('Alice Wonder');
+            expect(expiredHook.result.current.isLoading).toBe(false);
             await waitFor(() => {
                 expect(expiredHook.result.current.isKnownContact(bob.did)).toBe(true);
             });
@@ -240,5 +242,37 @@ describe('useContactResolver', () => {
             nowSpy.mockRestore();
             consoleErrSpy.mockRestore();
         }
+    });
+
+    it('retains stale resolved contacts across CONTACTS_UPDATED refresh while IPC is in flight', async () => {
+        let resolveRefresh: (value: Contact[]) => void = () => {};
+        const deferredRefresh = new Promise<Contact[]>((res) => {
+            resolveRefresh = res;
+        });
+        vi.mocked(contactService.getContacts)
+            .mockResolvedValueOnce([alice])
+            .mockReturnValueOnce(deferredRefresh);
+
+        const firstHook = renderHook(() => useContactResolver());
+        await waitFor(() => {
+            expect(firstHook.result.current.resolveIdentity(alice.did)).toBe('Alice Wonder');
+        });
+
+        act(() => {
+            window.dispatchEvent(new CustomEvent('humoco:contacts-updated'));
+        });
+
+        // Newly mounted view (like TransferSuccessView) must NOT fall back to Unknown person while refresh is pending
+        const secondHook = renderHook(() => useContactResolver());
+        expect(secondHook.result.current.resolveIdentity(alice.did)).toBe('Alice Wonder');
+
+        await act(async () => {
+            resolveRefresh([alice, bob]);
+            await deferredRefresh;
+        });
+
+        await waitFor(() => {
+            expect(secondHook.result.current.isKnownContact(bob.did)).toBe(true);
+        });
     });
 });

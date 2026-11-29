@@ -77,7 +77,7 @@ export const AppRouter: React.FC<AppRouterProps> = ({ onFinishLaunchItem }) => {
                 initialMethod={appState.initialMethod}
                 onRestoreSuccess={(outcome) => {
                     notifyLogin(outcome?.profileName, outcome?.folderName || undefined);
-                    navigate({ view: "logged_in" });
+                    navigate({ view: "wallet" });
                 }}
                 onBack={async () => {
                     if (isAuthenticated) {

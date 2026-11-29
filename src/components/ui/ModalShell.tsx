@@ -3,6 +3,14 @@ import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
+export type ModalLayer = 'modal' | 'help' | 'auth';
+
+const layerZIndexMap: Record<ModalLayer, string> = {
+    modal: 'z-[100]',
+    help: 'z-[110]',
+    auth: 'z-[120]',
+};
+
 export interface ModalShellProps {
     isOpen: boolean;
     onClose?: () => void;
@@ -15,6 +23,7 @@ export interface ModalShellProps {
     closeOnBackdrop?: boolean;
     hideCloseButton?: boolean;
     className?: string;
+    layer?: ModalLayer;
     zIndexClass?: string;
 }
 
@@ -38,7 +47,8 @@ export function ModalShell({
     closeOnBackdrop = true,
     hideCloseButton = false,
     className = '',
-    zIndexClass = 'z-[100]',
+    layer = 'modal',
+    zIndexClass,
 }: ModalShellProps) {
     const { t } = useTranslation();
     useEffect(() => {
@@ -57,6 +67,7 @@ export function ModalShell({
     if (!isOpen) return null;
 
     const maxWidthClass = maxWidthMap[maxWidth] ?? maxWidthMap.md;
+    const resolvedZIndexClass = zIndexClass ?? (layerZIndexMap[layer] ?? layerZIndexMap.modal);
 
     const handleBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
         if (closeOnBackdrop && onClose && e.target === e.currentTarget) {
@@ -66,7 +77,7 @@ export function ModalShell({
 
     const modalContent = (
         <div
-            className={`fixed inset-0 ${zIndexClass} flex items-center justify-center bg-black/50 backdrop-blur-sm p-4`}
+            className={`fixed inset-0 ${resolvedZIndexClass} flex items-center justify-center bg-black/50 backdrop-blur-sm p-4`}
             onClick={handleBackdropClick}
         >
             <div

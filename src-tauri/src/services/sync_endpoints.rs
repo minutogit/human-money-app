@@ -337,6 +337,8 @@ pub(crate) struct ResolvedSyncCandidate {
     pub norm_key: String,
     pub public_enabled: bool,
     pub source_order: usize,
+    pub additional_source_count: usize,
+    seen_source_labels: Vec<String>,
 }
 
 fn normalized_url_aliases(d: &FrontendSyncDescriptor) -> Vec<String> {
@@ -523,11 +525,27 @@ pub(crate) fn resolve_all_sync_candidates(
                             next_source_order += 1;
                             idx
                         },
+                        additional_source_count: 0,
+                        seen_source_labels: Vec::new(),
                     },
                 );
             }
         }
     }
+
+    let is_generic_sync_label = |s: &str| {
+        let t = s.trim();
+        t.is_empty()
+            || t == "Visitenkarte"
+            || t == "Ausgewählter Sync-Dienst"
+            || t == "Kontakt"
+    };
+    let record_source_label = |seen: &mut Vec<String>, label: &str| {
+        let t = label.trim();
+        if !is_generic_sync_label(t) && !seen.iter().any(|x| x == t) {
+            seen.push(t.to_string());
+        }
+    };
 
     // 2. Contact / Card / Manually selected descriptors
     for (raw_desc, trust_level, label) in contact_entries {
@@ -541,18 +559,24 @@ pub(crate) fn resolve_all_sync_candidates(
         }
         if let Some(existing_key) = find_existing_key(&ordered_keys, &map, &desc) {
             if let Some(existing) = map.get_mut(&existing_key) {
+                let prev_trust = existing.trust_level;
                 merge_descriptor_status(existing, &desc);
-                existing.trust_level = match (existing.trust_level, *trust_level) {
+                existing.trust_level = match (prev_trust, *trust_level) {
                     (Some(a), Some(b)) => Some(a.max(b)),
                     (a, b) => a.or(b),
                 };
-                if existing.kind == SyncEndpointKind::Contact
-                    && !label.trim().is_empty()
-                    && (existing.source_label.is_empty()
-                        || existing.source_label == "Visitenkarte"
-                        || existing.source_label == "Ausgewählter Sync-Dienst")
-                {
-                    existing.source_label = label.clone();
+                record_source_label(&mut existing.seen_source_labels, label);
+                if existing.kind == SyncEndpointKind::Contact && !label.trim().is_empty() {
+                    let higher_trust = match (prev_trust, *trust_level) {
+                        (Some(prev), Some(next)) => next > prev,
+                        (None, Some(_)) => true,
+                        _ => false,
+                    };
+                    if is_generic_sync_label(&existing.source_label)
+                        || (higher_trust && !is_generic_sync_label(label))
+                    {
+                        existing.source_label = label.trim().to_string();
+                    }
                 }
             }
         } else {
@@ -561,6 +585,8 @@ pub(crate) fn resolve_all_sync_candidates(
             let is_paused = !is_revoked && is_url_in_disabled_set(&disabled_set, &desc);
             let is_authorized = (status == "active" || status == "deprecating")
                 && is_valid_usable_descriptor(&desc);
+            let mut seen_source_labels = Vec::new();
+            record_source_label(&mut seen_source_labels, label);
             ordered_keys.push(norm_key.clone());
             map.insert(
                 norm_key.clone(),
@@ -570,7 +596,7 @@ pub(crate) fn resolve_all_sync_candidates(
                     source_label: if label.trim().is_empty() {
                         "Kontakt".to_string()
                     } else {
-                        label.clone()
+                        label.trim().to_string()
                     },
                     trust_level: *trust_level,
                     status,
@@ -588,6 +614,8 @@ pub(crate) fn resolve_all_sync_candidates(
                         next_source_order += 1;
                         idx
                     },
+                    additional_source_count: 0,
+                    seen_source_labels,
                 },
             );
         }
@@ -637,6 +665,8 @@ pub(crate) fn resolve_all_sync_candidates(
                         next_source_order += 1;
                         idx
                     },
+                    additional_source_count: 0,
+                    seen_source_labels: Vec::new(),
                 },
             );
         }
@@ -747,6 +777,8 @@ pub(crate) fn resolve_all_sync_candidates(
                         next_source_order += 1;
                         idx
                     },
+                    additional_source_count: 0,
+                    seen_source_labels: Vec::new(),
                 },
             );
         }
@@ -757,6 +789,14 @@ pub(crate) fn resolve_all_sync_candidates(
         .into_iter()
         .filter_map(|k| map.remove(&k))
         .map(|mut c| {
+            c.additional_source_count = if c.kind == SyncEndpointKind::Contact {
+                c.seen_source_labels
+                    .iter()
+                    .filter(|l| l.as_str() != c.source_label.trim())
+                    .count()
+            } else {
+                0
+            };
             c.status = if c.descriptor.status.is_empty() {
                 "unverified".to_string()
             } else {
@@ -1638,5 +1678,51 @@ mod tests {
         assert_eq!(c.status, "active");
         assert!(c.is_authorized);
         assert_eq!(c.active_rank, Some(1));
+    }
+
+    #[test]
+    fn shared_sync_endpoint_tracks_distinct_ports_and_additional_source_count() {
+        let ep1 = FrontendSyncDescriptor {
+            write_url: "http://127.0.0.1:18081/sync.php".to_string(),
+            read_url: "http://127.0.0.1:18081/d".to_string(),
+            drop_pub: test_ed25519_pub_hex(0x11),
+            status: "active".to_string(),
+            ..Default::default()
+        };
+        let ep2 = FrontendSyncDescriptor {
+            write_url: "http://127.0.0.1:18082/sync.php".to_string(),
+            read_url: "http://127.0.0.1:18082/d".to_string(),
+            drop_pub: test_ed25519_pub_hex(0x22),
+            status: "active".to_string(),
+            ..Default::default()
+        };
+
+        let policy = crate::settings::SecurityPolicy::default();
+        let contacts = vec![
+            (ep2.clone(), Some(2), "Bob".to_string()),
+            (ep1.clone(), Some(3), "Alice".to_string()),
+            (ep2.clone(), Some(3), "Alice".to_string()),
+        ];
+
+        let candidates = resolve_all_sync_candidates(&policy, None, &contacts, Some("pc"));
+        assert_eq!(
+            candidates.len(),
+            2,
+            "Distinct ports on same host must remain separate candidates"
+        );
+        let port1 = candidates
+            .iter()
+            .find(|c| c.descriptor.write_url.contains(":18081"))
+            .unwrap();
+        assert_eq!(port1.source_label, "Alice");
+        assert_eq!(port1.additional_source_count, 0);
+
+        let port2 = candidates
+            .iter()
+            .find(|c| c.descriptor.write_url.contains(":18082"))
+            .unwrap();
+        assert_eq!(port2.source_label, "Alice");
+        assert_eq!(port2.trust_level, Some(3));
+        assert_eq!(port2.additional_source_count, 1);
     }
 }

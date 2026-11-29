@@ -23,6 +23,7 @@ import {
     StoredPublicSync,
 } from '../../../types';
 import { normalizeSyncUrlInput } from '../../../utils/humocoUri';
+import { formatSyncHostLabel } from '../../../utils/syncUrl';
 import { copyToClipboard } from '../../../utils/clipboard';
 import { translateError } from '../../../utils/errorHelper';
 import { Button } from '../../ui/Button';
@@ -40,15 +41,6 @@ import {
     isSameSyncEndpoint,
     mergeUnifiedSyncEntries,
 } from './syncHelpers';
-
-function formatSyncHostLabel(url: string): string {
-    try {
-        const parsed = new URL(url);
-        return parsed.host || url;
-    } catch {
-        return url;
-    }
-}
 
 export interface ConnectedSyncsCardProps {
     discoveredDrops: FrontendDiscoveredSync[];
@@ -348,17 +340,24 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
                             })();
                             const isRawUrlLabel = drop.sourceLabel?.trim() === 'Ausgewählter Sync-Dienst';
                             const isContactDiscovered = !isOwn && !isPublic && !isRawUrlLabel;
+                            const additionalCount = drop.additionalSourceCount ?? 0;
                             const kindLabel = isOwn
                                 ? t('settings.syncBadgeKindOwn')
                                 : isPublic
                                 ? t('settings.syncBadgeKindPublic')
                                 : isContactDiscovered
-                                ? t('settings.syncViaContact', { name: localizedSourceLabel })
+                                ? (additionalCount > 0
+                                    ? t('settings.syncViaContactMultiple', {
+                                        name: localizedSourceLabel,
+                                        count: additionalCount,
+                                    })
+                                    : t('settings.syncViaContact', { name: localizedSourceLabel }))
                                 : t('settings.syncBadgeKindContact');
                             const canPauseToggle = status !== 'revoked' && status !== 'pending_auth';
-                            const titleLabel = isContactDiscovered
-                                ? formatSyncHostLabel(displayUrl)
-                                : localizedSourceLabel;
+                            const titleLabel =
+                                isOwn || isContactDiscovered
+                                    ? formatSyncHostLabel(displayUrl)
+                                    : localizedSourceLabel;
 
                             return (
                                 <div

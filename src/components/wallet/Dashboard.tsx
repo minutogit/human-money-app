@@ -20,7 +20,7 @@ export function Dashboard() {
 
     return (
         <PageLayout>
-            <div className="max-w-5xl mx-auto space-y-6 pb-24 md:pb-8">
+            <div className="max-w-5xl mx-auto space-y-6 pb-8">
                 <DashboardActionsGrid
                     balances={data.balances}
                     feedbackMsg={data.feedbackMsg}

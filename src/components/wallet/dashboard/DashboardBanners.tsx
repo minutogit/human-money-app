@@ -20,6 +20,7 @@ import { Advanced } from '../../ui/Advanced';
 import { ToleranceConfirmationModal } from '../../transfer/receive/ToleranceConfirmationModal';
 import { recoveryService } from '../../../services/recoveryService';
 import { useOptionalSession } from '../../../context/SessionContext';
+import { evaluateWalletSyncAlert } from '../../../utils/walletSyncAlert';
 import type { useNavigation } from '../../../context/NavigationContext';
 import type {
     FrontendPendingSignRequest,
@@ -157,6 +158,10 @@ export function DashboardBanners({
     const isCriticalSyncAlert =
         walletSyncAlert?.kind === 'stale_local_backup' ||
         walletSyncAlert?.kind === 'fork_detected';
+    const syncAlertEval = evaluateWalletSyncAlert(
+        walletSyncAlert ? { pendingRestoreL2Reconciliation: false, backupDirty: false, walletSyncAlert } : null,
+        t,
+    );
 
     return (
         <div className="space-y-3">
@@ -223,9 +228,7 @@ export function DashboardBanners({
                                           url: walletSyncAlert.mirrorWriteUrl,
                                       })
                                     : walletSyncAlert.kind === 'fork_detected'
-                                      ? t('dashboard.syncAlertForkDesc', {
-                                            url: walletSyncAlert.mirrorWriteUrl,
-                                        })
+                                      ? syncAlertEval.description
                                       : walletSyncAlert.kind === 'server_rollback'
                                         ? t('dashboard.syncAlertRollbackDesc', {
                                               url: walletSyncAlert.mirrorWriteUrl,
@@ -256,7 +259,7 @@ export function DashboardBanners({
                             <div className="flex flex-wrap items-center gap-2 pt-1">
                                 {isCriticalSyncAlert ? (
                                     <>
-                                        {onReconcileL2 && (
+                                        {onReconcileL2 && !syncAlertEval.isForkDetected && (
                                             <button
                                                 type="button"
                                                 onClick={onReconcileL2}

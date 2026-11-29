@@ -353,7 +353,12 @@ pub(crate) async fn create_guarantor_claim_bundle_impl(
         .await
         {
             Ok(dep) => (Some(dep), None),
-            Err(err) => (None, Some(err.message)),
+            Err(err) => (
+                None,
+                Some(crate::services::post_service::format_post_deposit_error(
+                    err,
+                )),
+            ),
         }
     } else {
         (None, None)

@@ -56,7 +56,7 @@ export function HelpModal({ isOpen, onClose, topic, onNavigateToHelpCenter }: He
             onClose={onClose}
             hideCloseButton
             maxWidth="xl"
-            zIndexClass="z-[110]"
+            layer="help"
             className="bg-white dark:bg-gray-900 rounded-[32px] max-h-[85vh]"
             title={
                 <div className="flex items-center gap-3.5 min-w-0">

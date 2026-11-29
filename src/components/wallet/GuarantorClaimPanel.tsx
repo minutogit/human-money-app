@@ -188,7 +188,7 @@ export function GuarantorClaimPanel({
     };
 
     return (
-        <Card className="border border-amber-200 bg-amber-50/50 shadow-premium">
+        <Card className="p-5 sm:p-6 border border-amber-200 bg-amber-50/50 shadow-premium">
             <div className="space-y-4">
                 <div className="flex items-start justify-between gap-2">
                     <div>

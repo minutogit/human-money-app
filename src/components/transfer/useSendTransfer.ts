@@ -545,7 +545,18 @@ export function useSendTransfer({
                 logger.error(`Gravitational auto-select failed: ${stringifyError(e)}`);
                 clearSelection();
                 setConfirmedSnapshot(null);
-                dispatch({ type: 'SET_FEEDBACK', msg: translateError(e, t) });
+                const translated = translateError(e, t);
+                const hasOffenderInClass = filteredVouchers.some((v) => v.trust?.blockedByOffender);
+                dispatch({
+                    type: 'SET_FEEDBACK',
+                    msg: hasOffenderInClass
+                        ? t('transfer.offenderSkippedAutoSelectHint', {
+                              error: translated,
+                              defaultValue:
+                                  '{{error}} Gutscheine von gemeldeten Ausstellern werden bei der automatischen Auswahl übersprungen. Gültige aktive Zweige können über „Bestimmte Gutscheine auswählen“ manuell gesendet werden.',
+                          })
+                        : translated,
+                });
             });
         };
         if (skipNextDebounceRef.current) {
@@ -1098,6 +1109,10 @@ export function useSendTransfer({
         isResolvingCard, isPreviewPending, confirmedSnapshot, closeConfirm,
         recipientGeo, ephemeralWotList, courtesyRedeemMeta,
         maxAvailableAmount: maxAvailableForSelectedClass?.exact,
+        hasOffenderVouchersInClass: filteredVouchers.some((v) => Boolean(v.trust?.blockedByOffender)),
+        hasSelectedOffenderVoucher: Array.from(selectedMap.keys()).some((id) =>
+            Boolean(availableVouchers.find((v) => v.localInstanceId === id)?.trust?.blockedByOffender),
+        ),
         profileName,
         amountHint: precisionHint || clampedHint,
         setRecipient, clearRecipient,
@@ -1108,6 +1123,7 @@ export function useSendTransfer({
             setSelectionMode('manual');
             setConfirmedSnapshot(null);
             setRoundUpAnchor(null);
+            dispatch({ type: 'SET_FEEDBACK', msg: '' });
             toggleVoucher(v.localInstanceId, v.currentAmount);
         },
         handleAmountChange: (id: string, amt: string) => {
@@ -1116,6 +1132,7 @@ export function useSendTransfer({
             setSelectionMode('manual');
             setConfirmedSnapshot(null);
             setRoundUpAnchor(null);
+            dispatch({ type: 'SET_FEEDBACK', msg: '' });
             setVoucherAmount(id, amt);
         },
         handleStandardSelect: (id: string | null, isTest: boolean | null) => {

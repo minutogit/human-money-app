@@ -40,7 +40,7 @@ export const QuickDeleteProfileModal: React.FC<QuickDeleteProfileModalProps> = (
             closeOnEscape={!isDeleting}
             hideCloseButton
             maxWidth="sm"
-            zIndexClass="z-[110]"
+            layer="help"
             title={
                 <h3 className="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
                     <Trash2 size={18} className="text-rose-600" />
@@ -148,7 +148,6 @@ export const LoginDeleteModals: React.FC<LoginDeleteModalsProps> = ({
                 closeOnEscape={!isVerifying}
                 hideCloseButton
                 maxWidth="md"
-                zIndexClass="z-50"
             >
                 <div className="space-y-6 py-2">
                     <div className="text-center space-y-4">
@@ -228,7 +227,6 @@ export const LoginDeleteModals: React.FC<LoginDeleteModalsProps> = ({
                 closeOnEscape={!isDeleting}
                 hideCloseButton
                 maxWidth="xl"
-                zIndexClass="z-50"
                 className="border-rose-200"
             >
                 <div className="space-y-6 py-2">

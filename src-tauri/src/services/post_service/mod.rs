@@ -980,6 +980,16 @@ pub(crate) fn seal_post_container_bytes<T: serde::Serialize>(
         .map_err(|e| FrontendError::from(format!("Failed to serialize container: {}", e)))
 }
 
+/// Returns a stable error string for `post_deposit_error` fields: preserves structured i18n error codes
+/// when available instead of raw English messages, falling back to `err.message` only for generic errors.
+pub(crate) fn format_post_deposit_error(err: FrontendError) -> String {
+    if !err.code.is_empty() && err.code != "error.internal.unknown" {
+        err.code
+    } else {
+        err.message
+    }
+}
+
 /// Wraps `container_bytes` in a `PostEnvelope`, seals a `PostBoxEntry`, and queues it
 /// into `post_state.outbox_entries`.
 #[allow(clippy::too_many_arguments)]
@@ -1003,7 +1013,12 @@ pub(crate) fn enqueue_post_envelope(
         own_reply_syncs.iter().cloned().map(Into::into).collect(),
         container_bytes,
     );
-    let entry = seal_post_box(my_ed_sk, recipient_ed_pk, &envelope).map_err(FrontendError::from)?;
+    let entry = seal_post_box(my_ed_sk, recipient_ed_pk, &envelope).map_err(|e| match e {
+        humoco_market::MarketError::PayloadTooLarge(msg) => {
+            FrontendError::with_code("error.post.payloadTooLarge", msg)
+        }
+        other => FrontendError::from(other),
+    })?;
     post_state.outbox_entries.push(PostOutboxEntry {
         msg_id,
         recipient_did: recipient_did.to_string(),

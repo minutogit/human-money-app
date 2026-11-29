@@ -43,7 +43,8 @@ pub fn inspect_emergency_kit_uri_impl(
         .sync_descriptors
         .iter()
         .filter(|d| !d.write_url.trim().is_empty())
-        .filter_map(|d| serde_json::to_string(d).ok())
+        .map(|d| crate::models::FrontendSyncDescriptor::from(d.clone()))
+        .filter_map(|d| serde_json::to_string(&d).ok())
         .collect();
 
     Ok(InspectedEmergencyKitDto {

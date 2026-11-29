@@ -19,6 +19,7 @@ import { CreatorBalanceBadge } from '../common/CreatorBalanceBadge';
 import { Advanced } from '../ui/Advanced';
 import { TechId } from '../ui/TechId';
 import { localizeContactTag } from './contactTagUtils';
+import { formatSyncHostLabel } from '../../utils/syncUrl';
 import { UserAvatar } from '../ui/UserAvatar';
 
 export interface ContactListItemProps {
@@ -42,12 +43,7 @@ const TRUST_BADGE_STYLES: Record<number, { style: string; key: string }> = {
 
 function getSyncEndpointBadgeMeta(syncEp: FrontendSyncDescriptor, t: TFunction) {
     const rawUrl = syncEp.writeUrl || syncEp.readUrl;
-    let host = rawUrl;
-    try {
-        host = new URL(rawUrl).hostname;
-    } catch {
-        // Keep raw URL when URL parsing fails for custom test fixtures.
-    }
+    const host = formatSyncHostLabel(rawUrl);
 
     const isPendingAuth = syncEp.status === 'pending_auth';
     const isFailing =

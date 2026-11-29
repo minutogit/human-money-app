@@ -238,6 +238,7 @@ export const RestoreBackupView: React.FC<RestoreBackupViewProps> = ({
                             folderName: res.folderName,
                             profileName: res.profileName,
                             activeVoucherQueriesCount: res.activeVoucherQueriesCount,
+                            restoredActiveVouchersCount: res.restoredActiveVouchersCount,
                             reconciledSpentCount: res.reconciledSpentCount,
                             restoredStandardsCount: res.restoredStandardsCount,
                             l2ReconciliationStatus: res.l2ReconciliationStatus,
@@ -261,6 +262,7 @@ export const RestoreBackupView: React.FC<RestoreBackupViewProps> = ({
                     {flow.wordsPhase === 'input' && (
                         <WordsAndSyncSourceForm
                             initialPayload={initialPayload}
+                            initialSeedValue={flow.seedState}
                             focusPrefixTrigger={flow.focusPrefixTrigger}
                             seedIsValid={flow.seedState.isValid}
                             syncInput={flow.syncInput}

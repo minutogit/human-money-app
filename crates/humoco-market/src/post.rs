@@ -36,7 +36,20 @@ pub struct PackedPostSlot {
     pub oversized_tags: Vec<[u8; 16]>,
 }
 pub const POST_TTL_SECS: u64 = 21 * 86_400; // 21 days (§2)
-pub const POST_BOX_TIERS: [usize; 4] = [4_096, 16_384, 65_536, 262_144]; // 4 KB / 16 KB / 64 KB / 256 KB (§6.1)
+/// Largest padded post box ciphertext that fits with 1-slot + 1-entry overhead inside `DROP_POST_MAX_BYTES`.
+pub const POST_BOX_MAX_TIER_BYTES: usize =
+    DROP_POST_MAX_BYTES - POST_SLOT_HEADER_BYTES - POST_ENTRY_HEADER_BYTES; // 524_234
+pub const POST_BOX_TIERS: [usize; 5] = [
+    4_096,
+    16_384,
+    65_536,
+    262_144,
+    POST_BOX_MAX_TIER_BYTES,
+]; // 4 KB / 16 KB / 64 KB / 256 KB / max single-slot 512 KB (§6.1)
+const _: () = assert!(
+    POST_SLOT_HEADER_BYTES + POST_ENTRY_HEADER_BYTES + POST_BOX_TIERS[POST_BOX_TIERS.len() - 1]
+        <= DROP_POST_MAX_BYTES
+);
 
 pub const PAYLOAD_POST_RECEIPT_V1: &str = "post_delivery_receipt_v1";
 pub const PAYLOAD_MESSAGE_THREAD_START_V1: &str = "message_thread_start_v1";
@@ -178,7 +191,7 @@ impl PostEnvelope {
 pub struct PostBoxEntry {
     pub msg_nonce: [u8; 24],
     pub tag16: [u8; 16],
-    /// XChaCha20-Poly1305 ciphertext whose length is EXACTLY one of POST_BOX_TIERS (4096, 16384, 65536, 262144).
+    /// XChaCha20-Poly1305 ciphertext whose length is EXACTLY one of POST_BOX_TIERS (4096, 16384, 65536, 262144, 524234).
     pub ciphertext: Vec<u8>,
 }
 

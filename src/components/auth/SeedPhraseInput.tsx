@@ -39,6 +39,7 @@ export interface SeedPhraseInputProps {
     allowKitUri?: boolean;
     showUserPrefix?: boolean;
     initialPayload?: string;
+    initialValue?: Partial<SeedPhraseValue>;
     forceOpenAdvanced?: boolean;
     focusPrefixTrigger?: number;
     idPrefix?: string;
@@ -83,21 +84,32 @@ export const SeedPhraseInput: React.FC<SeedPhraseInputProps> = ({
     allowKitUri = true,
     showUserPrefix = true,
     initialPayload,
+    initialValue,
     forceOpenAdvanced = false,
     focusPrefixTrigger = 0,
     idPrefix = 'seed',
 }) => {
     const { t, i18n } = useTranslation();
 
-    const [wordCount, setWordCount] = useState<12 | 24>(12);
-    const [language, setLanguage] = useState<MnemonicLanguage>(() =>
-        detectSystemMnemonicLanguage(i18n.language)
+    const restoredWords = (initialValue?.mnemonic || '').trim().split(/\s+/).filter(Boolean);
+    const initialCount: 12 | 24 =
+        initialValue?.wordCount === 24 || restoredWords.length > 12 ? 24 : 12;
+
+    const [wordCount, setWordCount] = useState<12 | 24>(initialCount);
+    const [language, setLanguage] = useState<MnemonicLanguage>(
+        () => initialValue?.language ?? detectSystemMnemonicLanguage(i18n.language)
     );
-    const [words, setWords] = useState<string[]>(() => Array(12).fill(''));
-    const [passphrase, setPassphrase] = useState<string>('');
-    const [userPrefix, setUserPrefix] = useState<string>('');
-    const [detectedKit, setDetectedKit] = useState<InspectedEmergencyKitDto | null>(null);
-    const [isValid, setIsValid] = useState<boolean>(false);
+    const [words, setWords] = useState<string[]>(() =>
+        Array(initialCount)
+            .fill('')
+            .map((_, i) => restoredWords[i] || '')
+    );
+    const [passphrase, setPassphrase] = useState<string>(initialValue?.passphrase ?? '');
+    const [userPrefix, setUserPrefix] = useState<string>(initialValue?.userPrefix ?? '');
+    const [detectedKit, setDetectedKit] = useState<InspectedEmergencyKitDto | null>(
+        initialValue?.detectedKit ?? null
+    );
+    const [isValid, setIsValid] = useState<boolean>(Boolean(initialValue?.isValid));
     const [validationError, setValidationError] = useState<string>('');
     const [wordlist, setWordlist] = useState<string[]>([]);
     const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
@@ -196,18 +208,19 @@ export const SeedPhraseInput: React.FC<SeedPhraseInputProps> = ({
         [t]
     );
 
-    // Inspect initialPayload if it is a humoco://kit link
+    // Inspect initialPayload if it is a humoco://kit link (only when no restored initialValue exists)
     useEffect(() => {
         if (
             allowKitUri &&
             initialPayload &&
+            !initialValue?.mnemonic &&
             initialPayload.toLowerCase().includes('humoco://kit') &&
             lastProcessedPayloadRef.current !== initialPayload
         ) {
             lastProcessedPayloadRef.current = initialPayload;
             void applyKitUri(initialPayload);
         }
-    }, [allowKitUri, initialPayload, applyKitUri]);
+    }, [allowKitUri, initialPayload, initialValue?.mnemonic, applyKitUri]);
 
     // Focus prefix input when requested by parent (e.g. from collision card -> subaccount)
     useEffect(() => {

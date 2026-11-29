@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import type { LocalizedStandardText, VoucherStandardDefinition } from "../types";
 
 /**
@@ -51,6 +52,32 @@ export function formatStandardAbbreviation(
     if (!standard) return "";
     const abbr = standard.immutable.blueprint.abbreviation?.trim();
     return abbr && abbr.length > 0 ? abbr : standard.immutable.blueprint.unit;
+}
+
+/**
+ * Replaces uninterpolated template placeholders like `{{amount}}` in standard preview/detail
+ * descriptions so UI views do not expose raw Mustache tokens when no specific nominal amount is bound.
+ */
+export function formatStandardPreviewText(
+    text: string | null | undefined,
+    amountPlaceholder = '…'
+): string | undefined {
+    if (!text) return undefined;
+    return text.replace(/\{\{\s*amount\s*\}\}/gi, amountPlaceholder);
+}
+
+/**
+ * Translates standard privacyMode values (`public`, `stealth`, `flexible`) cleanly for UI display.
+ */
+export function translateStandardPrivacyMode(
+    mode: string | null | undefined,
+    t: TFunction
+): string {
+    const normalized = (mode ?? '').trim().toLowerCase();
+    if (normalized === 'public') return t('transfer.public', 'Öffentlich');
+    if (normalized === 'stealth') return t('transfer.stealth', 'Getarnt');
+    if (normalized === 'flexible') return t('standards.privacyFlexible', 'Flexibel');
+    return mode ?? '';
 }
 
 /**

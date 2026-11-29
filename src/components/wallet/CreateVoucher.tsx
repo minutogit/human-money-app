@@ -1,6 +1,7 @@
 import { useState, useEffect, FormEvent, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { voucherService } from "../../services/voucherService";
+import { settingsService } from "../../services/settingsService";
 import { Button } from "../ui/Button";
 import { useSession } from "../../context/SessionContext";
 import { protectCommandOptions } from "../../services/commandPolicy";
@@ -20,7 +21,8 @@ import {
     WifiOff
 } from "lucide-react";
 
-import type { VoucherDetails, ExpectedL2Committee } from "../../types";
+import type { VoucherDetails, ExpectedL2Committee, FrontendLifecycleStateDto } from "../../types";
+import { evaluateWalletSyncAlert } from "../../utils/walletSyncAlert";
 import { useVoucherCreation, standardRequiresCreatorGender } from "../../hooks/useVoucherCreation";
 import { translateSignatureRole } from "../../utils/signatureHints";
 import { VoucherBasicsForm } from "../voucher/VoucherBasicsForm";
@@ -68,6 +70,7 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
     } = useVoucherCreation();
 
     const [feedback, setFeedback] = useState<{ type: 'error' | 'success', msg: string } | null>(null);
+    const [lifecycleState, setLifecycleState] = useState<FrontendLifecycleStateDto | null>(null);
     const [showConfirm, setShowConfirm] = useState(false);
     const [showTestVoucherWarning, setShowTestVoucherWarning] = useState(false);
     const [showL2UnavailableModal, setShowL2UnavailableModal] = useState(false);
@@ -80,14 +83,32 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
     } | null>(null);
 
     const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const feedbackRef = useRef<HTMLDivElement | null>(null);
 
     useEffect(() => {
+        let active = true;
+        if (typeof settingsService?.getConfig === 'function') {
+            Promise.resolve(settingsService.getConfig())
+                .then((cfg) => {
+                    if (active) setLifecycleState(cfg?.lifecycle ?? null);
+                })
+                .catch(() => {});
+        }
         return () => {
+            active = false;
             if (timerRef.current) {
                 clearTimeout(timerRef.current);
             }
         };
     }, []);
+
+    useEffect(() => {
+        if (feedback?.type === 'error') {
+            feedbackRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+        }
+    }, [feedback]);
+
+    const syncAlertSummary = evaluateWalletSyncAlert(lifecycleState, t);
 
     const fieldLabels: Record<string, string> = {
         standard: t('voucher.create.voucherType'),
@@ -232,8 +253,16 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
             onBack={onCancel}
         >
             <div className="max-w-5xl mx-auto space-y-8 pb-20">
+                {syncAlertSummary.isSpendBlocked && (
+                    <AlertBanner variant="error" title={syncAlertSummary.title}>
+                        {syncAlertSummary.description}
+                    </AlertBanner>
+                )}
+
                 {feedback && (
-                    <AlertBanner variant={feedback.type}>{feedback.msg}</AlertBanner>
+                    <div ref={feedbackRef} data-testid="create-voucher-feedback">
+                        <AlertBanner variant={feedback.type}>{feedback.msg}</AlertBanner>
+                    </div>
                 )}
 
                 <form onSubmit={handleCreateClick} noValidate className="space-y-8">

@@ -6,8 +6,14 @@ import { Input } from '../ui/Input';
 import { ConfirmationModal } from '../ui/ConfirmationModal';
 import { CheckCircle2, Lock, ShieldCheck } from 'lucide-react';
 import { translateError } from '../../utils/errorHelper';
+import { translateSignatureRole } from '../../utils/signatureHints';
 import { useOptionalSession } from '../../context/SessionContext';
-import { formatStandardAbbreviation, resolveStandardLocale } from '../../utils/standardI18n';
+import {
+    formatStandardAbbreviation,
+    formatStandardPreviewText,
+    resolveStandardLocale,
+    translateStandardPrivacyMode,
+} from '../../utils/standardI18n';
 
 interface ImportStandardModalProps {
     isOpen: boolean;
@@ -138,12 +144,14 @@ export function ImportStandardModal({
                                         {definition.immutable.identity.name} ({formatStandardAbbreviation(definition)})
                                     </h4>
                                     <p className="text-xs text-theme-secondary font-medium">
-                                        Unit: <span className="font-bold">{definition.immutable.blueprint.unit}</span>
-                                        {' · '}Revision <span className="font-bold">v{definition.mutable.revision}</span>
+                                        {t('standards.unitLabel')}: <span className="font-bold">{definition.immutable.blueprint.unit}</span>
+                                        {' · '}{t('standards.revisionLabel', 'Revision')} <span className="font-bold">v{definition.mutable.revision}</span>
                                     </p>
                                     {resolveStandardLocale(definition, i18n.language)?.description && (
                                         <p className="text-xs text-theme-light line-clamp-2">
-                                            {resolveStandardLocale(definition, i18n.language)?.description}
+                                            {formatStandardPreviewText(
+                                                resolveStandardLocale(definition, i18n.language)?.description,
+                                            )}
                                         </p>
                                     )}
                                     <p className="text-[10px] font-mono text-theme-light truncate">
@@ -166,7 +174,7 @@ export function ImportStandardModal({
                                     <span className="text-[10px] font-black uppercase text-theme-light block mb-1">
                                         {t('standards.privacyModeLabel')}
                                     </span>
-                                    <span className="font-bold text-theme-primary capitalize">{definition.immutable.features.privacyMode}</span>
+                                    <span className="font-bold text-theme-primary">{translateStandardPrivacyMode(definition.immutable.features.privacyMode, t)}</span>
                                 </div>
                                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/60">
                                     <span className="text-[10px] font-black uppercase text-theme-light block mb-1">
@@ -197,7 +205,7 @@ export function ImportStandardModal({
                                     <div className="flex flex-wrap gap-2">
                                         {definition.immutable.issuance.allowedSignatureRoles.map((role: string, idx: number) => (
                                             <span key={idx} className="text-xs font-bold bg-theme-primary/10 text-theme-primary px-3 py-1 rounded-lg border border-theme-primary/20">
-                                                {role}
+                                                {translateSignatureRole(role, t)}
                                             </span>
                                         ))}
                                     </div>

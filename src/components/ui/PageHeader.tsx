@@ -70,7 +70,7 @@ export function PageHeader({
                     {(effectiveTitle || description) && (
                         <div className="flex flex-col min-w-0">
                             {effectiveTitle && (typeof effectiveTitle === 'string' ? (
-                                <h1 className="text-xl sm:text-2xl font-black text-theme-primary tracking-tight leading-tight [overflow-wrap:anywhere]">{effectiveTitle}</h1>
+                                <h1 className="text-xl sm:text-2xl font-black text-theme-primary tracking-tight leading-tight break-words">{effectiveTitle}</h1>
                             ) : (
                                 effectiveTitle
                             ))}
@@ -85,7 +85,7 @@ export function PageHeader({
                     )}
                 </div>
                 {(actions || advancedActions) && (
-                    <div className="flex flex-wrap items-center gap-2 sm:justify-end shrink-0 max-w-full ml-auto">
+                    <div className="flex flex-wrap items-center gap-2 sm:justify-end max-w-full ml-auto">
                         {actions}
                         {advancedActions && isExpert && advancedActions}
                         {advancedActions && !isExpert && (

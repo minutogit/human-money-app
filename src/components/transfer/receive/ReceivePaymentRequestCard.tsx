@@ -319,7 +319,7 @@ export function ReceivePaymentRequestCard({
                                 buttonClassName="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-left hover:bg-slate-50 transition-colors cursor-pointer"
                                 contentClassName="p-3.5 pt-2 space-y-2.5 border-t border-theme-subtle/50 bg-white"
                             >
-                            <div className="flex flex-col sm:flex-row gap-2">
+                            <div className="flex flex-col md:flex-row flex-wrap gap-2">
                                 <select
                                     data-testid="payment-request-direct-recipient-select"
                                     value={directRecipientDid}
@@ -328,7 +328,7 @@ export function ReceivePaymentRequestCard({
                                         setIncludeOwnWotList(false);
                                         setDirectSendMsg(null);
                                     }}
-                                    className="flex-1 bg-white border border-theme-subtle rounded-xl px-3 py-2 text-xs font-medium text-theme-secondary"
+                                    className="w-full md:flex-1 min-w-0 bg-white border border-theme-subtle rounded-xl px-3 py-2 text-xs font-medium text-theme-secondary"
                                 >
                                     <option value="">
                                         {t('transfer.requestPayment.selectContactPlaceholder', 'Kontakt wählen...')}
@@ -352,7 +352,7 @@ export function ReceivePaymentRequestCard({
                                     disabled={!directRecipientDid || isSendingDirect}
                                     onClick={() => void handleSendDirectPaymentRequest()}
                                     data-testid="payment-request-direct-send-btn"
-                                    className="gap-1.5 shrink-0"
+                                    className="gap-1.5 w-full md:w-auto"
                                 >
                                     <Send size={13} />
                                     <span>

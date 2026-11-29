@@ -55,7 +55,7 @@ export function AuthModal({
             closeOnEscape={!isSubmitting}
             hideCloseButton={true}
             maxWidth="md"
-            zIndexClass="z-50"
+            layer="auth"
             title={resolvedTitle}
             description={resolvedDescription}
         >

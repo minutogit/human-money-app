@@ -8,7 +8,8 @@ use humoco_market::{
     validate_message_thread_start, validate_post_delivery_receipt,
     validate_wot_handshake_assertion, DropDescriptor, MarketError, MessageRateTracker,
     MessageThreadReply, MessageThreadStart, PostDeliveryReceipt, PostEnvelope, ThreadContext,
-    WotHandshakeAssertion, DROP_POST_MAX_BYTES, MAX_MESSAGE_CHARS, POST_BOX_TIERS, POST_SLOT_MAGIC,
+    WotHandshakeAssertion, DROP_POST_MAX_BYTES, MAX_MESSAGE_CHARS, POST_BOX_MAX_TIER_BYTES,
+    POST_BOX_TIERS, POST_SLOT_MAGIC,
 };
 use proptest::prelude::*;
 
@@ -212,10 +213,16 @@ fn test_fixed_tier_padding_and_aad_tamper_detection() {
     let entry_xl = seal_post_box(&alice_sk, &bob_vk, &env_xl).unwrap();
     assert_eq!(entry_xl.ciphertext.len(), 262_144);
 
-    // 5. Payload too large (> 262,144 bytes in JSON)
-    let env_too_large = sample_envelope("too_large", 100_000);
+    // 5. Tier 4: 524,234 bytes (~115 KB raw bytes -> ~345 KB JSON)
+    let env_xxl = sample_envelope("xxlarge", 115_000);
+    let entry_xxl = seal_post_box(&alice_sk, &bob_vk, &env_xxl).unwrap();
+    assert_eq!(entry_xxl.ciphertext.len(), POST_BOX_MAX_TIER_BYTES);
+
+    // 6. Payload too large (> POST_BOX_MAX_TIER_BYTES in JSON: 200 KB raw -> ~600 KB JSON)
+    let env_too_large = sample_envelope("too_large", 200_000);
     let err = seal_post_box(&alice_sk, &bob_vk, &env_too_large);
-    assert_payload_too_large_err(err, "exceeds maximum post box tier 262144");
+    let expected_limit = format!("exceeds maximum post box tier {POST_BOX_MAX_TIER_BYTES}");
+    assert_payload_too_large_err(err, &expected_limit);
 
     // 6. Ciphertext tampering: mutating 1 byte causes AEAD decryption failure
     let mut tampered_entry = entry_small.clone();
@@ -813,4 +820,44 @@ fn s02_x3_deny_unknown_fields_on_market_and_post_wire_structs() {
         ),
         "extra",
     );
+}
+
+#[test]
+fn test_512kb_tier_seals_340kb_and_packs_into_512kb_slot_only() {
+    use humoco_market::{pack_post_slot, POST_BOX_MAX_TIER_BYTES, POST_BOX_TIERS};
+
+    let alice_sk = make_key(31);
+    let bob_sk = make_key(32);
+    let bob_vk = bob_sk.verifying_key();
+    let master_seed = [44u8; 32];
+
+    // Raw payload (115k `42u8` entries -> ~345 KB JSON, since each `[42,]` element is 3 bytes)
+    // exceeds old 256 KB tier and fits inside 512 KB tier POST_BOX_MAX_TIER_BYTES.
+    let env_340k = sample_envelope("large-340k", 115_000);
+    let entry = seal_post_box(&alice_sk, &bob_vk, &env_340k).unwrap();
+    assert_eq!(entry.ciphertext.len(), POST_BOX_MAX_TIER_BYTES);
+    assert_eq!(entry.ciphertext.len(), POST_BOX_TIERS[4]);
+
+    let opened = try_open_post_box_from_sender(&bob_sk, &alice_sk.verifying_key(), &entry)
+        .unwrap()
+        .expect("340 KB envelope must decrypt back to original");
+    assert_eq!(opened, env_340k);
+
+    // Fits inside a 512 KB (`DROP_POST_MAX_BYTES`) server slot without overflow.
+    let packed_512 =
+        pack_post_slot(&master_seed, std::slice::from_ref(&entry), DROP_POST_MAX_BYTES).unwrap();
+    assert!(packed_512.blob.len() <= DROP_POST_MAX_BYTES);
+    assert_eq!(packed_512.included_tags, vec![entry.tag16]);
+    assert!(packed_512.oversized_tags.is_empty());
+
+    // Fails into `oversized_tags` on a 256 KB-limited server slot.
+    let packed_256 =
+        pack_post_slot(&master_seed, std::slice::from_ref(&entry), 262_144).unwrap();
+    assert!(packed_256.included_tags.is_empty());
+    assert_eq!(packed_256.oversized_tags, vec![entry.tag16]);
+
+    // Envelope strictly above POST_BOX_MAX_TIER_BYTES rejects with MarketError::PayloadTooLarge.
+    let too_big = sample_envelope("too-big", POST_BOX_MAX_TIER_BYTES);
+    let err = seal_post_box(&alice_sk, &bob_vk, &too_big).unwrap_err();
+    assert!(matches!(err, MarketError::PayloadTooLarge(_)));
 }

@@ -9,6 +9,7 @@ import { TrustBadge } from '../ui/TrustBadge';
 import { truncateUserId } from '../../utils/userIdHelper';
 import { isMeteredOrCellularConnection } from '../../utils/networkStatus';
 import { formatEventDateTime, getAdKindBadgeClass } from '../../utils/adEventFormat';
+import { formatAdPricing } from '../../utils/adPricing';
 import { marketService } from '../../services/marketService';
 import type { ResolvedCreatorBalance } from '../../hooks/useCreatorBalances';
 import { CreatorBalanceBadge } from '../common/CreatorBalanceBadge';
@@ -324,7 +325,7 @@ export const AdCard: React.FC<AdCardProps> = ({
                         {ad.pricing && (
                             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-theme-primary/5 text-theme-primary text-xs font-semibold border border-theme-primary/10">
                                 <Tag size={12} />
-                                <span>{ad.pricing}</span>
+                                <span>{formatAdPricing(ad.pricing, t)}</span>
                             </div>
                         )}
                         {!isOwn && <CreatorBalanceBadge balance={creatorBalance} />}

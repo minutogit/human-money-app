@@ -149,7 +149,7 @@ describe('PageLayout', () => {
     expect(headerRow?.className).toContain('flex flex-wrap items-center justify-between gap-x-4 gap-y-3');
 
     const actionsContainer = screen.getByTestId('action-buttons').parentElement;
-    expect(actionsContainer?.className).toContain('flex flex-wrap items-center gap-2 sm:justify-end shrink-0 max-w-full ml-auto');
+    expect(actionsContainer?.className).toContain('flex flex-wrap items-center gap-2 sm:justify-end max-w-full ml-auto');
   });
 
   it('renders optionsPanel when provided above children and inside maxWidth container', () => {

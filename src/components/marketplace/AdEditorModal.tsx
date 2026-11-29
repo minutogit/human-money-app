@@ -103,9 +103,16 @@ export const AdEditorModal: React.FC<AdEditorModalProps> = ({
     const [imagePreviewUri, setImagePreviewUri] = useState<string | null>(null);
     const [imageWebpDataUri, setImageWebpDataUri] = useState<string | null | undefined>(undefined);
     const fileInputRef = useRef<HTMLInputElement | null>(null);
+    const errorBannerRef = useRef<HTMLDivElement | null>(null);
     const sessionSeqRef = useRef(0);
     const imageOpSeqRef = useRef(0);
     const prevSessionKeyRef = useRef<string | null>(null);
+
+    useEffect(() => {
+        if (error) {
+            errorBannerRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+        }
+    }, [error]);
 
     const sessionKey = isOpen ? (targetAd ? `edit:${targetAd.id}` : 'create') : null;
 
@@ -332,7 +339,11 @@ export const AdEditorModal: React.FC<AdEditorModalProps> = ({
                 )}
 
                 {error && (
-                    <div className="text-xs p-3 rounded-xl bg-rose-50 text-rose-800 border border-rose-200">
+                    <div
+                        ref={errorBannerRef}
+                        role="alert"
+                        className="text-xs p-3 rounded-xl bg-rose-50 text-rose-800 border border-rose-200 font-medium"
+                    >
                         {error}
                     </div>
                 )}
@@ -346,7 +357,7 @@ export const AdEditorModal: React.FC<AdEditorModalProps> = ({
                         <button
                             type="button"
                             onClick={() => setKind('offer')}
-                            className={`p-3 rounded-2xl border text-left transition-all flex items-start gap-2.5 ${
+                            className={`p-3 rounded-2xl border text-left transition-all flex items-start gap-2.5 min-w-0 ${
                                 kind === 'offer'
                                     ? 'bg-emerald-50/70 border-emerald-400 text-emerald-950 ring-2 ring-emerald-500/20'
                                     : 'bg-white border-theme-subtle text-theme-secondary hover:border-theme-primary/30'
@@ -356,9 +367,9 @@ export const AdEditorModal: React.FC<AdEditorModalProps> = ({
                             <div className={`p-2 rounded-xl shrink-0 ${kind === 'offer' ? 'bg-emerald-200/60 text-emerald-800' : 'bg-bg-app text-theme-light'}`}>
                                 <HandHeart size={17} />
                             </div>
-                            <div className="min-w-0">
+                            <div className="min-w-0 flex-1">
                                 <div className="text-xs font-bold">{t('marketplace.adKindOffer', 'Angebot')}</div>
-                                <div className="text-[10px] text-theme-light mt-0.5 leading-snug">
+                                <div className="text-[10px] text-theme-light mt-0.5 leading-snug break-words">
                                     {t('marketplace.adKindOfferDesc', 'Etwas anbieten, helfen oder teilen')}
                                 </div>
                             </div>
@@ -367,7 +378,7 @@ export const AdEditorModal: React.FC<AdEditorModalProps> = ({
                         <button
                             type="button"
                             onClick={() => setKind('request')}
-                            className={`p-3 rounded-2xl border text-left transition-all flex items-start gap-2.5 ${
+                            className={`p-3 rounded-2xl border text-left transition-all flex items-start gap-2.5 min-w-0 ${
                                 kind === 'request'
                                     ? 'bg-sky-50/70 border-sky-400 text-sky-950 ring-2 ring-sky-500/20'
                                     : 'bg-white border-theme-subtle text-theme-secondary hover:border-theme-primary/30'
@@ -377,9 +388,9 @@ export const AdEditorModal: React.FC<AdEditorModalProps> = ({
                             <div className={`p-2 rounded-xl shrink-0 ${kind === 'request' ? 'bg-sky-200/60 text-sky-800' : 'bg-bg-app text-theme-light'}`}>
                                 <Search size={17} />
                             </div>
-                            <div className="min-w-0">
+                            <div className="min-w-0 flex-1">
                                 <div className="text-xs font-bold">{t('marketplace.adKindRequest', 'Gesuch')}</div>
-                                <div className="text-[10px] text-theme-light mt-0.5 leading-snug">
+                                <div className="text-[10px] text-theme-light mt-0.5 leading-snug break-words">
                                     {t('marketplace.adKindRequestDesc', 'Hilfe, Werkzeug oder Rat suchen')}
                                 </div>
                             </div>
@@ -388,7 +399,7 @@ export const AdEditorModal: React.FC<AdEditorModalProps> = ({
                         <button
                             type="button"
                             onClick={() => setKind('event')}
-                            className={`p-3 rounded-2xl border text-left transition-all flex items-start gap-2.5 ${
+                            className={`p-3 rounded-2xl border text-left transition-all flex items-start gap-2.5 min-w-0 ${
                                 kind === 'event'
                                     ? 'bg-violet-50/70 border-violet-400 text-violet-950 ring-2 ring-violet-500/20'
                                     : 'bg-white border-theme-subtle text-theme-secondary hover:border-theme-primary/30'
@@ -398,9 +409,9 @@ export const AdEditorModal: React.FC<AdEditorModalProps> = ({
                             <div className={`p-2 rounded-xl shrink-0 ${kind === 'event' ? 'bg-violet-200/60 text-violet-800' : 'bg-bg-app text-theme-light'}`}>
                                 <Calendar size={17} />
                             </div>
-                            <div className="min-w-0">
+                            <div className="min-w-0 flex-1">
                                 <div className="text-xs font-bold">{t('marketplace.adKindEvent', 'Termin')}</div>
-                                <div className="text-[10px] text-theme-light mt-0.5 leading-snug">
+                                <div className="text-[10px] text-theme-light mt-0.5 leading-snug break-words">
                                     {t('marketplace.adKindEventDesc', 'Treffen, Markt oder Veranstaltung')}
                                 </div>
                             </div>

@@ -130,12 +130,12 @@ export function RecipientSelector({
     <Card
       className="!overflow-visible"
       header={
-        <div className="flex items-center justify-between gap-2 w-full">
-          <div className="flex items-center gap-2">
-            <User size={18} className="text-theme-primary"/>
+        <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+          <div className="flex items-center gap-2 min-w-0">
+            <User size={18} className="text-theme-primary shrink-0"/>
             <span className="font-black text-xs uppercase tracking-widest text-theme-primary">{t('transfer.recipient')}</span>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <Button
               type="button"
               size="xs"

@@ -210,8 +210,8 @@ export const BugReportView: React.FC<BugReportViewProps> = ({ onBack }) => {
                             <p className="text-xs text-theme-light">{error}</p>
                         </div>
                     ) : (
-                        <div className="relative rounded-2xl border border-theme-subtle bg-slate-950 p-5 font-mono text-[11px] text-slate-300 leading-relaxed overflow-auto max-h-[350px] shadow-inner select-text">
-                            <pre className="whitespace-pre">{logs || t('common.noLogsRecorded', 'No logs recorded.')}</pre>
+                        <div className="relative rounded-2xl border border-theme-subtle bg-slate-950 p-5 font-mono text-[11px] text-slate-300 leading-relaxed overflow-auto max-h-[350px] shadow-inner select-text max-w-full">
+                            <pre className="whitespace-pre-wrap break-all">{logs || t('common.noLogsRecorded', 'No logs recorded.')}</pre>
                         </div>
                     )}
                 </Card>

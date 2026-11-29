@@ -844,4 +844,47 @@ describe('RestoreBackupView', () => {
         expect(screen.getByText(/purely locally|rein lokal/i)).toBeInTheDocument();
         expect(screen.queryByTestId('restore-reconcile-l2-btn')).not.toBeInTheDocument();
     });
+
+    it('preserves entered seed words when returning via Edit Address from unreachable sync state', async () => {
+        vi.mocked(backupService.probeSyncBackup).mockResolvedValueOnce({
+            status: 'unreachable',
+            stagedPath: null,
+            matchedKeyKind: null,
+            sourceUrl: 'https://sync.example.invalid/sync.php',
+            inspection: null,
+            userId: 'did:key:z6MkAlice',
+            localCollision: null,
+            resolvedSyncTargets: [],
+            error: 'Connection refused',
+        });
+
+        render(<RestoreBackupView onRestoreSuccess={onRestoreSuccess} onBack={onBack} />);
+
+        fireEvent.click(screen.getByTestId('choose-words-or-sheet-btn'));
+        const word0 = await screen.findByTestId('restore-words-word-0');
+        fireEvent.change(word0, {
+            target: { value: VALID_12 },
+        });
+        fireEvent.change(screen.getByTestId('restore-sync-input'), {
+            target: { value: 'https://sync.example.invalid/sync.php' },
+        });
+
+        await waitFor(() => {
+            expect(screen.getByTestId('words-continue-btn')).toBeEnabled();
+        });
+        fireEvent.click(screen.getByTestId('words-continue-btn'));
+
+        const editBtn = await screen.findByRole('button', {
+            name: /Edit address|Adresse bearbeiten/i,
+        });
+        fireEvent.click(editBtn);
+
+        const restoredWord0 = (await screen.findByTestId('restore-words-word-0')) as HTMLInputElement;
+        const restoredWord12 = screen.getByTestId('restore-words-word-11') as HTMLInputElement;
+        expect(restoredWord0.value).toBe('abandon');
+        expect(restoredWord12.value).toBe('about');
+        await waitFor(() => {
+            expect(screen.getByTestId('words-continue-btn')).toBeEnabled();
+        });
+    });
 });

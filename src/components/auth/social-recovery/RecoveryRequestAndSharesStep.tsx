@@ -143,7 +143,7 @@ export const RecoveryRequestAndSharesStep: React.FC<RecoveryRequestAndSharesStep
                         <div className="flex items-center gap-2">
                             <span
                                 data-testid="social-sas-code"
-                                className="text-2xl font-black tracking-widest text-theme-primary font-mono"
+                                className="text-2xl font-black tracking-widest text-theme-primary font-mono whitespace-nowrap"
                             >
                                 {session.sasCode}
                             </span>

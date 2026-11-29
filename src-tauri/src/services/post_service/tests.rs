@@ -5375,3 +5375,32 @@ async fn flush_post_slots_reprobes_and_retries_after_http_413_and_reports_payloa
         "Cached channel limit should avoid redundant HEAD probe before detecting oversized entry"
     );
 }
+
+#[test]
+fn enqueue_post_envelope_oversized_maps_to_post_payload_too_large_code() {
+    let sk = ed25519_dalek::SigningKey::from_bytes(&[9u8; 32]);
+    let pk = sk.verifying_key();
+    let did = human_money_core::services::crypto::create_user_id(&pk, None).unwrap();
+    let mut post_state = StoredPostState::default();
+
+    let err = enqueue_post_envelope(
+        &mut post_state,
+        &did,
+        &sk,
+        &did,
+        &pk,
+        "oversized-post".to_string(),
+        Some("bundle-1".to_string()),
+        crate::state::OutboxMessageClass::ValueTransfer,
+        &[],
+        vec![7u8; humoco_market::POST_BOX_MAX_TIER_BYTES + 1],
+        1_700_000_000,
+    )
+    .expect_err("Envelope above POST_BOX_MAX_TIER_BYTES must fail");
+
+    assert_eq!(err.code, "error.post.payloadTooLarge");
+    assert_eq!(
+        crate::services::post_service::format_post_deposit_error(err),
+        "error.post.payloadTooLarge"
+    );
+}

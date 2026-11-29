@@ -708,6 +708,8 @@ async fn test_local_password_reset_mode() {
     .unwrap();
 
     assert_eq!(outcome.outcome, "password_reset");
+    assert_eq!(outcome.profile_name, "Alice");
+    assert_ne!(outcome.profile_name, folder_name);
     assert!(!session_file.exists());
 
     let mut s = alice_state.service.lock().unwrap();
@@ -781,6 +783,184 @@ async fn test_inspect_emergency_kit_uri_12_and_24_words() {
         vec!["https://sync.example.org/sync.php".to_string()]
     );
     assert_eq!(inspected_24.sync_descriptors_json.len(), 1);
+}
+
+#[test]
+fn test_inspect_emergency_kit_multi_sync_parses_canonical_descriptors_in_probe() {
+    let kit_uri = humoco_market::build_emergency_kit_uri(&humoco_market::EmergencyKitData {
+        version: 1,
+        entropy_hex: hex::encode([0x42u8; 16]),
+        language_code: 1,
+        user_prefix: None,
+        has_bip39_passphrase: false,
+        sync_descriptors: vec![
+            DropDescriptor {
+                write_url: "http://127.0.0.1:18081/sync.php".to_string(),
+                read_url: "http://127.0.0.1:18081/data".to_string(),
+                slot_id: None,
+                drop_pub: "11".repeat(32),
+            },
+            DropDescriptor {
+                write_url: "http://127.0.0.1:18082/sync.php".to_string(),
+                read_url: "http://127.0.0.1:18082/data".to_string(),
+                slot_id: None,
+                drop_pub: "22".repeat(32),
+            },
+        ],
+    })
+    .unwrap();
+
+    let inspected = inspect_emergency_kit_uri_impl(kit_uri).unwrap();
+    assert_eq!(inspected.sync_descriptors_json.len(), 2);
+    for (idx, json_str) in inspected.sync_descriptors_json.iter().enumerate() {
+        let parsed: crate::models::FrontendSyncDescriptor =
+            serde_json::from_str(json_str).expect("must serialize as canonical FrontendSyncDescriptor");
+        assert!(json_str.contains("\"writeUrl\""));
+        assert!(!json_str.contains("\"write_url\""));
+        assert_eq!(parsed.write_url, inspected.sync_urls[idx]);
+    }
+
+    let json_parsed = crate::services::backup_service::parse_sync_inputs(
+        inspected.sync_descriptors_json.clone(),
+    );
+    assert_eq!(json_parsed.len(), 2);
+    assert_eq!(
+        json_parsed[0].write_url.as_deref(),
+        Some("http://127.0.0.1:18081/sync.php")
+    );
+    assert_eq!(
+        json_parsed[1].write_url.as_deref(),
+        Some("http://127.0.0.1:18082/sync.php")
+    );
+
+    let comma_parsed = crate::services::backup_service::parse_sync_inputs(vec![
+        "http://127.0.0.1:18081/sync.php, http://127.0.0.1:18082/sync.php".to_string(),
+    ]);
+    assert_eq!(comma_parsed.len(), 2);
+    assert_eq!(
+        comma_parsed[0].write_url.as_deref(),
+        Some("http://127.0.0.1:18081/sync.php")
+    );
+    assert_eq!(
+        comma_parsed[1].write_url.as_deref(),
+        Some("http://127.0.0.1:18082/sync.php")
+    );
+}
+
+#[tokio::test]
+async fn test_reset_local_password_preserves_fork_lock_and_rejects_silent_unlock() {
+    let base_dir = TempDirGuard::new("reset_pw_fork_lock");
+    let old_pass = "OldPassword123!";
+    let new_pass = "NewPassword456!";
+
+    let (alice_state, alice_did) = create_wallet_state(&base_dir, "Alice", ALICE_PHRASE, old_pass);
+    let (bob_state, bob_did) = create_wallet_state(&base_dir, "Bob", BOB_PHRASE, old_pass);
+    let (carol_state, carol_did) =
+        create_wallet_state(&base_dir, "Carol", CHARLIE_PHRASE, old_pass);
+    let (_dave_state, dave_did) =
+        create_wallet_state(&base_dir, "Dave", READER1_PHRASE, old_pass);
+
+    save_trusted_contacts(
+        &alice_state,
+        old_pass,
+        &[(&bob_did, "Bob", 2), (&carol_did, "Carol", 2), (&dave_did, "Dave", 2)],
+    );
+    let reset_answers = [
+        "Berge".to_string(),
+        "Hund".to_string(),
+        "Berlin".to_string(),
+    ];
+    setup_social_recovery_guardians_with_params(
+        old_pass.to_string(),
+        vec![bob_did.clone(), carol_did.clone(), dave_did],
+        2,
+        [1, 2, 3],
+        reset_answers.clone(),
+        RecoveryKdfParams::new_fast_test(),
+        &alice_state,
+        None,
+    )
+    .await
+    .unwrap();
+    let owner_state = load_owner_state_unwrap(&alice_state, old_pass);
+    deliver_sealed_entry_to_guardian(&owner_state, &bob_state, &bob_did, old_pass);
+    deliver_sealed_entry_to_guardian(&owner_state, &carol_state, &carol_did, old_pass);
+
+    let folder_name = alice_state.service.lock().unwrap().list_profiles().unwrap()[0]
+        .folder_name
+        .clone();
+    {
+        let mut s = alice_state.service.lock().unwrap();
+        s.persist_seal_lock_reason(
+            human_money_core::models::seal::SealLockReason::ForkDetected,
+            Some(old_pass),
+        )
+        .unwrap();
+        s.logout();
+    }
+
+    let session_file = base_dir.join("active_recovery_session.json");
+    let session_dto = start_social_recovery_session_impl(
+        None,
+        Some("reset_local_password".to_string()),
+        Some("dummy".to_string()),
+        &session_file,
+    )
+    .unwrap();
+    let b_rep = approve_guardian_recovery_request_impl(
+        session_dto.request_uri.clone(),
+        alice_did.clone(),
+        Some(old_pass),
+        &bob_state,
+    )
+    .unwrap();
+    let c_rep = approve_guardian_recovery_request_impl(
+        session_dto.request_uri,
+        alice_did.clone(),
+        Some(old_pass),
+        &carol_state,
+    )
+    .unwrap();
+    import_guardian_recovery_reply_impl(b_rep.reply_uri, &session_file).unwrap();
+    import_guardian_recovery_reply_impl(c_rep.reply_uri, &session_file).unwrap();
+
+    let alice_wallet_dir = base_dir.join("Alice");
+    let err = complete_social_recovery_impl(
+        alice_did,
+        1,
+        reset_answers,
+        None,
+        "reset_local_password".to_string(),
+        new_pass.to_string(),
+        None,
+        Some(folder_name.clone()),
+        "device-reset-fork".to_string(),
+        None,
+        None,
+        &session_file,
+        &alice_state,
+        &base_dir,
+        &alice_wallet_dir,
+        None,
+    )
+    .await
+    .expect_err("Fork-locked wallet must NOT silently unlock on password reset");
+    assert_eq!(err.code, "error.security.walletLockedDueToFork");
+    assert!(!session_file.exists());
+    assert!(
+        !alice_state.service.lock().unwrap().is_wallet_unlocked(),
+        "Failed unlock on fork-locked wallet must not leave an unlocked session"
+    );
+
+    let disk_seal = human_money_core::storage::FileStorage::new(alice_wallet_dir.join(&folder_name))
+        .load_seal(&human_money_core::storage::AuthMethod::Password(new_pass))
+        .unwrap()
+        .expect("Persisted seal must be readable with the new password");
+    assert_eq!(
+        disk_seal.lock_reason,
+        Some(human_money_core::models::seal::SealLockReason::ForkDetected),
+        "Password reset must preserve ForkDetected lock on disk"
+    );
 }
 
 #[tokio::test]

@@ -318,9 +318,9 @@ describe('MarketplaceView Component', () => {
     expect(screen.getByRole('heading', { level: 1, name: /Marktplatz|Marketplace/i })).toBeInTheDocument();
 
     // Check segmented tabs
-    expect(screen.getByRole('button', { name: /Pinnwand|Board/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Menschen|People/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Meins|Mine/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Pinnwand|Board/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Menschen|People/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Meins|Mine/i })).toBeInTheDocument();
 
     // Board items rendered
     expect(screen.getByText('Bio Honey 500g')).toBeInTheDocument();
@@ -370,7 +370,7 @@ describe('MarketplaceView Component', () => {
       expect(screen.getByText('Bio Honey 500g')).toBeInTheDocument();
     });
 
-    const peopleTabBtn = screen.getByRole('button', { name: /Menschen|People/i });
+    const peopleTabBtn = screen.getByRole('tab', { name: /Menschen|People/i });
     fireEvent.click(peopleTabBtn);
 
     await waitFor(() => {
@@ -388,7 +388,7 @@ describe('MarketplaceView Component', () => {
       expect(screen.getByText('Bio Honey 500g')).toBeInTheDocument();
     });
 
-    const mineTabBtn = screen.getByRole('button', { name: /Meins|Mine/i });
+    const mineTabBtn = screen.getByRole('tab', { name: /Meins|Mine/i });
     fireEvent.click(mineTabBtn);
 
     await waitFor(() => {
@@ -793,7 +793,7 @@ describe('MarketplaceView Component', () => {
       expect(invoke).toHaveBeenCalledWith('get_market_view', {});
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Menschen|People/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /Menschen|People/i }));
 
     await waitFor(() => {
       expect(screen.getByText('Alice Shop')).toBeInTheDocument();
