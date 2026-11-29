@@ -158,18 +158,11 @@ fn complete_local_password_reset(
             "target_folder_name ist erforderlich für lokalen Passwort-Reset.".to_string(),
         )
     })?;
-
-    let existing_storage =
-        human_money_core::storage::FileStorage::new(wallet_data_dir.join(&target_folder));
-    let pre_existing_lock_reason = existing_storage
-        .load_seal(&human_money_core::storage::AuthMethod::Mnemonic(
-            phrase,
-            normalized_bip39_passphrase,
-            lang,
-        ))
-        .ok()
-        .flatten()
-        .and_then(|r| r.lock_reason);
+    if !crate::services::backup_service::is_safe_folder_name(&target_folder) {
+        return Err(FrontendError::from(
+            "Invalid target profile folder name".to_string(),
+        ));
+    }
 
     let pending_lock = state.acquire_profile_lock(&target_folder)?;
     let (reset_session, resolved_profile_name) = {
@@ -186,8 +179,8 @@ fn complete_local_password_reset(
             .map(|n| n.trim().to_string())
             .filter(|n| !n.is_empty());
 
-        service
-            .recover_wallet_and_set_new_password(
+        let preserved_lock_reason = service
+            .reset_local_password_with_mnemonic(
                 &target_folder,
                 phrase,
                 normalized_bip39_passphrase,
@@ -197,15 +190,23 @@ fn complete_local_password_reset(
             )
             .map_err(FrontendError::from)?;
 
-        let user_id = service
-            .with_wallet_and_identity(|_, id| id.user_id.clone())
-            .ok();
-        let _ = record_profile_metadata_in_dir(wallet_data_dir, &target_folder, user_id);
         if let Some(app) = app_opt {
             if let Ok(config_dir) = app.path().app_config_dir() {
                 let _ = crate::pin_keystore::remove_entry(&config_dir, &target_folder);
             }
         }
+        if let Some(lock_reason) = preserved_lock_reason {
+            delete_active_session_from_path(session_file_path);
+            state.rollback_failed_session(&mut service);
+            return Err(crate::services::post_service::outbox::map_seal_lock_error(
+                lock_reason,
+            ));
+        }
+
+        let user_id = service
+            .with_wallet_and_identity(|_, id| id.user_id.clone())
+            .ok();
+        let _ = record_profile_metadata_in_dir(wallet_data_dir, &target_folder, user_id);
         if let Some(mut local_state) = load_recovery_owner_state(&mut service, Some(new_password))?
         {
             if local_state.rotation_epoch < rotation_epoch {
@@ -217,17 +218,6 @@ fn complete_local_password_reset(
                     Some(new_password),
                 );
             }
-        }
-
-        if let Some(lock_reason) = pre_existing_lock_reason {
-            service
-                .persist_seal_lock_reason(lock_reason.clone(), Some(new_password))
-                .map_err(FrontendError::from)?;
-            delete_active_session_from_path(session_file_path);
-            state.rollback_failed_session(&mut service);
-            return Err(crate::services::post_service::outbox::map_seal_lock_error(
-                lock_reason,
-            ));
         }
 
         let session_res = (|| -> Result<crate::session::SessionToken, FrontendError> {

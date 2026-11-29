@@ -811,9 +811,9 @@ async fn upload_single_post_target(
                     merged.deferred_tags,
                     merged.oversized_tags,
                 )),
-                Ok(PutSlotOutcome::PreconditionFailed { .. }) => {
-                    Err(PostUploadTargetError::from("error.sync.conflict".to_string()))
-                }
+                Ok(PutSlotOutcome::PreconditionFailed { .. }) => Err(PostUploadTargetError::from(
+                    "error.sync.conflict".to_string(),
+                )),
                 Err(e) => Err(PostUploadTargetError {
                     message: sync_error_to_deposit_code(&e).to_string(),
                     sync_error: Some(e),
@@ -1105,7 +1105,11 @@ async fn flush_post_slots_with_scope(
                         flush_ctx
                             .slot_etags_by_write_url
                             .insert(norm_url.clone(), et.clone());
-                        updated_slot_etags.push((sync_desc.write_url.clone(), norm_url.clone(), et));
+                        updated_slot_etags.push((
+                            sync_desc.write_url.clone(),
+                            norm_url.clone(),
+                            et,
+                        ));
                     }
                     break;
                 }
@@ -1123,14 +1127,20 @@ async fn flush_post_slots_with_scope(
                         }
                     }
                     if is_413 {
-                        let key = crate::services::sync_engine::channel_reader::channel_max_bytes_key(
-                            &sync_desc.write_url,
-                            "post",
-                        );
-                        flush_ctx.sync_state.channel_max_bytes_by_write_url.remove(&key);
+                        let key =
+                            crate::services::sync_engine::channel_reader::channel_max_bytes_key(
+                                &sync_desc.write_url,
+                                "post",
+                            );
+                        flush_ctx
+                            .sync_state
+                            .channel_max_bytes_by_write_url
+                            .remove(&key);
                         if attempt == 0
-                            && !state
-                                .is_origin_cooling_down(&sync_desc.write_url, std::time::Instant::now())
+                            && !state.is_origin_cooling_down(
+                                &sync_desc.write_url,
+                                std::time::Instant::now(),
+                            )
                         {
                             let prev_effective = effective_post_max_bytes;
                             let reprobed =

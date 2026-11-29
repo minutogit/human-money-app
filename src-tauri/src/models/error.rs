@@ -1130,7 +1130,8 @@ mod tests {
         ));
         assert_eq!(login_wrap.code, "error.auth.invalidPassword");
 
-        let json_err = FrontendError::from("JSON Processing Error: key must be a string".to_string());
+        let json_err =
+            FrontendError::from("JSON Processing Error: key must be a string".to_string());
         assert_eq!(json_err.code, "error.file.invalidFormat");
 
         let internal_json_err = FrontendError::from(AppFacadeError::Json(
@@ -1138,9 +1139,8 @@ mod tests {
         ));
         assert_eq!(internal_json_err.code, "error.internal.unknown");
 
-        let word_err = FrontendError::from(AppFacadeError::Crypto(
-            "Ungültiges Wort Nummer 1".into(),
-        ));
+        let word_err =
+            FrontendError::from(AppFacadeError::Crypto("Ungültiges Wort Nummer 1".into()));
         assert_eq!(word_err.code, "error.auth.invalidMnemonicWord");
         assert_eq!(
             word_err.details.get("position").map(String::as_str),
@@ -1177,7 +1177,10 @@ mod tests {
             },
         ));
         assert_eq!(already_err.code, "error.standards.alreadyInstalled");
-        assert_eq!(already_err.details.get("uuid").map(String::as_str), Some("u1"));
+        assert_eq!(
+            already_err.details.get("uuid").map(String::as_str),
+            Some("u1")
+        );
         assert_eq!(
             already_err.details.get("revision").map(String::as_str),
             Some("2")

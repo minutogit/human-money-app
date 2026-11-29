@@ -35,11 +35,11 @@ pub(crate) use local_io::{
     stage_dropped_backup_bytes_impl, sync_backup_folder_impl, sync_wallet_backup_folder_impl,
     user_ids_from_metadata_dir,
 };
+#[cfg(test)]
+pub(crate) use probe::probe_sync_backup_impl;
 pub(crate) use probe::{
     probe_sync_backup_for_app_impl, probe_sync_backup_from_inputs, PastedSyncInput,
 };
-#[cfg(test)]
-pub(crate) use probe::probe_sync_backup_impl;
 pub(crate) use restore::{
     dismiss_wallet_sync_alert_impl, finalize_restored_wallet_and_reconcile_l2,
     probe_wallet_backup_impl, reconcile_restored_wallet_l2_impl,
@@ -153,7 +153,7 @@ fn parse_protection_mode<'a>(
     }
 }
 
-fn is_safe_folder_name(folder: &str) -> bool {
+pub(crate) fn is_safe_folder_name(folder: &str) -> bool {
     !folder.is_empty()
         && folder
             .bytes()

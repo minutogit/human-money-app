@@ -535,10 +535,7 @@ pub(crate) fn resolve_all_sync_candidates(
 
     let is_generic_sync_label = |s: &str| {
         let t = s.trim();
-        t.is_empty()
-            || t == "Visitenkarte"
-            || t == "Ausgewählter Sync-Dienst"
-            || t == "Kontakt"
+        t.is_empty() || t == "Visitenkarte" || t == "Ausgewählter Sync-Dienst" || t == "Kontakt"
     };
     let record_source_label = |seen: &mut Vec<String>, label: &str| {
         let t = label.trim();

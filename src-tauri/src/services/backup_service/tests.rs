@@ -484,7 +484,10 @@ async fn test_restore_anchored_voucher_offline_sets_pending_l2_reconciliation_an
         export_and_finalize_restore_for_test(&base_dir, "clean", &mut svc_clean, password).await;
     assert_eq!(clean_outcome.active_voucher_queries_count, 0);
     assert_eq!(clean_outcome.restored_active_vouchers_count, 1);
-    assert_eq!(clean_outcome.l2_reconciliation_status, "no_anchored_vouchers");
+    assert_eq!(
+        clean_outcome.l2_reconciliation_status,
+        "no_anchored_vouchers"
+    );
     let clean_lc = clean_state
         .get_or_load_internal_lifecycle_locked(Some(password))
         .unwrap();
@@ -2260,6 +2263,118 @@ async fn s07_f3_reset_password_via_backup_preserves_fork_lock_reason() {
         disk_seal.lock_reason,
         Some(human_money_core::models::seal::SealLockReason::ForkDetected),
         "S07-F3: reset_local_password_via_backup must preserve existing ForkDetected seal lock on disk"
+    );
+}
+
+#[tokio::test]
+async fn s07_f3_reset_password_via_backup_preserves_fork_lock_with_retained_mnemonic_and_mnemonic_mode(
+) {
+    let base_dir = temp_test_dir("s07_f3_preserve_fork_lock_mnemonic");
+    let wallet_dir = base_dir.join("wallet");
+    let tmp_restore_dir = base_dir.join("tmp_restore");
+    let old_pass = "OldPassword123!";
+    let pass_after_bkp = "NewPassword456!";
+    let pass_after_mnemonic = "NewPassword789!";
+    let bkp_pass = "BackupSecret789!";
+
+    // Create profile WITH retaining mnemonic so `credential_mode = "password"` takes the mnemonic recovery branch.
+    let mut service = AppService::new(&wallet_dir).unwrap();
+    service
+        .create_profile(
+            "Alice",
+            PHRASE,
+            None,
+            None,
+            old_pass,
+            human_money_core::MnemonicLanguage::English,
+            "device-f3-mnemonic".into(),
+            true,
+        )
+        .unwrap();
+    let folder_name = service.list_profiles().unwrap()[0].folder_name.clone();
+    let bkp_file = base_dir.join("alice.hmcbackup");
+    export_backup_file_for_test(
+        &bkp_file,
+        BackupProtection::CustomBackupPassword(bkp_pass),
+        Some(old_pass),
+        &mut service,
+        HashMap::new(),
+    )
+    .unwrap();
+    service
+        .persist_seal_lock_reason(
+            human_money_core::models::seal::SealLockReason::ForkDetected,
+            Some(old_pass),
+        )
+        .unwrap();
+    let disk_storage = FileStorage::new(wallet_dir.join(&folder_name));
+    let seal_before = disk_storage
+        .load_seal(&AuthMethod::Password(old_pass))
+        .unwrap()
+        .expect("seal before reset must exist");
+    service.logout();
+
+    let state = crate::test_support::create_test_state(service);
+    let err_bkp = super::reset_local_password_via_backup_impl(
+        &folder_name,
+        &bkp_file,
+        "password",
+        Some(bkp_pass),
+        None,
+        None,
+        None,
+        pass_after_bkp,
+        "device-f3-mnemonic".to_string(),
+        &wallet_dir,
+        &tmp_restore_dir,
+        &state,
+        None,
+    )
+    .unwrap_err();
+    assert_eq!(err_bkp.code, "error.security.walletLockedDueToFork");
+    assert!(!state.lock_service().unwrap().is_wallet_unlocked());
+    let seal_after_bkp = disk_storage
+        .load_seal(&AuthMethod::Password(pass_after_bkp))
+        .unwrap()
+        .expect("seal must be readable with new password after retained-mnemonic backup reset");
+    assert_eq!(
+        seal_after_bkp.lock_reason,
+        Some(human_money_core::models::seal::SealLockReason::ForkDetected)
+    );
+    assert_eq!(
+        seal_after_bkp.seal.payload.epoch,
+        seal_before.seal.payload.epoch
+    );
+
+    let err_mnemonic = super::reset_local_password_via_backup_impl(
+        &folder_name,
+        &bkp_file,
+        "mnemonic",
+        None,
+        Some(PHRASE),
+        None,
+        Some(crate::models::MnemonicLanguage::English),
+        pass_after_mnemonic,
+        "device-f3-mnemonic".to_string(),
+        &wallet_dir,
+        &tmp_restore_dir,
+        &state,
+        None,
+    )
+    .unwrap_err();
+    assert_eq!(err_mnemonic.code, "error.security.walletLockedDueToFork");
+    assert!(!state.lock_service().unwrap().is_wallet_unlocked());
+    let seal_after_mnemonic = disk_storage
+        .load_seal(&AuthMethod::Password(pass_after_mnemonic))
+        .unwrap()
+        .expect("seal must be readable with new password after mnemonic reset");
+    assert_eq!(
+        seal_after_mnemonic.lock_reason,
+        Some(human_money_core::models::seal::SealLockReason::ForkDetected)
+    );
+    assert_eq!(
+        seal_after_mnemonic.seal.payload.epoch,
+        seal_before.seal.payload.epoch
     );
 }
 

@@ -511,8 +511,8 @@ pub(super) fn recover_local_profile_with_mnemonic(
 ) -> Result<crate::session::SessionToken, FrontendError> {
     let pending_lock = state.acquire_profile_lock(target_folder_name)?;
     let mut service = state.lock_service()?;
-    service
-        .recover_wallet_and_set_new_password(
+    let preserved_lock_reason = service
+        .reset_local_password_with_mnemonic(
             target_folder_name,
             phrase,
             passphrase,
@@ -525,6 +525,12 @@ pub(super) fn recover_local_profile_with_mnemonic(
         if let Ok(config_dir) = app.path().app_config_dir() {
             let _ = crate::pin_keystore::remove_entry(&config_dir, target_folder_name);
         }
+    }
+    if let Some(lock_reason) = preserved_lock_reason {
+        state.rollback_failed_session(&mut service);
+        return Err(crate::services::post_service::outbox::map_seal_lock_error(
+            lock_reason,
+        ));
     }
     let user_id = service
         .with_wallet_and_identity(|_, id| id.user_id.clone())

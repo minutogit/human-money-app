@@ -109,6 +109,7 @@ function getValidCacheSnapshot(): ContactCacheSnapshot | null {
 }
 
 function markCacheStale(): void {
+    cacheEpoch += 1;
     cachedAt = 0;
     inFlightFetch = null;
 }

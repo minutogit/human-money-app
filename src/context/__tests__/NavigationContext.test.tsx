@@ -69,6 +69,7 @@ function NavigationConsumer() {
       <button onClick={() => navigate({ view: 'transaction_history' })}>Nav History</button>
       <button onClick={() => navigate({ view: 'logged_in' })}>Nav Logged In</button>
       <button onClick={() => navigate({ view: 'needs_login' })}>Nav Needs Login</button>
+      <button onClick={() => navigate({ view: 'restore_backup' })}>Nav Restore Backup</button>
       <button
         onClick={() =>
           navigate({
@@ -486,5 +487,47 @@ describe('NavigationContext', () => {
     } finally {
       errorSpy.mockRestore();
     }
+  });
+
+  it('keeps pre-auth history within pre-auth views but clears it when crossing to authenticated views', async () => {
+    (profileService.getProfile as Mock).mockRejectedValueOnce(new Error('No session'));
+
+    render(
+      <NavigationProvider>
+        <NavigationConsumer />
+      </NavigationProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('current-view')).toHaveTextContent('needs_login');
+    });
+
+    // Positive control: pre-auth -> pre-auth retains back navigation to needs_login.
+    await act(async () => {
+      screen.getByText('Nav Restore Backup').click();
+    });
+    expect(screen.getByTestId('current-view')).toHaveTextContent('restore_backup');
+
+    await act(async () => {
+      screen.getByText('Go Back').click();
+    });
+    expect(screen.getByTestId('current-view')).toHaveTextContent('needs_login');
+
+    // Invariant: restore_backup -> wallet (crossing pre-auth boundary) must clear pre-auth history,
+    // so goBack from wallet goes to logged_in rather than leaking back to restore_backup.
+    await act(async () => {
+      screen.getByText('Nav Restore Backup').click();
+    });
+    expect(screen.getByTestId('current-view')).toHaveTextContent('restore_backup');
+
+    await act(async () => {
+      screen.getByText('Nav Wallet').click();
+    });
+    expect(screen.getByTestId('current-view')).toHaveTextContent('wallet');
+
+    await act(async () => {
+      screen.getByText('Go Back').click();
+    });
+    expect(screen.getByTestId('current-view')).toHaveTextContent('logged_in');
   });
 });

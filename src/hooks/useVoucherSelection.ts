@@ -267,9 +267,8 @@ export function useVoucherSelection(vouchers: VoucherSummary[]) {
       return plan;
     } catch (e) {
       if (requestId !== latestRequestId.current) return null;
-      // On failure keep previous selection, clear plan, and mark draft resolved so Submit isn't stuck pending
+      // On failure clear plan; callers clear or replace selection explicitly.
       setCurrentPlan(null);
-      setResolvedDraftKey(draftKey ?? null);
       throw e;
     }
   }, []);

@@ -38,6 +38,14 @@ export function useOptionalNavigation() {
     return useContext(NavigationContext);
 }
 
+const PRE_AUTH_VIEWS: ReadonlySet<AppState['view']> = new Set([
+    'loading',
+    'needs_login',
+    'needs_profile',
+    'needs_recovery',
+    'restore_backup',
+]);
+
 export function NavigationProvider({ children }: { children: ReactNode }) {
     const [appState, setAppState] = useState<AppState>({ view: "loading" });
     const [isSidebarOpen, setSidebarOpen] = useState(false);
@@ -57,7 +65,12 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
 
     const navigate = useCallback((newState: AppState) => {
         const current = appStateRef.current;
-        if (newState.view === 'logged_in' || newState.view === 'needs_login' || newState.view === 'loading') {
+        if (
+            newState.view === 'logged_in' ||
+            newState.view === 'needs_login' ||
+            newState.view === 'loading' ||
+            (PRE_AUTH_VIEWS.has(current.view) && !PRE_AUTH_VIEWS.has(newState.view))
+        ) {
             historyRef.current = [];
         } else if (current.view !== 'loading' && current.view !== newState.view) {
             historyRef.current.push(current);

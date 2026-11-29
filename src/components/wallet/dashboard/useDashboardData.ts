@@ -354,7 +354,11 @@ export function useDashboardData() {
                                   lifecycle: {
                                       ...prev.lifecycle,
                                       pendingRestoreL2Reconciliation: false,
-                                      walletSyncAlert: null,
+                                      walletSyncAlert:
+                                          prev.lifecycle.walletSyncAlert?.kind ===
+                                          'stale_local_backup'
+                                              ? null
+                                              : prev.lifecycle.walletSyncAlert,
                                   },
                               }
                             : prev,

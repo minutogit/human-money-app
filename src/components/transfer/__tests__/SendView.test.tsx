@@ -1835,6 +1835,10 @@ amount_decimal_places = 4`,
       ).toBeInTheDocument();
       const sendBtn = screen.getByRole('button', { name: /Send Vouchers|Gutscheine senden/i });
       expect(sendBtn).toBeDisabled();
+      const reconcileBtn = screen.queryByRole('button', {
+        name: /Reconcile online now|Jetzt online abgleichen|profile\.backupRestoreReconcileL2Btn/i,
+      });
+      expect(Boolean(reconcileBtn)).toBe(alertKind === 'stale_local_backup');
     },
   );
 

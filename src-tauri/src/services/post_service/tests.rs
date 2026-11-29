@@ -5193,7 +5193,9 @@ fn get_post_inbox_summary_excludes_undeposited_offline_outbox_entries() {
         crate::test_support::BOB_PHRASE,
         password,
     );
-    let bob_did = bob_svc.with_wallet(|w| w.get_user_id().to_string()).unwrap();
+    let bob_did = bob_svc
+        .with_wallet(|w| w.get_user_id().to_string())
+        .unwrap();
 
     let state = crate::test_support::create_test_state(svc);
     let mut ps = super::StoredPostState::default();
@@ -5281,7 +5283,11 @@ async fn flush_post_slots_reprobes_and_retries_after_http_413_and_reports_payloa
         Some(password),
     )
     .await;
-    assert_eq!(prime_res.deposited_to, 1, "prime errors: {:?}", prime_res.errors);
+    assert_eq!(
+        prime_res.deposited_to, 1,
+        "prime errors: {:?}",
+        prime_res.errors
+    );
     post_state.outbox_entries.clear();
 
     // Server lowers its post channel cap to 25_000 B while client cache still thinks 524_288 B.
@@ -5323,7 +5329,11 @@ async fn flush_post_slots_reprobes_and_retries_after_http_413_and_reports_payloa
         Some(password),
     )
     .await;
-    assert_eq!(outcome.deposited_to, 1, "413 recovery errors: {:?}", outcome.errors);
+    assert_eq!(
+        outcome.deposited_to, 1,
+        "413 recovery errors: {:?}",
+        outcome.errors
+    );
     assert!(outcome.errors.is_empty());
     assert!(outcome.uploaded_counts_by_tag.contains_key(&tag_a));
     assert!(outcome.deferred_tags.contains(&tag_b));

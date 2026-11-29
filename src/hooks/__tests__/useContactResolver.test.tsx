@@ -275,4 +275,39 @@ describe('useContactResolver', () => {
             expect(secondHook.result.current.isKnownContact(bob.did)).toBe(true);
         });
     });
+
+    it('drops stale in-flight fetches invalidated via markCacheStale when 0 subscribers are mounted', async () => {
+        let resolveStaleFetch!: (value: Contact[]) => void;
+        const stalePromise = new Promise<Contact[]>((res) => {
+            resolveStaleFetch = res;
+        });
+
+        vi.mocked(contactService.getContacts)
+            .mockReturnValueOnce(stalePromise)
+            .mockResolvedValueOnce([alice, bob]);
+
+        const firstMount = renderHook(() => useContactResolver());
+        expect(contactService.getContacts).toHaveBeenCalledTimes(1);
+
+        // Unmount before the in-flight fetch finishes (subscribers.size becomes 0).
+        firstMount.unmount();
+
+        // Dispatch mutation event while 0 subscribers are active: marks cache stale and bumps cacheEpoch.
+        act(() => {
+            window.dispatchEvent(new CustomEvent('humoco:contacts-updated'));
+        });
+
+        // Stale pre-mutation fetch resolves afterward: must NOT populate cachedSnapshot/cachedAt.
+        await act(async () => {
+            resolveStaleFetch([alice]);
+            await stalePromise;
+        });
+
+        // Newly mounted view must issue a fresh IPC fetch rather than serving the stale snapshot.
+        const nextMount = renderHook(() => useContactResolver());
+        await waitFor(() => {
+            expect(contactService.getContacts).toHaveBeenCalledTimes(2);
+            expect(nextMount.result.current.isKnownContact(bob.did)).toBe(true);
+        });
+    });
 });

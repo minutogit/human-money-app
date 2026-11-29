@@ -1076,9 +1076,7 @@ export function useSendTransfer({
                                       pendingRestoreL2Reconciliation: false,
                                       walletSyncAlert:
                                           prev.lifecycle.walletSyncAlert?.kind ===
-                                              'stale_local_backup' ||
-                                          prev.lifecycle.walletSyncAlert?.kind ===
-                                              'fork_detected'
+                                          'stale_local_backup'
                                               ? null
                                               : prev.lifecycle.walletSyncAlert,
                                   },

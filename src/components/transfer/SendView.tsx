@@ -17,6 +17,7 @@ import { AssetInventory } from '../send/AssetInventory';
 import { useSendTransfer } from './useSendTransfer';
 import { SendConfirmPanel } from './SendConfirmPanel';
 import { parseHumocoInput } from '../../utils/humocoUri';
+import { evaluateWalletSyncAlert } from '../../utils/walletSyncAlert';
 
 export interface SendViewProps {
     initialRecipientId?: string;
@@ -58,11 +59,12 @@ export function SendView({
 
     const showEmptyBalanceState =
         flow.isDataLoaded && flow.availableVouchers.length === 0 && !flow.courtesyRedeemMeta;
+    const syncAlertSummary = evaluateWalletSyncAlert(flow.appConfig?.lifecycle, t);
 
     return (
-        <PageLayout
-            title={t('transfer.title')}
-            description={t('transfer.description')}
+        <PageLayout 
+            title={t('transfer.title')} 
+            description={t('transfer.description')} 
             onBack={flow.goBack}
         >
             <div className="max-w-xl mx-auto space-y-5 pb-16">
@@ -74,60 +76,36 @@ export function SendView({
                     <AlertBanner variant="error">{state.feedbackMsg}</AlertBanner>
                 )}
 
-                {(flow.appConfig?.lifecycle.pendingRestoreL2Reconciliation ||
-                    flow.appConfig?.lifecycle.walletSyncAlert?.kind === 'stale_local_backup' ||
-                    flow.appConfig?.lifecycle.walletSyncAlert?.kind === 'fork_detected') && (
+                {syncAlertSummary.isSpendBlocked && (
                     <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs space-y-2 mb-4">
                         <div className="flex items-center gap-2 font-bold text-amber-800">
                             <AlertTriangle size={16} className="shrink-0" />
-                            <span>
-                                {flow.appConfig?.lifecycle.walletSyncAlert?.kind ===
-                                'fork_detected'
-                                    ? t(
-                                          'dashboard.syncAlertForkTitle',
-                                          'Abweichender Synchronisationsstand erkannt',
-                                      )
-                                    : flow.appConfig?.lifecycle.walletSyncAlert?.kind ===
-                                        'stale_local_backup'
-                                      ? t(
-                                            'dashboard.syncAlertStaleTitle',
-                                            'Veralteter Profilstand erkannt',
-                                        )
-                                      : t(
-                                            'transfer.pendingL2ReconciliationTitle',
-                                            'Online-Sicherheitsabgleich erforderlich',
-                                        )}
-                            </span>
+                            <span>{syncAlertSummary.title}</span>
                         </div>
                         <p className="leading-relaxed">
-                            {flow.appConfig?.lifecycle.walletSyncAlert?.kind ===
-                                'stale_local_backup' ||
-                            flow.appConfig?.lifecycle.walletSyncAlert?.kind ===
-                                'fork_detected'
-                                ? t(
-                                      'transfer.pendingL2ReconciliationStaleDesc',
-                                      'Auf einem Sync-Dienst wurde ein neuerer oder abweichender Profilstand erkannt. Das Ausgeben von Gutscheinen ist gesperrt, bis du entweder die neuere Sicherung einspielst oder einen Online-Sicherheitsabgleich durchführst.',
-                                  )
-                                : t(
-                                      'transfer.pendingL2ReconciliationDesc',
-                                      'Nach einer Wiederherstellung aus der Sicherung ist vor dem Ausgeben von Gutscheinen ein einmaliger Online-Sicherheitsabgleich erforderlich, um SST-V4-Konflikte auszuschließen.',
-                                  )}
+                            {syncAlertSummary.description ||
+                                t(
+                                    'transfer.pendingL2ReconciliationDesc',
+                                    'Nach einer Wiederherstellung aus der Sicherung ist vor dem Ausgeben von Gutscheinen ein einmaliger Online-Sicherheitsabgleich erforderlich, um SST-V4-Konflikte auszuschließen.',
+                                )}
                         </p>
-                        <Button
-                            variant="secondary"
-                            size="sm"
-                            disabled={flow.isReconcilingL2}
-                            onClick={flow.handleReconcileL2}
-                            className="w-full mt-1"
-                        >
-                            <RefreshCw
-                                size={14}
-                                className={flow.isReconcilingL2 ? 'animate-spin mr-2' : 'mr-2'}
-                            />
-                            {flow.isReconcilingL2
-                                ? t('profile.backupRestoreReconcilingL2', 'Gleiche mit Layer 2 ab...')
-                                : t('profile.backupRestoreReconcileL2Btn', 'Jetzt online abgleichen')}
-                        </Button>
+                        {syncAlertSummary.needsL2Reconcile && (
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                disabled={flow.isReconcilingL2}
+                                onClick={flow.handleReconcileL2}
+                                className="w-full mt-1"
+                            >
+                                <RefreshCw
+                                    size={14}
+                                    className={flow.isReconcilingL2 ? 'animate-spin mr-2' : 'mr-2'}
+                                />
+                                {flow.isReconcilingL2
+                                    ? t('profile.backupRestoreReconcilingL2', 'Gleiche mit Layer 2 ab...')
+                                    : t('profile.backupRestoreReconcileL2Btn', 'Jetzt online abgleichen')}
+                            </Button>
+                        )}
                     </div>
                 )}
 

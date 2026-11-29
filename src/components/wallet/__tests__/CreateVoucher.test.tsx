@@ -1089,4 +1089,40 @@ amount_decimal_places = 4`,
       fetchSpy.mockRestore();
     }
   });
+
+  it('displays blocking sync alert and disables creation when walletSyncAlert is fork_detected', async () => {
+    const baseImpl = (invoke as Mock).getMockImplementation();
+    (invoke as Mock).mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'get_app_config') {
+        return Promise.resolve({
+          uiPreferences: { uiMode: 'simple' },
+          lifecycle: {
+            pendingRestoreL2Reconciliation: false,
+            backupDirty: false,
+            walletSyncAlert: {
+              kind: 'fork_detected',
+              mirrorWriteUrl: 'https://sync.example/sync.php',
+              localEpoch: 2,
+              localTxNonce: 4,
+              remoteEpoch: 3,
+              remoteTxNonce: 5,
+              detectedAt: '2026-11-28T00:00:00Z',
+              hasSignedAckProof: false,
+            },
+          },
+        });
+      }
+      return baseImpl ? baseImpl(cmd, args) : Promise.resolve(undefined);
+    });
+
+    const { container } = render(
+      <CreateVoucher onVoucherCreated={mockOnVoucherCreated} onCancel={mockOnCancel} />
+    );
+
+    expect(
+      await screen.findByText(/Abweichender Synchronisationsstand erkannt|Conflicting sync state detected/i)
+    ).toBeInTheDocument();
+    const submitButton = container.querySelector('form button[type="submit"]') as HTMLButtonElement;
+    expect(submitButton).toBeDisabled();
+  });
 });

@@ -813,16 +813,15 @@ fn test_inspect_emergency_kit_multi_sync_parses_canonical_descriptors_in_probe()
     let inspected = inspect_emergency_kit_uri_impl(kit_uri).unwrap();
     assert_eq!(inspected.sync_descriptors_json.len(), 2);
     for (idx, json_str) in inspected.sync_descriptors_json.iter().enumerate() {
-        let parsed: crate::models::FrontendSyncDescriptor =
-            serde_json::from_str(json_str).expect("must serialize as canonical FrontendSyncDescriptor");
+        let parsed: crate::models::FrontendSyncDescriptor = serde_json::from_str(json_str)
+            .expect("must serialize as canonical FrontendSyncDescriptor");
         assert!(json_str.contains("\"writeUrl\""));
         assert!(!json_str.contains("\"write_url\""));
         assert_eq!(parsed.write_url, inspected.sync_urls[idx]);
     }
 
-    let json_parsed = crate::services::backup_service::parse_sync_inputs(
-        inspected.sync_descriptors_json.clone(),
-    );
+    let json_parsed =
+        crate::services::backup_service::parse_sync_inputs(inspected.sync_descriptors_json.clone());
     assert_eq!(json_parsed.len(), 2);
     assert_eq!(
         json_parsed[0].write_url.as_deref(),
@@ -857,13 +856,16 @@ async fn test_reset_local_password_preserves_fork_lock_and_rejects_silent_unlock
     let (bob_state, bob_did) = create_wallet_state(&base_dir, "Bob", BOB_PHRASE, old_pass);
     let (carol_state, carol_did) =
         create_wallet_state(&base_dir, "Carol", CHARLIE_PHRASE, old_pass);
-    let (_dave_state, dave_did) =
-        create_wallet_state(&base_dir, "Dave", READER1_PHRASE, old_pass);
+    let (_dave_state, dave_did) = create_wallet_state(&base_dir, "Dave", READER1_PHRASE, old_pass);
 
     save_trusted_contacts(
         &alice_state,
         old_pass,
-        &[(&bob_did, "Bob", 2), (&carol_did, "Carol", 2), (&dave_did, "Dave", 2)],
+        &[
+            (&bob_did, "Bob", 2),
+            (&carol_did, "Carol", 2),
+            (&dave_did, "Dave", 2),
+        ],
     );
     let reset_answers = [
         "Berge".to_string(),
@@ -889,6 +891,7 @@ async fn test_reset_local_password_preserves_fork_lock_and_rejects_silent_unlock
     let folder_name = alice_state.service.lock().unwrap().list_profiles().unwrap()[0]
         .folder_name
         .clone();
+    let alice_wallet_dir = base_dir.join("Alice");
     {
         let mut s = alice_state.service.lock().unwrap();
         s.persist_seal_lock_reason(
@@ -898,6 +901,11 @@ async fn test_reset_local_password_preserves_fork_lock_and_rejects_silent_unlock
         .unwrap();
         s.logout();
     }
+    let seal_before =
+        human_money_core::storage::FileStorage::new(alice_wallet_dir.join(&folder_name))
+            .load_seal(&human_money_core::storage::AuthMethod::Password(old_pass))
+            .unwrap()
+            .expect("Seal before password reset must exist");
 
     let session_file = base_dir.join("active_recovery_session.json");
     let session_dto = start_social_recovery_session_impl(
@@ -924,7 +932,6 @@ async fn test_reset_local_password_preserves_fork_lock_and_rejects_silent_unlock
     import_guardian_recovery_reply_impl(b_rep.reply_uri, &session_file).unwrap();
     import_guardian_recovery_reply_impl(c_rep.reply_uri, &session_file).unwrap();
 
-    let alice_wallet_dir = base_dir.join("Alice");
     let err = complete_social_recovery_impl(
         alice_did,
         1,
@@ -952,14 +959,19 @@ async fn test_reset_local_password_preserves_fork_lock_and_rejects_silent_unlock
         "Failed unlock on fork-locked wallet must not leave an unlocked session"
     );
 
-    let disk_seal = human_money_core::storage::FileStorage::new(alice_wallet_dir.join(&folder_name))
-        .load_seal(&human_money_core::storage::AuthMethod::Password(new_pass))
-        .unwrap()
-        .expect("Persisted seal must be readable with the new password");
+    let disk_seal =
+        human_money_core::storage::FileStorage::new(alice_wallet_dir.join(&folder_name))
+            .load_seal(&human_money_core::storage::AuthMethod::Password(new_pass))
+            .unwrap()
+            .expect("Persisted seal must be readable with the new password");
     assert_eq!(
         disk_seal.lock_reason,
         Some(human_money_core::models::seal::SealLockReason::ForkDetected),
         "Password reset must preserve ForkDetected lock on disk"
+    );
+    assert_eq!(
+        disk_seal.seal.payload.epoch, seal_before.seal.payload.epoch,
+        "Password reset must preserve seal epoch on a fork-locked wallet"
     );
 }
 
@@ -2081,10 +2093,22 @@ async fn p2_offline_hmcrec_package_roundtrip_and_full_seed_recovery() {
     let (dave_state, dave_did) = create_wallet_state(base_dir, "Dave", READER1_PHRASE, pass);
 
     for st in [&alice_state, &bob_state, &carol_state, &dave_state] {
-        st.service.lock().unwrap().unlock_session(pass, 300).unwrap();
+        st.service
+            .lock()
+            .unwrap()
+            .unlock_session(pass, 300)
+            .unwrap();
     }
 
-    save_trusted_contacts(&alice_state, pass, &[(&bob_did, "Bob", 2), (&carol_did, "Carol", 2), (&dave_did, "Dave", 2)]);
+    save_trusted_contacts(
+        &alice_state,
+        pass,
+        &[
+            (&bob_did, "Bob", 2),
+            (&carol_did, "Carol", 2),
+            (&dave_did, "Dave", 2),
+        ],
+    );
     save_trusted_contacts(&bob_state, pass, &[(&alice_did, "Alice", 2)]);
     save_trusted_contacts(&carol_state, pass, &[(&alice_did, "Alice", 2)]);
 
@@ -2102,8 +2126,10 @@ async fn p2_offline_hmcrec_package_roundtrip_and_full_seed_recovery() {
     .unwrap();
 
     // 1. Alice exports offline .hmcrec ASSIGN packages for Bob and Carol
-    let bob_exp = export_guardian_share_package_impl(bob_did.clone(), Some(pass), &alice_state).unwrap();
-    let carol_exp = export_guardian_share_package_impl(carol_did.clone(), Some(pass), &alice_state).unwrap();
+    let bob_exp =
+        export_guardian_share_package_impl(bob_did.clone(), Some(pass), &alice_state).unwrap();
+    let carol_exp =
+        export_guardian_share_package_impl(carol_did.clone(), Some(pass), &alice_state).unwrap();
     assert!(bob_exp.suggested_filename.ends_with(".hmcrec"));
     assert!(carol_exp.suggested_filename.ends_with(".hmcrec"));
 
@@ -2138,9 +2164,27 @@ async fn p2_offline_hmcrec_package_roundtrip_and_full_seed_recovery() {
 
     // 4. Fresh device collects release links from Bob & Carol and completes full recovery offline
     let session_file = base_dir.join("active_recovery_session.json");
-    let sess = start_social_recovery_session_impl(Some("Alice".into()), Some("restore_new_device".into()), None, &session_file).unwrap();
-    let bob_rel = approve_guardian_recovery_request_impl(sess.request_uri.clone(), alice_did.clone(), Some(pass), &bob_state).unwrap();
-    let carol_rel = approve_guardian_recovery_request_impl(sess.request_uri, alice_did.clone(), Some(pass), &carol_state).unwrap();
+    let sess = start_social_recovery_session_impl(
+        Some("Alice".into()),
+        Some("restore_new_device".into()),
+        None,
+        &session_file,
+    )
+    .unwrap();
+    let bob_rel = approve_guardian_recovery_request_impl(
+        sess.request_uri.clone(),
+        alice_did.clone(),
+        Some(pass),
+        &bob_state,
+    )
+    .unwrap();
+    let carol_rel = approve_guardian_recovery_request_impl(
+        sess.request_uri,
+        alice_did.clone(),
+        Some(pass),
+        &carol_state,
+    )
+    .unwrap();
 
     import_guardian_recovery_reply_impl(bob_rel.reply_uri, &session_file).unwrap();
     let after_2 = import_guardian_recovery_reply_impl(carol_rel.reply_uri, &session_file).unwrap();
@@ -2171,7 +2215,12 @@ async fn p2_offline_hmcrec_package_roundtrip_and_full_seed_recovery() {
     .await
     .unwrap();
     assert_eq!(completed.outcome, "restored_seed_only");
-    let restored_did = new_state.service.lock().unwrap().with_wallet(|w| w.get_user_id().to_string()).unwrap();
+    let restored_did = new_state
+        .service
+        .lock()
+        .unwrap()
+        .with_wallet(|w| w.get_user_id().to_string())
+        .unwrap();
     assert_eq!(restored_did, alice_did);
 }
 
@@ -2187,10 +2236,22 @@ async fn p2_offline_hmcrec_rejects_tampered_wrong_recipient_and_untrusted_sender
     let (dave_state, dave_did) = create_wallet_state(base_dir, "Dave", READER1_PHRASE, pass);
 
     for st in [&alice_state, &bob_state, &carol_state, &dave_state] {
-        st.service.lock().unwrap().unlock_session(pass, 300).unwrap();
+        st.service
+            .lock()
+            .unwrap()
+            .unlock_session(pass, 300)
+            .unwrap();
     }
 
-    save_trusted_contacts(&alice_state, pass, &[(&bob_did, "Bob", 2), (&carol_did, "Carol", 2), (&dave_did, "Dave", 2)]);
+    save_trusted_contacts(
+        &alice_state,
+        pass,
+        &[
+            (&bob_did, "Bob", 2),
+            (&carol_did, "Carol", 2),
+            (&dave_did, "Dave", 2),
+        ],
+    );
     // Bob only has Trust level 0 for Alice!
     save_trusted_contacts(&bob_state, pass, &[(&alice_did, "Alice", 0)]);
     save_trusted_contacts(&carol_state, pass, &[(&alice_did, "Alice", 2)]);
@@ -2229,9 +2290,10 @@ async fn p2_offline_hmcrec_rejects_tampered_wrong_recipient_and_untrusted_sender
     );
 
     // 2. Wrong recipient (Carol opening Bob's package) must fail with decryption/recipient error
-    let err_wrong_rcpt = import_recovery_package_impl(bob_exp.package_bytes.clone(), Some(pass), &carol_state)
-        .await
-        .unwrap_err();
+    let err_wrong_rcpt =
+        import_recovery_package_impl(bob_exp.package_bytes.clone(), Some(pass), &carol_state)
+            .await
+            .unwrap_err();
     let wrong_rcpt_lower = err_wrong_rcpt.message.to_lowercase();
     assert!(
         wrong_rcpt_lower.contains("decrypt")
@@ -2256,7 +2318,10 @@ async fn p2_offline_hmcrec_rejects_tampered_wrong_recipient_and_untrusted_sender
         let mut s = bob_state.service.lock().unwrap();
         load_guardian_vault(&mut s, Some(pass)).unwrap()
     };
-    assert!(bob_vault.wards.is_empty(), "rejected assign must not mutate GuardianVault");
+    assert!(
+        bob_vault.wards.is_empty(),
+        "rejected assign must not mutate GuardianVault"
+    );
 }
 
 #[test]
@@ -2271,8 +2336,7 @@ fn test_import_guardian_reply_rejects_sas_code_with_recovery_error_code() {
         .as_ref()
         .expect_err("6-digit SAS code must not be accepted as a recovery reply URI");
     assert_eq!(
-        err.code,
-        "error.recovery.invalidReplyUri",
+        err.code, "error.recovery.invalidReplyUri",
         "Expected contextual recovery error code instead of error.market.validation, got: {:?}",
         err
     );

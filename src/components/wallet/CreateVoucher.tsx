@@ -143,7 +143,7 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
 
     const handleCreateClick = (event: FormEvent) => {
         event.preventDefault();
-        if (isLoading || isParsingStandard) return;
+        if (isLoading || isParsingStandard || syncAlertSummary.isSpendBlocked) return;
         
         const currentErrors = validate();
         if (Object.keys(currentErrors).length > 0) {
@@ -330,6 +330,7 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
                             disabled={
                                 isLoading ||
                                 isParsingStandard ||
+                                syncAlertSummary.isSpendBlocked ||
                                 (requiresOfflineOnlyConfirm && !allowOfflineOnly)
                             }
                             className="w-full sm:w-auto sm:min-w-[320px] py-5 rounded-3xl shadow-premium-lg text-lg gap-3"

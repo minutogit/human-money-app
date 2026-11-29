@@ -20,16 +20,17 @@ import {
     toEventDateInputValue,
     toEventTimeInputValue,
 } from '../../utils/adEventFormat';
+import { isFreePricingLabel } from '../../utils/adPricing';
 
 type PriceMode = 'none' | 'free' | 'negotiable' | 'minuto' | 'freetaler' | 'freetext';
 
 const parsePricingPreset = (raw?: string | null): { mode: PriceMode; amount: string; customText: string } => {
     const trimmed = (raw || '').trim();
     if (!trimmed) return { mode: 'none', amount: '', customText: '' };
-    const lower = trimmed.toLowerCase();
-    if (lower === 'kostenlos' || lower === 'free' || lower === 'gratis' || lower === 'gratuit') {
+    if (isFreePricingLabel(trimmed)) {
         return { mode: 'free', amount: '', customText: '' };
     }
+    const lower = trimmed.toLowerCase();
     if (
         lower === 'vb' ||
         lower === 'verhandlungsbasis' ||

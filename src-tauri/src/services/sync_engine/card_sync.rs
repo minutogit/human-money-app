@@ -696,13 +696,11 @@ pub(crate) async fn probe_contact_syncs_with_session(
             }
 
             // P1: Collect organic discovery candidates from validated Hop-2 cards in CardStore (max 8 per run).
-            if let Ok(Some(card_store)) =
-                crate::state::load_store_opt::<humoco_market::CardStore>(
-                    service,
-                    STORE_MARKET_CARDS,
-                    password,
-                )
-            {
+            if let Ok(Some(card_store)) = crate::state::load_store_opt::<humoco_market::CardStore>(
+                service,
+                STORE_MARKET_CARDS,
+                password,
+            ) {
                 const MAX_CARD_STORE_DISCOVERY_PROBES: usize = 8;
                 let mut added_discovery = 0usize;
                 'cards: for sc in card_store.cards.values() {
@@ -1073,18 +1071,19 @@ pub(crate) async fn probe_contact_syncs_with_session(
                         None,
                         Some(humoco_market::MAX_CARD_DROPS),
                     );
-                    let route_sig = |list: &[FrontendSyncDescriptor]| -> Vec<(String, String, String, bool)> {
-                        list.iter()
-                            .map(|d| {
-                                (
-                                    normalize_sync_url(&d.write_url),
-                                    normalize_sync_url(&d.read_url),
-                                    d.drop_pub.trim().to_ascii_lowercase(),
-                                    is_endpoint_revoked(&d.status),
-                                )
-                            })
-                            .collect()
-                    };
+                    let route_sig =
+                        |list: &[FrontendSyncDescriptor]| -> Vec<(String, String, String, bool)> {
+                            list.iter()
+                                .map(|d| {
+                                    (
+                                        normalize_sync_url(&d.write_url),
+                                        normalize_sync_url(&d.read_url),
+                                        d.drop_pub.trim().to_ascii_lowercase(),
+                                        is_endpoint_revoked(&d.status),
+                                    )
+                                })
+                                .collect()
+                        };
                     top3_changed = route_sig(&before_top3) != route_sig(&after_top3);
                     unlocked_first_sync = before_top3.is_empty() && !after_top3.is_empty();
                 }

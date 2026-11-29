@@ -844,15 +844,18 @@ fn test_512kb_tier_seals_340kb_and_packs_into_512kb_slot_only() {
     assert_eq!(opened, env_340k);
 
     // Fits inside a 512 KB (`DROP_POST_MAX_BYTES`) server slot without overflow.
-    let packed_512 =
-        pack_post_slot(&master_seed, std::slice::from_ref(&entry), DROP_POST_MAX_BYTES).unwrap();
+    let packed_512 = pack_post_slot(
+        &master_seed,
+        std::slice::from_ref(&entry),
+        DROP_POST_MAX_BYTES,
+    )
+    .unwrap();
     assert!(packed_512.blob.len() <= DROP_POST_MAX_BYTES);
     assert_eq!(packed_512.included_tags, vec![entry.tag16]);
     assert!(packed_512.oversized_tags.is_empty());
 
     // Fails into `oversized_tags` on a 256 KB-limited server slot.
-    let packed_256 =
-        pack_post_slot(&master_seed, std::slice::from_ref(&entry), 262_144).unwrap();
+    let packed_256 = pack_post_slot(&master_seed, std::slice::from_ref(&entry), 262_144).unwrap();
     assert!(packed_256.included_tags.is_empty());
     assert_eq!(packed_256.oversized_tags, vec![entry.tag16]);
 

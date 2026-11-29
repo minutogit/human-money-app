@@ -39,13 +39,7 @@ pub const POST_TTL_SECS: u64 = 21 * 86_400; // 21 days (§2)
 /// Largest padded post box ciphertext that fits with 1-slot + 1-entry overhead inside `DROP_POST_MAX_BYTES`.
 pub const POST_BOX_MAX_TIER_BYTES: usize =
     DROP_POST_MAX_BYTES - POST_SLOT_HEADER_BYTES - POST_ENTRY_HEADER_BYTES; // 524_234
-pub const POST_BOX_TIERS: [usize; 5] = [
-    4_096,
-    16_384,
-    65_536,
-    262_144,
-    POST_BOX_MAX_TIER_BYTES,
-]; // 4 KB / 16 KB / 64 KB / 256 KB / max single-slot 512 KB (§6.1)
+pub const POST_BOX_TIERS: [usize; 5] = [4_096, 16_384, 65_536, 262_144, POST_BOX_MAX_TIER_BYTES]; // 4 KB / 16 KB / 64 KB / 256 KB / max single-slot 512 KB (§6.1)
 const _: () = assert!(
     POST_SLOT_HEADER_BYTES + POST_ENTRY_HEADER_BYTES + POST_BOX_TIERS[POST_BOX_TIERS.len() - 1]
         <= DROP_POST_MAX_BYTES

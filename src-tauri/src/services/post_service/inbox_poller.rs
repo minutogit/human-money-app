@@ -919,9 +919,7 @@ async fn download_post_slots(
                 incomplete_sources.insert(direct_source);
                 had_any_incomplete_poll = true;
                 record_post_sync_error(state, &read_url, &e, &mut max_retry_after_secs);
-                let is_auth_rejection = e
-                    .http_status()
-                    .is_some_and(|s| s == 401 || s == 403);
+                let is_auth_rejection = e.http_status().is_some_and(|s| s == 401 || s == 403);
                 if !e.is_local_validation() && !is_auth_rejection {
                     health_updates.push((read_url.clone(), false));
                 }
@@ -1061,9 +1059,7 @@ async fn download_post_slots(
                 incomplete_sources.insert(norm_read);
                 had_any_incomplete_poll = true;
                 record_post_sync_error(state, &read_url, &e, &mut max_retry_after_secs);
-                let is_auth_rejection = e
-                    .http_status()
-                    .is_some_and(|s| s == 401 || s == 403);
+                let is_auth_rejection = e.http_status().is_some_and(|s| s == 401 || s == 403);
                 if !e.is_local_validation() && !is_auth_rejection {
                     health_updates.push((read_url.clone(), false));
                 }
@@ -1410,7 +1406,8 @@ pub async fn sync_post_channels_with_options_impl(
             };
             if changed {
                 if let Some(app_handle) = app {
-                    let _ = app_handle.emit("humoco://sync-status-updated", serde_json::Value::Null);
+                    let _ =
+                        app_handle.emit("humoco://sync-status-updated", serde_json::Value::Null);
                 }
             }
         }
