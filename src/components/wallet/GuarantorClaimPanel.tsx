@@ -114,9 +114,17 @@ export function GuarantorClaimPanel({
         try {
             await protectAction(async (pwd) => {
                 const res = await backupService.reconcileRestoredWalletL2(pwd || undefined);
-                if (res.l2ReconciliationStatus === 'reconciled' || !res.pendingRestoreL2Reconciliation) {
+                if (!res.pendingRestoreL2Reconciliation) {
                     setReconciledLocally(true);
                     await onRefreshDetails();
+                } else {
+                    onFeedback({
+                        type: 'error',
+                        msg: t(
+                            'transfer.pendingL2ReconciliationStillBlocked',
+                            'Der Online-Sicherheitsabgleich konnte die Sperre noch nicht aufheben, da ungesicherte Offline-Gutscheine oder ein Konflikt vorliegen. Bitte stelle zuerst die aktuellste Sicherung wieder her.',
+                        ),
+                    });
                 }
             });
         } catch (err) {

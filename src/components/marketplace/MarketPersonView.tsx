@@ -741,6 +741,7 @@ export const MarketPersonView: React.FC<MarketPersonViewProps> = ({
                                     ad={ad}
                                     ownerDid={paymentRecipientId}
                                     ownerName={displayName}
+                                    ownerPictureUrl={currentPerson.profile.pictureUrl}
                                     trust={currentPerson.trust}
                                     daysLeft={daysLeft}
                                     authorHops={authorHops}

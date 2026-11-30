@@ -3,6 +3,7 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi, Mock } from 'vitest';
 import { SendView } from '../SendView';
 import { sendReducer, initialSendState } from '../sendTransferHelpers';
+import { evaluateWalletSyncAlert } from '../../../utils/walletSyncAlert';
 import { invalidateContactResolverCache } from '../../../hooks/useContactResolver';
 import { invoke } from '@tauri-apps/api/core';
 import { VoucherSummary, VoucherStandardInfo, Contact, AppConfigDto } from '../../../types';
@@ -1943,6 +1944,103 @@ amount_decimal_places = 4`,
 
     fireEvent.click(sendBtn);
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('evaluateWalletSyncAlert prioritizes fork_detected over pendingRestoreL2Reconciliation for needsL2Reconcile', () => {
+    const tMock = ((k: string) => k) as unknown as Parameters<typeof evaluateWalletSyncAlert>[1];
+    const forkSummary = evaluateWalletSyncAlert(
+      {
+        ...mockConfig.lifecycle,
+        pendingRestoreL2Reconciliation: true,
+        walletSyncAlert: {
+          kind: 'fork_detected',
+          mirrorWriteUrl: 'https://sync.example/sync.php',
+          localEpoch: 2,
+          localTxNonce: 4,
+          remoteEpoch: 3,
+          remoteTxNonce: 5,
+          detectedAt: '2026-11-30T00:00:00Z',
+          hasSignedAckProof: false,
+        },
+      },
+      tMock,
+    );
+    expect(forkSummary.isForkDetected).toBe(true);
+    expect(forkSummary.isSpendBlocked).toBe(true);
+    expect(forkSummary.needsL2Reconcile).toBe(false);
+
+    const pendingOnlySummary = evaluateWalletSyncAlert(
+      {
+        ...mockConfig.lifecycle,
+        pendingRestoreL2Reconciliation: true,
+        walletSyncAlert: null,
+      },
+      tMock,
+    );
+    expect(pendingOnlySummary.isForkDetected).toBe(false);
+    expect(pendingOnlySummary.isSpendBlocked).toBe(true);
+    expect(pendingOnlySummary.needsL2Reconcile).toBe(true);
+  });
+
+  it('handleReconcileL2 keeps block and shows error feedback while pendingRestoreL2Reconciliation stays true', async () => {
+    let serverStillPending = true;
+    const baseImpl = (invoke as Mock).getMockImplementation();
+    (invoke as Mock).mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'get_app_config') {
+        return Promise.resolve({
+          ...mockConfig,
+          uiPreferences: { ...mockConfig.uiPreferences, uiMode: 'simple' },
+          lifecycle: {
+            ...mockConfig.lifecycle,
+            pendingRestoreL2Reconciliation: serverStillPending,
+            walletSyncAlert: null,
+          },
+        });
+      }
+      if (cmd === 'reconcile_restored_wallet_l2') {
+        return Promise.resolve({
+          activeVoucherQueriesCount: 0,
+          reconciledSpentCount: 0,
+          l2ReconciliationStatus: 'reconciled',
+          pendingRestoreL2Reconciliation: serverStillPending,
+        });
+      }
+      return baseImpl ? baseImpl(cmd, args) : Promise.resolve(undefined);
+    });
+
+    render(
+      <UiModeProvider initialMode="simple">
+        <SendView initialRecipientId="did:key:z456" />
+      </UiModeProvider>,
+    );
+
+    const reconcileBtn = await screen.findByRole('button', {
+      name: /Reconcile online now|Jetzt online abgleichen|profile\.backupRestoreReconcileL2Btn/i,
+    });
+    const sendBtn = screen.getByRole('button', { name: /Send Vouchers|Gutscheine senden/i });
+    expect(sendBtn).toBeDisabled();
+
+    // First attempt: backend keeps pendingRestoreL2Reconciliation = true
+    fireEvent.click(reconcileBtn);
+    expect(
+      await screen.findByText(/Online-Sicherheitsabgleich ist noch nicht abgeschlossen|reconciliation is still incomplete/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Send Vouchers|Gutscheine senden/i })).toBeDisabled();
+
+    // Positive control: backend clears pendingRestoreL2Reconciliation -> lock lifts
+    serverStillPending = false;
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /Reconcile online now|Jetzt online abgleichen|profile\.backupRestoreReconcileL2Btn/i,
+      }),
+    );
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('button', {
+          name: /Reconcile online now|Jetzt online abgleichen|profile\.backupRestoreReconcileL2Btn/i,
+        }),
+      ).not.toBeInTheDocument();
+    });
   });
 });
 

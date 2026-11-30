@@ -539,4 +539,35 @@ describe('AdCard Component', () => {
     expect(screen.queryByTestId('ad-location-badge')).not.toBeInTheDocument();
     expect(screen.queryByTestId('ad-mute-person-btn')).not.toBeInTheDocument();
   });
+
+  it('renders author avatar image inside owner link when ownerPictureUrl is supplied and falls back when omitted', () => {
+    const validAvatarUri = 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
+    const { rerender } = render(
+      <AdCard
+        ad={mockAdOffer}
+        ownerDid="did:key:z6MkuAlice"
+        ownerName="Alice Imkerei"
+        ownerPictureUrl={validAvatarUri}
+        onOwnerClick={vi.fn()}
+      />
+    );
+
+    const ownerBtn = screen.getByText('Alice Imkerei').closest('button');
+    expect(ownerBtn).not.toBeNull();
+    const avatarImg = ownerBtn?.querySelector('img');
+    expect(avatarImg).not.toBeNull();
+    expect(avatarImg).toHaveAttribute('src', validAvatarUri);
+
+    rerender(
+      <AdCard
+        ad={mockAdOffer}
+        ownerDid="did:key:z6MkuAlice"
+        ownerName="Alice Imkerei"
+        ownerPictureUrl={null}
+        onOwnerClick={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText('Alice Imkerei').closest('button')?.querySelector('img')).toBeNull();
+  });
 });

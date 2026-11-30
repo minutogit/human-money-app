@@ -861,4 +861,69 @@ describe('BackupSettingsCard', () => {
         });
         expect(backupService.syncBackup).not.toHaveBeenCalled();
     });
+
+    it('refreshes config and maps FORK_DETECTED and STALE_LOCAL_BACKUP errors to localized messages', async () => {
+        const onConfigUpdated = vi.fn();
+        const cfg = createDefaultConfig();
+        const freshCfgFork = {
+            ...createDefaultConfig(),
+            lifecycle: {
+                ...createDefaultConfig().lifecycle,
+                pendingRestoreL2Reconciliation: true,
+            },
+        };
+
+        vi.mocked(settingsService.getConfig).mockResolvedValueOnce(freshCfgFork);
+        vi.mocked(backupService.syncBackup).mockResolvedValueOnce({
+            uploadedTo: 0,
+            paddedBytes: 0,
+            authorizedTargets: 1,
+            errors: ['https://sync1.example/sync.php: FORK_DETECTED: diverging device history'],
+            timestamp: '2026-11-30T10:00:00Z',
+        });
+
+        const { unmount } = renderCard(cfg, onConfigUpdated, 'simple', true);
+        await waitFor(() => expect(screen.getByText(/Active & ready/i)).toBeInTheDocument());
+
+        fireEvent.click(screen.getByTestId('backup-now-button'));
+        await waitFor(() => {
+            expect(settingsService.getConfig).toHaveBeenCalledTimes(1);
+            expect(onConfigUpdated).toHaveBeenCalledWith(freshCfgFork);
+            expect(screen.getByText(/diverging device history \(fork\)/i)).toBeInTheDocument();
+        });
+        expect(screen.queryByText(/FORK_DETECTED:/i)).not.toBeInTheDocument();
+        unmount();
+
+        vi.clearAllMocks();
+        mockProtectAction.mockImplementation(async (cb: (pw: string | null) => Promise<unknown>) =>
+            cb('mock-wallet-pw')
+        );
+        vi.mocked(backupService.getBackupStatus).mockResolvedValue({
+            status: 'ok',
+            lastBackupAt: null,
+            backupDirty: false,
+            syncFolder: null,
+            changedBlobs: 0,
+            syncBackupEnabled: true,
+            lastSyncBackupAt: null,
+            hasAuthorizedSyncBackupTarget: true,
+        });
+        vi.mocked(settingsService.getConfig).mockResolvedValueOnce(cfg);
+        vi.mocked(backupService.syncBackup).mockResolvedValueOnce({
+            uploadedTo: 0,
+            paddedBytes: 0,
+            authorizedTargets: 1,
+            errors: ['https://sync1.example/sync.php: STALE_LOCAL_BACKUP: epoch behind server'],
+            timestamp: '2026-11-30T10:05:00Z',
+        });
+
+        renderCard(cfg, onConfigUpdated, 'simple', true);
+        await waitFor(() => expect(screen.getByText(/Active & ready/i)).toBeInTheDocument());
+
+        fireEvent.click(screen.getByTestId('backup-now-button'));
+        await waitFor(() => {
+            expect(screen.getByText(/newer state already exists on the sync service/i)).toBeInTheDocument();
+        });
+        expect(screen.queryByText(/STALE_LOCAL_BACKUP:/i)).not.toBeInTheDocument();
+    });
 });

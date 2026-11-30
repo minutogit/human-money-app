@@ -175,6 +175,15 @@ pub(crate) fn remove_profile_metadata_entry_in_dir(
 pub(crate) fn resolve_or_create_local_instance_id(
     app: &tauri::AppHandle,
 ) -> Result<String, String> {
+    #[cfg(feature = "e2e-pilot")]
+    if let Ok(override_id) = std::env::var("HUMOCO_E2E_INSTANCE_ID") {
+        let trimmed = override_id.trim();
+        if !trimmed.is_empty() {
+            info!("Device binding: Using HUMOCO_E2E_INSTANCE_ID override.");
+            return Ok(trimmed.to_string());
+        }
+    }
+
     #[cfg(any(
         target_os = "windows",
         target_os = "macos",

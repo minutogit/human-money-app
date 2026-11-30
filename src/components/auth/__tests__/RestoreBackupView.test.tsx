@@ -2,6 +2,7 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { RestoreBackupView } from '../RestoreBackupView';
 import { PostRestoreSummary } from '../restore/PostRestoreSummary';
+import { resolveDefaultCollisionChoice } from '../restore/restoreBackupHelpers';
 import { backupService } from '../../../services/backupService';
 import { recoveryService } from '../../../services/recoveryService';
 import { profileService } from '../../../services/profileService';
@@ -886,5 +887,108 @@ describe('RestoreBackupView', () => {
         await waitFor(() => {
             expect(screen.getByTestId('words-continue-btn')).toBeEnabled();
         });
+    });
+
+    it('uses unknown-local copy and recommends reset_pw when unlocked collision has null epoch/nonce', async () => {
+        const baseInspection = {
+            profileName: 'Alice',
+            userId: 'did:key:z6MkAlice',
+            epoch: 2,
+            txNonce: 5,
+            sealTimestamp: '2026-10-30T10:00:00Z',
+            blobCount: 12,
+            customStandardCount: 0,
+            protectionMode: 'custom_password' as const,
+            localCollision: null,
+        };
+        const unlockedUnknownCollision = {
+            folderName: 'alice_local',
+            profileName: 'Alice',
+            userId: 'did:key:z6MkAlice',
+            localEpoch: null,
+            localTxNonce: null,
+            isLockedOrConflicted: false,
+        };
+
+        expect(resolveDefaultCollisionChoice(unlockedUnknownCollision, baseInspection)).toBe(
+            'reset_pw'
+        );
+        expect(
+            resolveDefaultCollisionChoice(
+                { ...unlockedUnknownCollision, isLockedOrConflicted: true },
+                baseInspection
+            )
+        ).toBe('replace');
+
+        vi.mocked(open).mockResolvedValue('/tmp/alice.hmcbackup');
+        vi.mocked(backupService.probeBackup).mockResolvedValue({
+            sourceKind: 'file',
+            protectionMode: 'custom_password',
+            supportsPasswordRestore: true,
+            supportsMnemonicRestore: true,
+            blobCount: 12,
+            customStandardCount: 0,
+        });
+        vi.mocked(backupService.inspectBackup).mockResolvedValue({
+            ...baseInspection,
+            localCollision: unlockedUnknownCollision,
+        });
+
+        render(<RestoreBackupView onRestoreSuccess={onRestoreSuccess} onBack={onBack} />);
+
+        fireEvent.click(screen.getByTestId('choose-file-or-folder-btn'));
+        fireEvent.click(screen.getByTestId('select-backup-file-btn'));
+        await waitFor(() => expect(screen.getByTestId('backup-password-input')).toBeInTheDocument());
+        fireEvent.change(screen.getByTestId('backup-password-input'), {
+            target: { value: 'backupSecret123' },
+        });
+        fireEvent.click(screen.getByTestId('inspect-file-backup-btn'));
+
+        const card = await screen.findByTestId('local-collision-card');
+        expect(card).toHaveTextContent(/password-protected|passwortgeschützt/i);
+        expect(card).not.toHaveTextContent(/epoch 0,\s*tx nonce 0|Epoche 0,\s*Tx-Nonce 0/i);
+        expect(screen.getByTestId('collision-choice-reset-pw')).toHaveTextContent(
+            /Recommended|Empfohlen/i
+        );
+    });
+
+    it('scrolls feedback banner into view when backup inspection fails with corruption error', async () => {
+        const origScroll = HTMLElement.prototype.scrollIntoView;
+        const scrollSpy = vi.fn();
+        HTMLElement.prototype.scrollIntoView = scrollSpy;
+        try {
+            vi.mocked(open).mockResolvedValue('/tmp/corrupt.hmcbackup');
+            vi.mocked(backupService.probeBackup).mockResolvedValue({
+                sourceKind: 'file',
+                protectionMode: 'custom_password',
+                supportsPasswordRestore: true,
+                supportsMnemonicRestore: true,
+                blobCount: 1,
+                customStandardCount: 0,
+            });
+            vi.mocked(backupService.inspectBackup).mockRejectedValue({
+                code: 'error.storage.backupCorrupted',
+                message: 'Backup blob hash mismatch',
+            });
+
+            render(<RestoreBackupView onRestoreSuccess={onRestoreSuccess} onBack={onBack} />);
+
+            fireEvent.click(screen.getByTestId('choose-file-or-folder-btn'));
+            fireEvent.click(screen.getByTestId('select-backup-file-btn'));
+            await waitFor(() =>
+                expect(screen.getByTestId('backup-password-input')).toBeInTheDocument()
+            );
+            fireEvent.change(screen.getByTestId('backup-password-input'), {
+                target: { value: 'backupSecret123' },
+            });
+            fireEvent.click(screen.getByTestId('inspect-file-backup-btn'));
+
+            await waitFor(() => {
+                expect(screen.getByText(/corrupted|beschädigt/i)).toBeInTheDocument();
+                expect(scrollSpy).toHaveBeenCalled();
+            });
+        } finally {
+            HTMLElement.prototype.scrollIntoView = origScroll;
+        }
     });
 });

@@ -148,6 +148,12 @@ fn collect_contact_sync_entries_from_service(
     Ok(contact_entries)
 }
 
+fn canonical_own_sync_probe_key(write_url: &str) -> String {
+    let canonical = humoco_market::canonicalize_write_url(write_url)
+        .unwrap_or_else(|_| write_url.to_string());
+    normalize_sync_url(&canonical)
+}
+
 pub async fn discover_available_syncs_impl(
     password: Option<String>,
     state: &AppState,
@@ -171,6 +177,17 @@ pub async fn discover_available_syncs_impl(
                 .ok()
                 .flatten();
 
+            let own_unreachable = state
+                .read_cache_slot_for_service(service, |c| &c.own_sync_unreachable_url);
+            let mark_if_own_unreachable = |desc: &mut FrontendSyncDescriptor| {
+                if desc.status == "active"
+                    && own_unreachable.as_deref()
+                        == Some(canonical_own_sync_probe_key(&desc.write_url).as_str())
+                {
+                    desc.status = "unreachable".to_string();
+                }
+            };
+
             if pw.is_some() || service.is_session_active() {
                 // 1. Own drop admin
                 if let Some(admin) = load_stored_sync_admin_opt(service, pw)? {
@@ -182,6 +199,7 @@ pub async fn discover_available_syncs_impl(
                         if let Some(ref rev) = admin.revocation {
                             apply_revocation_notice(&mut desc, rev, now);
                         }
+                        mark_if_own_unreachable(&mut desc);
                         own_sync_opt = Some(desc);
                     }
                 }
@@ -201,6 +219,7 @@ pub async fn discover_available_syncs_impl(
                     if !desc.read_url.is_empty() && !desc.write_url.is_empty() {
                         let mut fe_desc: FrontendSyncDescriptor = desc.into();
                         fe_desc.status = "active".to_string();
+                        mark_if_own_unreachable(&mut fe_desc);
                         own_sync_opt = Some(fe_desc);
                     }
                 }
@@ -756,6 +775,42 @@ pub(crate) async fn probe_contact_syncs_with_session(
     let mut probe_cache: HashMap<String, ProbeCacheEntry> = HashMap::new();
     let mut verified_revocations: Vec<(String, SyncRevocationNotice)> = Vec::new();
     let mut channel_max_bytes_updates: Vec<(String, String, usize)> = Vec::new();
+
+    let should_probe_own = force
+        || state
+            .with_session(session, |service| {
+                Ok(state
+                    .read_cache_slot_for_service(service, |c| &c.own_sync_unreachable_url)
+                    .is_some())
+            })
+            .ok()
+            .flatten()
+            .unwrap_or(false);
+
+    if should_probe_own {
+        if let Some(ref own) = own_sync_fe {
+            let target_url = humoco_market::canonicalize_write_url(&own.write_url)
+                .unwrap_or_else(|_| own.write_url.clone());
+            let own_norm = canonical_own_sync_probe_key(&own.write_url);
+            if !own_norm.is_empty() {
+                let own_unreachable = match sync_client::fetch_sync_info(&client, &target_url).await
+                {
+                    Err(e) if !e.is_local_validation() => Some(own_norm),
+                    _ => None,
+                };
+                if state.is_generation_current(session.generation) {
+                    let _ = state.with_session(session, |service| {
+                        state.write_cache_slot_for_service(
+                            service,
+                            |c| &mut c.own_sync_unreachable_url,
+                            own_unreachable,
+                        );
+                        Ok(())
+                    });
+                }
+            }
+        }
+    }
 
     for (contact_key, orig_norm_write, ep) in &mut probe_targets {
         if !state.is_generation_current(session.generation) {
@@ -3228,5 +3283,117 @@ mod tests {
         apply_probe_result_fields(&mut target_pinned, &probed);
         assert_eq!(target_pinned.drop_pub, "aa".repeat(32));
         assert_eq!(target_pinned.slot_id.as_deref(), Some("slot-target"));
+    }
+
+    #[tokio::test]
+    async fn test_probe_contact_syncs_tracks_own_sync_reachability_in_discover() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let base_dir = TempDirGuard(temp_test_dir("probe_own_sync_reachability"));
+        let password = "TestPassword123!";
+        let state = create_test_state(setup_test_app(
+            &base_dir.0.join("alice"),
+            "Alice",
+            ALICE_PHRASE,
+            password,
+        ));
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let write_url = format!("http://127.0.0.1:{}/sync.php/", port);
+        let read_url = format!("http://127.0.0.1:{}/d", port);
+        let admin_drop_pub = crate::test_support::test_ed25519_pub_hex(0x42);
+
+        let own_admin = crate::state::StoredSyncAdmin {
+            descriptor: humoco_market::DropDescriptor {
+                write_url,
+                read_url: read_url.clone(),
+                slot_id: None,
+                drop_pub: admin_drop_pub.clone(),
+            },
+            sync_index: 0,
+            data_dir: "d".to_string(),
+            max_members: 50,
+            max_total_storage_mb: 100,
+            max_user_storage_mb: 10,
+            policies: Default::default(),
+            allow: vec![],
+            last_members_hash: Default::default(),
+            revocation: None,
+        };
+
+        {
+            let mut s = state.service.lock().unwrap();
+            let mut batch = crate::state::ProfileBatchCommit::new();
+            batch.sync_admin(own_admin);
+            batch.commit(&state, &mut s, Some(password)).unwrap();
+        }
+
+        let respond_ok = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let respond_flag = std::sync::Arc::clone(&respond_ok);
+        let dp_srv = admin_drop_pub.clone();
+        let ru_srv = read_url.clone();
+        let server_task = tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                if !respond_flag.load(std::sync::atomic::Ordering::SeqCst) {
+                    // Close immediately without HTTP response to simulate offline server.
+                    stream
+                        .shutdown()
+                        .await
+                        .expect("mock socket shutdown must succeed");
+                    continue;
+                }
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).await.expect("mock request read must succeed");
+                assert!(n > 0, "expected non-empty HTTP request");
+                let body = serde_json::json!({
+                    "drop_pub": dp_srv,
+                    "read_url": ru_srv,
+                    "register_url": null,
+                    "channels": ["card", "wot", "backup", "post"]
+                })
+                .to_string();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                stream
+                    .write_all(resp.as_bytes())
+                    .await
+                    .expect("mock HTTP write must succeed");
+            }
+        });
+
+        let auth = state
+            .authorize_session(crate::state::RequiredAccess::Unlocked, Some(password))
+            .unwrap();
+
+        // 1. Offline own sync + force probe marks own sync as unreachable in discover_available_syncs_impl.
+        probe_contact_syncs_with_session(&auth.token, true, auth.pw(), &state)
+            .await
+            .unwrap();
+        let offline_discovered = discover_available_syncs_impl(Some(password.to_string()), &state)
+            .await
+            .unwrap();
+        assert_eq!(offline_discovered.len(), 1);
+        assert_eq!(offline_discovered[0].status, "unreachable");
+        assert_eq!(offline_discovered[0].descriptor.status, "unreachable");
+        assert!(!offline_discovered[0].is_authorized);
+
+        // 2. When server recovers, non-force probe still re-checks own unreachable sync and restores active.
+        respond_ok.store(true, std::sync::atomic::Ordering::SeqCst);
+        probe_contact_syncs_with_session(&auth.token, false, auth.pw(), &state)
+            .await
+            .unwrap();
+        let online_discovered = discover_available_syncs_impl(Some(password.to_string()), &state)
+            .await
+            .unwrap();
+        assert_eq!(online_discovered.len(), 1);
+        assert_eq!(online_discovered[0].status, "active");
+        assert_eq!(online_discovered[0].descriptor.status, "active");
+        assert!(online_discovered[0].is_authorized);
+
+        server_task.abort();
     }
 }

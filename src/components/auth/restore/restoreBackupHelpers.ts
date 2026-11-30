@@ -32,11 +32,16 @@ export function resolveDefaultCollisionChoice(
     coll: LocalProfileCollisionDto,
     insp: BackupInspectionDto
 ): 'reset_pw' | 'replace' {
-    const localEpoch = coll.localEpoch ?? 0;
-    const localNonce = coll.localTxNonce ?? 0;
+    if (coll.isLockedOrConflicted) {
+        return 'replace';
+    }
+    if (coll.localEpoch == null || coll.localTxNonce == null) {
+        return 'reset_pw';
+    }
     const localNewerOrEqual =
-        localEpoch > insp.epoch || (localEpoch === insp.epoch && localNonce >= insp.txNonce);
-    return localNewerOrEqual && !coll.isLockedOrConflicted ? 'reset_pw' : 'replace';
+        coll.localEpoch > insp.epoch ||
+        (coll.localEpoch === insp.epoch && coll.localTxNonce >= insp.txNonce);
+    return localNewerOrEqual ? 'reset_pw' : 'replace';
 }
 
 export function parseEffectiveSyncInputs(

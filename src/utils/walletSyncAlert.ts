@@ -26,7 +26,7 @@ export function evaluateWalletSyncAlert(
     const isStaleLocalBackup = alert?.kind === 'stale_local_backup';
     const isCriticalLock = isForkDetected || isStaleLocalBackup;
     const pendingReconcile = Boolean(lifecycle?.pendingRestoreL2Reconciliation);
-    const needsL2Reconcile = pendingReconcile || isStaleLocalBackup;
+    const needsL2Reconcile = !isForkDetected && (pendingReconcile || isStaleLocalBackup);
     const isSpendBlocked = pendingReconcile || isCriticalLock;
 
     let title = '';

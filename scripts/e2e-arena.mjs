@@ -295,6 +295,7 @@ async function runDaemon(baseDir, initialAgents, headed) {
             HUMOCO_DATA_DIR: path.join(agentDir, 'data'),
             HUMOCO_PILOT_ADDR_FILE: addrFile,
             HUMOCO_E2E_EXCHANGE_DIR: exchangeDir,
+            HUMOCO_E2E_INSTANCE_ID: `e2e-device-${name}`,
             HUMOCO_ALLOW_LOOPBACK_SYNC: '1',
         };
         if (!headed) {

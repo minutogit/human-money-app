@@ -13,6 +13,7 @@ function usage() {
   node scripts/e2e-pilot.mjs click <addr-file> <@ref>
   node scripts/e2e-pilot.mjs fill <addr-file> <@ref> <value>
   node scripts/e2e-pilot.mjs select <addr-file> <@ref> <value-or-label>
+  node scripts/e2e-pilot.mjs upload-file <addr-file> <selector-or-@ref> <file-path>
   node scripts/e2e-pilot.mjs key <addr-file> <key>
   node scripts/e2e-pilot.mjs scroll-top <addr-file>
   node scripts/e2e-pilot.mjs queue-open <addr-file> <path|null> [--append]
@@ -597,6 +598,50 @@ async function main() {
             el.dispatchEvent(new Event('change', { bubbles: true }));
             await new Promise((res) => setTimeout(res, 80));
             return { selected: opt.value, label: opt.text.trim() };`
+        );
+        console.log(JSON.stringify(res));
+        return;
+    }
+
+    if (cmd === 'upload-file') {
+        const [target, ...pathParts] = rest;
+        const rawFilePath = pathParts.join(' ');
+        if (!target || !rawFilePath) usage();
+        const absPath = path.resolve(rawFilePath);
+        const bytes = fs.readFileSync(absPath);
+        const base64 = bytes.toString('base64');
+        const fileName = path.basename(absPath);
+        const ext = path.extname(fileName).toLowerCase();
+        const mime =
+            ext === '.png'
+                ? 'image/png'
+                : ext === '.webp'
+                  ? 'image/webp'
+                  : ext === '.jpg' || ext === '.jpeg'
+                    ? 'image/jpeg'
+                    : ext === '.json' || ext === '.hmcard'
+                      ? 'application/json'
+                      : 'application/octet-stream';
+        const res = await pilotEval(
+            addrFile,
+            `${BOOTSTRAP_JS}
+            const target = ${JSON.stringify(target)};
+            const el = target.startsWith('@')
+                ? window.__HUMOCO_E2E_REFS__?.get(target)
+                : document.querySelector(target);
+            if (!el || el.tagName !== 'INPUT' || el.type !== 'file') {
+                throw new Error('File input not found for target: ' + target);
+            }
+            const bin = atob(${JSON.stringify(base64)});
+            const arr = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+            const file = new File([arr], ${JSON.stringify(fileName)}, { type: ${JSON.stringify(mime)} });
+            const dt = new DataTransfer();
+            dt.items.add(file);
+            el.files = dt.files;
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+            await new Promise((r) => setTimeout(r, 150));
+            return { ok: true, fileName: ${JSON.stringify(fileName)}, size: arr.length };`
         );
         console.log(JSON.stringify(res));
         return;

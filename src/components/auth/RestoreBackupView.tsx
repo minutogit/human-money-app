@@ -1,5 +1,5 @@
 // src/components/auth/RestoreBackupView.tsx
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
     ArrowRight,
@@ -52,6 +52,13 @@ export const RestoreBackupView: React.FC<RestoreBackupViewProps> = ({
         initialBackupPath,
         initialMethod,
     });
+    const feedbackRef = useRef<HTMLDivElement | null>(null);
+
+    useEffect(() => {
+        if (flow.feedback) {
+            feedbackRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+        }
+    }, [flow.feedback]);
 
     const renderInspectedBackupStep = (isSyncSource: boolean) => {
         if (!flow.inspection) return null;
@@ -137,9 +144,11 @@ export const RestoreBackupView: React.FC<RestoreBackupViewProps> = ({
             </div>
 
             {flow.feedback && (
-                <AlertBanner variant={flow.feedback.type} onDismiss={() => flow.setFeedback(null)}>
-                    {flow.feedback.message}
-                </AlertBanner>
+                <div ref={feedbackRef}>
+                    <AlertBanner variant={flow.feedback.type} onDismiss={() => flow.setFeedback(null)}>
+                        {flow.feedback.message}
+                    </AlertBanner>
+                </div>
             )}
 
             {flow.method === 'choose' && (

@@ -489,7 +489,8 @@ describe('Login Component', () => {
     await waitFor(() => {
       expect(handoverCalls).toBe(2);
       expect(screen.queryByRole('button', { name: /Reclaim Profile on This Device/i })).toBeNull();
-      expect(screen.getByText('did:key:z6MkRecoveredUser')).toBeInTheDocument();
+      expect(screen.queryByText('did:key:z6MkRecoveredUser')).toBeNull();
+      expect(screen.getByTestId('tech-id-value')).toHaveTextContent('…edUser');
     });
   });
 
@@ -540,7 +541,8 @@ describe('Login Component', () => {
         password: 'SecretPass123',
         localInstanceId: 'test-instance-id',
       });
-      expect(screen.getByText('did:key:z6MkHandoverUser')).toBeInTheDocument();
+      expect(screen.queryByText('did:key:z6MkHandoverUser')).toBeNull();
+      expect(screen.getByTestId('tech-id-value')).toHaveTextContent('…erUser');
     });
     expect(loginCount).toBe(1);
   });

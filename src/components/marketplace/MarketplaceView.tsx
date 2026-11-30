@@ -266,6 +266,7 @@ export function MarketplaceView({
                             items={view.snapshot?.board || []}
                             people={view.snapshot?.people || []}
                             myCoordinates={view.currentProfile.profile.coordinates}
+                            myPictureUrl={view.currentProfile.profile.pictureUrl}
                             maxDistanceKm={view.maxDistanceKm}
                             onMaxDistanceChange={view.setMaxDistanceKm}
                             mediaAutoLoadMaxHops={view.mediaAutoLoadMaxHops}

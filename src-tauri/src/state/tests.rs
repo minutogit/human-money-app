@@ -3745,3 +3745,53 @@ fn load_contacts_uses_memory_cache_and_stays_coherent_across_mutations() {
     assert_eq!(after_save.len(), 1);
     assert_eq!(after_save[0].did, bob_did);
 }
+
+#[test]
+fn apply_card_profile_to_contact_sets_and_clears_picture_url() {
+    let mut contact = crate::models::FrontendContact {
+        did: "did:key:z6MkBob".to_string(),
+        profile: human_money_core::models::profile::PublicProfile {
+            first_name: Some("Bob".to_string()),
+            picture_url: None,
+            ..Default::default()
+        }
+        .into(),
+        tags: vec![],
+        added_at: "2026-11-29T00:00:00Z".to_string(),
+        notes: None,
+        trust_level: None,
+        desired_hops: None,
+        has_peer_list: false,
+        peer_list_updated_at: None,
+        syncs: vec![],
+    };
+
+    let with_pic = human_money_core::models::profile::PublicProfile {
+        first_name: Some("Bob".to_string()),
+        picture_url: Some("  data:image/webp;base64,QUJD  ".to_string()),
+        ..Default::default()
+    };
+    assert!(crate::state::apply_card_profile_to_contact(&mut contact, &with_pic));
+    assert_eq!(
+        contact.profile.picture_url.as_deref(),
+        Some("data:image/webp;base64,QUJD")
+    );
+    // Unchanged trimmed picture_url returns false.
+    assert!(!crate::state::apply_card_profile_to_contact(&mut contact, &with_pic));
+
+    // Removing picture_url on card (None or whitespace-only) must clear cached contact avatar.
+    let without_pic = human_money_core::models::profile::PublicProfile {
+        first_name: Some("Bob".to_string()),
+        picture_url: Some("   ".to_string()),
+        ..Default::default()
+    };
+    assert!(crate::state::apply_card_profile_to_contact(&mut contact, &without_pic));
+    assert_eq!(contact.profile.picture_url, None);
+
+    let explicit_none = human_money_core::models::profile::PublicProfile {
+        first_name: Some("Bob".to_string()),
+        picture_url: None,
+        ..Default::default()
+    };
+    assert!(!crate::state::apply_card_profile_to_contact(&mut contact, &explicit_none));
+}

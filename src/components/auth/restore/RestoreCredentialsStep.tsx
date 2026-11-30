@@ -196,7 +196,7 @@ export const BackupManifestCard: React.FC<BackupManifestCardProps> = ({
 
             <Card className="border-emerald-200 bg-emerald-50/50">
                 <div className="space-y-4">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-600 text-white flex items-center gap-1.5 shadow-sm">
                             <CheckCircle2 size={12} />
                             {t('profile.backupRestoreVerifiedBadge')}

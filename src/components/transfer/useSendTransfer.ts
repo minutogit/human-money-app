@@ -1062,11 +1062,14 @@ export function useSendTransfer({
         try {
             await protectAction(async (password) => {
                 const res = await backupService.reconcileRestoredWalletL2(password || undefined);
-                if (
-                    isMountedRef.current &&
-                    (res.l2ReconciliationStatus === 'reconciled' ||
-                        res.l2ReconciliationStatus === 'no_anchored_vouchers')
-                ) {
+                const refreshedConfig =
+                    typeof settingsService.getConfig === 'function'
+                        ? await settingsService.getConfig().catch(() => null)
+                        : null;
+                if (!isMountedRef.current) return;
+                if (refreshedConfig) {
+                    setAppConfig(refreshedConfig);
+                } else if (!res.pendingRestoreL2Reconciliation) {
                     setAppConfig((prev) =>
                         prev
                             ? {
@@ -1083,6 +1086,15 @@ export function useSendTransfer({
                               }
                             : prev,
                     );
+                }
+                if (res.pendingRestoreL2Reconciliation) {
+                    dispatch({
+                        type: 'SET_FEEDBACK',
+                        msg: t(
+                            'transfer.pendingL2ReconciliationStillBlocked',
+                            'Der Online-Sicherheitsabgleich konnte die Sperre noch nicht aufheben, da ungesicherte Offline-Gutscheine oder ein Konflikt vorliegen. Bitte stelle zuerst die aktuellste Sicherung wieder her.',
+                        ),
+                    });
                 }
             });
         } catch (err) {

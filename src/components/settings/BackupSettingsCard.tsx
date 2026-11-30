@@ -249,9 +249,27 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
                     message: t('settings.noSyncAuthorizedBackup'),
                 });
             } else {
+                const hasFork = res.errors.some((e) => e.includes('FORK_DETECTED:'));
+                const hasStale = res.errors.some((e) => e.includes('STALE_LOCAL_BACKUP:'));
+                if ((hasFork || hasStale) && typeof settingsService.getConfig === 'function') {
+                    const fresh = await settingsService.getConfig().catch(() => null);
+                    if (fresh && onConfigUpdated) {
+                        onConfigUpdated(fresh);
+                    }
+                }
                 setFeedback({
                     type: 'error',
-                    message: t('settings.syncBackupFailed', { error: res.errors.join(', ') }),
+                    message: hasFork
+                        ? t(
+                              'settings.syncBackupForkDetected',
+                              'Abweichender Profilstand auf dem Sync-Dienst erkannt. Sicherung wurde zum Schutz vor Überschreiben abgebrochen.',
+                          )
+                        : hasStale
+                          ? t(
+                                'settings.syncBackupStaleLocal',
+                                'Auf dem Sync-Dienst liegt eine neuere Sicherung vor. Upload wurde abgebrochen, um nichts zu überschreiben.',
+                            )
+                          : t('settings.syncBackupFailed', { error: res.errors.join(', ') }),
                 });
             }
         } catch (err) {

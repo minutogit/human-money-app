@@ -154,7 +154,7 @@ export const ProfileCardMediaSection: React.FC<ProfileCardMediaSectionProps> = (
                             )}
                         </div>
                         <p className="text-[10px] text-theme-light leading-snug">
-                            {t('marketplace.avatarHint', 'Wird quadratisch auf 96×96 Pixel zugeschnitten (WebP, max. 4 KB).')}
+                            {t('marketplace.avatarHint', 'Wird quadratisch auf 96×96 Pixel zugeschnitten (WebP/JPEG, max. 4 KB).')}
                         </p>
                     </div>
                 </div>

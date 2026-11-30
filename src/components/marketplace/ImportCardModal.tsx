@@ -137,7 +137,7 @@ export function ImportCardModal({ isOpen, onClose, onImportSuccess }: ImportCard
                 const mergedProfile = exactExisting?.profile
                     ? {
                           ...exactExisting.profile,
-                          pictureUrl: cardProfile?.pictureUrl || exactExisting.profile.pictureUrl,
+                          pictureUrl: cardProfile ? cardProfile.pictureUrl : exactExisting.profile.pictureUrl,
                           ...(!existingHasName && cardProfile
                               ? {
                                     firstName: cardProfile.firstName || exactExisting.profile.firstName,

@@ -71,6 +71,8 @@ pub struct ActiveProfileCaches {
     pub app_notices: Option<StoredAppNotices>,
     pub server_offenders: Option<humoco_wot::ServerOffenderList>,
     pub own_sync_descriptor: Option<Option<humoco_market::DropDescriptor>>,
+    /// Normalized write_url of own sync endpoint if last probe failed (session-scoped).
+    pub own_sync_unreachable_url: Option<String>,
     pub post_state: Option<crate::state::StoredPostState>,
     pub post_poll_cache: Option<crate::state::StoredPostPollCache>,
     pub card_store: Option<humoco_market::CardStore>,

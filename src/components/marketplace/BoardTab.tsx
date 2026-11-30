@@ -25,6 +25,7 @@ export interface BoardTabProps {
     onOwnerClick?: (ownerDid: string, isOwn?: boolean) => void;
     onEditOwnAd?: (ad: Ad) => void;
     onMutePerson?: (ownerDid: string, ownerName: string) => void;
+    myPictureUrl?: string | null;
     mediaAutoLoadMaxHops?: number;
     wifiOnly?: boolean;
 }
@@ -60,6 +61,7 @@ export const BoardTab: React.FC<BoardTabProps> = ({
     onOwnerClick,
     onEditOwnAd,
     onMutePerson,
+    myPictureUrl,
     mediaAutoLoadMaxHops = 2,
     wifiOnly = false,
 }) => {
@@ -323,6 +325,7 @@ export const BoardTab: React.FC<BoardTabProps> = ({
                                 ad={item.ad}
                                 ownerDid={targetOwnerDid}
                                 ownerName={item.ownerName}
+                                ownerPictureUrl={item.isOwn ? myPictureUrl : ownerPerson?.profile.pictureUrl}
                                 trust={item.trust}
                                 daysLeft={item.daysLeft}
                                 isOwn={item.isOwn}

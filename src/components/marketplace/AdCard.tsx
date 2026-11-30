@@ -1,7 +1,8 @@
 // src/components/marketplace/AdCard.tsx
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { MessageSquare, ArrowRight, Clock, Calendar, Tag, ChevronDown, ChevronUp, User, Globe, ImageOff, Image as ImageIcon, Edit3, MapPin, EyeOff } from 'lucide-react';
+import { MessageSquare, ArrowRight, Clock, Calendar, Tag, ChevronDown, ChevronUp, Globe, ImageOff, Image as ImageIcon, Edit3, MapPin, EyeOff } from 'lucide-react';
+import { UserAvatar } from '../ui/UserAvatar';
 import { AD_CATEGORY_LABEL_KEYS, Ad, FrontendEntrySource, FrontendTrustTier } from '../../types';
 import { Button } from '../ui/Button';
 import { Advanced } from '../ui/Advanced';
@@ -44,6 +45,7 @@ export interface AdCardProps {
     ad: Ad;
     ownerDid: string;
     ownerName: string;
+    ownerPictureUrl?: string | null;
     trust?: FrontendTrustTier;
     daysLeft?: number;
     allowInquiries?: boolean;
@@ -65,6 +67,7 @@ export const AdCard: React.FC<AdCardProps> = ({
     ad,
     ownerDid,
     ownerName,
+    ownerPictureUrl,
     trust,
     daysLeft,
     allowInquiries,
@@ -375,9 +378,12 @@ export const AdCard: React.FC<AdCardProps> = ({
                     className="flex items-center gap-2 group text-left min-w-0"
                     title={isOwn ? t('marketplace.myOfferBtn', 'Mein Angebot') : t('marketplace.viewPersonCard', 'Visitenkarte ansehen')}
                 >
-                    <div className="w-7 h-7 rounded-full bg-theme-subtle/50 text-theme-primary flex items-center justify-center shrink-0">
-                        <User size={14} />
-                    </div>
+                    <UserAvatar
+                        size={28}
+                        pictureUrl={ownerPictureUrl}
+                        name={displayName}
+                        rounded="full"
+                    />
                     <div className="min-w-0">
                         <span className="text-xs font-bold text-theme-secondary group-hover:text-theme-primary truncate block transition-colors">
                             {displayName}

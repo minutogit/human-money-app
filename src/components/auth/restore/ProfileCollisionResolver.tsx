@@ -40,11 +40,15 @@ export const ProfileCollisionResolver: React.FC<ProfileCollisionResolverProps> =
 
     if (props.mode === 'with_backup') {
         const { inspection, collisionChoice, onChoiceChange } = props;
+        const hasLocalState = collision.localEpoch != null && collision.localTxNonce != null;
         const localEpoch = collision.localEpoch ?? 0;
         const localNonce = collision.localTxNonce ?? 0;
         const localNewerOrEqual =
-            localEpoch > inspection.epoch ||
-            (localEpoch === inspection.epoch && localNonce >= inspection.txNonce);
+            hasLocalState &&
+            (localEpoch > inspection.epoch ||
+                (localEpoch === inspection.epoch && localNonce >= inspection.txNonce));
+        const recommendResetPw = !collision.isLockedOrConflicted && (!hasLocalState || localNewerOrEqual);
+        const recommendReplace = !recommendResetPw;
 
         return (
             <div
@@ -58,13 +62,19 @@ export const ProfileCollisionResolver: React.FC<ProfileCollisionResolverProps> =
                             {t('backup.collisionDetectedTitle', { name: collision.profileName })}
                         </h4>
                         <p className="text-xs text-amber-800 leading-relaxed">
-                            {t('backup.collisionComparisonDesc', {
-                                name: collision.profileName,
-                                localEpoch,
-                                localNonce,
-                                backupEpoch: inspection.epoch,
-                                backupNonce: inspection.txNonce,
-                            })}
+                            {hasLocalState
+                                ? t('backup.collisionComparisonDesc', {
+                                      name: collision.profileName,
+                                      localEpoch,
+                                      localNonce,
+                                      backupEpoch: inspection.epoch,
+                                      backupNonce: inspection.txNonce,
+                                  })
+                                : t('backup.collisionUnknownLocalDesc', {
+                                      name: collision.profileName,
+                                      backupEpoch: inspection.epoch,
+                                      backupNonce: inspection.txNonce,
+                                  })}
                         </p>
                     </div>
                 </div>
@@ -86,7 +96,7 @@ export const ProfileCollisionResolver: React.FC<ProfileCollisionResolverProps> =
                                     name: collision.profileName,
                                 })}
                             </span>
-                            {localNewerOrEqual && !collision.isLockedOrConflicted && (
+                            {recommendResetPw && (
                                 <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-emerald-100 text-emerald-800">
                                     {t('common.recommended')}
                                 </span>
@@ -113,7 +123,7 @@ export const ProfileCollisionResolver: React.FC<ProfileCollisionResolverProps> =
                                     name: collision.profileName,
                                 })}
                             </span>
-                            {(!localNewerOrEqual || collision.isLockedOrConflicted) && (
+                            {recommendReplace && (
                                 <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-emerald-100 text-emerald-800">
                                     {t('common.recommended')}
                                 </span>

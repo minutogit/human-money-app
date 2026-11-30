@@ -22,6 +22,7 @@ import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { HelpModal } from '../ui/HelpModal';
 import { Input } from '../ui/Input';
+import { TechId } from '../ui/TechId';
 
 export type DeviceLockoutKind = 'handover' | 'clone' | 'fork';
 
@@ -380,9 +381,11 @@ export const PostHandoverSuccessModal: React.FC<PostHandoverSuccessModalProps> =
                     <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
                         {t('profile.boundIdentity')}
                     </p>
-                    <p className="text-xs font-mono break-all text-theme-primary bg-white p-3 rounded-2xl border border-slate-100">
-                        {userId}
-                    </p>
+                    <TechId
+                        value={userId}
+                        kind="did"
+                        className="w-full justify-between bg-white p-3 rounded-2xl border border-slate-100"
+                    />
                 </div>
 
                 <div className="p-6 bg-amber-50 border border-amber-100 rounded-[32px] space-y-4">

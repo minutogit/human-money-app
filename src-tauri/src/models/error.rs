@@ -398,6 +398,12 @@ fn classify_error(msg: &str) -> (String, HashMap<String, String>) {
     }
 
     // --- Wallet State Errors ---
+    if msg.contains("Wallet lock failed") || msg.contains("already in use by another process") {
+        return ("error.storage.walletInUse".into(), details);
+    }
+    if msg.contains("Backup blob hash mismatch") || msg.contains("failed integrity verification") {
+        return ("error.storage.backupCorrupted".into(), details);
+    }
     if msg.contains("Wallet is locked") || msg.contains("AppService is locked") {
         return ("error.wallet.locked".into(), details);
     }
@@ -1198,5 +1204,24 @@ mod tests {
             human_money_core::error::StandardDefinitionError::InvalidSignature,
         ));
         assert_eq!(std_def_err.code, "error.standards.validationFailed");
+    }
+
+    #[test]
+    fn test_classify_error_wallet_in_use_and_backup_corrupted() {
+        let in_use_a = FrontendError::from("Wallet lock failed: held by pid 123".to_string());
+        assert_eq!(in_use_a.code, "error.storage.walletInUse");
+
+        let in_use_b = FrontendError::from("Directory already in use by another process".to_string());
+        assert_eq!(in_use_b.code, "error.storage.walletInUse");
+
+        let corrupted_a = FrontendError::from("Backup blob hash mismatch for id 42".to_string());
+        assert_eq!(corrupted_a.code, "error.storage.backupCorrupted");
+
+        let corrupted_b = FrontendError::from("Container failed integrity verification".to_string());
+        assert_eq!(corrupted_b.code, "error.storage.backupCorrupted");
+
+        // Ordering guard: "Wallet is locked" must still resolve to error.wallet.locked, not walletInUse.
+        let locked = FrontendError::from("Wallet is locked".to_string());
+        assert_eq!(locked.code, "error.wallet.locked");
     }
 }

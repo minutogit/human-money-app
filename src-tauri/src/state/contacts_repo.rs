@@ -941,20 +941,22 @@ pub(crate) fn resolve_display_name(
 }
 
 /// Applies disclosed business card profile fields to an existing address-book contact.
-/// Always updates `picture_url` when present on the card, and populates missing names
-/// without overwriting custom names already set by the user.
+/// Always syncs `picture_url` with the card (clearing it when removed from the card), and
+/// populates missing names without overwriting custom names already set by the user.
 pub fn apply_card_profile_to_contact(
     contact: &mut FrontendContact,
     card_profile: &human_money_core::models::profile::PublicProfile,
 ) -> bool {
     let mut changed = false;
 
-    if let Some(ref pic) = card_profile.picture_url {
-        let trimmed = pic.trim();
-        if !trimmed.is_empty() && contact.profile.picture_url.as_deref() != Some(trimmed) {
-            contact.profile.picture_url = Some(trimmed.to_string());
-            changed = true;
-        }
+    let incoming_pic = card_profile
+        .picture_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if contact.profile.picture_url.as_deref() != incoming_pic {
+        contact.profile.picture_url = incoming_pic.map(|s| s.to_string());
+        changed = true;
     }
 
     let has_existing_name = contact
