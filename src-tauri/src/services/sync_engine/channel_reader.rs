@@ -762,7 +762,10 @@ pub(crate) async fn poll_sync_channels(
         return outcome;
     };
 
-    sync_state.last_poll_at = Some(now_secs);
+    if direct_slot_fetches.is_empty() && candidate_read_urls.is_empty() {
+        return outcome;
+    }
+
     let my_x25519_sk = human_money_core::crypto::ed25519_sk_to_x25519_sk(&id_ctx.my_ed_sk);
 
     let mut decode_ctx = SlotDecodeContext {
@@ -1141,6 +1144,10 @@ pub(crate) async fn poll_sync_channels(
                 );
             }
         }
+    }
+
+    if outcome.sync_health_updates.iter().any(|(_, ok)| *ok) {
+        sync_state.last_poll_at = Some(now_secs);
     }
 
     outcome

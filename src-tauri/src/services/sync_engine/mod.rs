@@ -396,7 +396,8 @@ pub async fn sync_market_channels_with_options(
             }
         }
 
-        if polled_syncs > 0 || uploaded_to > 0 {
+        let any_poll_succeeded = sync_health_updates.iter().any(|(_, ok)| *ok);
+        if uploaded_to > 0 || any_poll_succeeded {
             let mut notices_store = load_store_or_default(service, STORE_APP_NOTICES, pw)
                 .map_err(FrontendError::from)?;
             let mut market_notices = Vec::new();
@@ -448,7 +449,9 @@ pub async fn sync_market_channels_with_options(
         if let Some(notices) = next_notices_store {
             batch.app_notices(notices);
         }
-        batch.sync_state(sync_state);
+        if sync_state != latest_sync_state {
+            batch.sync_state(sync_state);
+        }
         batch
             .commit(state, service, pw)
             .map_err(FrontendError::from)?;
@@ -656,8 +659,11 @@ pub fn get_sync_overview_status_impl(
     let connected_count = (if has_own_sync { 1 } else { 0 }) + friend_syncs + public_syncs;
     let pending_count = (if pending_own_sync { 1 } else { 0 }) + pending_public_syncs;
 
-    let last_sync_at =
-        sync_state.and_then(|s| s.last_upload_at.into_iter().chain(s.last_poll_at).max());
+    let last_sync_at = if connected_count > 0 || failing_count > 0 {
+        sync_state.and_then(|s| s.last_upload_at.into_iter().chain(s.last_poll_at).max())
+    } else {
+        None
+    };
 
     Ok(FrontendSyncOverviewStatus {
         connected_count,
@@ -6027,5 +6033,157 @@ pub(crate) mod tests {
             "expected key pin mismatch error, got: {}",
             err.message
         );
+    }
+
+    #[tokio::test]
+    async fn offline_no_sync_does_not_advance_last_poll_or_last_sync_at() {
+        let dir = TempDirGuard(temp_test_dir("offline_no_sync_timestamps"));
+        let pw = "StrongPassword123!";
+        let bob_state = create_test_state(setup_test_app(&dir.0, "Bob", BOB_PHRASE, pw));
+
+        let res = sync_market_channels_impl(None, None, Some(pw.to_string()), &bob_state)
+            .await
+            .unwrap();
+        assert_eq!(res.polled_syncs, 0);
+        assert_eq!(res.uploaded_to, 0);
+
+        {
+            let mut s = bob_state.lock_service().unwrap();
+            let sync_state: StoredSyncState =
+                load_store_or_default(&mut s, STORE_MARKET_SYNC, Some(pw)).unwrap();
+            assert_eq!(sync_state.last_poll_at, None);
+            assert_eq!(sync_state.last_upload_at, None);
+
+            let notices: crate::models::StoredAppNotices =
+                load_store_or_default(&mut s, STORE_APP_NOTICES, Some(pw)).unwrap();
+            assert_eq!(notices.last_sync_at, None);
+        }
+
+        let overview = get_sync_overview_status_impl(Some(pw.to_string()), &bob_state).unwrap();
+        assert_eq!(overview.connected_count, 0);
+        assert_eq!(overview.failing_count, 0);
+        assert_eq!(overview.last_sync_at, None);
+    }
+
+    #[test]
+    fn get_sync_overview_status_filters_last_sync_at_by_connected_or_failing() {
+        let dir = TempDirGuard(temp_test_dir("overview_last_sync_at_filter"));
+        let pw = "StrongPassword123!";
+        let bob_state = create_test_state(setup_test_app(&dir.0, "Bob", BOB_PHRASE, pw));
+
+        let seeded_ts = 1_700_000_123u64;
+        {
+            let mut s = bob_state.lock_service().unwrap();
+            let sync_state = StoredSyncState {
+                last_poll_at: Some(seeded_ts),
+                ..Default::default()
+            };
+            bob_state
+                .save_sync_state(&mut s, &sync_state, Some(pw))
+                .unwrap();
+
+            // Even with a pending_public_sync (pending_count == 1), connected==0 && failing==0 -> None
+            bob_state
+                .mutate_security_policy(&mut s, Some(pw), |pol| {
+                    pol.public_syncs.push(crate::settings::StoredPublicSync {
+                        write_url: "https://sync.example/sync.php".to_string(),
+                        read_url: "https://sync.example/d".to_string(),
+                        drop_pub: crate::test_support::test_ed25519_pub_hex(0xe1),
+                        status: "active".to_string(),
+                        enabled: true,
+                        authorized_channels: vec![],
+                        ..Default::default()
+                    });
+                })
+                .unwrap();
+        }
+
+        let pending_overview =
+            get_sync_overview_status_impl(Some(pw.to_string()), &bob_state).unwrap();
+        assert_eq!(pending_overview.connected_count, 0);
+        assert_eq!(pending_overview.failing_count, 0);
+        assert_eq!(pending_overview.pending_count, 1);
+        assert_eq!(pending_overview.last_sync_at, None);
+
+        // Failing target -> failing_count == 1 -> last_sync_at exposed
+        {
+            let mut s = bob_state.lock_service().unwrap();
+            bob_state
+                .mutate_security_policy(&mut s, Some(pw), |pol| {
+                    pol.public_syncs.clear();
+                    pol.market_selected_syncs = vec![FrontendSyncDescriptor {
+                        write_url: "https://sync.example/sync.php".to_string(),
+                        read_url: "https://sync.example/d".to_string(),
+                        drop_pub: crate::test_support::test_ed25519_pub_hex(0xe1),
+                        status: "unreachable".to_string(),
+                        fail_count: 1,
+                        ..Default::default()
+                    }];
+                })
+                .unwrap();
+        }
+
+        let failing_overview =
+            get_sync_overview_status_impl(Some(pw.to_string()), &bob_state).unwrap();
+        assert_eq!(failing_overview.connected_count, 0);
+        assert_eq!(failing_overview.failing_count, 1);
+        assert_eq!(failing_overview.last_sync_at, Some(seeded_ts));
+
+        // Connected target -> connected_count == 1 -> last_sync_at exposed
+        {
+            let mut s = bob_state.lock_service().unwrap();
+            bob_state
+                .mutate_security_policy(&mut s, Some(pw), |pol| {
+                    pol.market_selected_syncs[0].status = "active".to_string();
+                    pol.market_selected_syncs[0].fail_count = 0;
+                })
+                .unwrap();
+        }
+
+        let active_overview =
+            get_sync_overview_status_impl(Some(pw.to_string()), &bob_state).unwrap();
+        assert_eq!(active_overview.connected_count, 1);
+        assert_eq!(active_overview.failing_count, 0);
+        assert_eq!(active_overview.last_sync_at, Some(seeded_ts));
+    }
+
+    #[tokio::test]
+    async fn unreachable_sync_target_does_not_advance_last_poll_or_notices_last_sync_at() {
+        let dir = TempDirGuard(temp_test_dir("unreachable_sync_no_timestamp"));
+        let pw = "StrongPassword123!";
+        let bob_state = create_test_state(setup_test_app(&dir.0, "Bob", BOB_PHRASE, pw));
+
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let closed_port = closed.local_addr().unwrap().port();
+        drop(closed);
+
+        select_sync_target(
+            &bob_state,
+            pw,
+            FrontendSyncDescriptor {
+                write_url: format!("http://127.0.0.1:{closed_port}/sync.php"),
+                read_url: format!("http://127.0.0.1:{closed_port}/d-dead"),
+                drop_pub: crate::test_support::test_ed25519_pub_hex(0xe2),
+                status: "active".to_string(),
+                ..Default::default()
+            },
+            None,
+        );
+
+        let res = sync_market_channels_impl(None, None, Some(pw.to_string()), &bob_state)
+            .await
+            .unwrap();
+        assert!(res.polled_syncs > 0);
+        assert_eq!(res.uploaded_to, 0);
+        assert!(!res.errors.is_empty());
+
+        let mut s = bob_state.lock_service().unwrap();
+        let sync_state: StoredSyncState =
+            load_store_or_default(&mut s, STORE_MARKET_SYNC, Some(pw)).unwrap();
+        assert_eq!(sync_state.last_poll_at, None);
+
+        let notices: crate::models::StoredAppNotices =
+            load_store_or_default(&mut s, STORE_APP_NOTICES, Some(pw)).unwrap();
+        assert_eq!(notices.last_sync_at, None);
     }
 }

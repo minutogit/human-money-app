@@ -751,4 +751,104 @@ describe('StatusChip Component', () => {
             window.removeEventListener('humoco:open-setup-checklist', checklistListener);
         }
     });
+
+    it('hides sync timestamp and shows neutral grey dots and honest offline protection text when connectedCount is 0', async () => {
+        vi.mocked(backupService.getBackupStatus).mockResolvedValue(healthyBackup);
+        vi.mocked(marketService.getSyncOverviewStatus).mockResolvedValue({
+            connectedCount: 0,
+            pendingCount: 0,
+            failingCount: 0,
+            friendSyncs: 0,
+            publicSyncs: 0,
+            hasOwnSync: false,
+            lastSyncAt: Math.floor(Date.now() / 1000) - 600,
+        });
+
+        render(<StatusChip />);
+
+        await waitFor(() => {
+            expect(screen.getByTestId('status-chip-button')).toHaveTextContent('Alles in Ordnung');
+        });
+
+        fireEvent.click(screen.getByTestId('status-chip-button'));
+
+        const syncRow = screen.getByTestId('status-chip-row-sync');
+        const protRow = screen.getByTestId('status-chip-row-protection');
+
+        expect(screen.queryByText(/Zuletzt aktualisiert:/i)).not.toBeInTheDocument();
+        expect(syncRow.querySelector('.bg-slate-400')).toBeInTheDocument();
+        expect(syncRow.querySelector('.bg-emerald-500')).not.toBeInTheDocument();
+
+        expect(protRow.querySelector('.bg-slate-400')).toBeInTheDocument();
+        expect(protRow.querySelector('.bg-emerald-500')).not.toBeInTheDocument();
+        expect(protRow).toHaveTextContent(
+            'Offline-Schutz aktiv (Fälschungsschutz) – ohne Sync-Dienst keine Online-Konfliktprüfung.',
+        );
+    });
+
+    it('renders green dot and online+offline protection text when connectedCount > 0 and no conflicts exist', async () => {
+        vi.mocked(backupService.getBackupStatus).mockResolvedValue(healthyBackup);
+        vi.mocked(marketService.getSyncOverviewStatus).mockResolvedValue({
+            connectedCount: 1,
+            pendingCount: 0,
+            failingCount: 0,
+            friendSyncs: 1,
+            publicSyncs: 0,
+            hasOwnSync: false,
+            lastSyncAt: Math.floor(Date.now() / 1000),
+        });
+
+        render(<StatusChip />);
+
+        await waitFor(() => {
+            expect(screen.getByTestId('status-chip-button')).toHaveTextContent('Alles in Ordnung');
+        });
+
+        fireEvent.click(screen.getByTestId('status-chip-button'));
+        const protRow = screen.getByTestId('status-chip-row-protection');
+
+        expect(protRow.querySelector('.bg-emerald-500')).toBeInTheDocument();
+        expect(protRow.querySelector('.bg-slate-400')).not.toBeInTheDocument();
+        expect(protRow).toHaveTextContent(
+            'Gutscheinschutz aktiv – Fälschungsschutz & Konfliktprüfung bereit.',
+        );
+    });
+
+    it('renders red dot and "Handlung nötig" when conflicts exist even in offline mode (connectedCount: 0)', async () => {
+        vi.mocked(backupService.getBackupStatus).mockResolvedValue(healthyBackup);
+        vi.mocked(marketService.getSyncOverviewStatus).mockResolvedValue({
+            connectedCount: 0,
+            pendingCount: 0,
+            failingCount: 0,
+            friendSyncs: 0,
+            publicSyncs: 0,
+            hasOwnSync: false,
+            lastSyncAt: null,
+        });
+        vi.mocked(integrityService.getDoubleSpendConflicts).mockResolvedValue([
+            {
+                proofId: 'proof-offline-1',
+                offenderId: 'did:key:offender',
+                forkPointPrevHash: 'hash-1',
+                reportTimestamp: '2026-11-30T10:00:00Z',
+                localOverride: false,
+                endorsementCount: 0,
+                conflictRole: 'victim',
+                isTestVoucher: false,
+            },
+        ]);
+
+        render(<StatusChip />);
+
+        await waitFor(() => {
+            expect(screen.getByTestId('status-chip-button')).toHaveTextContent('Handlung nötig');
+        });
+
+        fireEvent.click(screen.getByTestId('status-chip-button'));
+        const protRow = screen.getByTestId('status-chip-row-protection');
+
+        expect(protRow.querySelector('.bg-rose-500')).toBeInTheDocument();
+        expect(protRow.querySelector('.bg-slate-400')).not.toBeInTheDocument();
+        expect(protRow).toHaveTextContent('1 Gutschein-Konflikt(e) erkannt – bitte prüfen.');
+    });
 });

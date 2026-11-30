@@ -2279,6 +2279,7 @@
   "statusChip.syncOptionalHint": "Facoltativo: configura un servizio Sync per gli aggiornamenti automatici.",
   "statusChip.syncPendingAuth": "Sincronizzazione in attesa di autorizzazione",
   "statusChip.syncTitle": "Servizio di Sincronizzazione",
+  "statusChip.voucherProtectionOffline": "Protezione offline attiva (protezione antifrode) — senza servizio Sync nessun controllo conflitti online.",
   "statusChip.voucherProtectionOk": "Protezione buoni attiva — controlli antifrode e conflitti pronti.",
   "statusChip.voucherProtectionTitle": "Protezione buoni",
   "transfer.amountAndCurrencyTitle": "Importo e valuta",

@@ -444,12 +444,19 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
 
     // Row 3: Voucher protection & conflict check
     const protectionLevel: StatusLevel = conflictsCount > 0 ? "critical" : "healthy";
+    const protectionIsOfflineOnly = conflictsCount === 0 && syncOverview.connectedCount === 0;
 
     const getProtectionSummary = (): string => {
         if (conflictsCount > 0) {
             return t("statusChip.conflictsFound", "{{count}} Gutschein-Konflikt(e) erkannt – bitte prüfen.", {
                 count: conflictsCount,
             });
+        }
+        if (protectionIsOfflineOnly) {
+            return t(
+                "statusChip.voucherProtectionOffline",
+                "Offline-Schutz aktiv (Fälschungsschutz) – ohne Sync-Dienst keine Online-Konfliktprüfung.",
+            );
         }
         return t("statusChip.voucherProtectionOk", "Gutscheinschutz aktiv – Fälschungsschutz & Konfliktprüfung bereit.");
     };
@@ -604,7 +611,7 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
                                     <p className="text-xs text-theme-light mt-0.5 leading-tight">
                                         {getSyncSummary()}
                                     </p>
-                                    {(syncOverview.connectedCount > 0 || syncOverview.lastSyncAt) && (
+                                    {!syncIsOptional && (syncOverview.connectedCount > 0 || syncOverview.lastSyncAt != null) && (
                                         <p className="text-[11px] text-theme-light/80 mt-0.5">
                                             {t("common.lastUpdatedPrefix", "Zuletzt aktualisiert:")}{" "}
                                             {formatLastSyncLabel(syncOverview.lastSyncAt, t)}
@@ -661,7 +668,7 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
                                 </div>
                                 <div className="min-w-0">
                                     <div className="flex items-center gap-1.5">
-                                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${getRowDot(protectionLevel)}`} />
+                                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${getRowDot(protectionLevel, protectionIsOfflineOnly)}`} />
                                         <p className="text-xs font-bold text-theme-primary">
                                             {t("statusChip.voucherProtectionTitle", "Gutscheinschutz")}
                                         </p>

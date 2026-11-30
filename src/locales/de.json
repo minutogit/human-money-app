@@ -2279,6 +2279,7 @@
   "statusChip.syncOptionalHint": "Optional: Sync-Dienst für automatischen Abgleich einrichten.",
   "statusChip.syncPendingAuth": "Sync wartet auf Freigabe",
   "statusChip.syncTitle": "Sync-Dienst",
+  "statusChip.voucherProtectionOffline": "Offline-Schutz aktiv (Fälschungsschutz) – ohne Sync-Dienst keine Online-Konfliktprüfung.",
   "statusChip.voucherProtectionOk": "Gutscheinschutz aktiv – Fälschungsschutz & Konfliktprüfung bereit.",
   "statusChip.voucherProtectionTitle": "Gutscheinschutz",
   "transfer.amountAndCurrencyTitle": "Betrag & Währung",

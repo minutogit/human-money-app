@@ -5416,3 +5416,32 @@ fn enqueue_post_envelope_oversized_maps_to_post_payload_too_large_code() {
         "error.post.payloadTooLarge"
     );
 }
+
+#[tokio::test]
+async fn sync_post_channels_no_sync_targets_keeps_poll_cache_last_poll_at_none() {
+    let dir_guard = crate::services::fs_helpers::TempDirGuard(crate::test_support::temp_test_dir(
+        "post_no_sync_poll_cache_none",
+    ));
+    let password = "TestPassword123!";
+    let bob_state = crate::test_support::create_test_state(crate::test_support::setup_test_app(
+        &dir_guard.0.join("bob"),
+        "Bob",
+        crate::test_support::BOB_PHRASE,
+        password,
+    ));
+
+    let res = sync_post_channels_impl(None, None, None, Some(password.to_string()), &bob_state)
+        .await
+        .expect("sync_post_channels_impl with no syncs should succeed cleanly");
+    assert_eq!(res.polled_syncs, 0);
+    assert_eq!(res.uploaded_to, 0);
+
+    let mut s = bob_state.service.lock().unwrap();
+    let poll_cache = super::load_post_poll_cache_with_service(&mut s, Some(password)).unwrap();
+    assert_eq!(poll_cache.last_poll_at, None);
+
+    let notices: crate::models::StoredAppNotices =
+        crate::state::load_store_or_default(&mut s, crate::state::STORE_APP_NOTICES, Some(password))
+            .unwrap();
+    assert_eq!(notices.last_sync_at, None);
+}

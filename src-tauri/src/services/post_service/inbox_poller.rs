@@ -1331,8 +1331,8 @@ pub async fn sync_post_channels_with_options_impl(
             .last_poll_at
             .is_some_and(|last| now_secs.saturating_sub(last) < POST_POLL_COOLDOWN_SECS);
 
-    let (polled_syncs, download_retry_after) = if skip_poll_cooldown {
-        (0usize, None)
+    let (polled_syncs, download_retry_after, any_post_poll_succeeded) = if skip_poll_cooldown {
+        (0usize, None, false)
     } else {
         // 2. Build candidate direct fetches and index URLs
         let poll_params = PollSourceParams {
@@ -1387,6 +1387,7 @@ pub async fn sync_post_channels_with_options_impl(
             &poll_cache.read_slot_etags,
         )
         .await;
+        let any_post_poll_succeeded = post_sync_health_updates.iter().any(|(_, ok)| *ok);
         if !state.is_generation_current(session.generation) {
             return Ok(FrontendPostSyncResult::default());
         }
@@ -1744,12 +1745,12 @@ pub async fn sync_post_channels_with_options_impl(
                 .read_slot_etags
                 .retain(|k, _| !k.starts_with(&key_prefix) || seen_keys.contains(k));
         }
-        if !had_any_incomplete_poll && !any_retry_later {
+        if polled_syncs > 0 && !had_any_incomplete_poll && !any_retry_later {
             poll_cache.last_senders_fingerprint = Some(senders_fp);
             poll_cache.last_poll_at = Some(now_secs);
         }
 
-        (polled_syncs, download_retry_after)
+        (polled_syncs, download_retry_after, any_post_poll_succeeded)
     };
 
     // 6. Merge any concurrent local writes before flushing, only touching Sealed storage on real changes.
@@ -1781,10 +1782,15 @@ pub async fn sync_post_channels_with_options_impl(
         merge_and_save_post_state(state, &session, &baseline_post_state, &mut post_state, pw)?;
     }
 
-    if polled_syncs > 0 || uploaded_to > 0 {
-        let post_notices = build_post_notices(&stats, now_secs);
+    let post_notices = build_post_notices(&stats, now_secs);
+    let last_sync_ts = if uploaded_to > 0 || any_post_poll_succeeded {
+        Some(now_secs)
+    } else {
+        None
+    };
+    if last_sync_ts.is_some() || !post_notices.is_empty() {
         let _ = state.with_session(&session, |service| {
-            state.append_app_notices_with_service(service, Some(now_secs), post_notices, pw);
+            state.append_app_notices_with_service(service, last_sync_ts, post_notices, pw);
             Ok(())
         });
     }
