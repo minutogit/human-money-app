@@ -6,6 +6,12 @@
 
 /* Sie können hier optional noch eigene, globale Stile hinzufügen,
    falls Sie sie später benötigen. Für den Moment reicht das hier. */
+html,
+body {
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
 body {
   /* Setzt eine neutrale Hintergrundfarbe, die gut mit den 
      Komponenten-Stilen harmoniert. */

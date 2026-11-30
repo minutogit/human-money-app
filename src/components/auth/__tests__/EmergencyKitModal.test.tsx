@@ -564,4 +564,38 @@ describe('EmergencyKitModal Component', () => {
             /850 bytes|850 Bytes/i
         );
     });
+
+    it('hides the unsupported print button on Android while keeping HTML download available', async () => {
+        const originalUaDescriptor = Object.getOwnPropertyDescriptor(navigator, 'userAgent');
+        Object.defineProperty(navigator, 'userAgent', {
+            configurable: true,
+            get: () => 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 Mobile Safari/537.36',
+        });
+
+        try {
+            render(
+                <EmergencyKitModal
+                    isOpen={true}
+                    onClose={mockOnClose}
+                    onSuccess={mockOnSuccess}
+                />
+            );
+
+            fireEvent.change(screen.getByPlaceholderText(/Password|Passwort/i), {
+                target: { value: 'CorrectPassword123' },
+            });
+            fireEvent.click(screen.getByTestId('unlock-emergency-kit-btn'));
+
+            await waitFor(() => {
+                expect(screen.getByText('apple')).toBeInTheDocument();
+            });
+
+            expect(screen.queryByRole('button', { name: /Print emergency sheet/i })).not.toBeInTheDocument();
+            expect(screen.getByRole('button', { name: /Save as offline HTML/i })).toBeInTheDocument();
+        } finally {
+            if (originalUaDescriptor) {
+                Object.defineProperty(navigator, 'userAgent', originalUaDescriptor);
+            }
+        }
+    });
 });

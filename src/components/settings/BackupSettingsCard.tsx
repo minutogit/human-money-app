@@ -21,6 +21,7 @@ import { logger } from '../../utils/log';
 import { BACKUP_UPDATED_EVENT, dispatchBackupUpdated } from '../../sync/syncBridge';
 import { notifySyncStatusUpdated } from '../../utils/syncEvents';
 import { canRevealInDir, pickDirectoryPath, saveBytesToFile } from '../../utils/fileIo';
+import { isAndroidPlatform } from '../../utils/platform';
 import { 
     Archive, 
     KeyRound, 
@@ -48,6 +49,7 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
 }) => {
     const { t } = useTranslation();
     const { protectAction } = useSession();
+    const isAndroid = isAndroidPlatform();
 
     const [protectionMode, setProtectionMode] = useState<'mnemonic_only' | 'custom_password'>(
         config?.securityPolicy.backupProtectionMode === 'custom_password'
@@ -736,9 +738,10 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
                 </div>
 
                 {/* 3. Action Panels (Sync Folder & Single File) */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                    {/* Action Panel 1: Local Backup Folder */}
-                    <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-theme-subtle flex flex-col justify-between space-y-4 shadow-sm">
+                <div className={`grid grid-cols-1 ${isAndroid ? '' : 'md:grid-cols-2'} gap-5`}>
+                    {!isAndroid && (
+                        /* Action Panel 1: Local Backup Folder */
+                        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-theme-subtle flex flex-col justify-between space-y-4 shadow-sm">
                         <div className="space-y-3">
                             <div className="flex items-center gap-2">
                                 <FolderSync size={16} className="text-theme-primary" />
@@ -825,6 +828,7 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
                             )}
                         </Button>
                     </div>
+                    )}
 
                     {/* Action Panel 2: Export Single File */}
                     <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-theme-subtle flex flex-col justify-between space-y-4 shadow-sm">

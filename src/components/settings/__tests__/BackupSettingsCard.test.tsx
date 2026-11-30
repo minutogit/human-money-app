@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports, no-undef, @typescript-eslint/no-explicit-any */
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { BackupSettingsCard } from '../BackupSettingsCard';
@@ -10,19 +9,20 @@ import { writeFile } from '@tauri-apps/plugin-fs';
 import { updateLastUsedDirectory } from '../../../utils/settingsUtils';
 import { AppConfigDto, UiMode } from '../../../types';
 
-vi.mock('react-i18next', () => {
-    const fs = require('fs');
-    const path = require('path');
-    const enPath = path.resolve(process.cwd(), 'src/locales/en.json');
-    let enTranslations = {};
+vi.mock('react-i18next', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const proc = await import('node:process');
+    const enPath = path.resolve(proc.cwd(), 'src/locales/en.json');
+    let enTranslations: Record<string, string> = {};
     try {
-        enTranslations = JSON.parse(fs.readFileSync(enPath, 'utf-8'));
+        enTranslations = JSON.parse(fs.readFileSync(enPath, 'utf-8')) as Record<string, string>;
     } catch (err) {
         console.error(err);
     }
 
-    const stableT = (key: string, options?: any) => {
-        let val = (enTranslations as Record<string, string>)[key] || key;
+    const stableT = (key: string, options?: Record<string, unknown>) => {
+        let val = enTranslations[key] || key;
         if (options && typeof options === 'object') {
             for (const [k, v] of Object.entries(options)) {
                 val = val.replace(new RegExp(`\\{\\{\\s*${k}\\s*\\}\\}`, 'g'), String(v));
@@ -925,5 +925,25 @@ describe('BackupSettingsCard', () => {
             expect(screen.getByText(/newer state already exists on the sync service/i)).toBeInTheDocument();
         });
         expect(screen.queryByText(/STALE_LOCAL_BACKUP:/i)).not.toBeInTheDocument();
+    });
+
+    it('hides local backup folder panel on Android while keeping single-file export available', async () => {
+        const originalUaDescriptor = Object.getOwnPropertyDescriptor(navigator, 'userAgent');
+        Object.defineProperty(navigator, 'userAgent', {
+            configurable: true,
+            get: () => 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 Mobile Safari/537.36',
+        });
+
+        try {
+            renderCard(createDefaultConfig());
+            await waitFor(() => expect(screen.getByText(/Export Single File/i)).toBeInTheDocument());
+
+            expect(screen.queryByText(/Local Backup Folder/i)).not.toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /Choose Folder/i })).not.toBeInTheDocument();
+        } finally {
+            if (originalUaDescriptor) {
+                Object.defineProperty(navigator, 'userAgent', originalUaDescriptor);
+            }
+        }
     });
 });

@@ -2,9 +2,13 @@
 import { useEffect } from 'react';
 import { logger } from '../utils/log';
 import { stringifyError } from '../utils/errorHelper';
+import { isMobilePlatform } from '../utils/platform';
 
 export function useWindowTitleSync(profileName: string) {
     useEffect(() => {
+        if (isMobilePlatform()) {
+            return;
+        }
         const updateTitle = async () => {
             try {
                 const { getCurrentWindow } = await import("@tauri-apps/api/window");

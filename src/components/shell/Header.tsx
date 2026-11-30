@@ -27,7 +27,7 @@ export const Header: React.FC = () => {
     const titleKey = resolveHeaderTitleKey(appState);
 
     return (
-        <header className="relative shrink-0 z-30 flex h-16 items-center justify-between border-b border-theme-subtle bg-white dark:bg-gray-900 px-4 md:px-6 shadow-xs">
+        <header className="relative shrink-0 z-30 flex min-h-16 pt-[env(safe-area-inset-top,0px)] items-center justify-between border-b border-theme-subtle bg-white dark:bg-gray-900 px-4 md:px-6 shadow-xs">
             <div className="flex items-center gap-3 min-w-0">
                 <button
                     onClick={() => setSidebarOpen(true)}
@@ -52,7 +52,7 @@ export const Header: React.FC = () => {
                     onClick={() => setIsQuickModalOpen(true)}
                     data-testid="header-paste-link-btn"
                     title={t("common.shareAndScanTooltip", "Mein Profil teilen oder Link, Code & Datei empfangen")}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border border-theme-subtle bg-white dark:bg-gray-800 text-xs font-semibold text-theme-secondary hover:text-theme-primary hover:border-theme-primary/40 transition-colors cursor-pointer shadow-xs"
+                    className="inline-flex items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] px-3 py-2 rounded-full border border-theme-subtle bg-white dark:bg-gray-800 text-xs font-semibold text-theme-secondary hover:text-theme-primary hover:border-theme-primary/40 transition-colors cursor-pointer shadow-xs"
                 >
                     <QrCode size={14} />
                     <span className="hidden lg:inline">{t("common.shareAndScanBtn", "Teilen & Scannen")}</span>

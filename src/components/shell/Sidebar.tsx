@@ -193,7 +193,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ openClaimsCount }) => {
       <aside
         className={`fixed inset-y-0 left-0 z-40 w-72 md:w-64 lg:w-72 transform bg-white dark:bg-gray-900 shadow-2xl transition-all duration-300 ease-in-out will-change-transform md:relative ${
           isSidebarOpen ? "translate-x-0" : "max-md:-translate-x-full"
-        } md:translate-x-0 flex flex-col border-r border-theme-subtle`}
+        } md:translate-x-0 flex flex-col border-r border-theme-subtle pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]`}
       >
         {/* Profile Header */}
         <div className="px-3 py-2.5 min-h-16 flex flex-col justify-center gap-1.5 border-b border-theme-subtle bg-bg-app/30 shrink-0">

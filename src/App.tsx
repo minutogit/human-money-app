@@ -532,7 +532,7 @@ function AppContent() {
     }, [navigate, appState]);
 
     return (
-        <div className="flex h-screen w-full bg-bg-app font-sans text-theme-secondary overflow-hidden">
+        <div className="flex h-dvh w-full bg-bg-app font-sans text-theme-secondary overflow-hidden pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]">
                 <GlobalFileDropZone>
                     <div className="flex flex-1 min-h-0 w-full overflow-hidden">
                         <Sidebar />
@@ -546,7 +546,7 @@ function AppContent() {
                         >
                         <div className="flex flex-1 flex-col min-w-0 h-full overflow-hidden">
                             <Header />
-                            <main ref={mainRef} className="w-full flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 lg:px-8 pb-6">
+                            <main ref={mainRef} className="w-full flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 lg:px-8 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))]">
                                 {!isLoggedIn && (hasDeferredLink || hasDeferredFile || pendingDroppedFile || launchQueue.length > 0) && (
                                     <div className="max-w-xl mx-auto mt-3 mb-2" data-testid="pending-deeplink-banner">
                                         <AlertBanner

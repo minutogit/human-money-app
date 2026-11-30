@@ -34,15 +34,19 @@ export function useSessionHeartbeat(
         window.addEventListener('mousemove', handleActivity);
         window.addEventListener('keydown', handleActivity);
         window.addEventListener('click', handleActivity);
+        window.addEventListener('touchstart', handleActivity, { passive: true });
+        window.addEventListener('pointerdown', handleActivity, { passive: true });
 
         return () => {
             window.removeEventListener('mousemove', handleActivity);
             window.removeEventListener('keydown', handleActivity);
             window.removeEventListener('click', handleActivity);
+            window.removeEventListener('touchstart', handleActivity);
+            window.removeEventListener('pointerdown', handleActivity);
         };
     }, [lastHeartbeatRef]);
 
-    // Polling for Session Status
+    // Polling for Session Status + immediate refresh when returning from mobile background
     useEffect(() => {
         const checkStatus = async () => {
             if (hasCachedSessionRef.current) {
@@ -65,7 +69,17 @@ export function useSessionHeartbeat(
             }
         };
 
+        const handleVisibilityChange = () => {
+            if (document.visibilityState === 'visible') {
+                void checkStatus();
+            }
+        };
+
         const interval = setInterval(checkStatus, 10000);
-        return () => clearInterval(interval);
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+        return () => {
+            clearInterval(interval);
+            document.removeEventListener('visibilitychange', handleVisibilityChange);
+        };
     }, [onStatusSync]);
 }

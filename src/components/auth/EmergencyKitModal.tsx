@@ -10,6 +10,7 @@ import { recoveryService } from '../../services/recoveryService';
 import { ExportedMnemonicKitDto } from '../../types';
 import { stringifyError, translateError } from '../../utils/errorHelper';
 import { saveBytesToFile } from '../../utils/fileIo';
+import { isAndroidPlatform } from '../../utils/platform';
 import { logger } from '../../utils/log';
 import {
     FileText,
@@ -45,6 +46,7 @@ export const EmergencyKitModal: React.FC<EmergencyKitModalProps> = ({
     onSuccess,
 }) => {
     const { t, i18n } = useTranslation();
+    const isAndroid = isAndroidPlatform();
     const [step, setStep] = useState<ModalStep>('unlock');
     const [password, setPassword] = useState<string>('');
     const [kitData, setKitData] = useState<ExportedMnemonicKitDto | null>(null);
@@ -328,16 +330,18 @@ ${qrHtml}
                     <div className="space-y-6 animate-in fade-in duration-300">
                         {/* Top action row */}
                         <div className="flex flex-wrap gap-2 justify-end">
-                            <Button
-                                type="button"
-                                variant="secondary"
-                                size="sm"
-                                onClick={handlePrint}
-                                className="flex items-center gap-2 text-xs"
-                            >
-                                <Printer size={15} />
-                                {t('backup.emergencyKitPrintButton')}
-                            </Button>
+                            {!isAndroid && (
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={handlePrint}
+                                    className="flex items-center gap-2 text-xs"
+                                >
+                                    <Printer size={15} />
+                                    {t('backup.emergencyKitPrintButton')}
+                                </Button>
+                            )}
                             <Button
                                 type="button"
                                 variant="secondary"

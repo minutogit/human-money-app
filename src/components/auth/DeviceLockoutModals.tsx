@@ -119,7 +119,7 @@ export const DeviceLockoutModal: React.FC<DeviceLockoutModalProps> = ({
             <div
                 className={`fixed inset-0 ${zIndexClass} flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200`}
             >
-                <div className="max-w-md w-full max-h-[90vh] overflow-y-auto bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border border-amber-500/30">
+                <div className="max-w-md w-full max-h-[90dvh] overflow-y-auto bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border border-amber-500/30">
                     <div className="bg-amber-500 p-6 flex justify-center items-center text-white">
                         <Smartphone className="h-14 w-14" />
                     </div>
@@ -261,7 +261,7 @@ export const DeviceLockoutModal: React.FC<DeviceLockoutModalProps> = ({
             className={`fixed inset-0 ${zIndexClass} flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-200`}
         >
             <div
-                className={`max-w-md w-full max-h-[90vh] overflow-y-auto bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border ${
+                className={`max-w-md w-full max-h-[90dvh] overflow-y-auto bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border ${
                     isClone ? 'border-rose-500/40' : 'border-amber-500/30'
                 }`}
             >
@@ -367,7 +367,7 @@ export const PostHandoverSuccessModal: React.FC<PostHandoverSuccessModalProps> =
             aria-modal="true"
             className="fixed inset-0 z-50 flex items-center justify-center bg-white/40 backdrop-blur-md p-4 animate-in fade-in duration-300"
         >
-            <Card className="w-full max-w-xl max-h-[90vh] overflow-y-auto border-theme-primary shadow-2xl p-6 sm:p-10 space-y-6 sm:space-y-8 animate-in zoom-in duration-300">
+            <Card className="w-full max-w-xl max-h-[90dvh] overflow-y-auto border-theme-primary shadow-2xl p-6 sm:p-10 space-y-6 sm:space-y-8 animate-in zoom-in duration-300">
                 <div className="text-center space-y-4">
                     <div className="mx-auto w-20 h-20 bg-theme-primary text-white rounded-[32px] flex items-center justify-center shadow-premium-lg">
                         <ShieldCheck size={40} />

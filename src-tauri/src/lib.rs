@@ -166,6 +166,7 @@ fn push_and_emit_launch_items(app: &AppHandle, raw_items: Vec<String>) {
         }
         let _ = app.emit("humoco://launch-items", &items);
     }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();
