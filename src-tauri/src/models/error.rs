@@ -401,7 +401,12 @@ fn classify_error(msg: &str) -> (String, HashMap<String, String>) {
     if msg.contains("Wallet lock failed") || msg.contains("already in use by another process") {
         return ("error.storage.walletInUse".into(), details);
     }
-    if msg.contains("Backup blob hash mismatch") || msg.contains("failed integrity verification") {
+    if msg.contains("Backup blob hash mismatch")
+        || msg.contains("Backup blob set does not match manifest")
+        || msg.contains("Invalid backup container")
+        || msg.contains("Invalid encrypted backup manifest")
+        || msg.contains("Invalid manifest hex encoding")
+    {
         return ("error.storage.backupCorrupted".into(), details);
     }
     if msg.contains("Wallet is locked") || msg.contains("AppService is locked") {
@@ -1211,14 +1216,23 @@ mod tests {
         let in_use_a = FrontendError::from("Wallet lock failed: held by pid 123".to_string());
         assert_eq!(in_use_a.code, "error.storage.walletInUse");
 
-        let in_use_b = FrontendError::from("Directory already in use by another process".to_string());
+        let in_use_b =
+            FrontendError::from("Directory already in use by another process".to_string());
         assert_eq!(in_use_b.code, "error.storage.walletInUse");
 
         let corrupted_a = FrontendError::from("Backup blob hash mismatch for id 42".to_string());
         assert_eq!(corrupted_a.code, "error.storage.backupCorrupted");
 
-        let corrupted_b = FrontendError::from("Container failed integrity verification".to_string());
+        let corrupted_b =
+            FrontendError::from("Invalid encrypted backup manifest: trailing bytes".to_string());
         assert_eq!(corrupted_b.code, "error.storage.backupCorrupted");
+
+        // Non-backup StorageError::IntegrityViolation must NOT masquerade as backup corruption.
+        let non_backup_integrity = FrontendError::from(
+            "Archived or stored data failed integrity verification: voucher archive tampered"
+                .to_string(),
+        );
+        assert_ne!(non_backup_integrity.code, "error.storage.backupCorrupted");
 
         // Ordering guard: "Wallet is locked" must still resolve to error.wallet.locked, not walletInUse.
         let locked = FrontendError::from("Wallet is locked".to_string());

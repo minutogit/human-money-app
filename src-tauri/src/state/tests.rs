@@ -3771,13 +3771,19 @@ fn apply_card_profile_to_contact_sets_and_clears_picture_url() {
         picture_url: Some("  data:image/webp;base64,QUJD  ".to_string()),
         ..Default::default()
     };
-    assert!(crate::state::apply_card_profile_to_contact(&mut contact, &with_pic));
+    assert!(crate::state::apply_card_profile_to_contact(
+        &mut contact,
+        &with_pic
+    ));
     assert_eq!(
         contact.profile.picture_url.as_deref(),
         Some("data:image/webp;base64,QUJD")
     );
     // Unchanged trimmed picture_url returns false.
-    assert!(!crate::state::apply_card_profile_to_contact(&mut contact, &with_pic));
+    assert!(!crate::state::apply_card_profile_to_contact(
+        &mut contact,
+        &with_pic
+    ));
 
     // Removing picture_url on card (None or whitespace-only) must clear cached contact avatar.
     let without_pic = human_money_core::models::profile::PublicProfile {
@@ -3785,7 +3791,10 @@ fn apply_card_profile_to_contact_sets_and_clears_picture_url() {
         picture_url: Some("   ".to_string()),
         ..Default::default()
     };
-    assert!(crate::state::apply_card_profile_to_contact(&mut contact, &without_pic));
+    assert!(crate::state::apply_card_profile_to_contact(
+        &mut contact,
+        &without_pic
+    ));
     assert_eq!(contact.profile.picture_url, None);
 
     let explicit_none = human_money_core::models::profile::PublicProfile {
@@ -3793,5 +3802,8 @@ fn apply_card_profile_to_contact_sets_and_clears_picture_url() {
         picture_url: None,
         ..Default::default()
     };
-    assert!(!crate::state::apply_card_profile_to_contact(&mut contact, &explicit_none));
+    assert!(!crate::state::apply_card_profile_to_contact(
+        &mut contact,
+        &explicit_none
+    ));
 }

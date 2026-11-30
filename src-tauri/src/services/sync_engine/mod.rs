@@ -523,6 +523,9 @@ pub fn get_sync_overview_status_impl(
         .authorize_and_lock_secret(crate::state::RequiredAccess::Unlocked, password.as_deref())?;
     let pw = resolved_pw.as_deref().map(String::as_str);
 
+    let own_unreachable =
+        state.read_cache_slot_for_service(&service, |c| &c.own_sync_unreachable_url);
+
     let (security_policy, own_desc_opt, contacts, sync_state) =
         if pw.is_some() || service.is_session_active() {
             let security_policy = state
@@ -565,9 +568,15 @@ pub fn get_sync_overview_status_impl(
         (!nw.is_empty() && disabled_set.contains(&nw))
             || (!nr.is_empty() && disabled_set.contains(&nr))
     });
+    let is_own_unreachable = own_desc_opt.as_ref().is_some_and(|d| {
+        !d.write_url.is_empty()
+            && !is_own_disabled
+            && own_unreachable.as_deref()
+                == Some(card_sync::canonical_own_sync_probe_key(&d.write_url).as_str())
+    });
     let has_own_sync = own_desc_opt
         .as_ref()
-        .is_some_and(|d| !d.write_url.is_empty() && !is_own_disabled);
+        .is_some_and(|d| !d.write_url.is_empty() && !is_own_disabled && !is_own_unreachable);
     let pending_own_sync = own_desc_opt
         .as_ref()
         .is_some_and(|d| d.write_url.is_empty());
@@ -641,7 +650,8 @@ pub fn get_sync_overview_status_impl(
             !crate::services::sync_endpoints::is_url_in_disabled_set(&disabled_set, d)
                 && (d.fail_count > 0 || d.status == "unreachable")
         })
-        .count();
+        .count()
+        + usize::from(is_own_unreachable);
 
     let connected_count = (if has_own_sync { 1 } else { 0 }) + friend_syncs + public_syncs;
     let pending_count = (if pending_own_sync { 1 } else { 0 }) + pending_public_syncs;

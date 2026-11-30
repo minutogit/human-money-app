@@ -6,6 +6,8 @@ import { voucherService } from '../../services/voucherService';
 import { backupService } from '../../services/backupService';
 import { saveBytesToFile, type ProtectActionFn } from '../../utils/fileIo';
 import { translateError } from '../../utils/errorHelper';
+import { evaluateWalletSyncAlert } from '../../utils/walletSyncAlert';
+import { notifySyncStatusUpdated } from '../../utils/syncEvents';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { ConfirmationModal } from '../ui/ConfirmationModal';
@@ -54,13 +56,9 @@ export function GuarantorClaimPanel({
     const [isReconcilingL2, setIsReconcilingL2] = useState(false);
     const [reconciledLocally, setReconciledLocally] = useState(false);
 
-    const alertKind = config?.lifecycle.walletSyncAlert?.kind;
-    const needsL2Reconcile =
-        Boolean(
-            config?.lifecycle.pendingRestoreL2Reconciliation ||
-                alertKind === 'stale_local_backup' ||
-                alertKind === 'fork_detected',
-        ) && !reconciledLocally;
+    const syncAlertSummary = evaluateWalletSyncAlert(config?.lifecycle, t);
+    const isSpendBlocked = syncAlertSummary.isSpendBlocked && !reconciledLocally;
+    const needsL2Reconcile = syncAlertSummary.needsL2Reconcile && !reconciledLocally;
 
     useEffect(() => {
         if (!selectedGuarantorId && guarantorSignatures.length > 0) {
@@ -114,6 +112,7 @@ export function GuarantorClaimPanel({
         try {
             await protectAction(async (pwd) => {
                 const res = await backupService.reconcileRestoredWalletL2(pwd || undefined);
+                notifySyncStatusUpdated();
                 if (!res.pendingRestoreL2Reconciliation) {
                     setReconciledLocally(true);
                     await onRefreshDetails();
@@ -136,7 +135,7 @@ export function GuarantorClaimPanel({
 
     const handleCreateGuarantorClaim = async () => {
         const targetGuarantor = selectedGuarantorId || guarantorSignatures[0]?.signerId;
-        if (!targetGuarantor || needsL2Reconcile) return;
+        if (!targetGuarantor || isSpendBlocked) return;
 
         setShowConfirm(false);
         setIsClaimingGuarantor(true);
@@ -247,29 +246,41 @@ export function GuarantorClaimPanel({
                         />
                     </div>
                 </div>
-                {needsL2Reconcile && (
-                    <div className="p-3 rounded-xl bg-amber-100/80 border border-amber-300 text-amber-950 text-xs space-y-2">
-                        <div className="flex items-center gap-2 font-bold text-amber-900">
-                            <AlertTriangle size={15} className="shrink-0" />
-                            <span>{t('transfer.pendingL2ReconciliationTitle')}</span>
-                        </div>
-                        <p className="leading-relaxed">{t('transfer.pendingL2ReconciliationDesc')}</p>
-                        <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            disabled={isReconcilingL2}
-                            onClick={handleReconcileL2}
-                            className="w-full"
+                {isSpendBlocked && (
+                    <div
+                        className={`p-3 rounded-xl border text-xs space-y-2 ${
+                            syncAlertSummary.isForkDetected
+                                ? 'bg-rose-50 border-rose-300 text-rose-950'
+                                : 'bg-amber-100/80 border-amber-300 text-amber-950'
+                        }`}
+                    >
+                        <div
+                            className={`flex items-center gap-2 font-bold ${
+                                syncAlertSummary.isForkDetected ? 'text-rose-900' : 'text-amber-900'
+                            }`}
                         >
-                            <RefreshCw
-                                size={14}
-                                className={isReconcilingL2 ? 'animate-spin mr-2' : 'mr-2'}
-                            />
-                            {isReconcilingL2
-                                ? t('profile.backupRestoreReconcilingL2')
-                                : t('profile.backupRestoreReconcileL2Btn')}
-                        </Button>
+                            <AlertTriangle size={15} className="shrink-0" />
+                            <span>{syncAlertSummary.title}</span>
+                        </div>
+                        <p className="leading-relaxed">{syncAlertSummary.description}</p>
+                        {needsL2Reconcile && (
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                disabled={isReconcilingL2}
+                                onClick={handleReconcileL2}
+                                className="w-full"
+                            >
+                                <RefreshCw
+                                    size={14}
+                                    className={isReconcilingL2 ? 'animate-spin mr-2' : 'mr-2'}
+                                />
+                                {isReconcilingL2
+                                    ? t('profile.backupRestoreReconcilingL2')
+                                    : t('profile.backupRestoreReconcileL2Btn')}
+                            </Button>
+                        )}
                     </div>
                 )}
                 {saveRequiredWarning && pendingBundle && (
@@ -299,7 +310,7 @@ export function GuarantorClaimPanel({
                             type="button"
                             size="sm"
                             onClick={() => setShowConfirm(true)}
-                            disabled={isClaimingGuarantor || needsL2Reconcile}
+                            disabled={isClaimingGuarantor || isSpendBlocked}
                         >
                             {isClaimingGuarantor ? t('common.saving') : t('voucher.claimExportBtn')}
                         </Button>

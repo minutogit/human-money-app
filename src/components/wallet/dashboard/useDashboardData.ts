@@ -11,6 +11,7 @@ import { recoveryService } from '../../../services/recoveryService';
 import { backupService } from '../../../services/backupService';
 import { postService } from '../../../services/postService';
 import { APP_EVENTS } from '../../../utils/appEvents';
+import { notifySyncStatusUpdated } from '../../../utils/syncEvents';
 import { useNavigation } from '../../../context/NavigationContext';
 import { useSession } from '../../../context/SessionContext';
 import { logger } from '../../../utils/log';
@@ -340,13 +341,11 @@ export function useDashboardData() {
         try {
             await protectAction(async (password) => {
                 const res = await backupService.reconcileRestoredWalletL2(password || undefined);
+                notifySyncStatusUpdated();
                 const refreshedConfig = await settingsService.getConfig().catch(() => null);
                 if (refreshedConfig) {
                     setAppConfig(refreshedConfig);
-                } else if (
-                    res.l2ReconciliationStatus === 'reconciled' ||
-                    res.l2ReconciliationStatus === 'no_anchored_vouchers'
-                ) {
+                } else if (!res.pendingRestoreL2Reconciliation) {
                     setAppConfig((prev) =>
                         prev
                             ? {
@@ -362,6 +361,14 @@ export function useDashboardData() {
                                   },
                               }
                             : prev,
+                    );
+                }
+                if (res.pendingRestoreL2Reconciliation) {
+                    setFeedbackMsg(
+                        t(
+                            'transfer.pendingL2ReconciliationStillBlocked',
+                            'Der Online-Sicherheitsabgleich ist noch nicht abgeschlossen. Bitte prüfe die Hinweise oben und stelle sicher, dass ein aktiver Sync-Dienst erreichbar ist.',
+                        ),
                     );
                 }
             });

@@ -10,6 +10,7 @@ import { contactService } from '../../../services/contactService';
 import { marketService } from '../../../services/marketService';
 import { postService } from '../../../services/postService';
 import { recoveryService } from '../../../services/recoveryService';
+import { backupService } from '../../../services/backupService';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { AggregatedBalance, VoucherSummary, AppConfigDto, IntegrityReport } from '../../../types';
 
@@ -21,6 +22,7 @@ vi.mock('../../../services/contactService');
 vi.mock('../../../services/marketService');
 vi.mock('../../../services/postService');
 vi.mock('../../../services/recoveryService');
+vi.mock('../../../services/backupService');
 vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({
     writeText: vi.fn(),
 }));
@@ -599,5 +601,78 @@ describe('Dashboard Component', () => {
 
         fireEvent.click(screen.getByTestId('toggle-sign-requests-group-button'));
         expect(screen.getAllByTestId('pending-sign-request-card')).toHaveLength(2);
+    });
+
+    it('handleReconcileSyncAlert shows still-blocked feedback and keeps stale alert when pendingRestoreL2Reconciliation stays true', async () => {
+        const staleConfig: AppConfigDto = {
+            ...mockConfig,
+            lifecycle: {
+                ...mockConfig.lifecycle,
+                pendingRestoreL2Reconciliation: true,
+                walletSyncAlert: {
+                    kind: 'stale_local_backup',
+                    mirrorWriteUrl: 'https://sync.example/sync.php',
+                    localEpoch: 1,
+                    localTxNonce: 2,
+                    remoteEpoch: 2,
+                    remoteTxNonce: 5,
+                    detectedAt: '2026-11-30T00:00:00Z',
+                    hasSignedAckProof: false,
+                },
+            },
+        };
+        vi.mocked(settingsService.getConfig)
+            .mockResolvedValueOnce(staleConfig)
+            // Fallback branch test when refreshed getConfig fails while pending stays true
+            .mockRejectedValueOnce(new Error('transient config error'))
+            .mockResolvedValueOnce({
+                ...mockConfig,
+                lifecycle: {
+                    ...mockConfig.lifecycle,
+                    pendingRestoreL2Reconciliation: false,
+                    walletSyncAlert: null,
+                },
+            });
+        vi.mocked(backupService.reconcileRestoredWalletL2)
+            .mockResolvedValueOnce({
+                activeVoucherQueriesCount: 0,
+                reconciledSpentCount: 0,
+                l2ReconciliationStatus: 'reconciled',
+                pendingRestoreL2Reconciliation: true,
+            })
+            .mockResolvedValueOnce({
+                activeVoucherQueriesCount: 1,
+                reconciledSpentCount: 0,
+                l2ReconciliationStatus: 'reconciled',
+                pendingRestoreL2Reconciliation: false,
+            });
+
+        render(<Dashboard />);
+
+        const reconcileBtn = await screen.findByRole('button', {
+            name: /Gutscheine jetzt abgleichen|dashboard\.syncAlertReconcileBtn/i,
+        });
+        fireEvent.click(reconcileBtn);
+
+        await waitFor(() => {
+            expect(
+                screen.getByText(/Online-Sicherheitsabgleich ist noch nicht abgeschlossen/i)
+            ).toBeInTheDocument();
+        });
+        expect(
+            screen.getByRole('button', {
+                name: /Gutscheine jetzt abgleichen|dashboard\.syncAlertReconcileBtn/i,
+            })
+        ).toBeInTheDocument();
+
+        // Positive control: once pendingRestoreL2Reconciliation becomes false, alert clears
+        fireEvent.click(reconcileBtn);
+        await waitFor(() => {
+            expect(
+                screen.queryByRole('button', {
+                    name: /Gutscheine jetzt abgleichen|dashboard\.syncAlertReconcileBtn/i,
+                })
+            ).not.toBeInTheDocument();
+        });
     });
 });

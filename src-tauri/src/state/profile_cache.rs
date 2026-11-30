@@ -644,6 +644,7 @@ fn apply_sealed_fields(
     }
     if let Some(val) = sync_admin {
         caches.own_sync_descriptor = Some(active_own_sync_descriptor(val.as_ref()));
+        caches.own_sync_unreachable_url = None;
     }
     if let Some(val) = wot {
         caches.wot = Some(val);

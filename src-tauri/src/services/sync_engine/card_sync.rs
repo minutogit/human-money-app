@@ -148,9 +148,9 @@ fn collect_contact_sync_entries_from_service(
     Ok(contact_entries)
 }
 
-fn canonical_own_sync_probe_key(write_url: &str) -> String {
-    let canonical = humoco_market::canonicalize_write_url(write_url)
-        .unwrap_or_else(|_| write_url.to_string());
+pub(super) fn canonical_own_sync_probe_key(write_url: &str) -> String {
+    let canonical =
+        humoco_market::canonicalize_write_url(write_url).unwrap_or_else(|_| write_url.to_string());
     normalize_sync_url(&canonical)
 }
 
@@ -177,8 +177,8 @@ pub async fn discover_available_syncs_impl(
                 .ok()
                 .flatten();
 
-            let own_unreachable = state
-                .read_cache_slot_for_service(service, |c| &c.own_sync_unreachable_url);
+            let own_unreachable =
+                state.read_cache_slot_for_service(service, |c| &c.own_sync_unreachable_url);
             let mark_if_own_unreachable = |desc: &mut FrontendSyncDescriptor| {
                 if desc.status == "active"
                     && own_unreachable.as_deref()
@@ -793,10 +793,23 @@ pub(crate) async fn probe_contact_syncs_with_session(
                 .unwrap_or_else(|_| own.write_url.clone());
             let own_norm = canonical_own_sync_probe_key(&own.write_url);
             if !own_norm.is_empty() {
+                let pinned_drop_pub = canonical_drop_pub_hex(&own.drop_pub).ok();
                 let own_unreachable = match sync_client::fetch_sync_info(&client, &target_url).await
                 {
+                    Ok(info) => {
+                        let pin_matches = pinned_drop_pub
+                            .as_ref()
+                            .is_none_or(|pinned| {
+                                canonical_drop_pub_hex(&info.drop_pub).ok().as_ref() == Some(pinned)
+                            });
+                        if pin_matches {
+                            None
+                        } else {
+                            Some(own_norm)
+                        }
+                    }
                     Err(e) if !e.is_local_validation() => Some(own_norm),
-                    _ => None,
+                    Err(_) => None,
                 };
                 if state.is_generation_current(session.generation) {
                     let _ = state.with_session(session, |service| {
@@ -809,6 +822,15 @@ pub(crate) async fn probe_contact_syncs_with_session(
                     });
                 }
             }
+        } else if state.is_generation_current(session.generation) {
+            let _ = state.with_session(session, |service| {
+                state.write_cache_slot_for_service(
+                    service,
+                    |c| &mut c.own_sync_unreachable_url,
+                    None,
+                );
+                Ok(())
+            });
         }
     }
 
@@ -3344,7 +3366,10 @@ mod tests {
                     continue;
                 }
                 let mut buf = [0u8; 4096];
-                let n = stream.read(&mut buf).await.expect("mock request read must succeed");
+                let n = stream
+                    .read(&mut buf)
+                    .await
+                    .expect("mock request read must succeed");
                 assert!(n > 0, "expected non-empty HTTP request");
                 let body = serde_json::json!({
                     "drop_pub": dp_srv,
@@ -3369,7 +3394,7 @@ mod tests {
             .authorize_session(crate::state::RequiredAccess::Unlocked, Some(password))
             .unwrap();
 
-        // 1. Offline own sync + force probe marks own sync as unreachable in discover_available_syncs_impl.
+        // 1. Offline own sync + force probe marks own sync as unreachable in discover and overview.
         probe_contact_syncs_with_session(&auth.token, true, auth.pw(), &state)
             .await
             .unwrap();
@@ -3380,8 +3405,48 @@ mod tests {
         assert_eq!(offline_discovered[0].status, "unreachable");
         assert_eq!(offline_discovered[0].descriptor.status, "unreachable");
         assert!(!offline_discovered[0].is_authorized);
+        let offline_overview = crate::services::sync_engine::get_sync_overview_status_impl(
+            Some(password.to_string()),
+            &state,
+        )
+        .unwrap();
+        assert_eq!(offline_overview.connected_count, 0);
+        assert_eq!(offline_overview.failing_count, 1);
 
-        // 2. When server recovers, non-force probe still re-checks own unreachable sync and restores active.
+        // 2. Rewriting sync_admin via ProfileBatchCommit must clear stale unreachable state immediately.
+        {
+            let mut s = state.service.lock().unwrap();
+            let refreshed_admin = crate::services::sync_engine::admin::load_stored_sync_admin_opt(
+                &mut s,
+                Some(password),
+            )
+            .unwrap()
+            .unwrap();
+            let mut batch = crate::state::ProfileBatchCommit::new();
+            batch.sync_admin(refreshed_admin);
+            batch.commit(&state, &mut s, Some(password)).unwrap();
+        }
+        let reset_overview = crate::services::sync_engine::get_sync_overview_status_impl(
+            Some(password.to_string()),
+            &state,
+        )
+        .unwrap();
+        assert_eq!(reset_overview.connected_count, 1);
+        assert_eq!(reset_overview.failing_count, 0);
+
+        // 3. Re-probe offline, then recover server: non-force probe still clears unreachable in both discover and overview.
+        probe_contact_syncs_with_session(&auth.token, true, auth.pw(), &state)
+            .await
+            .unwrap();
+        assert_eq!(
+            crate::services::sync_engine::get_sync_overview_status_impl(
+                Some(password.to_string()),
+                &state,
+            )
+            .unwrap()
+            .failing_count,
+            1
+        );
         respond_ok.store(true, std::sync::atomic::Ordering::SeqCst);
         probe_contact_syncs_with_session(&auth.token, false, auth.pw(), &state)
             .await
@@ -3393,6 +3458,13 @@ mod tests {
         assert_eq!(online_discovered[0].status, "active");
         assert_eq!(online_discovered[0].descriptor.status, "active");
         assert!(online_discovered[0].is_authorized);
+        let online_overview = crate::services::sync_engine::get_sync_overview_status_impl(
+            Some(password.to_string()),
+            &state,
+        )
+        .unwrap();
+        assert_eq!(online_overview.connected_count, 1);
+        assert_eq!(online_overview.failing_count, 0);
 
         server_task.abort();
     }

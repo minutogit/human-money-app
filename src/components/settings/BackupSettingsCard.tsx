@@ -19,6 +19,7 @@ import { Disclosure } from '../ui/Disclosure';
 import { translateError, stringifyError } from '../../utils/errorHelper';
 import { logger } from '../../utils/log';
 import { BACKUP_UPDATED_EVENT, dispatchBackupUpdated } from '../../sync/syncBridge';
+import { notifySyncStatusUpdated } from '../../utils/syncEvents';
 import { canRevealInDir, pickDirectoryPath, saveBytesToFile } from '../../utils/fileIo';
 import { 
     Archive, 
@@ -251,10 +252,13 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
             } else {
                 const hasFork = res.errors.some((e) => e.includes('FORK_DETECTED:'));
                 const hasStale = res.errors.some((e) => e.includes('STALE_LOCAL_BACKUP:'));
-                if ((hasFork || hasStale) && typeof settingsService.getConfig === 'function') {
-                    const fresh = await settingsService.getConfig().catch(() => null);
-                    if (fresh && onConfigUpdated) {
-                        onConfigUpdated(fresh);
+                if (hasFork || hasStale) {
+                    notifySyncStatusUpdated();
+                    if (typeof settingsService.getConfig === 'function') {
+                        const fresh = await settingsService.getConfig().catch(() => null);
+                        if (fresh && onConfigUpdated) {
+                            onConfigUpdated(fresh);
+                        }
                     }
                 }
                 setFeedback({

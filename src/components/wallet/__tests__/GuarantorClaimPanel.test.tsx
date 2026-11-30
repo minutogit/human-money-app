@@ -125,4 +125,49 @@ describe('GuarantorClaimPanel L2 reconciliation guard', () => {
             ).not.toBeInTheDocument();
         });
     });
+
+    it('hides L2 reconcile button and blocks claim submission when walletSyncAlert is fork_detected', () => {
+        const forkBlockedConfig: AppConfigDto = {
+            lifecycle: {
+                pendingRestoreL2Reconciliation: true,
+                walletSyncAlert: {
+                    kind: 'fork_detected',
+                    mirrorWriteUrl: 'https://sync.example/sync.php',
+                    localEpoch: 2,
+                    localTxNonce: 5,
+                    remoteEpoch: 3,
+                    remoteTxNonce: 6,
+                    detectedAt: '2026-11-30T00:00:00Z',
+                    hasSignedAckProof: false,
+                },
+            },
+            uiPreferences: { uiMode: 'simple' },
+        } as unknown as AppConfigDto;
+
+        render(
+            <GuarantorClaimPanel
+                details={baseDetails}
+                guarantorSignatures={guarantorSignatures}
+                allowPartialTransfers={true}
+                config={forkBlockedConfig}
+                protectAction={async (cb) => cb('pw-123')}
+                findMatchingStandardToml={vi.fn().mockResolvedValue('name = "FreeTaler"')}
+                onClose={vi.fn()}
+                onFeedback={vi.fn()}
+                onRefreshDetails={vi.fn().mockResolvedValue(undefined)}
+            />
+        );
+
+        expect(
+            screen.getByText(
+                /Abweichender Synchronisationsstand erkannt|Conflicting sync state detected/i
+            )
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', {
+                name: /Reconcile online now|Jetzt online abgleichen|profile\.backupRestoreReconcileL2Btn/i,
+            })
+        ).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Export|Claim|erstellen/i })).toBeDisabled();
+    });
 });

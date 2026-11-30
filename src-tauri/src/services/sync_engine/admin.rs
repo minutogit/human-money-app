@@ -112,6 +112,7 @@ fn save_stored_sync_admin(
         |c| &mut c.own_sync_descriptor,
         Some(crate::state::active_own_sync_descriptor(Some(admin))),
     );
+    state.write_cache_slot_for_service(service, |c| &mut c.own_sync_unreachable_url, None);
     Ok(())
 }
 

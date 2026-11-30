@@ -566,13 +566,20 @@ export function useRestoreBackupFlow({
                     l2ReconciliationStatus: res.l2ReconciliationStatus,
                 });
             }
-            const isSettled =
+            const statusSettled =
                 res.l2ReconciliationStatus === 'reconciled' ||
                 res.l2ReconciliationStatus === 'no_anchored_vouchers';
+            const isSettled = !res.pendingRestoreL2Reconciliation && statusSettled;
             setFeedback(
                 isSettled
                     ? { type: 'success', message: t('profile.backupRestoreReconcileSuccess') }
-                    : { type: 'error', message: t('profile.backupRestoreReconcileOffline') }
+                    : {
+                          type: 'error',
+                          message:
+                              res.pendingRestoreL2Reconciliation && statusSettled
+                                  ? t('transfer.pendingL2ReconciliationStillBlocked')
+                                  : t('profile.backupRestoreReconcileOffline'),
+                      }
             );
         } catch (err) {
             if (!mountedRef.current || seq !== opSeqRef.current) return;

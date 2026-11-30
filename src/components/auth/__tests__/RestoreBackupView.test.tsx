@@ -315,6 +315,83 @@ describe('RestoreBackupView', () => {
         });
     });
 
+    it('shows still-blocked error instead of success when pendingRestoreL2Reconciliation stays true after reconcile', async () => {
+        vi.mocked(backupService.probeSyncBackup).mockResolvedValue({
+            status: 'found',
+            stagedPath: '/tmp/staged.hmcbackup',
+            matchedKeyKind: 'stealth',
+            sourceUrl: 'https://drop.example.org/sync.php',
+            inspection: {
+                profileName: 'Bob',
+                userId: 'did:key:z6MkBob',
+                epoch: 1,
+                txNonce: 4,
+                sealTimestamp: '2026-10-29T12:00:00Z',
+                blobCount: 10,
+                customStandardCount: 1,
+                protectionMode: 'mnemonic_only',
+                localCollision: null,
+            },
+            userId: 'did:key:z6MkBob',
+            localCollision: null,
+            resolvedSyncTargets: [],
+            error: null,
+        });
+        vi.mocked(backupService.restoreBackup).mockResolvedValue({
+            folderName: 'profile_bob',
+            profileName: 'Bob',
+            activeVoucherQueriesCount: 2,
+            reconciledSpentCount: 0,
+            restoredStandardsCount: 1,
+            l2ReconciliationStatus: 'offline',
+        });
+        vi.mocked(backupService.reconcileRestoredWalletL2).mockResolvedValue({
+            activeVoucherQueriesCount: 2,
+            reconciledSpentCount: 0,
+            l2ReconciliationStatus: 'reconciled',
+            pendingRestoreL2Reconciliation: true,
+        });
+
+        render(
+            <RestoreBackupView
+                onRestoreSuccess={onRestoreSuccess}
+                onBack={onBack}
+                initialMethod="words_or_sheet"
+            />
+        );
+
+        fireEvent.change(screen.getByTestId('restore-words-word-0'), {
+            target: { value: VALID_12 },
+        });
+        fireEvent.change(screen.getByTestId('restore-sync-input'), {
+            target: { value: 'https://drop.example.org/sync.php' },
+        });
+
+        await waitFor(() => expect(screen.getByTestId('words-continue-btn')).not.toBeDisabled());
+        fireEvent.click(screen.getByTestId('words-continue-btn'));
+        await waitFor(() => expect(screen.getByText('Bob')).toBeInTheDocument());
+
+        fireEvent.change(screen.getByTestId('new-device-password-input'), {
+            target: { value: 'DevicePass456!' },
+        });
+        fireEvent.change(screen.getByTestId('confirm-device-password-input'), {
+            target: { value: 'DevicePass456!' },
+        });
+        fireEvent.click(screen.getByTestId('restore-submit-btn'));
+
+        await waitFor(() => expect(screen.getByTestId('restore-reconcile-l2-btn')).toBeInTheDocument());
+        fireEvent.click(screen.getByTestId('restore-reconcile-l2-btn'));
+
+        await waitFor(() => {
+            expect(
+                screen.getByText(/reconciliation is still incomplete|noch nicht abgeschlossen/i)
+            ).toBeInTheDocument();
+        });
+        expect(
+            screen.queryByText(/Online security reconciliation completed successfully/i)
+        ).not.toBeInTheDocument();
+    });
+
     it('blocks silently creating an empty profile on unreachable sync and offers retry or explicit bypass', async () => {
         vi.mocked(backupService.probeSyncBackup).mockResolvedValue({
             status: 'unreachable',
