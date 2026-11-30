@@ -1,11 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
-import { VoucherStandardInfo, VoucherStandardDefinition, SignatureImpact, ContainerConfig } from "../types";
+import { VoucherStandardInfo, VoucherStandardDefinition, SignatureImpact, ContainerConfig, PublicProfile } from "../types";
 import { APP_EVENTS, emitAppEvent } from "../utils/appEvents";
 
 export interface EvaluateSignatureSuitabilityArgs {
     voucher: unknown;
     role: string;
     standardTomlContent: string;
+    signerDetails?: Partial<PublicProfile> | null;
 }
 
 export const standardsService = {
@@ -21,7 +22,8 @@ export const standardsService = {
         return await invoke<SignatureImpact>("evaluate_signature_suitability", {
             voucher: args.voucher,
             role: args.role,
-            standardTomlContent: args.standardTomlContent
+            standardTomlContent: args.standardTomlContent,
+            signerDetails: args.signerDetails ?? null,
         });
     },
 

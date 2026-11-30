@@ -234,11 +234,27 @@ uuid = "minuto-uuid-123"`,
     });
   });
 
-  it('shows gender warning when gender is required and includeDetails is unchecked', async () => {
+  it('prefills compactly without leaking private street/phone and clears fields while preserving required gender', async () => {
     (invoke as Mock).mockImplementation((cmd: string) => {
       if (cmd === 'get_voucher_standards') return Promise.resolve(mockStandards);
       if (cmd === 'get_app_config') return Promise.resolve(mockConfig);
-      if (cmd === 'get_profile') return Promise.resolve({ id: 'did:key:signer', firstName: 'Alice', gender: '1' });
+      if (cmd === 'get_user_profile') {
+        return Promise.resolve({
+          id: 'did:key:signer',
+          firstName: 'Alice',
+          lastName: 'Buerger',
+          gender: '1',
+          email: 'private@example.org',
+          phone: '+49 170 9999999',
+          address: {
+            street: 'Geheimweg',
+            houseNumber: '42',
+            zipCode: '79098',
+            city: 'Freiburg',
+            country: 'DE',
+          },
+        });
+      }
       if (cmd === 'parse_standard_toml') {
         return Promise.resolve({
           immutable: {
@@ -251,22 +267,56 @@ uuid = "minuto-uuid-123"`,
         });
       }
       if (cmd === 'evaluate_signature_suitability') return Promise.resolve(mockSignatureImpact);
+      if (cmd === 'evaluate_guarantor_anchor_check') {
+        return Promise.resolve({
+          required: false,
+          passed: true,
+          hasLayer2Anchor: false,
+          retentionOk: null,
+          sybilIndependentCount: 0,
+          threshold: 0,
+          serverCount: 0,
+          untrustedServersCount: 0,
+          servers: [],
+          issues: [],
+        });
+      }
+      if (cmd === 'create_detached_signature_response_bundle') return Promise.resolve([1, 2, 3, 4]);
       return Promise.resolve(undefined);
     });
+    (save as Mock).mockResolvedValue('/tmp/signature-selective.sig');
 
     render(<SignRequestView voucherData={mockVoucherDetails} onBack={mockOnBack} />);
 
-    // Initially gender is set, so inline selection is not needed
+    // Compact auto-fill shows Name + ZIP/City + required Gender, NEVER private street/phone/email
+    const summary = await screen.findByTestId('signer-disclosure-summary');
+    expect(summary).toHaveTextContent('Alice Buerger');
+    expect(summary).toHaveTextContent('79098 Freiburg');
+    expect(summary).not.toHaveTextContent('Geheimweg');
+    expect(summary).not.toHaveTextContent('private@example.org');
+    expect(summary).not.toHaveTextContent('+49 170 9999999');
+
+    // Clicking "Clear fields" removes name/city while retaining required gender
+    fireEvent.click(screen.getByTestId('signer-clear-details-btn'));
     await waitFor(() => {
-      expect(screen.queryByText(/Gender Specification Required in Profile/i)).not.toBeInTheDocument();
+      const updatedSummary = screen.getByTestId('signer-disclosure-summary');
+      expect(updatedSummary).not.toHaveTextContent('Alice Buerger');
+      expect(updatedSummary).not.toHaveTextContent('79098 Freiburg');
     });
 
-    // Uncheck includeDetails
-    const checkbox = screen.getByRole('checkbox');
-    fireEvent.click(checkbox);
+    fireEvent.click(screen.getByRole('button', { name: /Sign Now/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/requires disclosing your identity to verify gender parity/i)).toBeInTheDocument();
+      expect(invoke).toHaveBeenCalledWith('create_detached_signature_response_bundle', {
+        voucher: mockVoucherDetails.voucher,
+        role: 'guarantor',
+        signerDetails: { gender: '1' },
+        config: { type: 'TargetDid', value: ['did:key:z123', 'TrialDecryption'] },
+        password: 'test-password',
+        anchorManifestJson: null,
+        anchorDelegationsJson: null,
+        statement: null,
+      });
     });
   });
 
@@ -286,7 +336,7 @@ uuid = "minuto-uuid-123"`,
       expect(invoke).toHaveBeenCalledWith('create_detached_signature_response_bundle', {
         voucher: mockVoucherDetails.voucher,
         role: 'guarantor',
-        includeDetails: true,
+        signerDetails: null,
         config: { type: 'TargetDid', value: ['did:key:z123', 'TrialDecryption'] },
         password: 'test-password',
         anchorManifestJson: null,

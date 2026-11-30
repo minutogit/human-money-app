@@ -1127,4 +1127,98 @@ amount_decimal_places = 4`,
     const submitButton = container.querySelector('form button[type="submit"]') as HTMLButtonElement;
     expect(submitButton).toBeDisabled();
   });
+
+  it('skips contact-card nobody fields on auto-fill, shows WYSIWYS preview in confirm modal, and omits empty address', async () => {
+    const baseImpl = (invoke as Mock).getMockImplementation();
+    (invoke as Mock).mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'get_user_profile') {
+        return Promise.resolve({
+          id: 'did:key:alice',
+          firstName: 'Alice',
+          lastName: 'Muster',
+          email: 'secret@example.org',
+          phone: '+49 170 55555',
+          serviceOffer: 'Bio-Honig',
+          address: {
+            street: 'Privatweg',
+            houseNumber: '9',
+            zipCode: '79098',
+            city: 'Freiburg',
+            country: 'DE',
+          },
+        });
+      }
+      if (cmd === 'get_my_market_profile') {
+        return Promise.resolve({
+          did: 'did:key:alice',
+          skills: [],
+          ads: [],
+          visibility: {
+            name: 'everyone',
+            organization: 'nobody',
+            community: 'nobody',
+            city: 'everyone',
+            street: 'nobody',
+            email: 'nobody',
+            phone: 'nobody',
+            url: 'nobody',
+            picture: 'nobody',
+            gender: 'nobody',
+            coordinates: 'nobody',
+            skills: 'everyone',
+          },
+          maxHops: 2,
+          validityYears: 2,
+          allowInquiries: false,
+          published: true,
+        });
+      }
+      if (cmd === 'create_new_voucher') {
+        return Promise.resolve({ localInstanceId: 'v-clean', status: 'Active' });
+      }
+      return baseImpl ? baseImpl(cmd, args) : Promise.resolve(undefined);
+    });
+
+    render(<CreateVoucher onVoucherCreated={mockOnVoucherCreated} onCancel={mockOnCancel} />);
+
+    // Auto-fill shows visible city & offer, NEVER private 'nobody' street/email/phone
+    const summary = await screen.findByTestId('creator-profile-summary');
+    expect(summary).toHaveTextContent('Alice Muster, Freiburg');
+    expect(summary).toHaveTextContent('79098 Freiburg');
+    expect(summary).toHaveTextContent('Bio-Honig');
+    expect(summary).not.toHaveTextContent('Privatweg');
+    expect(summary).not.toHaveTextContent('secret@example.org');
+
+    // Clicking "Clear optional" removes city/zip/offer while keeping name
+    await userEvent.click(screen.getByTestId('creator-clear-optional-btn'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('creator-summary-extra-fields')).not.toBeInTheDocument();
+    });
+
+    await userEvent.type(screen.getByLabelText(/Amount \(e\.g\., 60\)/i), '10');
+    await userEvent.click(screen.getByRole('button', { name: /Create Voucher/i }));
+
+    // Confirmation modal shows exact WYSIWYS disclosed fields
+    const confirmDisclosed = await screen.findByTestId('create-confirm-disclosed-fields');
+    expect(confirmDisclosed).toHaveTextContent('Alice Muster');
+    expect(confirmDisclosed).not.toHaveTextContent('Freiburg');
+    expect(confirmDisclosed).not.toHaveTextContent('Privatweg');
+
+    const dialog = screen.getByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: /Create Voucher/i }));
+
+    await waitFor(() => {
+      const createCall = (invoke as Mock).mock.calls.find(
+        ([cmd]) => cmd === 'create_new_voucher',
+      );
+      expect(createCall?.[0]).toBe('create_new_voucher');
+      const sentData = (createCall![1] as { data: { creator: Record<string, unknown> } }).data;
+      expect(sentData.creator.firstName).toBe('Alice');
+      expect(sentData.creator.lastName).toBe('Muster');
+      expect(sentData.creator.address).toBeUndefined();
+      expect(sentData.creator.email).toBeUndefined();
+      expect(sentData.creator.phone).toBeUndefined();
+      expect(sentData.creator.serviceOffer).toBeUndefined();
+    });
+  });
 });

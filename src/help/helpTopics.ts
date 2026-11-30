@@ -23,6 +23,7 @@ export type HelpTopicId =
     | 'voucherStandards'
     | 'voucherExpiry'
     | 'voucherCreator'
+    | 'voucherDisclosure'
     | 'senderName'
     | 'privacy'
     | 'settingsPrivacy'
@@ -207,7 +208,17 @@ export const HELP_TOPICS: Record<HelpTopicId, HelpTopic> = {
         shortKey: 'help.voucherCreator.short',
         longKey: 'help.voucherCreator.long',
         deepDiveKey: 'help.voucherCreator.deepDive',
-        related: ['voucherBasics', 'voucherSignatures', 'voucherTrust'],
+        related: ['voucherDisclosure', 'voucherBasics', 'voucherSignatures', 'voucherTrust'],
+    },
+    voucherDisclosure: {
+        id: 'voucherDisclosure',
+        group: 'dailyVouchers',
+        audience: 'everyone',
+        titleKey: 'help.voucherDisclosure.title',
+        shortKey: 'help.voucherDisclosure.short',
+        longKey: 'help.voucherDisclosure.long',
+        deepDiveKey: 'help.voucherDisclosure.deepDive',
+        related: ['voucherCreator', 'voucherSignatures', 'cardVisibility', 'conceptPrivacy'],
     },
     senderName: {
         id: 'senderName',
@@ -292,7 +303,7 @@ export const HELP_TOPICS: Record<HelpTopicId, HelpTopic> = {
         titleKey: 'help.voucherSignatures.title',
         shortKey: 'help.voucherSignatures.short',
         longKey: 'help.voucherSignatures.long',
-        related: ['signatureRequest', 'guarantorVsRecommendation', 'voucherCreator'],
+        related: ['voucherDisclosure', 'signatureRequest', 'guarantorVsRecommendation', 'voucherCreator'],
     },
     signatureRequest: {
         id: 'signatureRequest',
@@ -340,7 +351,7 @@ export const HELP_TOPICS: Record<HelpTopicId, HelpTopic> = {
         titleKey: 'help.cardVisibility.title',
         shortKey: 'help.cardVisibility.short',
         longKey: 'help.cardVisibility.long',
-        related: ['marketCard', 'visibilityReach', 'marketplace'],
+        related: ['voucherDisclosure', 'marketCard', 'visibilityReach', 'marketplace'],
     },
     geoRegion: {
         id: 'geoRegion',

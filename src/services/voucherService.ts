@@ -10,6 +10,7 @@ import {
     CreatorBalanceSummary,
     GuarantorAnchorCheckDto,
     ClaimBundleDto,
+    PublicProfile,
 } from "../types";
 
 export type SigningRequestConfig = 
@@ -21,7 +22,7 @@ export interface DetachedSignatureResponseArgs {
     voucher: unknown;
     role: string;
     statement?: string | null;
-    includeDetails: boolean;
+    signerDetails?: Partial<PublicProfile> | null;
     config: SigningRequestConfig;
     password?: string | null;
     anchorManifestJson?: string | null;
@@ -78,7 +79,7 @@ export const voucherService = {
         return await invoke<number[]>("create_detached_signature_response_bundle", {
             voucher: args.voucher,
             role: args.role,
-            includeDetails: args.includeDetails,
+            signerDetails: args.signerDetails ?? null,
             config: args.config,
             password: args.password,
             anchorManifestJson: args.anchorManifestJson ?? null,

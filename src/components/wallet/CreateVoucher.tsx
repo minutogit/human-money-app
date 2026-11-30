@@ -10,6 +10,7 @@ import { ModalShell } from "../ui/ModalShell";
 import { isBackendError, translateError } from "../../utils/errorHelper";
 import { PageLayout } from "../ui/PageLayout";
 import { AlertBanner } from "../ui/AlertBanner";
+import { HelpIcon } from "../ui/HelpIcon";
 import { useOptionalNavigation } from "../../context/NavigationContext";
 import { 
     ShieldAlert, 
@@ -25,6 +26,7 @@ import type { VoucherDetails, ExpectedL2Committee, FrontendLifecycleStateDto } f
 import { evaluateWalletSyncAlert } from "../../utils/walletSyncAlert";
 import { useVoucherCreation, standardRequiresCreatorGender } from "../../hooks/useVoucherCreation";
 import { translateSignatureRole } from "../../utils/signatureHints";
+import { summarizeDisclosedFields } from "../../utils/profileDisclosure";
 import { VoucherBasicsForm } from "../voucher/VoucherBasicsForm";
 import { CreatorIdentityForm } from "../voucher/CreatorIdentityForm";
 
@@ -63,6 +65,7 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
         setIdentity,
         handleStandardChange,
         handleLoadProfile,
+        handleClearOptionalFields,
         validate,
         prepareVoucherData,
         setIsLoading,
@@ -301,6 +304,7 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
                         identity={identity}
                         onIdentityChange={setIdentity}
                         onLoadProfile={handleLoadProfile}
+                        onClearOptionalFields={handleClearOptionalFields}
                         errors={errors}
                         firstNameRef={firstNameRef}
                         lastNameRef={lastNameRef}
@@ -312,7 +316,12 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
                         <AlertBanner 
                             variant="warning" 
                             icon={<Info size={20} className="text-amber-600" />} 
-                            title={t('voucher.create.publicDataNotice')}
+                            title={
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span>{t('voucher.create.publicDataNotice')}</span>
+                                    <HelpIcon topic="voucherDisclosure" size={14} />
+                                </span>
+                            }
                         >
                             {t('voucher.create.publicDataNoticeDesc')}
                         </AlertBanner>
@@ -368,6 +377,39 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
                         <p className="text-sm font-medium text-theme-secondary leading-relaxed">
                             {t('voucher.create.confirmDescription')}
                         </p>
+                        {(() => {
+                            const disclosed = summarizeDisclosedFields(
+                                identity,
+                                { includeGender: requiresGender },
+                                t,
+                            );
+                            if (disclosed.length === 0) return null;
+                            return (
+                                <div
+                                    data-testid="create-confirm-disclosed-fields"
+                                    className="p-3.5 rounded-2xl bg-bg-app/70 border border-theme-subtle space-y-2 text-left"
+                                >
+                                    <p className="text-[10px] font-black uppercase tracking-widest text-theme-light">
+                                        {t(
+                                            'voucher.create.confirmDisclosedHeader',
+                                            'Im Gutschein dauerhaft sichtbar',
+                                        )}
+                                    </p>
+                                    <dl className="space-y-1 text-xs">
+                                        {disclosed.map((item) => (
+                                            <div key={item.key} className="flex justify-between gap-3">
+                                                <dt className="font-semibold text-theme-light shrink-0">
+                                                    {item.label}
+                                                </dt>
+                                                <dd className="font-bold text-theme-secondary text-right break-words min-w-0">
+                                                    {item.value}
+                                                </dd>
+                                            </div>
+                                        ))}
+                                    </dl>
+                                </div>
+                            );
+                        })()}
                         {(() => {
                             const preparedReqs = prepareVoucherData().requiredSignatures;
                             const entries = preparedReqs ? Object.entries(preparedReqs) : [];

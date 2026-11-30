@@ -557,7 +557,7 @@ fn resolve_manifest_candidate(
 pub(crate) fn create_detached_signature_response_bundle_impl(
     voucher: crate::models::FrontendVoucher,
     role: String,
-    include_details: bool,
+    signer_details: Option<crate::models::FrontendUserProfile>,
     config: ContainerConfig,
     password: Option<String>,
     anchor_manifest_json: Option<String>,
@@ -646,12 +646,14 @@ pub(crate) fn create_detached_signature_response_bundle_impl(
         }
     }
 
+    let core_signer_details =
+        signer_details.map(human_money_core::models::profile::PublicProfile::from);
     service
         .create_detached_signature_response_bundle(
             &core_voucher,
             &role,
             statement.as_deref(),
-            include_details,
+            core_signer_details,
             config,
             pw,
         )
@@ -664,7 +666,7 @@ pub fn create_detached_signature_response_bundle(
     app: tauri::AppHandle,
     voucher: crate::models::FrontendVoucher,
     role: String,
-    include_details: bool,
+    signer_details: Option<crate::models::FrontendUserProfile>,
     config: ContainerConfig,
     password: Option<String>,
     anchor_manifest_json: Option<String>,
@@ -675,7 +677,7 @@ pub fn create_detached_signature_response_bundle(
     create_detached_signature_response_bundle_impl(
         voucher,
         role,
-        include_details,
+        signer_details,
         config,
         password,
         anchor_manifest_json,
@@ -1409,7 +1411,7 @@ mod tests {
         let reject_err = create_detached_signature_response_bundle_impl(
             details.voucher.clone(),
             "guarantor".to_string(),
-            false,
+            None,
             ContainerConfig::TargetDid(creator_id, PrivacyMode::TrialDecryption),
             Some(pw.to_string()),
             None,
@@ -1544,7 +1546,7 @@ mod tests {
         let sign_restore_err = create_detached_signature_response_bundle_impl(
             minuto_voucher,
             "guarantor".into(),
-            false,
+            None,
             ContainerConfig::TargetDid(creator_id, PrivacyMode::TrialDecryption),
             Some(pw.into()),
             None,
@@ -1622,7 +1624,7 @@ mod tests {
         let daily_sign_err = create_detached_signature_response_bundle_impl(
             minuto_voucher.clone(),
             "guarantor".into(),
-            false,
+            None,
             ContainerConfig::TargetDid(creator_id.clone(), PrivacyMode::TrialDecryption),
             Some("123456".into()),
             None,
@@ -1637,7 +1639,7 @@ mod tests {
         let ok_sig = create_detached_signature_response_bundle_impl(
             minuto_voucher,
             "guarantor".into(),
-            false,
+            None,
             ContainerConfig::TargetDid(creator_id, PrivacyMode::TrialDecryption),
             Some(pw.into()),
             None,
@@ -1874,7 +1876,7 @@ mod tests {
         let blocked_err = create_detached_signature_response_bundle_impl(
             fe_voucher.clone(),
             "guarantor".into(),
-            false,
+            None,
             ContainerConfig::TargetDid(creator_id.clone(), PrivacyMode::TrialDecryption),
             Some(pw.into()),
             Some(rev1_json.clone()),
@@ -1907,7 +1909,7 @@ mod tests {
         let invalid_json_err = create_detached_signature_response_bundle_impl(
             fe_voucher.clone(),
             "guarantor".into(),
-            false,
+            None,
             ContainerConfig::TargetDid(creator_id.clone(), PrivacyMode::TrialDecryption),
             Some(pw.into()),
             Some("{not-valid-manifest-json".into()),
@@ -1929,7 +1931,7 @@ mod tests {
         let sig_bytes = create_detached_signature_response_bundle_impl(
             fe_voucher,
             "guarantor".into(),
-            false,
+            None,
             ContainerConfig::TargetDid(creator_id, PrivacyMode::TrialDecryption),
             Some(pw.into()),
             Some(rev1_json),
@@ -2181,7 +2183,7 @@ mod tests {
         let sig_bytes = create_detached_signature_response_bundle_impl(
             opened_target.voucher,
             "guarantor".to_string(),
-            false,
+            None,
             ContainerConfig::TargetDid(creator_id, PrivacyMode::TrialDecryption),
             Some(pw.to_string()),
             opened_target.anchor_manifest_json,
@@ -2702,7 +2704,7 @@ mod tests {
         let bidi_err = create_detached_signature_response_bundle_impl(
             fe_voucher.clone(),
             "witness".into(),
-            false,
+            None,
             ContainerConfig::TargetDid(creator_id.clone(), PrivacyMode::TrialDecryption),
             Some(pw.into()),
             None,
@@ -2723,7 +2725,7 @@ mod tests {
         let sig_bytes = create_detached_signature_response_bundle_impl(
             fe_voucher,
             "witness".into(),
-            false,
+            None,
             ContainerConfig::TargetDid(creator_id, PrivacyMode::TrialDecryption),
             Some(pw.into()),
             None,

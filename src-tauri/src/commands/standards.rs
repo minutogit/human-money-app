@@ -26,13 +26,15 @@ pub fn evaluate_signature_suitability(
     voucher: crate::models::FrontendVoucher,
     role: String,
     standard_toml_content: String,
+    signer_details: Option<crate::models::FrontendUserProfile>,
     state: tauri::State<AppState>,
 ) -> Result<FrontendSignatureImpact, FrontendError> {
     info!("Evaluating signature suitability for role: {}", role);
     let service = state.authorize_and_lock(RequiredAccess::Unlocked, None)?;
     let core_voucher = human_money_core::models::voucher::Voucher::try_from(voucher)?;
+    let core_details = signer_details.map(human_money_core::models::profile::PublicProfile::from);
     let impact = service
-        .evaluate_signature_suitability(&core_voucher, &role, &standard_toml_content)
+        .evaluate_signature_suitability(&core_voucher, &role, &standard_toml_content, core_details)
         .map_err(FrontendError::from)?;
     Ok(impact.into())
 }

@@ -13,10 +13,16 @@ import {
     CollateralData, 
     NewVoucherData,
     ExpectedL2Committee,
-    PublicProfile,
     LockProtectionOverviewDto
 } from "../types";
 import { normalizeGeoList } from "../utils/geoUtils";
+import {
+    buildCleanAddress,
+    clearOptionalCreatorFields,
+    createEmptyIdentity,
+    fillAllFromProfile,
+    prefillCreatorFromProfile,
+} from "../utils/profileDisclosure";
 import { APP_EVENTS, useAppEvent } from "../utils/appEvents";
 import { resolveStandardLocale } from "../utils/standardI18n";
 
@@ -71,37 +77,6 @@ export function getStandardShortSummary(
     );
 }
 
-function mergeProfileIntoCreatorIdentity(
-    prev: CreatorData,
-    profile: PublicProfile,
-    serviceOffer?: string
-): CreatorData {
-    return {
-        ...prev,
-        firstName: profile.firstName || prev.firstName,
-        lastName: profile.lastName || prev.lastName,
-        organization: profile.organization || prev.organization,
-        community: profile.community || prev.community,
-        gender: profile.gender || prev.gender,
-        email: profile.email || prev.email,
-        phone: profile.phone || prev.phone,
-        url: profile.url || prev.url,
-        geo: profile.geo && profile.geo.length > 0 ? normalizeGeoList(profile.geo) : prev.geo,
-        serviceOffer: serviceOffer || prev.serviceOffer,
-        needs: profile.needs || prev.needs,
-        pictureUrl: profile.pictureUrl || prev.pictureUrl,
-        address: profile.address
-            ? {
-                  street: profile.address.street || prev.address.street,
-                  houseNumber: profile.address.houseNumber || prev.address.houseNumber,
-                  zipCode: profile.address.zipCode || prev.address.zipCode,
-                  city: profile.address.city || prev.address.city,
-                  country: profile.address.country || prev.address.country,
-              }
-            : prev.address,
-    };
-}
-
 export function useVoucherCreation() {
     const [standards, setStandards] = useState<VoucherStandardInfo[]>([]);
     const [selectedStandardId, setSelectedStandardId] = useState<string>("");
@@ -113,13 +88,7 @@ export function useVoucherCreation() {
     const [allowOfflineOnly, setAllowOfflineOnly] = useState(false);
     const [requiredSignatures, setRequiredSignatures] = useState<Record<string, number>>({});
 
-    const [identity, setIdentity] = useState<CreatorData>({
-        firstName: "",
-        lastName: "",
-        address: { street: "", houseNumber: "", zipCode: "", city: "", country: "" },
-        gender: "0",
-        geo: [],
-    });
+    const [identity, setIdentity] = useState<CreatorData>(() => createEmptyIdentity());
 
     const [collateral, setCollateral] = useState<CollateralData>({
         amount: "",
@@ -230,27 +199,22 @@ export function useVoucherCreation() {
         }
     }, [standards, selectedStandardId, handleStandardChange]);
 
-    const syncProfileIdentity = useCallback(async (isActive: () => boolean) => {
+    const syncProfileIdentity = useCallback(async (isActive: () => boolean, mode: 'prefill' | 'full') => {
         try {
-            const profile = await profileService.getProfile();
+            const [profile, myMarket] = await Promise.all([
+                profileService.getProfile(),
+                typeof marketService?.getMyMarketProfile === 'function'
+                    ? marketService.getMyMarketProfile().catch(() => null)
+                    : Promise.resolve(null),
+            ]);
             if (!isActive()) return;
 
-            let serviceOffer = profile.serviceOffer;
-            if (!serviceOffer || serviceOffer.trim() === '') {
-                try {
-                    const myMarket = await marketService.getMyMarketProfile();
-                    if (!isActive()) return;
-                    if (myMarket.skills && myMarket.skills.length > 0) {
-                        serviceOffer = myMarket.skills.map(s => s.title.trim()).filter(Boolean).join(', ');
-                    }
-                } catch {
-                    // Ignore if market profile cannot be loaded
-                }
-            }
-
-            if (!isActive()) return;
-            setIdentity(prev => mergeProfileIntoCreatorIdentity(prev, profile, serviceOffer));
-            logger.info("CreateVoucher: Profile data synchronized.");
+            const next =
+                mode === 'full'
+                    ? fillAllFromProfile(profile, myMarket)
+                    : prefillCreatorFromProfile(profile, myMarket);
+            setIdentity(next);
+            logger.info(`CreateVoucher: Profile data synchronized (${mode}).`);
         } catch (e) {
             if (!isActive()) return;
             logger.error(`Failed to load profile: ${stringifyError(e)}`);
@@ -258,12 +222,18 @@ export function useVoucherCreation() {
     }, []);
 
     const handleLoadProfile = useCallback(async () => {
-        await syncProfileIdentity(() => isMountedRef.current);
+        await syncProfileIdentity(() => isMountedRef.current, 'full');
     }, [syncProfileIdentity]);
+
+    const handleClearOptionalFields = useCallback(() => {
+        setIdentity((prev) =>
+            clearOptionalCreatorFields(prev, standardRequiresCreatorGender(parsedStandard)),
+        );
+    }, [parsedStandard]);
 
     useEffect(() => {
         let active = true;
-        void syncProfileIdentity(() => active);
+        void syncProfileIdentity(() => active, 'prefill');
         return () => { active = false; };
     }, [syncProfileIdentity]);
 
@@ -359,9 +329,12 @@ export function useVoucherCreation() {
         }
     ): NewVoucherData => {
         const validityDuration = validityValue > 0 ? `P${validityValue}${validityUnit}` : null;
-        const { street, houseNumber, zipCode, city, country } = identity.address;
-        const fullAddress = `${street} ${houseNumber}, ${zipCode} ${city}, ${country}`.trim();
+        const cleanAddress = buildCleanAddress(identity.address);
         const creatorGender = standardRequiresCreatorGender(parsedStandard) ? identity.gender : "0";
+        const trimOrUndef = (v?: string) => {
+            const t = v?.trim();
+            return t ? t : undefined;
+        };
         const normalizedAmount = amount.trim().replace(',', '.');
         const normalizedCollateral = collateral.amount.trim().replace(',', '.');
         const effectiveOfflineOnly = allowOfflineOnlyOverride ?? allowOfflineOnly;
@@ -416,10 +389,19 @@ export function useVoucherCreation() {
             nominalValue: { amount: normalizedAmount, unit: parsedStandard?.immutable.blueprint.unit || "Units" },
             collateral: { ...collateral, amount: normalizedCollateral },
             creator: {
-                ...identity,
+                firstName: identity.firstName.trim(),
+                lastName: identity.lastName.trim(),
+                organization: trimOrUndef(identity.organization),
+                community: trimOrUndef(identity.community),
+                email: trimOrUndef(identity.email),
+                phone: trimOrUndef(identity.phone),
+                url: trimOrUndef(identity.url),
+                serviceOffer: trimOrUndef(identity.serviceOffer),
+                needs: trimOrUndef(identity.needs),
+                pictureUrl: trimOrUndef(identity.pictureUrl),
                 geo: normalizeGeoList(identity.geo),
                 gender: creatorGender,
-                address: { ...identity.address, fullAddress }
+                address: cleanAddress,
             },
             layer2Anchor: null,
             allowOfflineOnly: effectiveOfflineOnly,
@@ -462,6 +444,7 @@ export function useVoucherCreation() {
         setErrors,
         handleStandardChange,
         handleLoadProfile,
+        handleClearOptionalFields,
         validate,
         prepareVoucherData,
         setIsLoading

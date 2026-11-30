@@ -502,7 +502,7 @@ mod tests {
                 &voucher,
                 "guarantor",
                 None,
-                false,
+                None,
                 human_money_core::ContainerConfig::TargetDid(
                     alice_id.clone(),
                     human_money_core::PrivacyMode::TrialDecryption,

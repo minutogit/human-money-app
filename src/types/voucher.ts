@@ -1,6 +1,6 @@
 // src/types/voucher.ts
 
-import { PublicProfile, CreatorData } from './profile';
+import { PublicProfile, CreatorData, Address } from './profile';
 import { VoucherTrustDto } from './wot';
 export type { VoucherTrustDto } from './wot';
 
@@ -191,7 +191,7 @@ export interface NewVoucherData {
         unit: string;
     };
     collateral: CollateralData;
-    creator: CreatorData;
+    creator: Omit<CreatorData, 'address'> & { address?: Address };
     layer2Anchor?: string | null;
     allowOfflineOnly?: boolean;
     expectedCommittee?: ExpectedL2Committee | null;

@@ -5598,6 +5598,46 @@
     "enText": "**What is this?**\nThe issuer is the person who originally created the voucher and promised the underlying service or goods.\n\n**Why does it matter?**\nEventually, the voucher can be redeemed with its issuer.\n\n**Checking reliability:**\nYour app uses your contacts and shared trust ratings to show how well connected you are to the issuer or their guarantors.",
     "deText": "**Was ist das?**\nDer Aussteller ist die Person, die den Gutschein ursprünglich erstellt hat und für die versprochene Leistung einsteht.\n\n**Warum ist das wichtig?**\nAm Ende kann der Gutschein beim Aussteller gegen die zugesagte Leistung eingelöst werden.\n\n**Verlässlichkeit einschätzen:**\nDeine App zeigt dir anhand deiner Kontakte sofort, ob und über wen du mit Aussteller oder Bürgen verbunden bist."
   },
+  "help.voucherDisclosure.deepDive": {
+    "source_text": "Voucher and signature fields are cryptographically signed inside the `ProofChain` and cannot be edited afterwards. Unlike a physical paper voucher, a digital copy technically remains on previous holders' devices. The core protocol therefore never forces an address or contact details — local standards can define stricter rules if desired.",
+    "status": {
+      "de": "ai-translated",
+      "en": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
+  "help.voucherDisclosure.long": {
+    "source_text": "**Why do these details matter?**\nA voucher lives on trust and credibility. Nobody likes accepting an anonymous promise to pay. When recipients immediately see **who** stands behind it, **where** it can be redeemed, and **what** is offered, they are far more willing to accept it even across multiple hops.\n\n**A conscious trade-off (you decide):**\n• **For businesses, shops & regular issuers (full details recommended):** Name, company, ZIP/city, short offer — plus business address, phone, or website. Every circulating voucher acts like free word-of-mouth advertising and maximizes acceptance.\n• **For private individuals & guarantors (balanced middle ground):** Name and ZIP/city (plus a short offer for issuers) establish strong credibility without permanently baking your home street or private mobile number into every voucher copy.\n• **For high privacy needs:** You can leave fields blank or clear them at any time. The honest consequence: fewer details protect your privacy, but reduce acceptance outside your immediate circle of trust.\n\n**Difference from your contact card:**\nDetails **inside a voucher** are permanently frozen and work **100% offline** across many hands. Your **contact card**, by contrast, can be updated anytime and filtered by audience (*Everyone* / *Contacts only*) — ideal for private contact info or changing offers.",
+    "status": {
+      "de": "ai-translated",
+      "en": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
+  "help.voucherDisclosure.short": {
+    "source_text": "Greater clarity is rewarded with higher acceptance — while details embedded in a voucher remain permanently visible in plaintext.",
+    "status": {
+      "de": "ai-translated",
+      "en": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
+  "help.voucherDisclosure.title": {
+    "source_text": "Which details belong in vouchers & signatures?",
+    "status": {
+      "de": "ai-translated",
+      "en": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
   "help.voucherExpiry.long": {
     "enHash": "89a8fb6d0ff707828144d4adb059daaadeede1abab206298f551c47a78e1bb1b",
     "deHash": "20f6bc1330f6527eb82201332d205ae0daf7b945748956d7fcb5b27974aece4d",
@@ -16833,6 +16873,16 @@
       "en": "ai-translated"
     }
   },
+  "voucher.create.confirmDisclosedHeader": {
+    "source_text": "Permanently visible in this voucher",
+    "status": {
+      "de": "ai-translated",
+      "en": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
   "voucher.create.confirmNewLabel": {
     "source_text": "New Voucher",
     "status": {
@@ -16934,23 +16984,23 @@
     }
   },
   "voucher.create.publicDataNotice": {
-    "source_text": "Public Data Notice",
+    "source_text": "Recommended for trust & acceptance (plaintext in voucher)",
     "status": {
       "de": "ai-translated",
-      "fr": "ai-translated",
+      "en": "ai-translated",
       "es": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
+      "fr": "ai-translated",
+      "it": "ai-translated"
     }
   },
   "voucher.create.publicDataNoticeDesc": {
-    "source_text": "The information embedded in this voucher serves as your cryptographic guarantee. All creator details will be permanently readable by anyone verifying this cryptographic voucher document.",
+    "source_text": "All filled details are permanently stored in plaintext inside the voucher — every future recipient can see them even offline. The more complete your details are, the more credible your voucher looks and the more readily it is accepted. You decide how much to share.",
     "status": {
       "de": "ai-translated",
-      "fr": "ai-translated",
+      "en": "ai-translated",
       "es": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
+      "fr": "ai-translated",
+      "it": "ai-translated"
     }
   },
   "voucher.create.success": {
@@ -17023,6 +17073,36 @@
       "en": "ai-translated"
     }
   },
+  "voucher.creator.cityRecommended": {
+    "source_text": "City (recommended)",
+    "status": {
+      "de": "ai-translated",
+      "en": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
+  "voucher.creator.clearOptional": {
+    "source_text": "Clear optional fields",
+    "status": {
+      "de": "ai-translated",
+      "en": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
+  "voucher.creator.clearOptionalShort": {
+    "source_text": "Clear optional",
+    "status": {
+      "de": "ai-translated",
+      "en": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
   "voucher.creator.firstNameRequired": {
     "source_text": "First Name (Required)",
     "status": {
@@ -17063,6 +17143,46 @@
       "en": "ai-translated"
     }
   },
+  "voucher.creator.locationAcceptHint": {
+    "source_text": "With ZIP code and city, recipients immediately see where your voucher applies.",
+    "status": {
+      "de": "ai-translated",
+      "en": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
+  "voucher.creator.moreDetailsActiveSubtitle": {
+    "source_text": "Included: {{fields}}",
+    "status": {
+      "de": "ai-translated",
+      "en": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
+  "voucher.creator.moreDetailsSubtitle": {
+    "source_text": "Optional — especially useful for businesses & shops",
+    "status": {
+      "de": "ai-translated",
+      "en": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
+  "voucher.creator.moreDetailsTitle": {
+    "source_text": "More details on the voucher (company, address & contact)",
+    "status": {
+      "de": "ai-translated",
+      "en": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
   "voucher.creator.needsPlaceholder": {
     "source_text": "What do you need?",
     "status": {
@@ -17071,6 +17191,16 @@
       "es": "ai-translated",
       "it": "ai-translated",
       "en": "ai-translated"
+    }
+  },
+  "voucher.creator.needsShort": {
+    "source_text": "Needs",
+    "status": {
+      "de": "ai-translated",
+      "en": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
     }
   },
   "voucher.creator.personalDetails": {
@@ -17103,6 +17233,16 @@
       "en": "ai-translated"
     }
   },
+  "voucher.creator.shortOfferLabel": {
+    "source_text": "Short offer / service (recommended)",
+    "status": {
+      "de": "ai-translated",
+      "en": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
   "voucher.creator.syncFromProfile": {
     "source_text": "Sync from Profile",
     "status": {
@@ -17121,6 +17261,16 @@
       "es": "ai-translated",
       "it": "ai-translated",
       "en": "ai-translated"
+    }
+  },
+  "voucher.creator.zipRecommended": {
+    "source_text": "ZIP / Postal Code (recommended)",
+    "status": {
+      "de": "ai-translated",
+      "en": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
     }
   },
   "voucher.creatorHeader": {
@@ -18323,6 +18473,16 @@
       "en": "ai-translated"
     }
   },
+  "voucher.signRequest.clearDetails": {
+    "source_text": "Clear fields",
+    "status": {
+      "de": "ai-translated",
+      "en": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
   "voucher.signRequest.created": {
     "source_text": "Created",
     "status": {
@@ -18343,24 +18503,14 @@
       "en": "ai-translated"
     }
   },
-  "voucher.signRequest.discloseIdentity": {
-    "source_text": "Disclose Identity",
+  "voucher.signRequest.disclosureHint": {
+    "source_text": "Filled details and your statement remain permanently visible in plaintext on the voucher. Name and ZIP/city strengthen trust and accountability — especially for a guarantee. You can edit or clear fields anytime.",
     "status": {
       "de": "ai-translated",
+      "en": "ai-translated",
       "es": "ai-translated",
       "fr": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    }
-  },
-  "voucher.signRequest.embedProfileData": {
-    "source_text": "Embed your public profile data in the signature",
-    "status": {
-      "de": "ai-translated",
-      "fr": "ai-translated",
-      "es": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
+      "it": "ai-translated"
     }
   },
   "voucher.signRequest.genderRequiredDesc": {
@@ -18437,6 +18587,26 @@
     "source_text": "This voucher already has the maximum allowed number of guarantor signatures. Additional guarantees are no longer possible.",
     "status": {
       "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
+  "voucher.signRequest.moreDetailsTitle": {
+    "source_text": "More details (company, address & contact)",
+    "status": {
+      "de": "ai-translated",
+      "en": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
+  "voucher.signRequest.noDisclosedDetails": {
+    "source_text": "No personal details (cryptographic ID only).",
+    "status": {
+      "de": "ai-translated",
+      "en": "ai-translated",
       "es": "ai-translated",
       "fr": "ai-translated",
       "it": "ai-translated"
@@ -18625,6 +18795,16 @@
       "en": "ai-translated"
     }
   },
+  "voucher.signRequest.signatureOnlyHint": {
+    "source_text": "Changes apply to this signature only.",
+    "status": {
+      "de": "ai-translated",
+      "en": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
   "voucher.signRequest.signatureResponseFilter": {
     "source_text": "Signature Response (.sig)",
     "status": {
@@ -18695,6 +18875,16 @@
       "en": "ai-translated"
     }
   },
+  "voucher.signRequest.statementPublicHint": {
+    "source_text": "Permanently stored in plaintext on the voucher.",
+    "status": {
+      "de": "ai-translated",
+      "en": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
   "voucher.signRequest.title": {
     "source_text": "Signature Request",
     "status": {
@@ -18725,14 +18915,14 @@
       "en": "ai-translated"
     }
   },
-  "voucher.signRequest.warnDetailsRequiredForGender": {
-    "source_text": "This voucher standard requires disclosing your identity to verify gender parity.",
+  "voucher.signRequest.yourDisclosedDetails": {
+    "source_text": "Your details on this voucher",
     "status": {
       "de": "ai-translated",
+      "en": "ai-translated",
       "es": "ai-translated",
       "fr": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
+      "it": "ai-translated"
     }
   },
   "voucher.signatureAttachFailed": {

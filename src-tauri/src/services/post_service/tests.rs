@@ -905,7 +905,7 @@ async fn test_async_co_signing_voucher_for_signing_to_detached_signature() {
                 &req_bundle.voucher,
                 "guarantor",
                 None,
-                false,
+                None,
                 config,
                 Some(password),
             )

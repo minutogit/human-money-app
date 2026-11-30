@@ -893,7 +893,7 @@ mod tests {
                 &draft,
                 "witness",
                 Some("Seen at city hall"),
-                false,
+                None,
                 human_money_core::ContainerConfig::TargetDid(
                     alice_did.clone(),
                     human_money_core::PrivacyMode::TrialDecryption,

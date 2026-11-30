@@ -228,4 +228,69 @@ describe('TimelineSection', () => {
         );
         expect(screen.getAllByTestId('tech-id-copy').length).toBeGreaterThan(0);
     });
+
+    it('renders embedded signer location, organization, contact details, and neutralizes unsafe URLs', () => {
+        const enrichedSignatures: VoucherSignature[] = [
+            {
+                voucherId: 'voucher-123',
+                signatureId: 'sig-guarantor-rich',
+                signerId: 'did:key:guarantor-rich',
+                signature: 'sig-rich',
+                signatureTime: '2024-01-02T10:00:00Z',
+                role: 'guarantor',
+                details: {
+                    id: 'did:key:guarantor-rich',
+                    firstName: 'Marta',
+                    lastName: 'Bäckerin',
+                    organization: 'Dorfbäckerei',
+                    email: 'marta@dorf.example',
+                    phone: '+49 761 1234',
+                    url: 'https://dorf.example',
+                    address: {
+                        zipCode: '79098',
+                        city: 'Freiburg',
+                    },
+                },
+            },
+            {
+                voucherId: 'voucher-123',
+                signatureId: 'sig-witness-unsafe',
+                signerId: 'did:key:witness-unsafe',
+                signature: 'sig-unsafe',
+                signatureTime: '2024-01-02T11:00:00Z',
+                role: 'witness',
+                details: {
+                    id: 'did:key:witness-unsafe',
+                    firstName: 'Evil',
+                    lastName: 'Link',
+                    url: 'javascript:alert(1)',
+                },
+            },
+        ];
+
+        render(
+            <UiModeProvider initialMode="simple">
+                <TimelineSection
+                    signatures={enrichedSignatures}
+                    transactions={mockTransactions}
+                    displayCurrency="Minutos"
+                    onRemoveSignature={vi.fn()}
+                    voucherStatus="active"
+                />
+            </UiModeProvider>,
+        );
+
+        expect(screen.getByText('Marta Bäckerin')).toBeInTheDocument();
+        expect(screen.getByText('Dorfbäckerei')).toBeInTheDocument();
+        expect(screen.getByText('79098 Freiburg')).toBeInTheDocument();
+        expect(screen.getByText('marta@dorf.example')).toBeInTheDocument();
+        expect(screen.getByText('+49 761 1234')).toBeInTheDocument();
+
+        const safeLink = screen.getByRole('link', { name: 'https://dorf.example' });
+        expect(safeLink).toHaveAttribute('href', 'https://dorf.example');
+
+        // Unsafe javascript: scheme MUST render as inert text, never as an anchor link
+        expect(screen.getByText('javascript:alert(1)')).toBeInTheDocument();
+        expect(screen.queryByRole('link', { name: 'javascript:alert(1)' })).not.toBeInTheDocument();
+    });
 });

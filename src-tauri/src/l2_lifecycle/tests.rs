@@ -1228,7 +1228,7 @@ fn test_guarantor_claim_bundle_roundtrip() {
             &opened_req.voucher,
             "guarantor",
             None,
-            false,
+            None,
             human_money_core::models::secure_container::ContainerConfig::TargetDid(
                 issuer_id.clone(),
                 human_money_core::models::secure_container::PrivacyMode::TrialDecryption,
