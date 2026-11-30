@@ -277,7 +277,7 @@ describe('GeoRegionEditor', () => {
         expect(screen.queryByTestId('geo-picker-panel')).not.toBeInTheDocument();
     });
 
-    it('supports map zoom controls down to <= 2 km scale, resets zoom on tier change, and toggles privacy explanation', () => {
+    it('supports map zoom controls monotonically down to <= 2 km scale and resets zoom on tier change and reset button', () => {
         render(
             <UiModeProvider initialMode="simple">
                 <ControlledEditor initialGeo={['51.11:10.93:5']} />
@@ -287,35 +287,147 @@ describe('GeoRegionEditor', () => {
         fireEvent.click(screen.getByTestId('geo-region-disclosure-toggle'));
         const parseScaleKm = () => {
             const txt = screen.getByTestId('geo-map-scale-label').textContent || '';
-            return Number(txt.replace(/\s*km\s*$/i, ''));
+            const match = txt.match(/^(\d+(?:\.\d+)?)\s*km$/i);
+            expect(match, `Invalid scale label "${txt}"`).not.toBeNull();
+            return Number(match![1]);
         };
 
         const initialScale = parseScaleKm();
+        expect(initialScale).toBeGreaterThan(0);
         expect(initialScale).toBeLessThanOrEqual(10);
         expect(screen.queryByTestId('geo-map-zoom-reset')).not.toBeInTheDocument();
 
-        // Zoom in until max zoom -> scale bar reaches <= 2 km
+        // Zoom in twice (default index 2 -> 3 -> 4; at index 4 or 5 clamp disables zoom-in)
         fireEvent.click(screen.getByTestId('geo-map-zoom-in'));
         fireEvent.click(screen.getByTestId('geo-map-zoom-in'));
-        fireEvent.click(screen.getByTestId('geo-map-zoom-in'));
-        expect(parseScaleKm()).toBeLessThanOrEqual(2);
+        if (!(screen.getByTestId('geo-map-zoom-in') as HTMLButtonElement).disabled) {
+            fireEvent.click(screen.getByTestId('geo-map-zoom-in'));
+        }
+        const zoomedInScale = parseScaleKm();
+        expect(zoomedInScale).toBeGreaterThan(0);
+        expect(zoomedInScale).toBeLessThan(initialScale);
+        expect(zoomedInScale).toBeLessThanOrEqual(2);
+        expect(screen.getByTestId('geo-map-zoom-in')).toBeDisabled();
         expect(screen.getByTestId('geo-map-zoom-reset')).toBeInTheDocument();
 
         // Changing radius tier resets zoom back to auto-fit
         fireEvent.click(screen.getByTestId('geo-tier-0-80'));
         expect(screen.queryByTestId('geo-map-zoom-reset')).not.toBeInTheDocument();
-        expect(parseScaleKm()).toBeGreaterThanOrEqual(20);
+        const scaleAfterTier80 = parseScaleKm();
+        expect(scaleAfterTier80).toBeGreaterThanOrEqual(20);
 
-        // Zoom out widens scale
+        // Zoom out strictly widens scale, and reset restores exact auto-fit scale
         fireEvent.click(screen.getByTestId('geo-map-zoom-out'));
         expect(screen.getByTestId('geo-map-zoom-reset')).toBeInTheDocument();
+        const zoomedOutScale = parseScaleKm();
+        expect(zoomedOutScale).toBeGreaterThan(scaleAfterTier80);
+
         fireEvent.click(screen.getByTestId('geo-map-zoom-reset'));
         expect(screen.queryByTestId('geo-map-zoom-reset')).not.toBeInTheDocument();
+        expect(parseScaleKm()).toBe(scaleAfterTier80);
+    });
 
-        // Privacy explanation is collapsed by default and toggles cleanly
+    it('toggles privacy explanation disclosure independently without leaking raw data', () => {
+        render(
+            <UiModeProvider initialMode="simple">
+                <ControlledEditor initialGeo={['51.11:10.93:5']} />
+            </UiModeProvider>,
+        );
+
+        fireEvent.click(screen.getByTestId('geo-region-disclosure-toggle'));
         expect(screen.queryByTestId('geo-privacy-info-body')).not.toBeInTheDocument();
         fireEvent.click(screen.getByTestId('geo-privacy-info-toggle'));
         expect(screen.getByTestId('geo-privacy-info-body')).toBeInTheDocument();
+        fireEvent.click(screen.getByTestId('geo-privacy-info-toggle'));
+        expect(screen.queryByTestId('geo-privacy-info-body')).not.toBeInTheDocument();
+    });
+
+    it('collapses automatically on async hydration when untouched, and allows manual collapsing even when empty', () => {
+        const onChange = vi.fn();
+        const { unmount } = render(
+            <UiModeProvider initialMode="simple">
+                <GeoRegionEditor geo={[]} onChange={onChange} />
+            </UiModeProvider>,
+        );
+
+        // Empty starts open and can actually be collapsed manually
+        expect(screen.getByTestId('geo-region-disclosure-content')).toBeInTheDocument();
+        fireEvent.click(screen.getByTestId('geo-region-disclosure-toggle'));
+        expect(screen.queryByTestId('geo-region-disclosure-content')).not.toBeInTheDocument();
+        unmount();
+
+        // Untouched mount with [] followed by async hydration of saved geo collapses automatically
+        const { rerender: rerenderHydration } = render(
+            <UiModeProvider initialMode="simple">
+                <GeoRegionEditor geo={[]} onChange={onChange} />
+            </UiModeProvider>,
+        );
+        expect(screen.getByTestId('geo-region-disclosure-content')).toBeInTheDocument();
+
+        rerenderHydration(
+            <UiModeProvider initialMode="simple">
+                <GeoRegionEditor geo={['51.11:10.93:5']} onChange={onChange} />
+            </UiModeProvider>,
+        );
+        expect(screen.queryByTestId('geo-region-disclosure-content')).not.toBeInTheDocument();
+        expect(screen.getByTestId('profile-geo-summary')).toBeInTheDocument();
+    });
+
+    it('isolates per-region exactCenter privacy mode across regions and clears stale banner on resize', async () => {
+        const randomSpy = vi
+            .spyOn(globalThis.crypto, 'getRandomValues')
+            .mockImplementation(<T extends ArrayBufferView | null>(arr: T): T => {
+                if (arr instanceof Uint32Array) {
+                    arr[0] = 0xc000_0000;
+                    arr[1] = 0x2000_0000;
+                }
+                return arr;
+            });
+
+        try {
+            render(
+                <UiModeProvider initialMode="expert">
+                    <ControlledEditor />
+                </UiModeProvider>,
+            );
+
+            // 1. Add private home region 0 (Erfurt 50.98:11.04) with exactCenter=false
+            fireEvent.change(screen.getByTestId('geo-place-search-input'), { target: { value: 'Erfurt' } });
+            fireEvent.click(await screen.findByTestId('geo-offline-city-Erfurt'));
+            expect(screen.getByTestId('geo-recognized-banner')).toBeInTheDocument();
+
+            // 2. Open picker for region 1 (public storefront), enable exactCenter=true, pick Berlin
+            fireEvent.click(screen.getByTestId('geo-add-another-btn'));
+            fireEvent.click(screen.getByTestId('geo-exact-center-checkbox'));
+            fireEvent.change(screen.getByTestId('geo-place-search-input'), { target: { value: 'Berlin' } });
+            fireEvent.click(await screen.findByTestId('geo-offline-city-Berlin'));
+
+            const afterTwo = JSON.parse(screen.getByTestId('controlled-geo-output').textContent || '[]') as string[];
+            expect(afterTwo).toHaveLength(2);
+            expect(afterTwo[1]).toBe('52.52:13.41:5');
+
+            // exactCenter checkbox must reset for any subsequent picker open
+            fireEvent.click(screen.getByTestId('geo-add-another-btn'));
+            expect(screen.getByTestId('geo-exact-center-checkbox')).not.toBeChecked();
+
+            // 3. Even if exactCenter is currently checked in the open picker, resizing private region 0 MUST stay jittered
+            fireEvent.click(screen.getByTestId('geo-exact-center-checkbox'));
+            fireEvent.click(screen.getByTestId('geo-tier-0-80'));
+            const afterResize = JSON.parse(screen.getByTestId('controlled-geo-output').textContent || '[]') as string[];
+            expect(afterResize[0]).not.toBe('50.98:11.04:80');
+            const resized0 = geoUtils.parseGeoCircle(afterResize[0])!;
+            expect(resized0.radiusKm).toBe(80);
+            expect(geoUtils.haversineKm(50.98, 11.04, resized0.lat, resized0.lon)).toBeGreaterThan(10);
+            expect(screen.queryByTestId('geo-recognized-banner')).not.toBeInTheDocument();
+
+            // 4. Conversely, unchecking exactCenter and resizing exact storefront region 1 preserves exact center
+            fireEvent.click(screen.getByTestId('geo-exact-center-checkbox'));
+            fireEvent.click(screen.getByTestId('geo-tier-1-20'));
+            const afterExactResize = JSON.parse(screen.getByTestId('controlled-geo-output').textContent || '[]') as string[];
+            expect(afterExactResize[1]).toBe('52.52:13.41:20');
+        } finally {
+            randomSpy.mockRestore();
+        }
     });
 
     it('keeps editor open after first selection, shows public jittered label in banner, and writes zero localStorage entries', async () => {

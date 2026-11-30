@@ -30,6 +30,9 @@ describe("offlineGeoMap", () => {
         expect(searchOfflineCities("Munich", 5).some((c) => c.name === "München" && c.countryCode === "DE")).toBe(true);
         expect(searchOfflineCities("München", 5).some((c) => c.name === "München" && c.countryCode === "DE")).toBe(true);
         expect(searchOfflineCities("Köln", 5).some((c) => c.name === "Köln" && c.countryCode === "DE")).toBe(true);
+        expect(searchOfflineCities("Cologne", 5).some((c) => c.name === "Köln" && c.countryCode === "DE")).toBe(true);
+        expect(searchOfflineCities("Hanover", 5).some((c) => c.name === "Hannover" && c.countryCode === "DE")).toBe(true);
+        expect(searchOfflineCities("Lucerne", 5).some((c) => c.name === "Luzern" && c.countryCode === "CH")).toBe(true);
         expect(searchOfflineCities("Vienna", 5).some((c) => c.name === "Wien" && c.countryCode === "AT")).toBe(true);
 
         expect(searchOfflineCities("a", 5)).toEqual([]);
@@ -50,11 +53,13 @@ describe("offlineGeoMap", () => {
         const vp5 = computeViewportForCircles([{ lat: 51.11, lon: 10.93, radiusKm: 5 }], undefined, 640 / 230);
         const proj5 = projectGeoViewport(vp5, 640, 230);
         // 5 km circle must NOT default to a coarse 50 km scale bar
+        expect(proj5.scaleBarKm).toBeGreaterThan(0);
         expect(proj5.scaleBarKm).toBeLessThanOrEqual(10);
 
         const zoomedIn = zoomGeoViewport(vp5, 8, 640 / 230);
         expect(zoomedIn.latMax - zoomedIn.latMin).toBeGreaterThanOrEqual(MIN_ZOOM_LAT_SPAN - 1e-6);
         const projZoomedIn = projectGeoViewport(zoomedIn, 640, 230);
+        expect(projZoomedIn.scaleBarKm).toBeGreaterThan(0);
         expect(projZoomedIn.scaleBarKm).toBeLessThanOrEqual(2);
 
         // Tier-4 towns appear in close-zoom viewports and are suppressed in continental viewports
@@ -64,7 +69,14 @@ describe("offlineGeoMap", () => {
         const zoomedOut = zoomGeoViewport(vp5, 0.001, 640 / 230);
         expect(zoomedOut.latMax - zoomedOut.latMin).toBeLessThanOrEqual(MAX_ZOOM_LAT_SPAN + 1e-6);
         const farCities = getVisibleOfflineCities(projectGeoViewport(zoomedOut, 640, 230), 20);
+        expect(farCities.length).toBeGreaterThan(0);
         expect(farCities.some((item) => item.city.tier > 1)).toBe(false);
+
+        // Invalid zoom factors return baseViewport unchanged
+        expect(zoomGeoViewport(vp5, 0, 640 / 230)).toEqual(vp5);
+        expect(zoomGeoViewport(vp5, -2, 640 / 230)).toEqual(vp5);
+        expect(zoomGeoViewport(vp5, Number.NaN, 640 / 230)).toEqual(vp5);
+        expect(zoomGeoViewport(vp5, Number.POSITIVE_INFINITY, 640 / 230)).toEqual(vp5);
     });
 
     it("projects circular viewports, land border paths, and collision-free city labels", () => {
@@ -141,14 +153,21 @@ describe("offlineGeoMap", () => {
         expect(pairVp.lonMax - pairVp.lonMin).toBeLessThan(60);
     });
 
-    it("matches unique exact cities and aliases offline with ISO alpha-2 country guard and rejects ambiguous substrings", () => {
+    it("matches unique exact cities and aliases offline with ISO alpha-2 country guard and rejects ambiguous matches", () => {
         // Substring ("Berl" -> "Berlin", "Mün" -> "München") must never auto-match
         expect(findUniqueExactOfflineCity("Berl", "DE")).toBeNull();
         expect(findUniqueExactOfflineCity("Mün", "DE")).toBeNull();
-        // Country mismatch ("Paris" only in FR/US check: verify nonexistent country guard)
+        // Ambiguous multi-match cities must reject without unique disambiguation
+        expect(findUniqueExactOfflineCity("Paris")).toBeNull();
+        expect(findUniqueExactOfflineCity("Münster", "DE")).toBeNull();
+        // Country mismatch must return null
         expect(findUniqueExactOfflineCity("München", "FR")).toBeNull();
         // Full country name instead of alpha-2 must fall back to Nominatim
         expect(findUniqueExactOfflineCity("Berlin", "Deutschland")).toBeNull();
+
+        const parisFr = findUniqueExactOfflineCity("Paris", "FR");
+        expect(parisFr).not.toBeNull();
+        expect(parisFr!.countryCode).toBe("FR");
 
         const berlin = findUniqueExactOfflineCity("Berlin", "DE");
         expect(berlin).not.toBeNull();

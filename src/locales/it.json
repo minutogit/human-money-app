@@ -1730,6 +1730,7 @@
   "profile.geo.addManualBtn": "Aggiungi direttamente",
   "profile.geo.anchorLegend": "Punto tratteggiato = tuo riferimento locale (mai salvato). Viene condiviso solo il cerchio evidenziato.",
   "profile.geo.areaLabel": "Area di {{city}} (~{{radius}} km)",
+  "profile.geo.cardPreviewArea": "Posizione approssimativa: area di {{city}}",
   "profile.geo.checkOnOsm": "Controlla su OpenStreetMap",
   "profile.geo.coordsAreaLabel": "Regione {{lat}}, {{lon}} (~{{radius}} km)",
   "profile.geo.deriveFromCity": "Usa indirizzo del profilo",

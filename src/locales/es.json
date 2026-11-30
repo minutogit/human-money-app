@@ -1730,6 +1730,7 @@
   "profile.geo.addManualBtn": "Añadir directamente",
   "profile.geo.anchorLegend": "Punto discontinuo = tu referencia local (nunca se guarda). Solo se comparte el círculo marcado.",
   "profile.geo.areaLabel": "Zona de {{city}} (~{{radius}} km)",
+  "profile.geo.cardPreviewArea": "Ubicación aproximada: zona de {{city}}",
   "profile.geo.checkOnOsm": "Ver en OpenStreetMap",
   "profile.geo.coordsAreaLabel": "Zona {{lat}}, {{lon}} (~{{radius}} km)",
   "profile.geo.deriveFromCity": "Usar dirección del perfil",

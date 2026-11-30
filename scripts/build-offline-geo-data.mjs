@@ -53,6 +53,32 @@ const DISPLAY_NAME_OVERRIDES = new Map([
   ['BE|Bruges', 'Brugge'],
 ]);
 
+// Reverse/native-to-alias lookup for cities where GeoNames already uses the native name.
+const NATIVE_SEARCH_ALIASES = new Map([
+  ['DE|Köln', 'Cologne'],
+  ['DE|Hannover', 'Hanover'],
+  ['DE|Braunschweig', 'Brunswick'],
+  ['DE|Konstanz', 'Constance'],
+  ['DE|Aachen', 'Aix-la-Chapelle'],
+  ['CH|Luzern', 'Lucerne'],
+  ['CH|Basel', 'Basle'],
+  ['BE|Antwerpen', 'Antwerp'],
+  ['BE|Gent', 'Ghent'],
+  ['BE|Brugge', 'Bruges'],
+  ['IT|Roma', 'Rome'],
+  ['IT|Milano', 'Milan'],
+  ['IT|Napoli', 'Naples'],
+  ['IT|Torino', 'Turin'],
+  ['IT|Firenze', 'Florence'],
+  ['IT|Venezia', 'Venice'],
+  ['IT|Genova', 'Genoa'],
+  ['ES|Sevilla', 'Seville'],
+  ['PT|Lisboa', 'Lisbon'],
+  ['CZ|Praha', 'Prague'],
+  ['PL|Warszawa', 'Warsaw'],
+  ['PL|Kraków', 'Krakow'],
+]);
+
 function round1(v) {
   return Math.round(v * 10) / 10;
 }
@@ -136,7 +162,7 @@ function extractZipTextEntry(zipBuf, targetFilename) {
   const minEocdOffset = Math.max(0, zipBuf.length - 65_557);
   let eocdOffset = -1;
   for (let i = zipBuf.length - 22; i >= minEocdOffset; i--) {
-    if (zipBuf.readUInt32LE(i) === 0x06054b50) {
+    if (zipBuf.readUInt32LE(i) === 0x06054b50 && i + 22 + zipBuf.readUInt16LE(i + 20) === zipBuf.length) {
       eocdOffset = i;
       break;
     }
@@ -167,6 +193,9 @@ function extractZipTextEntry(zipBuf, targetFilename) {
       const localNameLen = zipBuf.readUInt16LE(localHeaderOffset + 26);
       const localExtraLen = zipBuf.readUInt16LE(localHeaderOffset + 28);
       const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
+      if (dataStart + compressedSize > zipBuf.length) {
+        throw new Error(`ZIP entry ${entryName} truncated beyond archive bounds`);
+      }
       const compressedSlice = zipBuf.subarray(dataStart, dataStart + compressedSize);
 
       if (method === 0) {
@@ -239,7 +268,10 @@ function buildWorldCities(tsvText) {
     const overrideKey = `${iso2}|${rawName}`;
     const overrideName = DISPLAY_NAME_OVERRIDES.get(overrideKey);
     const displayName = overrideName || rawName;
-    const alias = overrideName && overrideName !== rawName ? rawName : undefined;
+    const alias =
+      overrideName && overrideName !== rawName
+        ? rawName
+        : NATIVE_SEARCH_ALIASES.get(`${iso2}|${displayName}`);
 
     const isCapital = featureCode === 'PPLC';
     let tier = 4;

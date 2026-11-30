@@ -1730,6 +1730,7 @@
   "profile.geo.addManualBtn": "Ajouter directement",
   "profile.geo.anchorLegend": "Point en pointillés = votre repère local (jamais enregistré). Seul le cercle affiché est partagé.",
   "profile.geo.areaLabel": "Secteur {{city}} (~{{radius}} km)",
+  "profile.geo.cardPreviewArea": "Localisation approximative : secteur {{city}}",
   "profile.geo.checkOnOsm": "Vérifier sur OpenStreetMap",
   "profile.geo.coordsAreaLabel": "Zone {{lat}}, {{lon}} (~{{radius}} km)",
   "profile.geo.deriveFromCity": "Reprendre depuis l’adresse du profil",

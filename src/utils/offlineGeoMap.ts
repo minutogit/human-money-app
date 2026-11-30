@@ -67,25 +67,30 @@ function parseTier(raw: string | number | undefined): 1 | 2 | 3 | 4 {
     return 4;
 }
 
-const INDEXED_OFFLINE_CITIES: IndexedOfflineCity[] = (
-    (worldCitiesData as { cities?: Array<Array<string | number>> }).cities || []
-).map((row) => {
-    const name = String(row[0] ?? "");
-    const alias = row.length > 5 && row[5] ? String(row[5]) : undefined;
-    const city: OfflineCity = {
-        name,
-        countryCode: String(row[1] ?? ""),
-        lat: Number(row[2] ?? 0),
-        lon: Number(row[3] ?? 0),
-        tier: parseTier(row[4]),
-        ...(alias ? { alias } : {}),
-    };
-    return {
-        city,
-        normName: normalizeSearchToken(name),
-        normAlias: alias ? normalizeSearchToken(alias) : "",
-    };
-});
+let cachedIndexedCities: IndexedOfflineCity[] | null = null;
+function getIndexedOfflineCities(): IndexedOfflineCity[] {
+    if (cachedIndexedCities) return cachedIndexedCities;
+    cachedIndexedCities = (
+        (worldCitiesData as { cities?: Array<Array<string | number>> }).cities || []
+    ).map((row) => {
+        const name = String(row[0] ?? "");
+        const alias = row.length > 5 && row[5] ? String(row[5]) : undefined;
+        const city: OfflineCity = {
+            name,
+            countryCode: String(row[1] ?? ""),
+            lat: Number(row[2] ?? 0),
+            lon: Number(row[3] ?? 0),
+            tier: parseTier(row[4]),
+            ...(alias ? { alias } : {}),
+        };
+        return {
+            city,
+            normName: normalizeSearchToken(name),
+            normAlias: alias ? normalizeSearchToken(alias) : "",
+        };
+    });
+    return cachedIndexedCities;
+}
 
 interface BorderRing {
     coords: number[];
@@ -95,21 +100,26 @@ interface BorderRing {
     maxLat: number;
 }
 
-const OFFLINE_BORDER_RINGS: BorderRing[] = ((worldBordersData as { rings: number[][] }).rings || []).map((coords) => {
-    let minLon = Infinity;
-    let maxLon = -Infinity;
-    let minLat = Infinity;
-    let maxLat = -Infinity;
-    for (let i = 0; i + 1 < coords.length; i += 2) {
-        const lon = coords[i];
-        const lat = coords[i + 1];
-        if (lon < minLon) minLon = lon;
-        if (lon > maxLon) maxLon = lon;
-        if (lat < minLat) minLat = lat;
-        if (lat > maxLat) maxLat = lat;
-    }
-    return { coords, minLon, maxLon, minLat, maxLat };
-});
+let cachedBorderRings: BorderRing[] | null = null;
+function getOfflineBorderRings(): BorderRing[] {
+    if (cachedBorderRings) return cachedBorderRings;
+    cachedBorderRings = ((worldBordersData as { rings: number[][] }).rings || []).map((coords) => {
+        let minLon = Infinity;
+        let maxLon = -Infinity;
+        let minLat = Infinity;
+        let maxLat = -Infinity;
+        for (let i = 0; i + 1 < coords.length; i += 2) {
+            const lon = coords[i];
+            const lat = coords[i + 1];
+            if (lon < minLon) minLon = lon;
+            if (lon > maxLon) maxLon = lon;
+            if (lat < minLat) minLat = lat;
+            if (lat > maxLat) maxLat = lat;
+        }
+        return { coords, minLon, maxLon, minLat, maxLat };
+    });
+    return cachedBorderRings;
+}
 
 /**
  * Searches the bundled ~30,800 world cities completely offline (< 1 ms, 0 network requests).
@@ -119,7 +129,7 @@ export function searchOfflineCities(query: string, limit: number = 5): OfflineCi
     if (q.length < 2) return [];
 
     const scored: Array<{ city: OfflineCity; rank: number }> = [];
-    for (const entry of INDEXED_OFFLINE_CITIES) {
+    for (const entry of getIndexedOfflineCities()) {
         const { city, normName, normAlias } = entry;
         if (normName === q || (normAlias !== "" && normAlias === q)) {
             scored.push({ city, rank: city.tier });
@@ -148,9 +158,9 @@ export function findUniqueExactOfflineCity(cityQuery: string, countryFilter?: st
     const q = normalizeSearchToken(cityQuery);
     if (!q) return null;
 
-    let matches = INDEXED_OFFLINE_CITIES.filter(
-        (entry) => entry.normName === q || (entry.normAlias !== "" && entry.normAlias === q),
-    ).map((entry) => entry.city);
+    let matches = getIndexedOfflineCities()
+        .filter((entry) => entry.normName === q || (entry.normAlias !== "" && entry.normAlias === q))
+        .map((entry) => entry.city);
 
     const trimmedCountry = countryFilter?.trim();
     if (trimmedCountry) {
@@ -205,14 +215,15 @@ function clampLatWindow(
  * using an antimeridian-safe latitude bounding-box pre-filter.
  */
 export function findNearestOfflineCity(lat: number, lon: number): OfflineCityMatch | null {
-    if (!Number.isFinite(lat) || !Number.isFinite(lon) || INDEXED_OFFLINE_CITIES.length === 0) {
+    const cities = getIndexedOfflineCities();
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || cities.length === 0) {
         return null;
     }
     let bestCity: OfflineCity | null = null;
     let bestDist = Infinity;
     let bestDegLat = Infinity;
 
-    for (const { city } of INDEXED_OFFLINE_CITIES) {
+    for (const { city } of cities) {
         if (Math.abs(city.lat - lat) > bestDegLat) {
             continue;
         }
@@ -453,7 +464,7 @@ export function getVisibleWorldBorderPaths(
     if (vp.lonMax > 180) lonShifts.push(360);
 
     for (const shift of lonShifts) {
-        for (const ring of OFFLINE_BORDER_RINGS) {
+        for (const ring of getOfflineBorderRings()) {
             if (
                 ring.maxLat < vp.latMin - pad ||
                 ring.minLat > vp.latMax + pad ||
@@ -487,7 +498,7 @@ export function getVisibleOfflineCities(
     const maxAllowedTier = latSpan > 18 ? 1 : latSpan > 5.5 ? 2 : latSpan > 1.5 ? 3 : 4;
 
     const candidates: ProjectedCity[] = [];
-    for (const { city } of INDEXED_OFFLINE_CITIES) {
+    for (const { city } of getIndexedOfflineCities()) {
         if (city.tier > maxAllowedTier) continue;
         if (city.lat < vp.latMin || city.lat > vp.latMax) continue;
 

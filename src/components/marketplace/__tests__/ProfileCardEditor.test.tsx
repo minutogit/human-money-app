@@ -791,7 +791,7 @@ describe('ProfileCardEditor Component', () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
     vi.mocked(geocodeAddress).mockClear();
 
-    // 1. Simple Mode hides raw coordinates behind readable offline city label
+    // 1. Simple Mode hides raw coordinates behind readable offline city label and enforces visibility on preview
     const { unmount: unmountSimple } = render(
       <UiModeProvider initialMode="simple">
         <ProfileCardEditor
@@ -799,6 +799,10 @@ describe('ProfileCardEditor Component', () => {
           onClose={vi.fn()}
           myProfile={{
             ...mockMyProfile,
+            visibility: {
+              ...mockMyProfile.visibility,
+              coordinates: 'everyone',
+            },
             profile: {
               ...mockMyProfile.profile,
               coordinates: '52.52, 13.40',
@@ -816,6 +820,39 @@ describe('ProfileCardEditor Component', () => {
     expect(screen.getByTestId('profile-geo-chips')).toHaveTextContent(/Berlin/i);
     expect(screen.getByTestId('profile-geo-chips')).not.toHaveTextContent('52.52:13.4:5');
     unmountSimple();
+
+    // 1b. Preview hides approximate location when coordinates visibility is 'nobody' or 'contacts'-only in forwarded view
+    const { unmount: unmountVis } = render(
+      <UiModeProvider initialMode="expert">
+        <ProfileCardEditor
+          isOpen={true}
+          onClose={vi.fn()}
+          myProfile={{
+            ...mockMyProfile,
+            visibility: {
+              ...mockMyProfile.visibility,
+              coordinates: 'contacts',
+            },
+            profile: {
+              ...mockMyProfile.profile,
+              coordinates: '52.52, 13.40',
+              geo: ['52.52:13.4:5'],
+            },
+          }}
+          onSave={onSave}
+        />
+      </UiModeProvider>,
+    );
+    expect(screen.getByTestId('profile-preview-geo')).toHaveTextContent(/Berlin/i);
+    // Switch preview perspective to forwarded -> contacts-only coordinates must disappear
+    fireEvent.click(screen.getByRole('tab', { name: /Über Empfehlung|Forwarded/i }));
+    expect(screen.queryByTestId('profile-preview-geo')).not.toBeInTheDocument();
+    // Switch back to direct contact and cycle coordinates visibility from contacts -> nobody -> must also hide
+    fireEvent.click(screen.getByRole('tab', { name: /Direkter Kontakt|For contacts/i }));
+    expect(screen.getByTestId('profile-preview-geo')).toHaveTextContent(/Berlin/i);
+    fireEvent.click(screen.getByTestId('visibility-btn-coordinates'));
+    expect(screen.queryByTestId('profile-preview-geo')).not.toBeInTheDocument();
+    unmountVis();
 
     // 2. Selecting a region in offline search populates empty coordinates from the jittered circle center without calling geocodeAddress
     const { unmount: unmountAdd } = render(

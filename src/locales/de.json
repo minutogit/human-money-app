@@ -1730,6 +1730,7 @@
   "profile.geo.addManualBtn": "Direkt hinzufügen",
   "profile.geo.anchorLegend": "Gestrichelter Punkt = dein lokaler Bezugsort (wird nie gespeichert). Geteilt wird nur der markierte Kreis.",
   "profile.geo.areaLabel": "Raum {{city}} (~{{radius}} km)",
+  "profile.geo.cardPreviewArea": "Ungefährer Standort: Raum {{city}}",
   "profile.geo.checkOnOsm": "Auf OpenStreetMap prüfen",
   "profile.geo.coordsAreaLabel": "Region {{lat}}, {{lon}} (~{{radius}} km)",
   "profile.geo.deriveFromCity": "Aus Profil-Adresse übernehmen",

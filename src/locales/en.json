@@ -1730,6 +1730,7 @@
   "profile.geo.addManualBtn": "Add directly",
   "profile.geo.anchorLegend": "Dashed dot = your local reference point (never saved). Only the highlighted circle is shared.",
   "profile.geo.areaLabel": "{{city}} area (~{{radius}} km)",
+  "profile.geo.cardPreviewArea": "Approximate location: {{city}} area",
   "profile.geo.checkOnOsm": "Check on OpenStreetMap",
   "profile.geo.coordsAreaLabel": "Area {{lat}}, {{lon}} (~{{radius}} km)",
   "profile.geo.deriveFromCity": "Use profile address",

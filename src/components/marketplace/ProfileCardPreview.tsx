@@ -3,8 +3,8 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Eye, Globe, Mail, MapPin, Phone, User } from 'lucide-react';
 import { CardFieldVisibility, FrontendUserProfile, Skill } from '../../types';
-import { normalizeGeoList } from '../../utils/geoUtils';
-import { formatGeoChipLabel } from '../../utils/offlineGeoMap';
+import { normalizeCoordinates } from '../../utils/geoUtils';
+import { findNearestOfflineCity } from '../../utils/offlineGeoMap';
 import { Advanced } from '../ui/Advanced';
 import { SegmentedTabs } from '../ui/SegmentedTabs';
 import { isSafeAvatarDataUri } from '../ui/UserAvatar';
@@ -47,7 +47,17 @@ export const ProfileCardPreview: React.FC<ProfileCardPreviewProps> = ({
         isVisibleInPreview('picture') && isSafeAvatarDataUri(profile.pictureUrl)
             ? profile.pictureUrl.trim()
             : undefined;
-    const previewGeoList = normalizeGeoList(profile.geo);
+    const previewCoordCity = (() => {
+        if (!isVisibleInPreview('coordinates') || !profile.coordinates?.trim()) return null;
+        const normalized = normalizeCoordinates(profile.coordinates);
+        if (!normalized) return null;
+        const [latStr, lonStr] = normalized.split(',').map((s) => s.trim());
+        const lat = parseFloat(latStr);
+        const lon = parseFloat(lonStr);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+        const nearest = findNearestOfflineCity(lat, lon);
+        return nearest && nearest.distanceKm <= 160 ? nearest.name : null;
+    })();
 
     return (
         <div className="lg:col-span-5 sticky top-2 space-y-4">
@@ -95,11 +105,13 @@ export const ProfileCardPreview: React.FC<ProfileCardPreviewProps> = ({
                 </div>
 
                 <div className="space-y-1.5 text-xs text-theme-light pt-2 border-t border-theme-subtle/50">
-                    {previewGeoList.length > 0 && (
+                    {previewCoordCity && (
                         <div className="flex items-center gap-2 truncate" data-testid="profile-preview-geo">
                             <Globe size={13} className="shrink-0 text-theme-primary" />
                             <span className="truncate">
-                                {previewGeoList.map((g) => formatGeoChipLabel(g, t)).join(' · ')}
+                                {t('profile.geo.cardPreviewArea', 'Ungefährer Standort: Raum {{city}}', {
+                                    city: previewCoordCity,
+                                })}
                             </span>
                         </div>
                     )}

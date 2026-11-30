@@ -81,8 +81,9 @@ export const GeoRegionEditor: React.FC<GeoRegionEditorProps> = ({
 
     // Ephemeral in-RAM anchors keyed by canonical string so we never persist raw locations
     // and never random-walk when reopening a saved profile.
-    const [anchorByEntry, setAnchorByEntry] = useState<Record<string, { lat: number; lon: number }>>({});
+    const [anchorByEntry, setAnchorByEntry] = useState<Record<string, { lat: number; lon: number; exact: boolean }>>({});
     const [isExpanded, setIsExpanded] = useState<boolean>(() => normalizedEntries.length === 0);
+    const userInteractedRef = useRef(false);
     const [showPrivacyInfo, setShowPrivacyInfo] = useState<boolean>(false);
     const [isPickerOpen, setIsPickerOpen] = useState<boolean>(false);
     const [searchQuery, setSearchQuery] = useState('');
@@ -119,6 +120,17 @@ export const GeoRegionEditor: React.FC<GeoRegionEditorProps> = ({
         };
     }, []);
 
+    useEffect(() => {
+        if (!userInteractedRef.current) {
+            setIsExpanded(normalizedEntries.length === 0);
+        }
+    }, [normalizedEntries.length]);
+
+    const handleToggleOpen = (next: boolean) => {
+        userInteractedRef.current = true;
+        setIsExpanded(next);
+    };
+
     const cancelPendingSearch = () => {
         requestSeqRef.current += 1;
         abortControllerRef.current?.abort();
@@ -137,7 +149,6 @@ export const GeoRegionEditor: React.FC<GeoRegionEditorProps> = ({
     );
 
     const hasAddressShortcut = Boolean(addressForShortcut?.city?.trim() || addressForShortcut?.zipCode?.trim());
-    const effectiveExpanded = normalizedEntries.length === 0 ? true : isExpanded;
     const showPicker = normalizedEntries.length === 0 || isPickerOpen;
 
     const buildCircleFromAnchor = (
@@ -159,6 +170,7 @@ export const GeoRegionEditor: React.FC<GeoRegionEditorProps> = ({
         radiusKm: number = defaultRadiusRef.current,
         useExactOverride?: boolean,
     ) => {
+        userInteractedRef.current = true;
         const currentEntries = entriesRef.current;
         if (currentEntries.length >= MAX_GEO_ENTRIES) return;
         const resolvedExact = useExactOverride ?? exactCenterRef.current;
@@ -168,7 +180,7 @@ export const GeoRegionEditor: React.FC<GeoRegionEditorProps> = ({
         const next = normalizeGeoList([...currentEntries, formatted]);
         setAnchorByEntry((prev) => ({
             ...prev,
-            [formatted]: { lat: anchorLat, lon: anchorLon },
+            [formatted]: { lat: anchorLat, lon: anchorLon, exact: resolvedExact },
         }));
         const publicLabel = !resolvedExact ? formatGeoChipLabel(formatted, t) : undefined;
         onChange(next);
@@ -176,6 +188,7 @@ export const GeoRegionEditor: React.FC<GeoRegionEditorProps> = ({
         setOnlineCandidates([]);
         setLocalError(null);
         setRecognizedNotice(label ? { label, exact: resolvedExact, publicLabel } : null);
+        setExactCenter(false);
         setIsPickerOpen(false);
         setIsExpanded(true);
     };
@@ -193,13 +206,14 @@ export const GeoRegionEditor: React.FC<GeoRegionEditorProps> = ({
         if (!Number.isInteger(nextRadiusKm) || nextRadiusKm < MIN_GEO_RADIUS_KM || nextRadiusKm > MAX_GEO_RADIUS_KM) {
             return;
         }
+        userInteractedRef.current = true;
         const currentRaw = normalizedEntries[idx];
         const currentCircle = parsedCircles[idx];
         if (!currentRaw || !currentCircle) return;
 
         const anchor = anchorByEntry[currentRaw];
         const updatedRaw = anchor
-            ? buildCircleFromAnchor(anchor.lat, anchor.lon, nextRadiusKm)
+            ? buildCircleFromAnchor(anchor.lat, anchor.lon, nextRadiusKm, anchor.exact)
             : formatGeoCircle(currentCircle.lat, currentCircle.lon, nextRadiusKm);
         if (!updatedRaw) return;
 
@@ -210,10 +224,12 @@ export const GeoRegionEditor: React.FC<GeoRegionEditorProps> = ({
             setAnchorByEntry((prev) => ({ ...prev, [updatedRaw]: anchor }));
         }
         clearDraftForEntry(currentRaw);
+        setRecognizedNotice(null);
         onChange(next);
     };
 
     const handleReroll = (idx: number) => {
+        userInteractedRef.current = true;
         const currentRaw = normalizedEntries[idx];
         const currentCircle = parsedCircles[idx];
         if (!currentRaw || !currentCircle) return;
@@ -226,12 +242,14 @@ export const GeoRegionEditor: React.FC<GeoRegionEditorProps> = ({
         const copy = [...normalizedEntries];
         copy[idx] = updatedRaw;
         const next = normalizeGeoList(copy);
-        setAnchorByEntry((prev) => ({ ...prev, [updatedRaw]: anchor }));
+        setAnchorByEntry((prev) => ({ ...prev, [updatedRaw]: { ...anchor, exact: false } }));
         clearDraftForEntry(currentRaw);
+        setRecognizedNotice(null);
         onChange(next);
     };
 
     const handleRemove = (idx: number) => {
+        userInteractedRef.current = true;
         const removedRaw = normalizedEntries[idx];
         const next = normalizedEntries.filter((_, i) => i !== idx);
         if (removedRaw) {
@@ -245,6 +263,7 @@ export const GeoRegionEditor: React.FC<GeoRegionEditorProps> = ({
     };
 
     const handleOnlineSearch = async (queryOverride?: string) => {
+        userInteractedRef.current = true;
         const q = (queryOverride ?? searchQuery).trim();
         if (!q) return;
         const seq = ++requestSeqRef.current;
@@ -287,6 +306,7 @@ export const GeoRegionEditor: React.FC<GeoRegionEditorProps> = ({
     };
 
     const handleUseAddressShortcut = async () => {
+        userInteractedRef.current = true;
         if (!addressForShortcut) return;
         const city = addressForShortcut.city?.trim() || '';
         const zip = addressForShortcut.zipCode?.trim() || '';
@@ -307,6 +327,7 @@ export const GeoRegionEditor: React.FC<GeoRegionEditorProps> = ({
     };
 
     const handleUseDeviceGps = async () => {
+        userInteractedRef.current = true;
         const seq = ++requestSeqRef.current;
         abortControllerRef.current?.abort();
         abortControllerRef.current = null;
@@ -335,15 +356,17 @@ export const GeoRegionEditor: React.FC<GeoRegionEditorProps> = ({
     const handleAddManualEntry = () => {
         const trimmed = manualEntryInput.trim();
         if (!isValidGeoEntry(trimmed) || entriesRef.current.length >= MAX_GEO_ENTRIES) return;
+        userInteractedRef.current = true;
         cancelPendingSearch();
         onChange(normalizeGeoList([...entriesRef.current, trimmed]));
         setManualEntryInput('');
         setLocalError(null);
+        setRecognizedNotice(null);
         setIsExpanded(true);
     };
 
     const collapsedSubtitle =
-        !effectiveExpanded && parsedCircles.length > 0 ? (
+        !isExpanded && parsedCircles.length > 0 ? (
             <div className="flex flex-wrap items-center gap-1.5 mt-1" data-testid="profile-geo-summary">
                 {parsedCircles.map((circle, idx) => {
                     const raw = normalizedEntries[idx];
@@ -369,8 +392,8 @@ export const GeoRegionEditor: React.FC<GeoRegionEditorProps> = ({
             data-testid="profile-geo-section"
         >
             <Disclosure
-                open={effectiveExpanded}
-                onOpenChange={setIsExpanded}
+                open={isExpanded}
+                onOpenChange={handleToggleOpen}
                 toggleTestId="geo-region-disclosure-toggle"
                 contentTestId="geo-region-disclosure-content"
                 icon={<Globe size={15} className="text-theme-primary" />}
