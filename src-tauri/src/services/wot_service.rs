@@ -275,11 +275,17 @@ pub fn set_wot_max_hops_impl(
         ));
     }
 
-    let (mut service, resolved_pw) = state
-        .authorize_and_lock_secret(crate::state::RequiredAccess::DailyPay, password.as_deref())?;
-    let pw = resolved_pw.as_deref().map(String::as_str);
-    let reg = set_wot_max_hops_with_service(state, &mut service, max_hops, pw)?;
-    Ok(summary_from_register(&reg))
+    let summary = {
+        let (mut service, resolved_pw) = state.authorize_and_lock_secret(
+            crate::state::RequiredAccess::DailyPay,
+            password.as_deref(),
+        )?;
+        let pw = resolved_pw.as_deref().map(String::as_str);
+        let reg = set_wot_max_hops_with_service(state, &mut service, max_hops, pw)?;
+        summary_from_register(&reg)
+    };
+    crate::services::market_service::wake_market_and_backup(state, true);
+    Ok(summary)
 }
 
 pub fn export_wot_package_impl(

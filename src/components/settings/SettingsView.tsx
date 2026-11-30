@@ -21,8 +21,7 @@ import { MyProfileCard } from '../profile/MyProfileCard';
 import { HelpIcon } from '../ui/HelpIcon';
 import { UiModeToggle } from '../ui/UiModeToggle';
 import { BackupSettingsCard } from './BackupSettingsCard';
-import { ReachPresetSelector, ReachSyncExpertControls } from './ReachPresetSelector';
-import { Advanced } from '../ui/Advanced';
+import { ReachPresetSelector } from './ReachPresetSelector';
 import { ProfileTab } from './ProfileTab';
 import { SecurityBackupTab } from './SecurityBackupTab';
 import { ConnectionTab } from './ConnectionTab';
@@ -77,6 +76,7 @@ export function SettingsView({ onBack }: SettingsViewProps) {
     const [devClickCount, setDevClickCount] = useState(0);
     const [hasQuickPin, setHasQuickPin] = useState(false);
     const [reachRefreshKey, setReachRefreshKey] = useState(0);
+    const reachRefreshToken = `${reachRefreshKey}:${String(config?.uiPreferences.wotShareViaSync ?? '')}`;
 
     const updateConfigState = useCallback(
         (updater: AppConfigDto | ((prev: AppConfigDto | null) => AppConfigDto | null)) => {
@@ -378,24 +378,17 @@ export function SettingsView({ onBack }: SettingsViewProps) {
                             scope="marketplace"
                             protectAction={protectAction}
                             showExpertExtras={false}
-                            refreshTrigger={reachRefreshKey}
+                            refreshTrigger={reachRefreshToken}
                             onChanged={() => setReachRefreshKey((k) => k + 1)}
                         />
                         <div className="border-t border-theme-subtle/50 pt-4 mt-4">
                             <ReachPresetSelector
                                 scope="wot"
                                 protectAction={protectAction}
-                                refreshTrigger={reachRefreshKey}
+                                refreshTrigger={reachRefreshToken}
                                 onChanged={() => setReachRefreshKey((k) => k + 1)}
                             />
                         </div>
-                        <Advanced>
-                            <ReachSyncExpertControls
-                                protectAction={protectAction}
-                                refreshTrigger={reachRefreshKey}
-                                onChanged={() => setReachRefreshKey((k) => k + 1)}
-                            />
-                        </Advanced>
                     </Card>
                 </div>
             </div>

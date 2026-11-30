@@ -784,12 +784,10 @@ mod tests {
 
         let signed_card = {
             let mut svc = state.service.lock().unwrap();
-            crate::services::market_service::load_own_market_profile_state(
-                &state, &mut svc, None,
-            )
-            .unwrap()
-            .last_card
-            .expect("published card must remain signed")
+            crate::services::market_service::load_own_market_profile_state(&state, &mut svc, None)
+                .unwrap()
+                .last_card
+                .expect("published card must remain signed")
         };
         assert_eq!(signed_card.payload.max_hops, 3);
         assert!(
@@ -797,7 +795,10 @@ mod tests {
             "published card version must advance after max_hops change"
         );
         let wake = state.sync_control_snapshot().pending_wake;
-        assert!(wake.market, "published card reach update must wake market sync");
+        assert!(
+            wake.market,
+            "published card reach update must wake market sync"
+        );
         assert!(wake.sync_backup, "reach update must wake backup sync");
     }
 
@@ -807,9 +808,11 @@ mod tests {
         assert!(dir_guard.0.exists());
 
         // Fixture starts with wot_share_via_sync = false
-        assert!(!get_reach_preset_impl(Some(pw.clone()), &state)
-            .unwrap()
-            .wot_share_via_sync);
+        assert!(
+            !get_reach_preset_impl(Some(pw.clone()), &state)
+                .unwrap()
+                .wot_share_via_sync
+        );
 
         patch_ui_preferences_impl(
             UiPreferencesPatch {
@@ -821,9 +824,11 @@ mod tests {
         )
         .unwrap();
 
-        assert!(get_reach_preset_impl(Some(pw.clone()), &state)
-            .unwrap()
-            .wot_share_via_sync);
+        assert!(
+            get_reach_preset_impl(Some(pw.clone()), &state)
+                .unwrap()
+                .wot_share_via_sync
+        );
 
         patch_ui_preferences_impl(
             UiPreferencesPatch {
@@ -835,9 +840,41 @@ mod tests {
         )
         .unwrap();
 
-        assert!(!get_reach_preset_impl(Some(pw), &state)
-            .unwrap()
-            .wot_share_via_sync);
+        assert!(
+            !get_reach_preset_impl(Some(pw), &state)
+                .unwrap()
+                .wot_share_via_sync
+        );
+    }
+
+    #[test]
+    fn test_reach_sync_wake_symmetry_unpublished_card_and_wot_max_hops() {
+        let (dir_guard, state, _master_pw) = setup_dailypay_pin_fixture("reach_wake_symmetry");
+        assert!(dir_guard.0.exists());
+
+        // Unpublished card reach update wakes backup sync, not market sync
+        reset_wake(&state);
+        assert_eq!(
+            crate::services::market_service::set_card_max_hops_impl(3, None, &state).unwrap(),
+            3
+        );
+        let card_wake = state.sync_control_snapshot().pending_wake;
+        assert!(
+            !card_wake.market,
+            "unpublished card reach update must not wake market sync"
+        );
+        assert!(card_wake.sync_backup);
+
+        // WoT max hops update wakes both market (WoT channel) and backup sync
+        reset_wake(&state);
+        let summary = crate::services::wot_service::set_wot_max_hops_impl(1, None, &state).unwrap();
+        assert_eq!(summary.own_list_max_hops, 1);
+        let wot_wake = state.sync_control_snapshot().pending_wake;
+        assert!(
+            wot_wake.market,
+            "WoT max_hops update must wake market sync lane for WoT channel re-upload"
+        );
+        assert!(wot_wake.sync_backup);
     }
 
     #[test]

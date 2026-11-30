@@ -26,6 +26,7 @@ export const ConnectionTab: React.FC<ConnectionTabProps> = ({
 }) => {
     const { t } = useTranslation();
     const [reachRefreshKey, setReachRefreshKey] = useState(0);
+    const reachRefreshToken = `${reachRefreshKey}:${String(config?.uiPreferences.wotShareViaSync ?? '')}`;
 
     return (
         <div
@@ -60,21 +61,21 @@ export const ConnectionTab: React.FC<ConnectionTabProps> = ({
                         scope="marketplace"
                         protectAction={protectAction}
                         showExpertExtras={false}
-                        refreshTrigger={reachRefreshKey}
+                        refreshTrigger={reachRefreshToken}
                         onChanged={() => setReachRefreshKey((k) => k + 1)}
                     />
                     <div className="border-t border-theme-subtle/50 pt-4 mt-4">
                         <ReachPresetSelector
                             scope="wot"
                             protectAction={protectAction}
-                            refreshTrigger={reachRefreshKey}
+                            refreshTrigger={reachRefreshToken}
                             onChanged={() => setReachRefreshKey((k) => k + 1)}
                         />
                     </div>
                     <Advanced>
                         <ReachSyncExpertControls
                             protectAction={protectAction}
-                            refreshTrigger={reachRefreshKey}
+                            refreshTrigger={reachRefreshToken}
                             onChanged={() => setReachRefreshKey((k) => k + 1)}
                         />
                     </Advanced>

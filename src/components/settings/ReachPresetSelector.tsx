@@ -1,5 +1,5 @@
 // src/components/settings/ReachPresetSelector.tsx
-import { useState, useEffect, useCallback, type ReactNode } from 'react';
+import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Home, Building2, Mountain, Info, AlertCircle } from 'lucide-react';
 import { ReachPresetDto, ReachPresetId } from '../../types';
@@ -28,8 +28,8 @@ export interface ReachPresetSelectorProps {
     /** Fallback initial values when tests mock only component-specific IPC calls. */
     initialOwnListMaxHops?: number;
     initialCardMaxHops?: number;
-    /** Increment to trigger a refresh from backend (used when two selectors share a view). */
-    refreshTrigger?: number;
+    /** Increment or change to trigger a refresh from backend (used when selectors share a view). */
+    refreshTrigger?: number | string;
     showHeader?: boolean;
     /** Whether to show marketplace-side Expert controls (auto-load images) below the cards. */
     showExpertExtras?: boolean;
@@ -109,6 +109,15 @@ export function ReachPresetSelector({
     }));
     const [isUpdating, setIsUpdating] = useState(false);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
+    const mountedRef = useRef(true);
+    const fetchSeqRef = useRef(0);
+
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+        };
+    }, []);
 
     const runProtected = useCallback(
         async <T,>(
@@ -125,9 +134,10 @@ export function ReachPresetSelector({
 
     const refreshFromBackend = useCallback(async () => {
         if (typeof settingsService.getReachPreset !== 'function') return null;
+        const seq = ++fetchSeqRef.current;
         try {
             const res = await settingsService.getReachPreset();
-            if (isValidReachDto(res)) {
+            if (mountedRef.current && seq === fetchSeqRef.current && isValidReachDto(res)) {
                 setDto(res);
                 return res;
             }
@@ -139,24 +149,23 @@ export function ReachPresetSelector({
 
     useEffect(() => {
         if (typeof settingsService.getReachPreset !== 'function') return;
-        let mounted = true;
+        const seq = ++fetchSeqRef.current;
         settingsService
             .getReachPreset()
             .then((res) => {
-                if (mounted && isValidReachDto(res)) {
+                if (mountedRef.current && seq === fetchSeqRef.current && isValidReachDto(res)) {
                     setDto(res);
                 }
             })
             .catch((err) => {
                 logger.debug('getReachPreset mount fetch failed: ' + stringifyError(err));
             });
-        return () => {
-            mounted = false;
-        };
     }, [refreshTrigger]);
 
+    const activeHops = scope === 'marketplace' ? dto.cardMaxHops : dto.ownListMaxHops;
+
     const handleSelectHops = async (hops: 1 | 2 | 3) => {
-        if (disabled || isUpdating) return;
+        if (disabled || isUpdating || hops === activeHops) return;
 
         setIsUpdating(true);
         setErrorMsg(null);
@@ -229,7 +238,6 @@ export function ReachPresetSelector({
         }
     };
 
-    const activeHops = scope === 'marketplace' ? dto.cardMaxHops : dto.ownListMaxHops;
     const headerTitleKey =
         scope === 'marketplace' ? 'marketplace.reachTitle' : 'contacts.wotReachTitle';
     const headerSubtitleKey =
@@ -417,7 +425,7 @@ export function ReachPresetSelector({
 
 export interface ReachSyncExpertControlsProps {
     protectAction?: ProtectActionFn;
-    refreshTrigger?: number;
+    refreshTrigger?: number | string;
     onChanged?: (dto: ReachPresetDto) => void;
     disabled?: boolean;
 }
@@ -432,14 +440,24 @@ export function ReachSyncExpertControls({
     const [shareMinLevel, setShareMinLevel] = useState(1);
     const [mediaAutoLoadMaxHops, setMediaAutoLoadMaxHops] = useState(2);
     const [isUpdating, setIsUpdating] = useState(false);
+    const [errorMsg, setErrorMsg] = useState<string | null>(null);
+    const mountedRef = useRef(true);
+    const fetchSeqRef = useRef(0);
+
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+        };
+    }, []);
 
     useEffect(() => {
         if (typeof settingsService.getReachPreset !== 'function') return;
-        let mounted = true;
+        const seq = ++fetchSeqRef.current;
         settingsService
             .getReachPreset()
             .then((res) => {
-                if (mounted && isValidReachDto(res)) {
+                if (mountedRef.current && seq === fetchSeqRef.current && isValidReachDto(res)) {
                     setShareMinLevel(res.shareMinLevel);
                     setMediaAutoLoadMaxHops(res.mediaAutoLoadMaxHops);
                 }
@@ -447,9 +465,6 @@ export function ReachSyncExpertControls({
             .catch((err) => {
                 logger.debug('ReachSyncExpertControls fetch failed: ' + stringifyError(err));
             });
-        return () => {
-            mounted = false;
-        };
     }, [refreshTrigger]);
 
     const patchPref = async (patch: {
@@ -458,6 +473,7 @@ export function ReachSyncExpertControls({
     }) => {
         if (disabled || isUpdating) return;
         setIsUpdating(true);
+        setErrorMsg(null);
         try {
             let executed = false;
             if (protectAction) {
@@ -477,8 +493,9 @@ export function ReachSyncExpertControls({
             }
 
             if (typeof settingsService.getReachPreset === 'function') {
+                const seq = ++fetchSeqRef.current;
                 const res = await settingsService.getReachPreset().catch(() => null);
-                if (isValidReachDto(res)) {
+                if (mountedRef.current && seq === fetchSeqRef.current && isValidReachDto(res)) {
                     setShareMinLevel(res.shareMinLevel);
                     setMediaAutoLoadMaxHops(res.mediaAutoLoadMaxHops);
                     onChanged?.(res);
@@ -486,6 +503,7 @@ export function ReachSyncExpertControls({
             }
         } catch (err) {
             logger.error('Failed to update sync reach preference: ' + stringifyError(err));
+            setErrorMsg(translateError(err, t));
         } finally {
             setIsUpdating(false);
         }
@@ -493,6 +511,21 @@ export function ReachSyncExpertControls({
 
     return (
         <div className="space-y-3 pt-4 mt-4 border-t border-theme-subtle/50" data-testid="reach-sync-expert-controls">
+            {errorMsg && (
+                <div
+                    className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl flex items-center justify-between gap-2"
+                    data-testid="reach-sync-expert-error"
+                >
+                    <span>{errorMsg}</span>
+                    <button
+                        type="button"
+                        onClick={() => setErrorMsg(null)}
+                        className="text-rose-500 hover:text-rose-700 font-bold cursor-pointer"
+                    >
+                        ×
+                    </button>
+                </div>
+            )}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <label htmlFor="shareMinLevel" className="text-xs font-bold text-theme-secondary">
                     {t('settings.reachCustomSyncAccessLabel')}

@@ -826,4 +826,65 @@ describe('SettingsView Component', () => {
       setWotSpy.mockRestore();
     }
   });
+
+  it('live-refreshes marketplace mismatch hint in Settings when wotShareViaSync is toggled off via Auto-Sync', async () => {
+    let wotSyncEnabled = true;
+    const getReachSpy = vi
+      .spyOn(settingsService, 'getReachPreset')
+      .mockImplementation(async () => ({
+        ownListMaxHops: 2,
+        cardMaxHops: 3,
+        shareMinLevel: 1,
+        mediaAutoLoadMaxHops: 2,
+        wotShareViaSync: wotSyncEnabled,
+      }));
+    const patchUiSpy = vi
+      .spyOn(settingsService, 'patchUiPreferences')
+      .mockImplementation(async (patch) => {
+        if (typeof patch.wotShareViaSync === 'boolean') {
+          wotSyncEnabled = patch.wotShareViaSync;
+        }
+        return {
+          ...currentConfig.uiPreferences,
+          ...patch,
+        };
+      });
+
+    try {
+      const user = userEvent.setup();
+      renderSettingsView('simple');
+
+      const mktSelector = await screen.findByTestId('reach-selector-marketplace');
+      expect(await within(mktSelector).findByTestId('reach-far-privacy-hint')).toBeInTheDocument();
+      expect(within(mktSelector).queryByTestId('reach-marketplace-wot-hint')).not.toBeInTheDocument();
+
+      await user.click(screen.getByTestId('auto-sync-master-toggle'));
+
+      const hint = await within(mktSelector).findByTestId('reach-marketplace-wot-hint');
+      expect(hint).toHaveTextContent(/Sync-Einstellungen deaktiviert|turned off in your sync settings/i);
+    } finally {
+      getReachSpy.mockRestore();
+      patchUiSpy.mockRestore();
+    }
+  });
+
+  it('displays inline error banner in ReachSyncExpertControls when patchUiPreferences rejects', async () => {
+    const patchUiSpy = vi
+      .spyOn(settingsService, 'patchUiPreferences')
+      .mockRejectedValueOnce(new Error('Sync preference write failed'));
+
+    try {
+      const user = userEvent.setup();
+      renderSettingsView('expert');
+
+      await user.click(await screen.findByText('Sync & Visibility'));
+      const shareMinSelect = await screen.findByTestId('reach-share-min-level-select');
+      fireEvent.change(shareMinSelect, { target: { value: '2' } });
+
+      const errBanner = await screen.findByTestId('reach-sync-expert-error');
+      expect(errBanner).toHaveTextContent(/Sync preference write failed/i);
+    } finally {
+      patchUiSpy.mockRestore();
+    }
+  });
 });

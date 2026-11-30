@@ -1415,17 +1415,22 @@ describe('MarketplaceView Component', () => {
     expect(screen.queryByTestId('reach-marketplace-wot-hint')).not.toBeInTheDocument();
   });
 
-  it('hides mismatch hint when cardMaxHops=2 and ownListMaxHops=1 with wotShareViaSync=true', async () => {
+  it('hides mismatch hint when lowering cardMaxHops from 3 to 2 while ownListMaxHops stays 1', async () => {
+    let cardHops = 3;
     const baseImpl = (invoke as Mock).getMockImplementation()!;
     (invoke as Mock).mockImplementation((cmd: string, args?: unknown) => {
       if (cmd === 'get_reach_preset') {
         return Promise.resolve({
           ownListMaxHops: 1,
-          cardMaxHops: 2,
+          cardMaxHops: cardHops,
           shareMinLevel: 1,
           mediaAutoLoadMaxHops: 2,
           wotShareViaSync: true,
         });
+      }
+      if (cmd === 'set_card_max_hops') {
+        cardHops = 2;
+        return Promise.resolve(2);
       }
       return baseImpl(cmd, args);
     });
@@ -1437,8 +1442,20 @@ describe('MarketplaceView Component', () => {
     );
 
     fireEvent.click(await screen.findByTestId('toggle-marketplace-options-button'));
-    expect(await screen.findByTestId('reach-selector-marketplace')).toBeInTheDocument();
-    expect(screen.queryByTestId('reach-far-privacy-hint')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('reach-marketplace-wot-hint')).not.toBeInTheDocument();
+    // Positive baseline proving hydration completed before transition
+    expect(await screen.findByTestId('reach-marketplace-wot-hint')).toBeInTheDocument();
+    expect(screen.getByTestId('reach-far-privacy-hint')).toBeInTheDocument();
+
+    const mktSelector = screen.getByTestId('reach-selector-marketplace');
+    fireEvent.click(within(mktSelector).getByTestId('preset-option-medium'));
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith('set_card_max_hops', {
+        maxHops: 2,
+        password: undefined,
+      });
+      expect(screen.queryByTestId('reach-far-privacy-hint')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('reach-marketplace-wot-hint')).not.toBeInTheDocument();
+    });
   });
 });
