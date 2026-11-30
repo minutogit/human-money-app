@@ -12,6 +12,7 @@ import type {
     PublicProfile,
 } from '../types';
 import { normalizeGeoList } from './geoUtils';
+import { formatGeoChipLabel } from './offlineGeoMap';
 
 export interface DisclosedFieldItem {
     key: string;
@@ -81,6 +82,7 @@ export function prefillCreatorFromProfile(
     const allowUrl = isFieldAllowedByCard(vis, 'url');
     const allowPicture = isFieldAllowedByCard(vis, 'picture');
     const allowGender = isFieldAllowedByCard(vis, 'gender');
+    const allowCoords = isFieldAllowedByCard(vis, 'coordinates');
 
     return {
         firstName: allowName ? profile.firstName?.trim() || '' : '',
@@ -94,7 +96,7 @@ export function prefillCreatorFromProfile(
         pictureUrl: allowPicture ? profile.pictureUrl?.trim() || '' : '',
         serviceOffer: deriveServiceOfferFallback(profile, marketProfile),
         needs: profile.needs?.trim() || '',
-        geo: allowCity && profile.geo && profile.geo.length > 0 ? normalizeGeoList(profile.geo) : [],
+        geo: allowCoords && profile.geo && profile.geo.length > 0 ? normalizeGeoList(profile.geo) : [],
         address: {
             street: allowStreet ? profile.address?.street?.trim() || '' : '',
             houseNumber: allowStreet ? profile.address?.houseNumber?.trim() || '' : '',
@@ -194,6 +196,50 @@ export function clearOptionalCreatorFields(
 }
 
 /**
+ * Explicit user-triggered action in SignRequestView ("Aus Profil ausfüllen"):
+ * copies only fields that are directly editable in the signer disclosure editor,
+ * avoiding hidden non-editable creator/marketplace fields (serviceOffer, needs, pictureUrl, geo).
+ */
+export function fillSignerFromProfile(
+    profile: PublicProfile | null | undefined,
+    requiresGender = false,
+): CreatorData {
+    const base = createEmptyIdentity();
+    if (!profile) return base;
+
+    return {
+        ...base,
+        firstName: profile.firstName?.trim() || '',
+        lastName: profile.lastName?.trim() || '',
+        organization: profile.organization?.trim() || '',
+        community: profile.community?.trim() || '',
+        gender:
+            requiresGender && (profile.gender === '1' || profile.gender === '2')
+                ? profile.gender
+                : '0',
+        email: profile.email?.trim() || '',
+        phone: profile.phone?.trim() || '',
+        url: profile.url?.trim() || '',
+        address: {
+            street: profile.address?.street?.trim() || '',
+            houseNumber: profile.address?.houseNumber?.trim() || '',
+            zipCode: profile.address?.zipCode?.trim() || '',
+            city: profile.address?.city?.trim() || '',
+            country: profile.address?.country?.trim() || '',
+            fullAddress: profile.address?.fullAddress?.trim() || '',
+        },
+    };
+}
+
+/**
+ * Returns true when at least one signer field other than preserved required gender
+ * is populated (so the "Clear fields" button is only shown when it will have an effect).
+ */
+export function hasClearableSignerFields(data: CreatorData): boolean {
+    return sanitizeEmbeddedProfile(data, { includeGender: false }) !== null;
+}
+
+/**
  * Clears all signer fields (allowing an anonymous signature), keeping gender
  * only when the standard's rules require it.
  */
@@ -206,7 +252,9 @@ export function clearSignerFields(current: CreatorData, keepGender = false): Cre
 
 /**
  * Trims all address components, builds a clean `fullAddress` without empty comma
- * artifacts, and returns `undefined` when no component is non-empty.
+ * artifacts (falling back to trimmed `fullAddress` when structured components are
+ * empty, mirroring Core's `Address::normalized_non_empty`), and returns `undefined`
+ * when every component is empty.
  */
 export function buildCleanAddress(address?: Address | null): Address | undefined {
     if (!address) return undefined;
@@ -215,14 +263,16 @@ export function buildCleanAddress(address?: Address | null): Address | undefined
     const zipCode = address.zipCode?.trim() || '';
     const city = address.city?.trim() || '';
     const country = address.country?.trim() || '';
+    const rawFull = address.fullAddress?.trim() || '';
 
-    if (!street && !houseNumber && !zipCode && !city && !country) {
+    if (!street && !houseNumber && !zipCode && !city && !country && !rawFull) {
         return undefined;
     }
 
     const streetLine = [street, houseNumber].filter(Boolean).join(' ');
     const cityLine = [zipCode, city].filter(Boolean).join(' ');
-    const fullAddress = [streetLine, cityLine, country].filter(Boolean).join(', ');
+    const computedFull = [streetLine, cityLine, country].filter(Boolean).join(', ');
+    const fullAddress = computedFull || rawFull;
 
     return {
         street,
@@ -322,16 +372,19 @@ export function listExtendedFieldLabels(data: CreatorData, t: TFunction): string
 }
 
 /**
- * Builds an exact, human-readable WYSIWYS list of every field that will be embedded
- * in plaintext into the voucher or detached signature.
+ * Builds an exact, human-readable WYSIWYS list directly from `sanitizeEmbeddedProfile`
+ * so every field emitted into a voucher or detached signature is guaranteed to be visible.
  */
 export function summarizeDisclosedFields(
     data: CreatorData,
     options: { includeGender: boolean },
     t: TFunction,
 ): DisclosedFieldItem[] {
+    const sanitized = sanitizeEmbeddedProfile(data, options);
+    if (!sanitized) return [];
+
     const items: DisclosedFieldItem[] = [];
-    const fullName = [data.firstName?.trim(), data.lastName?.trim()].filter(Boolean).join(' ');
+    const fullName = [sanitized.firstName, sanitized.lastName].filter(Boolean).join(' ');
     if (fullName) {
         items.push({
             key: 'name',
@@ -339,75 +392,84 @@ export function summarizeDisclosedFields(
             value: fullName,
         });
     }
-    if (data.organization?.trim()) {
+    if (sanitized.organization) {
         items.push({
             key: 'organization',
             label: t('profile.organizationCompany', 'Organisation / Firma'),
-            value: data.organization.trim(),
+            value: sanitized.organization,
         });
     }
-    if (data.community?.trim()) {
+    if (sanitized.community) {
         items.push({
             key: 'community',
             label: t('profile.community', 'Gemeinschaft / Gruppe'),
-            value: data.community.trim(),
+            value: sanitized.community,
         });
     }
-    const cleanAddr = buildCleanAddress(data.address);
-    if (cleanAddr?.fullAddress) {
+    if (sanitized.address?.fullAddress) {
         items.push({
             key: 'address',
             label: t('voucher.postalAddressLabel', 'Anschrift / Ort'),
-            value: cleanAddr.fullAddress,
+            value: sanitized.address.fullAddress,
         });
     }
-    if (data.serviceOffer?.trim()) {
+    if (sanitized.geo && sanitized.geo.length > 0) {
+        items.push({
+            key: 'geo',
+            label: t('voucher.geoLabel', 'Einlöse-Region'),
+            value: sanitized.geo.map((entry) => formatGeoChipLabel(entry, t)).join(' · '),
+        });
+    }
+    if (sanitized.serviceOffer) {
         items.push({
             key: 'serviceOffer',
             label: t('profile.serviceOffer', 'Angebot'),
-            value: data.serviceOffer.trim(),
+            value: sanitized.serviceOffer,
         });
     }
-    if (data.email?.trim()) {
+    if (sanitized.email) {
         items.push({
             key: 'email',
             label: t('profile.publicEmail', 'E-Mail'),
-            value: data.email.trim(),
+            value: sanitized.email,
         });
     }
-    if (data.phone?.trim()) {
+    if (sanitized.phone) {
         items.push({
             key: 'phone',
             label: t('profile.publicPhone', 'Telefon'),
-            value: data.phone.trim(),
+            value: sanitized.phone,
         });
     }
-    if (data.url?.trim()) {
+    if (sanitized.url) {
         items.push({
             key: 'url',
             label: t('profile.website', 'Website'),
-            value: data.url.trim(),
+            value: sanitized.url,
         });
     }
-    if (options.includeGender && (data.gender === '1' || data.gender === '2')) {
+    if (sanitized.gender === '1' || sanitized.gender === '2') {
         items.push({
             key: 'gender',
             label: t('profile.gender', 'Geschlecht'),
-            value: data.gender === '1' ? t('gender.male', 'Männlich') : t('gender.female', 'Weiblich'),
+            value:
+                sanitized.gender === '1'
+                    ? t('gender.male', 'Männlich')
+                    : t('gender.female', 'Weiblich'),
         });
     }
-    if (data.needs?.trim()) {
+    if (sanitized.needs) {
         items.push({
             key: 'needs',
             label: t('voucher.creator.needsShort', 'Bedarf'),
-            value: data.needs.trim(),
+            value: sanitized.needs,
         });
     }
-    if (data.pictureUrl?.trim()) {
+    if (sanitized.pictureUrl) {
         items.push({
             key: 'pictureUrl',
             label: t('profile.pictureUrl', 'Bild-URL'),
-            value: data.pictureUrl.trim(),
+            value: sanitized.pictureUrl,
         });
     }
     return items;

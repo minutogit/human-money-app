@@ -1139,6 +1139,7 @@ amount_decimal_places = 4`,
           email: 'secret@example.org',
           phone: '+49 170 55555',
           serviceOffer: 'Bio-Honig',
+          geo: ['47.99:7.84:10'],
           address: {
             street: 'Privatweg',
             houseNumber: '9',
@@ -1150,7 +1151,6 @@ amount_decimal_places = 4`,
       }
       if (cmd === 'get_my_market_profile') {
         return Promise.resolve({
-          did: 'did:key:alice',
           skills: [],
           ads: [],
           visibility: {
@@ -1165,12 +1165,12 @@ amount_decimal_places = 4`,
             picture: 'nobody',
             gender: 'nobody',
             coordinates: 'nobody',
-            skills: 'everyone',
           },
           maxHops: 2,
           validityYears: 2,
           allowInquiries: false,
           published: true,
+          qrIsPartial: false,
         });
       }
       if (cmd === 'create_new_voucher') {
@@ -1219,6 +1219,7 @@ amount_decimal_places = 4`,
       expect(sentData.creator.email).toBeUndefined();
       expect(sentData.creator.phone).toBeUndefined();
       expect(sentData.creator.serviceOffer).toBeUndefined();
+      expect(sentData.creator.geo).toEqual([]);
     });
   });
 });

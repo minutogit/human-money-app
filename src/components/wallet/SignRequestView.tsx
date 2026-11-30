@@ -15,13 +15,14 @@ import { isSameRootIdentity } from '../../utils/userIdHelper';
 import {
     clearSignerFields,
     createEmptyIdentity,
-    fillAllFromProfile,
+    fillSignerFromProfile,
+    hasClearableSignerFields,
     listExtendedFieldLabels,
     prefillSignerFromProfile,
     sanitizeEmbeddedProfile,
     summarizeDisclosedFields,
 } from '../../utils/profileDisclosure';
-import { VoucherDetails, VoucherStandardInfo, AppConfigDto, SignatureImpact, VoucherTrustDto, PublicProfile, FrontendMyMarketProfile, CreatorData, VoucherStandardDefinition, GuarantorAnchorCheckDto } from '../../types';
+import { VoucherDetails, VoucherStandardInfo, AppConfigDto, SignatureImpact, VoucherTrustDto, PublicProfile, CreatorData, VoucherStandardDefinition, GuarantorAnchorCheckDto } from '../../types';
 import { canRevealInDir, saveBytesToFile } from '../../utils/fileIo';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
@@ -76,7 +77,6 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
     const [statement, setStatement] = useState<string>('');
     const [ownUserId, setOwnUserId] = useState<string>('');
     const [signerIdentity, setSignerIdentity] = useState<CreatorData>(() => createEmptyIdentity());
-    const [myMarketProfile, setMyMarketProfile] = useState<FrontendMyMarketProfile | null>(null);
     const [isEditingSignerDetails, setIsEditingSignerDetails] = useState(false);
     const [feedbackMsg, setFeedbackMsg] = useState('');
     const [feedbackType, setFeedbackType] = useState<'error' | 'success' | null>(null);
@@ -141,7 +141,6 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                 if (!active) return;
                 setConfig(currentConfig);
                 setUserProfile(profile);
-                setMyMarketProfile(marketProf);
                 setOwnUserId(fetchedOwnId || profile?.id || '');
 
                 let stdRequiresGender = false;
@@ -235,6 +234,10 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
     );
     const hasValidSignerGender =
         signerIdentity.gender === '1' || signerIdentity.gender === '2';
+    const canClearSignerFields = useMemo(
+        () => hasClearableSignerFields(signerIdentity),
+        [signerIdentity],
+    );
 
     const handleSignerFieldChange = (field: keyof CreatorData, value: string) => {
         setSignerIdentity((prev) => ({ ...prev, [field]: value }));
@@ -248,7 +251,7 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
     };
 
     const handleFillSignerFromProfile = () => {
-        setSignerIdentity(fillAllFromProfile(userProfile, myMarketProfile));
+        setSignerIdentity(fillSignerFromProfile(userProfile, requiresGender));
     };
 
     const handleClearSignerDetails = () => {
@@ -778,7 +781,7 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                                         >
                                             {t('voucher.creator.syncFromProfile')}
                                         </Button>
-                                        {disclosedSignerItems.length > 0 && (
+                                        {canClearSignerFields && (
                                             <Button
                                                 type="button"
                                                 variant="outline"
@@ -1087,6 +1090,50 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                                             </div>
                                         </Disclosure>
 
+                                        {requiresGender && (
+                                            <div className="space-y-1">
+                                                <label
+                                                    htmlFor="signer-editor-gender"
+                                                    className="text-[10px] font-black text-theme-light uppercase tracking-widest"
+                                                >
+                                                    {t('profile.gender')}
+                                                </label>
+                                                <select
+                                                    id="signer-editor-gender"
+                                                    data-testid="signer-editor-gender-select"
+                                                    value={
+                                                        signerIdentity.gender === '1' ||
+                                                        signerIdentity.gender === '2'
+                                                            ? signerIdentity.gender
+                                                            : ''
+                                                    }
+                                                    onChange={(e) =>
+                                                        handleSignerFieldChange(
+                                                            'gender',
+                                                            e.target.value || '0',
+                                                        )
+                                                    }
+                                                    className="w-full bg-white border border-theme-subtle rounded-xl px-3 py-2 text-xs font-bold text-theme-secondary focus:ring-2 focus:ring-theme-primary/10 outline-none"
+                                                >
+                                                    <option value="">
+                                                        {t('profile.genderSelectPlaceholder', {
+                                                            defaultValue: 'Bitte Geschlecht wählen...',
+                                                        })}
+                                                    </option>
+                                                    <option value="1">
+                                                        {t('profile.genderMale', {
+                                                            defaultValue: 'Männlich',
+                                                        })}
+                                                    </option>
+                                                    <option value="2">
+                                                        {t('profile.genderFemale', {
+                                                            defaultValue: 'Weiblich',
+                                                        })}
+                                                    </option>
+                                                </select>
+                                            </div>
+                                        )}
+
                                         <div className="flex items-center justify-between gap-2 pt-1">
                                             <span className="text-[11px] text-theme-light">
                                                 {t(
@@ -1143,16 +1190,41 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                                 </p>
                             </div>
 
-                            {/* Schutz: Wenn Standard details.gender verlangt */}
-                            {requiresGender && !hasValidSignerGender && (
-                                <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl space-y-3">
+                            {/* Schutz: Wenn Standard details.gender verlangt und noch nicht im Profil gespeichert */}
+                            {requiresGender &&
+                                (!hasValidSignerGender ||
+                                    userProfile?.gender !== signerIdentity.gender) && (
+                                <div
+                                    data-testid="signer-gender-card"
+                                    className={`p-4 border rounded-2xl space-y-3 ${
+                                        hasValidSignerGender
+                                            ? 'bg-emerald-50/70 border-emerald-200'
+                                            : 'bg-amber-50 border-amber-200'
+                                    }`}
+                                >
                                     <div className="flex items-start gap-3">
-                                        <AlertCircle size={18} className="text-amber-600 shrink-0 mt-0.5" />
+                                        {hasValidSignerGender ? (
+                                            <CheckCircle2 size={18} className="text-emerald-600 shrink-0 mt-0.5" />
+                                        ) : (
+                                            <AlertCircle size={18} className="text-amber-600 shrink-0 mt-0.5" />
+                                        )}
                                         <div>
-                                            <p className="text-xs font-black uppercase tracking-wider text-amber-900">
+                                            <p
+                                                className={`text-xs font-black uppercase tracking-wider ${
+                                                    hasValidSignerGender
+                                                        ? 'text-emerald-900'
+                                                        : 'text-amber-900'
+                                                }`}
+                                            >
                                                 {t('voucher.signRequest.genderRequiredTitle')}
                                             </p>
-                                            <p className="text-xs font-medium text-amber-800 mt-0.5">
+                                            <p
+                                                className={`text-xs font-medium mt-0.5 ${
+                                                    hasValidSignerGender
+                                                        ? 'text-emerald-800'
+                                                        : 'text-amber-800'
+                                                }`}
+                                            >
                                                 {t('voucher.signRequest.genderRequiredDesc')}
                                             </p>
                                         </div>

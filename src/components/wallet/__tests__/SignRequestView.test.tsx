@@ -206,11 +206,37 @@ uuid = "minuto-uuid-123"`,
     });
   });
 
-  it('shows inline gender selection when gender is required and profile lacks valid gender', async () => {
+  it('shows inline gender selection when gender is required, keeps it editable, and allows saving to profile', async () => {
     (invoke as Mock).mockImplementation((cmd: string) => {
       if (cmd === 'get_voucher_standards') return Promise.resolve(mockStandards);
       if (cmd === 'get_app_config') return Promise.resolve(mockConfig);
-      if (cmd === 'get_profile') return Promise.resolve({ id: 'did:key:signer', firstName: 'Alice' });
+      if (cmd === 'get_user_profile') return Promise.resolve({ id: 'did:key:signer', firstName: 'Alice' });
+      if (cmd === 'get_my_market_profile') {
+        return Promise.resolve({
+          profile: { id: 'did:key:signer', firstName: 'Alice' },
+          visibility: {
+            name: 'everyone',
+            organization: 'contacts',
+            community: 'contacts',
+            city: 'everyone',
+            street: 'nobody',
+            email: 'contacts',
+            phone: 'contacts',
+            url: 'everyone',
+            picture: 'everyone',
+            gender: 'contacts',
+            coordinates: 'nobody',
+          },
+          skills: [],
+          ads: [],
+          maxHops: 2,
+          validityYears: 2,
+          allowInquiries: false,
+          published: false,
+          qrIsPartial: false,
+        });
+      }
+      if (cmd === 'save_my_market_profile') return Promise.resolve(undefined);
       if (cmd === 'parse_standard_toml') {
         return Promise.resolve({
           immutable: {
@@ -223,14 +249,47 @@ uuid = "minuto-uuid-123"`,
         });
       }
       if (cmd === 'evaluate_signature_suitability') return Promise.resolve(mockSignatureImpact);
+      if (cmd === 'evaluate_guarantor_anchor_check') {
+        return Promise.resolve({
+          required: false,
+          passed: true,
+          hasLayer2Anchor: false,
+          retentionOk: null,
+          sybilIndependentCount: 0,
+          threshold: 0,
+          serverCount: 0,
+          untrustedServersCount: 0,
+          servers: [],
+          issues: [],
+        });
+      }
       return Promise.resolve(undefined);
     });
 
     render(<SignRequestView voucherData={mockVoucherDetails} onBack={mockOnBack} />);
 
+    const saveBtn = await screen.findByRole('button', { name: /Save to Profile & Verify/i });
+    expect(screen.getByText(/Gender Specification Required in Profile/i)).toBeInTheDocument();
+    expect(saveBtn).toBeDisabled();
+
+    // Selecting '1' keeps the card mounted, enables Save, and still allows switching to '2'
+    const select = screen.getByTestId('signer-gender-select') as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: '1' } });
+    expect(select.value).toBe('1');
+    expect(saveBtn).toBeEnabled();
+
+    fireEvent.change(select, { target: { value: '2' } });
+    expect(select.value).toBe('2');
+
+    // Clicking Save persists the chosen gender via save_my_market_profile
+    fireEvent.click(saveBtn);
     await waitFor(() => {
-      expect(screen.getByText(/Gender Specification Required in Profile/i)).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Save to Profile & Verify/i })).toBeInTheDocument();
+      expect(invoke).toHaveBeenCalledWith('save_my_market_profile', {
+        request: expect.objectContaining({
+          profile: expect.objectContaining({ gender: '2' }),
+        }),
+        password: 'test-password',
+      });
     });
   });
 
@@ -289,19 +348,22 @@ uuid = "minuto-uuid-123"`,
     render(<SignRequestView voucherData={mockVoucherDetails} onBack={mockOnBack} />);
 
     // Compact auto-fill shows Name + ZIP/City + required Gender, NEVER private street/phone/email
-    const summary = await screen.findByTestId('signer-disclosure-summary');
-    expect(summary).toHaveTextContent('Alice Buerger');
-    expect(summary).toHaveTextContent('79098 Freiburg');
-    expect(summary).not.toHaveTextContent('Geheimweg');
-    expect(summary).not.toHaveTextContent('private@example.org');
-    expect(summary).not.toHaveTextContent('+49 170 9999999');
+    await waitFor(() => {
+      const summary = screen.getByTestId('signer-disclosure-summary');
+      expect(summary).toHaveTextContent('Alice Buerger');
+      expect(summary).toHaveTextContent('79098 Freiburg');
+      expect(summary).not.toHaveTextContent('Geheimweg');
+      expect(summary).not.toHaveTextContent('private@example.org');
+      expect(summary).not.toHaveTextContent('+49 170 9999999');
+    });
 
-    // Clicking "Clear fields" removes name/city while retaining required gender
+    // Clicking "Clear fields" removes name/city while retaining required gender and hiding the now-empty Clear button
     fireEvent.click(screen.getByTestId('signer-clear-details-btn'));
     await waitFor(() => {
       const updatedSummary = screen.getByTestId('signer-disclosure-summary');
       expect(updatedSummary).not.toHaveTextContent('Alice Buerger');
       expect(updatedSummary).not.toHaveTextContent('79098 Freiburg');
+      expect(screen.queryByTestId('signer-clear-details-btn')).not.toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('button', { name: /Sign Now/i }));

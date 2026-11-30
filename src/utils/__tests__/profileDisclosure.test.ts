@@ -5,6 +5,8 @@ import {
     clearOptionalCreatorFields,
     clearSignerFields,
     fillAllFromProfile,
+    fillSignerFromProfile,
+    hasClearableSignerFields,
     listExtendedFieldLabels,
     prefillCreatorFromProfile,
     prefillSignerFromProfile,
@@ -34,7 +36,7 @@ const FULL_PROFILE: PublicProfile = {
     needs: 'Holz',
     pictureUrl: 'https://alice.example.org/avatar.png',
     gender: '2',
-    geo: ['47.9990:7.8421:10'],
+    geo: ['47.99:7.84:10'],
     address: {
         street: 'Musterweg',
         houseNumber: '12',
@@ -77,7 +79,7 @@ describe('profileDisclosure helpers', () => {
         expect(prefilled.address.zipCode).toBe('79098');
         expect(prefilled.address.city).toBe('Freiburg');
         expect(prefilled.serviceOffer).toBe('Sauerteigbrot');
-        // Private ('nobody') fields MUST NOT be pre-filled
+        // Private ('nobody') fields — including geo coordinates and pictureUrl — MUST NOT be pre-filled
         expect(prefilled.address.street).toBe('');
         expect(prefilled.address.houseNumber).toBe('');
         expect(prefilled.email).toBe('');
@@ -85,6 +87,8 @@ describe('profileDisclosure helpers', () => {
         expect(prefilled.organization).toBe('');
         expect(prefilled.community).toBe('');
         expect(prefilled.url).toBe('');
+        expect(prefilled.pictureUrl).toBe('');
+        expect(prefilled.geo).toEqual([]);
         expect(prefilled.gender).toBe('0');
     });
 
@@ -130,9 +134,22 @@ describe('profileDisclosure helpers', () => {
         expect(clearedSigner.lastName).toBe('');
         expect(clearedSigner.address.city).toBe('');
         expect(clearedSigner.gender).toBe('2');
+        expect(hasClearableSignerFields(clearedSigner)).toBe(false);
+
+        const signerFilled = fillSignerFromProfile(FULL_PROFILE, true);
+        expect(signerFilled.firstName).toBe('Alice');
+        expect(signerFilled.address.street).toBe('Musterweg');
+        expect(signerFilled.email).toBe('alice@example.org');
+        expect(signerFilled.gender).toBe('2');
+        // Non-editable creator/marketplace fields MUST NOT be copied into signer payload
+        expect(signerFilled.serviceOffer).toBe('');
+        expect(signerFilled.needs).toBe('');
+        expect(signerFilled.pictureUrl).toBe('');
+        expect(signerFilled.geo).toEqual([]);
+        expect(hasClearableSignerFields(signerFilled)).toBe(true);
     });
 
-    it('buildCleanAddress and sanitizeEmbeddedProfile eliminate empty comma artifacts and collapse empty payloads', () => {
+    it('buildCleanAddress and sanitizeEmbeddedProfile eliminate empty comma artifacts and preserve fullAddress-only addresses', () => {
         expect(
             buildCleanAddress({
                 street: '  ',
@@ -142,6 +159,16 @@ describe('profileDisclosure helpers', () => {
                 country: '',
             }),
         ).toBeUndefined();
+
+        const fullOnly = buildCleanAddress({
+            street: '',
+            houseNumber: '',
+            zipCode: '',
+            city: '',
+            country: '',
+            fullAddress: '  PO Box 42  ',
+        });
+        expect(fullOnly?.fullAddress).toBe('PO Box 42');
 
         const partial = buildCleanAddress({
             street: '',
@@ -161,7 +188,7 @@ describe('profileDisclosure helpers', () => {
         });
     });
 
-    it('listExtendedFieldLabels and summarizeDisclosedFields accurately reflect every embedded field', () => {
+    it('listExtendedFieldLabels and summarizeDisclosedFields match every field emitted by sanitizeEmbeddedProfile', () => {
         const full = fillAllFromProfile(FULL_PROFILE);
         const extended = listExtendedFieldLabels(full, mockT);
         expect(extended).toContain('Straße');
@@ -169,10 +196,23 @@ describe('profileDisclosure helpers', () => {
         expect(extended).toContain('Telefon');
         expect(extended).toContain('Organisation / Firma');
 
+        const sanitized = sanitizeEmbeddedProfile(full, { includeGender: true });
+        expect(sanitized).not.toBeNull();
         const summary = summarizeDisclosedFields(full, { includeGender: true }, mockT);
         const keys = summary.map((item) => item.key);
-        expect(keys).toEqual(
-            expect.arrayContaining(['name', 'organization', 'address', 'serviceOffer', 'email', 'phone', 'url', 'gender']),
-        );
+        expect(keys).toEqual([
+            'name',
+            'organization',
+            'community',
+            'address',
+            'geo',
+            'serviceOffer',
+            'email',
+            'phone',
+            'url',
+            'gender',
+            'needs',
+            'pictureUrl',
+        ]);
     });
 });

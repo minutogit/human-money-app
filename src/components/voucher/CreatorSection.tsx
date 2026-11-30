@@ -8,6 +8,7 @@ import { TechId } from '../ui/TechId';
 import { useTranslation } from 'react-i18next';
 import { PublicProfile, TrustStatus } from '../../types';
 import { formatGeoChipLabel } from '../../utils/offlineGeoMap';
+import { buildCleanAddress } from '../../utils/profileDisclosure';
 
 interface CreatorSectionProps {
   creator: PublicProfile;
@@ -59,13 +60,23 @@ export function CreatorSection({
                 </InfoRow>
               </Advanced>
             )}
-            {[creator.address?.street, creator.address?.houseNumber, creator.address?.zipCode, creator.address?.city, creator.address?.country].some((v) => Boolean(v?.trim())) && (
-              <InfoRow label={t('voucher.postalAddressLabel')} icon={MapPin}>
-                {creator.address?.street} {creator.address?.houseNumber}<br/>
-                {creator.address?.zipCode} {creator.address?.city}
-                {creator.address?.country && <><br/>{creator.address.country}</>}
-              </InfoRow>
-            )}
+            {(() => {
+              const cleanAddr = buildCleanAddress(creator.address);
+              if (!cleanAddr) return null;
+              const streetLine = [cleanAddr.street, cleanAddr.houseNumber].filter(Boolean).join(' ');
+              const cityLine = [cleanAddr.zipCode, cleanAddr.city].filter(Boolean).join(' ');
+              const lines = [streetLine, cityLine, cleanAddr.country].filter(Boolean);
+              const displayLines = lines.length > 0 ? lines : [cleanAddr.fullAddress].filter(Boolean);
+              return (
+                <InfoRow label={t('voucher.postalAddressLabel')} icon={MapPin}>
+                  {displayLines.map((line, idx) => (
+                    <span key={`${idx}-${line}`} className="block">
+                      {line}
+                    </span>
+                  ))}
+                </InfoRow>
+              );
+            })()}
             <Advanced>
               <InfoRow label={t('voucher.geoLabel', 'Einlöse-Region')} icon={MapPin}>
                 {creator.geo && creator.geo.length > 0
@@ -75,7 +86,10 @@ export function CreatorSection({
             </Advanced>
           </div>
           <div className="space-y-6">
-            <InfoRow label={t('voucher.orgCommunityLabel')} icon={Building2}>{creator.organization || creator.community || t('voucher.independent')}</InfoRow>
+            <InfoRow label={t('voucher.orgCommunityLabel')} icon={Building2}>
+              {[creator.organization?.trim(), creator.community?.trim()].filter(Boolean).join(' · ') ||
+                t('voucher.independent')}
+            </InfoRow>
             {(creator.email?.trim() || creator.phone?.trim() || creator.url?.trim()) && (
               <InfoRow label={t('voucher.contactChannelsLabel')} icon={ExternalLink}>
                 {creator.email && <div className="text-theme-accent">{creator.email}</div>}

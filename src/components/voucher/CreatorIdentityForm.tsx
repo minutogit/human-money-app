@@ -491,6 +491,46 @@ export function CreatorIdentityForm({
                                     />
                                 </div>
                             </div>
+
+                            {(identity.needs?.trim() || identity.pictureUrl?.trim()) && (
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-theme-subtle/40">
+                                    {identity.needs?.trim() && (
+                                        <div className="space-y-2">
+                                            <label
+                                                htmlFor="creator-needs-simple"
+                                                className="text-[10px] font-black text-theme-light uppercase tracking-widest flex items-center gap-1"
+                                            >
+                                                <Heart size={10} />{" "}
+                                                {t("voucher.creator.needsShort", "Bedarf")}
+                                            </label>
+                                            <Input
+                                                id="creator-needs-simple"
+                                                value={identity.needs || ""}
+                                                onChange={(e) =>
+                                                    handleChange("needs", e.target.value)
+                                                }
+                                            />
+                                        </div>
+                                    )}
+                                    {identity.pictureUrl?.trim() && (
+                                        <div className="space-y-2">
+                                            <label
+                                                htmlFor="creator-picture-simple"
+                                                className="text-[10px] font-black text-theme-light uppercase tracking-widest flex items-center gap-1"
+                                            >
+                                                <UserCircle size={10} /> {t("profile.pictureUrl")}
+                                            </label>
+                                            <Input
+                                                id="creator-picture-simple"
+                                                value={identity.pictureUrl || ""}
+                                                onChange={(e) =>
+                                                    handleChange("pictureUrl", e.target.value)
+                                                }
+                                            />
+                                        </div>
+                                    )}
+                                </div>
+                            )}
                         </Disclosure>
 
                         {hasCompleteName && (

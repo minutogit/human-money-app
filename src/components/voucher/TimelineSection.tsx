@@ -46,7 +46,12 @@ export function TimelineSection({
             const signerName = [sig.details?.firstName, sig.details?.lastName]
               .filter(Boolean)
               .join(' ');
-            const signerOrg = sig.details?.organization?.trim() || sig.details?.community?.trim() || '';
+            const signerOrg = [
+              sig.details?.organization?.trim(),
+              sig.details?.community?.trim(),
+            ]
+              .filter(Boolean)
+              .join(' · ');
             const cleanAddr = buildCleanAddress(sig.details?.address);
             const hasContact = Boolean(
               sig.details?.email?.trim() || sig.details?.phone?.trim() || sig.details?.url?.trim(),

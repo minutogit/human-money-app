@@ -264,6 +264,9 @@ describe('TimelineSection', () => {
                     firstName: 'Evil',
                     lastName: 'Link',
                     url: 'javascript:alert(1)',
+                    address: {
+                        fullAddress: 'PO Box 42',
+                    },
                 },
             },
         ];
@@ -283,6 +286,7 @@ describe('TimelineSection', () => {
         expect(screen.getByText('Marta Bäckerin')).toBeInTheDocument();
         expect(screen.getByText('Dorfbäckerei')).toBeInTheDocument();
         expect(screen.getByText('79098 Freiburg')).toBeInTheDocument();
+        expect(screen.getByText('PO Box 42')).toBeInTheDocument();
         expect(screen.getByText('marta@dorf.example')).toBeInTheDocument();
         expect(screen.getByText('+49 761 1234')).toBeInTheDocument();
 
