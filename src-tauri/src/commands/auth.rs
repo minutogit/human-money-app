@@ -616,14 +616,25 @@ pub(crate) fn delete_profile_impl(
         let _ = pin_keystore::remove_entry(cfg_dir, folder_name);
     }
 
-    // 3. Remove orphaned voucher_archives/<hash> if no other local profile shares that user_id
+    // 3. Remove orphaned voucher_archives/<hash> if no other local profile shares that user_id.
+    // Fail closed: if profile metadata is unavailable or unreadable, keep the archive rather than
+    // risking deletion of an archive shared with another local profile.
     if let (Some(data_dir), Some(uid)) = (app_data_dir, deleted_user_id.as_deref()) {
-        let shared_by_other = metadata_wallet_dir
-            .and_then(|dir| crate::services::fs_helpers::load_profile_metadata_in_dir(dir).ok())
-            .is_some_and(|map| {
-                map.iter()
-                    .any(|(k, v)| k != folder_name && v.user_id.as_deref() == Some(uid))
-            });
+        let shared_by_other = match metadata_wallet_dir {
+            Some(dir) => match crate::services::fs_helpers::load_profile_metadata_in_dir(dir) {
+                Ok(map) => map
+                    .iter()
+                    .any(|(k, v)| k != folder_name && v.user_id.as_deref() == Some(uid)),
+                Err(e) => {
+                    log::warn!(
+                        "Skipping voucher archive cleanup because profile metadata could not be read: {}",
+                        e
+                    );
+                    true
+                }
+            },
+            None => true,
+        };
         if !shared_by_other {
             let folder_hash = &blake3::hash(uid.as_bytes()).to_hex()[..32];
             let archive_dir = data_dir.join("voucher_archives").join(folder_hash);
@@ -2328,5 +2339,103 @@ mod tests {
         )
         .expect("delete_profile_impl must succeed");
         assert!(!archive_dir.exists(), "voucher_archives/<hash> must be removed on delete");
+    }
+
+    #[test]
+    fn test_delete_profile_preserves_voucher_archive_when_metadata_unreadable() {
+        let dir_guard = TempDirGuard::new("delete_archive_unreadable_metadata");
+        let app_data_dir = dir_guard.path().to_path_buf();
+        let wallet_dir = app_data_dir.join("wallet_data");
+        let config_dir = app_data_dir.join("config");
+        let lock_dir = app_data_dir.join("session_locks");
+        let pw = "StrongPassword123!";
+
+        let mut svc = human_money_core::app_service::AppService::new(&wallet_dir).unwrap();
+        svc.create_profile(
+            "Alice",
+            crate::test_support::ALICE_PHRASE,
+            None,
+            Some("al"),
+            pw,
+            human_money_core::MnemonicLanguage::English,
+            "dev-archive-corrupt".to_string(),
+            true,
+        )
+        .unwrap();
+        let alice_uid = svc.with_wallet(|w| w.get_user_id().to_string()).unwrap();
+        let folder = svc.list_profiles().unwrap()[0].folder_name.clone();
+        svc.logout();
+
+        let folder_hash = &blake3::hash(alice_uid.as_bytes()).to_hex()[..32];
+        let archive_dir = app_data_dir.join("voucher_archives").join(folder_hash);
+        std::fs::create_dir_all(&archive_dir).unwrap();
+        std::fs::write(archive_dir.join("archive.bin"), b"dummy").unwrap();
+        std::fs::write(
+            wallet_dir.join("profile_metadata.json"),
+            b"{corrupt",
+        )
+        .unwrap();
+
+        let state = AppState::new(svc).with_session_lock_dir(lock_dir);
+        delete_profile_impl(
+            &folder,
+            pw,
+            &state,
+            Some(&wallet_dir),
+            Some(&config_dir),
+            Some(&app_data_dir),
+        )
+        .expect("delete_profile_impl must succeed");
+        assert!(
+            archive_dir.exists(),
+            "voucher_archives/<hash> must be preserved when profile_metadata.json is unreadable"
+        );
+        assert!(archive_dir.join("archive.bin").exists());
+    }
+
+    #[test]
+    fn test_delete_profile_preserves_voucher_archive_when_metadata_dir_absent() {
+        let dir_guard = TempDirGuard::new("delete_archive_absent_metadata_dir");
+        let app_data_dir = dir_guard.path().to_path_buf();
+        let wallet_dir = app_data_dir.join("wallet_data");
+        let config_dir = app_data_dir.join("config");
+        let lock_dir = app_data_dir.join("session_locks");
+        let pw = "StrongPassword123!";
+
+        let mut svc = human_money_core::app_service::AppService::new(&wallet_dir).unwrap();
+        svc.create_profile(
+            "Alice",
+            crate::test_support::ALICE_PHRASE,
+            None,
+            Some("al"),
+            pw,
+            human_money_core::MnemonicLanguage::English,
+            "dev-archive-nodir".to_string(),
+            true,
+        )
+        .unwrap();
+        let alice_uid = svc.with_wallet(|w| w.get_user_id().to_string()).unwrap();
+        let folder = svc.list_profiles().unwrap()[0].folder_name.clone();
+        svc.logout();
+
+        let folder_hash = &blake3::hash(alice_uid.as_bytes()).to_hex()[..32];
+        let archive_dir = app_data_dir.join("voucher_archives").join(folder_hash);
+        std::fs::create_dir_all(&archive_dir).unwrap();
+        std::fs::write(archive_dir.join("archive.bin"), b"dummy").unwrap();
+
+        let state = AppState::new(svc).with_session_lock_dir(lock_dir);
+        delete_profile_impl(
+            &folder,
+            pw,
+            &state,
+            None,
+            Some(&config_dir),
+            Some(&app_data_dir),
+        )
+        .expect("delete_profile_impl must succeed");
+        assert!(
+            archive_dir.join("archive.bin").exists(),
+            "voucher_archives/<hash> must be preserved when metadata_wallet_dir is None"
+        );
     }
 }
