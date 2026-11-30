@@ -426,7 +426,6 @@
   "common.qrImageNoCodeFound": "Aucun code QR n’a été détecté dans l’image sélectionnée.",
   "common.qrPasteClipboardBtn": "Coller depuis le presse-papiers",
   "common.qrPointCameraHint": "Pointez la caméra vers le code QR",
-  "common.qrScanUnsupported": "La numérisation directe par caméra n'est pas prise en charge sur cet appareil. Veuillez coller le code depuis le presse-papiers ou sélectionner un fichier.",
   "common.qrTooLargeFallback": "Les données sont trop volumineuses pour un code QR scannable. Veuillez plutôt copier le lien ou partager le fichier.",
   "common.qrZoomHint": "Touchez le code QR pour agrandir",
   "common.recommended": "Recommandé",

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import jsQR from 'jsqr';
 import { QrCode, Camera, Image as ImageIcon, Clipboard, AlertTriangle } from 'lucide-react';
 import { ModalShell } from './ModalShell';
 import { Button } from './Button';
@@ -12,6 +13,64 @@ interface BarcodeDetectorInstance {
 }
 
 type BarcodeDetectorConstructor = new (options?: { formats?: string[] }) => BarcodeDetectorInstance;
+
+const MAX_QR_SCAN_DIMENSION = 1024;
+
+function getScaledScanDimensions(srcWidth: number, srcHeight: number): { width: number; height: number } {
+    const longest = Math.max(srcWidth, srcHeight);
+    if (longest <= MAX_QR_SCAN_DIMENSION || longest <= 0) {
+        return { width: srcWidth, height: srcHeight };
+    }
+    const scale = MAX_QR_SCAN_DIMENSION / longest;
+    return {
+        width: Math.max(1, Math.round(srcWidth * scale)),
+        height: Math.max(1, Math.round(srcHeight * scale)),
+    };
+}
+
+function decodeCanvasWithJsQr(
+    source: CanvasImageSource,
+    srcWidth: number,
+    srcHeight: number,
+    reusedCanvas: HTMLCanvasElement | null,
+    inversionAttempts: 'dontInvert' | 'attemptBoth',
+): { raw: string | null; canvas: HTMLCanvasElement | null } {
+    if (srcWidth <= 0 || srcHeight <= 0 || typeof document === 'undefined') {
+        return { raw: null, canvas: reusedCanvas };
+    }
+    const canvas = reusedCanvas ?? document.createElement('canvas');
+    const { width, height } = getScaledScanDimensions(srcWidth, srcHeight);
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) {
+        return { raw: null, canvas };
+    }
+    ctx.drawImage(source, 0, 0, width, height);
+    const imageData = ctx.getImageData(0, 0, width, height);
+    const decoded = jsQR(imageData.data, imageData.width, imageData.height, {
+        inversionAttempts,
+    });
+    const raw = decoded?.data?.trim() || null;
+    return { raw, canvas };
+}
+
+function loadImageElement(file: Blob): Promise<{ img: HTMLImageElement; cleanup: () => void }> {
+    return new Promise((resolve, reject) => {
+        if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+            reject(new Error('Image decoding is unavailable'));
+            return;
+        }
+        const objectUrl = URL.createObjectURL(file);
+        const img = document.createElement('img');
+        img.onload = () => resolve({ img, cleanup: () => URL.revokeObjectURL(objectUrl) });
+        img.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
+            reject(new Error('Failed to load image'));
+        };
+        img.src = objectUrl;
+    });
+}
 
 export interface QrScannerModalProps {
     isOpen: boolean;
@@ -37,6 +96,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
     const streamRef = useRef<MediaStream | null>(null);
     const scanTimerRef = useRef<number | null>(null);
     const fileInputRef = useRef<HTMLInputElement | null>(null);
+    const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
     const hasBarcodeDetector = typeof window !== 'undefined' && 'BarcodeDetector' in window;
 
@@ -69,10 +129,6 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
             return;
         }
 
-        if (!hasBarcodeDetector) {
-            setCameraError(t('common.qrScanUnsupported'));
-            return;
-        }
         if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
             setCameraError(t('contacts.cameraNotSupported'));
             return;
@@ -81,13 +137,14 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
         let active = true;
         let detector: BarcodeDetectorInstance | null = null;
 
-        try {
-            const Ctor = (window as unknown as { BarcodeDetector: BarcodeDetectorConstructor }).BarcodeDetector;
-            detector = new Ctor({ formats: ['qr_code'] });
-        } catch (err) {
-            logger.info(`BarcodeDetector creation failed: ${stringifyError(err)}`);
-            setCameraError(t('common.qrScanUnsupported'));
-            return;
+        if (hasBarcodeDetector) {
+            try {
+                const Ctor = (window as unknown as { BarcodeDetector: BarcodeDetectorConstructor }).BarcodeDetector;
+                detector = new Ctor({ formats: ['qr_code'] });
+            } catch (err) {
+                logger.info(`BarcodeDetector unavailable, using jsQR fallback: ${stringifyError(err)}`);
+                detector = null;
+            }
         }
 
         const start = async () => {
@@ -107,10 +164,23 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
 
                 const scanLoop = async () => {
                     if (!active) return;
-                    if (detector && videoRef.current && videoRef.current.readyState >= 2) {
+                    if (videoRef.current && videoRef.current.readyState >= 2) {
                         try {
-                            const codes = await detector.detect(videoRef.current);
-                            const raw = codes?.[0]?.rawValue?.trim();
+                            let raw: string | null = null;
+                            if (detector) {
+                                const codes = await detector.detect(videoRef.current);
+                                raw = codes?.[0]?.rawValue?.trim() || null;
+                            } else {
+                                const res = decodeCanvasWithJsQr(
+                                    videoRef.current,
+                                    videoRef.current.videoWidth,
+                                    videoRef.current.videoHeight,
+                                    canvasRef.current,
+                                    'dontInvert',
+                                );
+                                canvasRef.current = res.canvas;
+                                raw = res.raw;
+                            }
                             if (raw) {
                                 active = false;
                                 stopCamera();
@@ -149,30 +219,68 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
 
         setCameraError(null);
         setClipboardError(null);
-
-        if (!hasBarcodeDetector || typeof createImageBitmap !== 'function') {
-            setCameraError(t('common.qrScanUnsupported'));
-            return;
-        }
-
         setIsScanningFile(true);
         try {
-            const bitmap = await createImageBitmap(file);
-            try {
-                const Ctor = (window as unknown as { BarcodeDetector: BarcodeDetectorConstructor }).BarcodeDetector;
-                const detector = new Ctor({ formats: ['qr_code'] });
-                const codes = await detector.detect(bitmap);
-                const raw = codes?.[0]?.rawValue?.trim();
-                if (raw) {
-                    stopCamera();
-                    onScan(raw);
-                    onClose();
-                    return;
+            let raw: string | null = null;
+            if (typeof createImageBitmap === 'function') {
+                const bitmap = await createImageBitmap(file);
+                try {
+                    if (hasBarcodeDetector) {
+                        try {
+                            const Ctor = (window as unknown as { BarcodeDetector: BarcodeDetectorConstructor }).BarcodeDetector;
+                            const detector = new Ctor({ formats: ['qr_code'] });
+                            const codes = await detector.detect(bitmap);
+                            raw = codes?.[0]?.rawValue?.trim() || null;
+                        } catch (err) {
+                            logger.info(`BarcodeDetector image scan failed, trying jsQR: ${stringifyError(err)}`);
+                            const res = decodeCanvasWithJsQr(
+                                bitmap,
+                                bitmap.width,
+                                bitmap.height,
+                                canvasRef.current,
+                                'attemptBoth',
+                            );
+                            canvasRef.current = res.canvas;
+                            raw = res.raw;
+                        }
+                    } else {
+                        const res = decodeCanvasWithJsQr(
+                            bitmap,
+                            bitmap.width,
+                            bitmap.height,
+                            canvasRef.current,
+                            'attemptBoth',
+                        );
+                        canvasRef.current = res.canvas;
+                        raw = res.raw;
+                    }
+                } finally {
+                    bitmap.close();
                 }
-                setCameraError(t('common.qrImageNoCodeFound'));
-            } finally {
-                bitmap.close();
+            } else {
+                const { img, cleanup } = await loadImageElement(file);
+                try {
+                    const res = decodeCanvasWithJsQr(
+                        img,
+                        img.naturalWidth || img.width,
+                        img.naturalHeight || img.height,
+                        canvasRef.current,
+                        'attemptBoth',
+                    );
+                    canvasRef.current = res.canvas;
+                    raw = res.raw;
+                } finally {
+                    cleanup();
+                }
             }
+
+            if (raw) {
+                stopCamera();
+                onScan(raw);
+                onClose();
+                return;
+            }
+            setCameraError(t('common.qrImageNoCodeFound'));
         } catch (err) {
             logger.info(`QR image scan failed: ${stringifyError(err)}`);
             setCameraError(t('common.qrImageNoCodeFound'));
@@ -263,20 +371,18 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                         onChange={handleImageFileChange}
                         className="hidden"
                     />
-                    {hasBarcodeDetector && (
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={isScanningFile}
-                            onClick={() => fileInputRef.current?.click()}
-                            data-testid="qr-scanner-image-btn"
-                            className="flex-1 gap-1.5 text-xs"
-                        >
-                            <ImageIcon size={14} />
-                            <span>{t('common.qrChooseImageBtn')}</span>
-                        </Button>
-                    )}
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={isScanningFile}
+                        onClick={() => fileInputRef.current?.click()}
+                        data-testid="qr-scanner-image-btn"
+                        className="flex-1 gap-1.5 text-xs"
+                    >
+                        <ImageIcon size={14} />
+                        <span>{t('common.qrChooseImageBtn')}</span>
+                    </Button>
                     <Button
                         type="button"
                         variant={cameraError ? 'primary' : 'outline'}

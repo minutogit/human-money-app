@@ -426,7 +426,6 @@
   "common.qrImageNoCodeFound": "Nessun codice QR rilevato nell’immagine selezionata.",
   "common.qrPasteClipboardBtn": "Incolla dagli appunti",
   "common.qrPointCameraHint": "Inquadra il codice QR con la fotocamera",
-  "common.qrScanUnsupported": "La scansione diretta con la fotocamera non è supportata su questo dispositivo. Incolla il codice dagli appunti o seleziona un file.",
   "common.qrTooLargeFallback": "I dati sono troppo grandi per un codice QR scansionabile. Copia il link o condividi il file.",
   "common.qrZoomHint": "Tocca il codice QR per ingrandire",
   "common.recommended": "Consigliato",

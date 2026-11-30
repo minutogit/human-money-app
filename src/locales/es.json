@@ -426,7 +426,6 @@
   "common.qrImageNoCodeFound": "No se detectó ningún código QR en la imagen seleccionada.",
   "common.qrPasteClipboardBtn": "Pegar del portapapeles",
   "common.qrPointCameraHint": "Apunta la cámara al código QR",
-  "common.qrScanUnsupported": "El escaneo directo con cámara no es compatible con este dispositivo. Pega el código desde el portapapeles o selecciona un archivo.",
   "common.qrTooLargeFallback": "Los datos son demasiado grandes para un código QR escaneable. Usa la opción de copiar o compartir archivo.",
   "common.qrZoomHint": "Toca el código QR para ampliar",
   "common.recommended": "Recomendado",

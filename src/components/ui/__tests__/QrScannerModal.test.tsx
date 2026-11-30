@@ -1,10 +1,15 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import jsQR from 'jsqr';
 import { QrScannerModal } from '../QrScannerModal';
 import { readFromClipboard } from '../../../utils/clipboard';
 import enJson from '../../../locales/en.json';
 
 const en = enJson as Record<string, string>;
+
+vi.mock('jsqr', () => ({
+    default: vi.fn(),
+}));
 
 vi.mock('../../../utils/clipboard', () => ({
     readFromClipboard: vi.fn(),
@@ -27,7 +32,7 @@ describe('QrScannerModal', () => {
         delete (window as unknown as { BarcodeDetector?: unknown }).BarcodeDetector;
     });
 
-    it('shows unsupported fallback and allows 1-click clipboard paste when BarcodeDetector is absent', async () => {
+    it('keeps image QR scanning and clipboard paste available when BarcodeDetector and camera are absent', async () => {
         vi.mocked(readFromClipboard).mockResolvedValue({
             text: '  humoco://kit?v=1&ent=abcd  ',
             error: false,
@@ -36,7 +41,7 @@ describe('QrScannerModal', () => {
         render(<QrScannerModal isOpen={true} onClose={onClose} onScan={onScan} />);
 
         expect(screen.getByTestId('qr-scanner-camera-error')).toBeInTheDocument();
-        expect(screen.queryByTestId('qr-scanner-image-btn')).not.toBeInTheDocument();
+        expect(screen.getByTestId('qr-scanner-image-btn')).toBeInTheDocument();
 
         fireEvent.click(screen.getByTestId('qr-scanner-paste-btn'));
 
@@ -139,6 +144,90 @@ describe('QrScannerModal', () => {
             } else {
                 winWithDetector.BarcodeDetector = prevDetector;
             }
+            if (prevBitmap === undefined) {
+                delete globalWithBitmap.createImageBitmap;
+            } else {
+                globalWithBitmap.createImageBitmap = prevBitmap;
+            }
+        }
+    });
+
+    it('falls back to jsQR for image decoding when BarcodeDetector is absent and closes bitmap', async () => {
+        const globalWithBitmap = globalThis as unknown as {
+            createImageBitmap?: (file: Blob) => Promise<{
+                width: number;
+                height: number;
+                close: () => void;
+            }>;
+        };
+        const prevBitmap = globalWithBitmap.createImageBitmap;
+        const bitmapClose = vi.fn();
+        globalWithBitmap.createImageBitmap = vi.fn().mockResolvedValue({
+            width: 32,
+            height: 32,
+            close: bitmapClose,
+        });
+
+        const drawImage = vi.fn();
+        const getImageData = vi.fn(() => ({
+            data: new Uint8ClampedArray(32 * 32 * 4),
+            width: 32,
+            height: 32,
+        }));
+        const getContextSpy = vi
+            .spyOn(HTMLCanvasElement.prototype, 'getContext')
+            .mockImplementation(() => ({
+                drawImage,
+                getImageData,
+            }) as unknown as CanvasRenderingContext2D);
+
+        try {
+            render(<QrScannerModal isOpen={true} onClose={onClose} onScan={onScan} />);
+
+            const fileInput = document.body.querySelector('input[type="file"]') as HTMLInputElement | null;
+            expect(fileInput).not.toBeNull();
+
+            vi.mocked(jsQR).mockReturnValueOnce(null);
+            fireEvent.change(fileInput as HTMLInputElement, {
+                target: { files: [new File(['png'], 'empty.png', { type: 'image/png' })] },
+            });
+            await waitFor(() => {
+                expect(screen.getByText(en['common.qrImageNoCodeFound'])).toBeInTheDocument();
+            });
+            expect(bitmapClose).toHaveBeenCalledTimes(1);
+            expect(onScan).not.toHaveBeenCalled();
+
+            vi.mocked(jsQR).mockReturnValueOnce({
+                data: '  humoco://contact?did=did:key:zBob  ',
+                binaryData: [],
+                chunks: [],
+                version: 1,
+                location: {
+                    topRightCorner: { x: 0, y: 0 },
+                    topLeftCorner: { x: 0, y: 0 },
+                    bottomRightCorner: { x: 0, y: 0 },
+                    bottomLeftCorner: { x: 0, y: 0 },
+                    topRightFinderPattern: { x: 0, y: 0 },
+                    topLeftFinderPattern: { x: 0, y: 0 },
+                    bottomLeftFinderPattern: { x: 0, y: 0 },
+                },
+            });
+            fireEvent.change(fileInput as HTMLInputElement, {
+                target: { files: [new File(['png'], 'qr.png', { type: 'image/png' })] },
+            });
+            await waitFor(() => {
+                expect(onScan).toHaveBeenCalledWith('humoco://contact?did=did:key:zBob');
+                expect(onClose).toHaveBeenCalledTimes(1);
+            });
+            expect(jsQR).toHaveBeenLastCalledWith(
+                expect.any(Uint8ClampedArray),
+                32,
+                32,
+                { inversionAttempts: 'attemptBoth' },
+            );
+            expect(bitmapClose).toHaveBeenCalledTimes(2);
+        } finally {
+            getContextSpy.mockRestore();
             if (prevBitmap === undefined) {
                 delete globalWithBitmap.createImageBitmap;
             } else {

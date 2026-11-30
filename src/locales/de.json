@@ -426,7 +426,6 @@
   "common.qrImageNoCodeFound": "Im gewählten Bild wurde kein QR-Code erkannt.",
   "common.qrPasteClipboardBtn": "Aus Zwischenablage einfügen",
   "common.qrPointCameraHint": "Kamera auf den QR-Code richten",
-  "common.qrScanUnsupported": "Direkter Kamera-Scan wird auf diesem Gerät nicht unterstützt. Bitte füge den Code über die Zwischenablage ein oder wähle eine Datei aus.",
   "common.qrTooLargeFallback": "Die Daten sind zu groß für einen zuverlässig scanbaren QR-Code. Bitte stattdessen als Link kopieren oder als Datei teilen.",
   "common.qrZoomHint": "Zum Vergrößern auf den QR-Code tippen",
   "common.recommended": "Empfohlen",

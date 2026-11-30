@@ -23,6 +23,7 @@ pub(crate) mod test_support;
 pub use state::AppState;
 
 use chrono::Local;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::fs;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::io::{Read, Write};
