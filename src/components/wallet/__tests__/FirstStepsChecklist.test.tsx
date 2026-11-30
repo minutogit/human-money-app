@@ -1,6 +1,10 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { FirstStepsChecklist } from '../FirstStepsChecklist';
+import {
+    OPEN_PROFILE_EDITOR_EVENT,
+    OPEN_SETUP_CHECKLIST_EVENT,
+} from '../../../utils/syncEvents';
 
 const mockNavigate = vi.fn();
 
@@ -17,9 +21,13 @@ const translations: Record<string, string> = {
 
 vi.mock('react-i18next', () => ({
     useTranslation: () => ({
-        t: (key: string, defaultOrOptions?: string | Record<string, unknown>, options?: Record<string, unknown>) => {
+        t: (
+            key: string,
+            defaultOrOptions?: string | Record<string, unknown>,
+            options?: Record<string, unknown>,
+        ) => {
             const opts = (typeof defaultOrOptions === 'object' ? defaultOrOptions : options) || {};
-            let text = typeof defaultOrOptions === 'string' ? defaultOrOptions : (translations[key] || key);
+            let text = typeof defaultOrOptions === 'string' ? defaultOrOptions : translations[key] || key;
             for (const [k, v] of Object.entries(opts)) {
                 text = text.replace(new RegExp(`{{${k}}}`, 'g'), String(v));
             }
@@ -28,83 +36,190 @@ vi.mock('react-i18next', () => ({
     }),
 }));
 
+const FULL_PROFILE = {
+    id: 'did:key:user1',
+    firstName: 'Alice',
+    geo: ['48.13:11.58:20'],
+};
+
 describe('FirstStepsChecklist Component', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         localStorage.clear();
     });
 
-    it('renders checklist when some steps are uncompleted', () => {
-        render(
-            <FirstStepsChecklist 
-                hasBackup={false}
-                hasContact={true}
-                hasVoucher={false}
-                hasSync={false}
-                userId="did:key:user1"
-            />
-        );
+    it('renders compact 3-item preview when core steps are uncompleted and opens full checklist via button', () => {
+        const fullChecklistListener = vi.fn();
+        window.addEventListener(OPEN_SETUP_CHECKLIST_EVENT, fullChecklistListener);
+        try {
+            render(
+                <FirstStepsChecklist
+                    hasBackup={false}
+                    hasContact={true}
+                    hasVoucher={false}
+                    hasSync={false}
+                    hasIdentityRecovery={false}
+                    userId="did:key:user1"
+                />,
+            );
 
-        expect(screen.getByTestId('first-steps-checklist')).toBeInTheDocument();
-        expect(screen.getByText('Erste Schritte')).toBeInTheDocument();
-        expect(screen.getByText('1 von 4 erledigt')).toBeInTheDocument();
+            expect(screen.getByTestId('first-steps-checklist')).toBeInTheDocument();
+            expect(screen.getByText('Erste Schritte')).toBeInTheDocument();
+            expect(screen.getByText('1 von 8 erledigt')).toBeInTheDocument();
 
-        // Check steps
-        expect(screen.getByTestId('checklist-step-backup')).toBeInTheDocument();
-        expect(screen.getByTestId('checklist-step-contact')).toBeInTheDocument();
-        expect(screen.getByTestId('checklist-step-voucher')).toBeInTheDocument();
-        expect(screen.getByTestId('checklist-step-sync')).toBeInTheDocument();
+            // Shows next 3 uncompleted core steps
+            expect(screen.getByTestId('checklist-step-backup')).toBeInTheDocument();
+            expect(screen.getByTestId('checklist-step-recovery')).toBeInTheDocument();
+            expect(screen.getByTestId('checklist-step-profileCard')).toBeInTheDocument();
+            expect(screen.queryByTestId('checklist-step-sync')).not.toBeInTheDocument();
+
+            fireEvent.click(screen.getByTestId('open-full-checklist-button'));
+            expect(fullChecklistListener).toHaveBeenCalledTimes(1);
+        } finally {
+            window.removeEventListener(OPEN_SETUP_CHECKLIST_EVENT, fullChecklistListener);
+        }
     });
 
-    it('navigates when clicking a step', () => {
+    it('suppresses render while isLoading is true to prevent initial flash', () => {
         render(
-            <FirstStepsChecklist 
+            <FirstStepsChecklist
+                isLoading={true}
                 hasBackup={false}
                 hasContact={false}
                 hasVoucher={false}
                 hasSync={false}
                 userId="did:key:user1"
-            />
-        );
-
-        fireEvent.click(screen.getByTestId('checklist-step-backup'));
-        expect(mockNavigate).toHaveBeenCalledWith({ view: 'settings', initialSection: 'backup' });
-
-        fireEvent.click(screen.getByTestId('checklist-step-contact'));
-        expect(mockNavigate).toHaveBeenCalledWith({ view: 'address_book' });
-
-        fireEvent.click(screen.getByTestId('checklist-step-voucher'));
-        expect(mockNavigate).toHaveBeenCalledWith({ view: 'create_voucher' });
-
-        fireEvent.click(screen.getByTestId('checklist-step-sync'));
-        expect(mockNavigate).toHaveBeenCalledWith({ view: 'settings', initialSection: 'sync' });
-    });
-
-    it('hides automatically once backup, contact, and voucher are complete even when sync is optional', () => {
-        render(
-            <FirstStepsChecklist 
-                hasBackup={true}
-                hasContact={true}
-                hasVoucher={true}
-                hasSync={false}
-                userId="did:key:user1"
-            />
+            />,
         );
 
         expect(screen.queryByTestId('first-steps-checklist')).not.toBeInTheDocument();
     });
 
+    it('navigates or opens profile editor when clicking preview steps', () => {
+        const profileEditorListener = vi.fn();
+        window.addEventListener(OPEN_PROFILE_EDITOR_EVENT, profileEditorListener);
+        try {
+            render(
+                <FirstStepsChecklist
+                    hasBackup={false}
+                    hasIdentityRecovery={false}
+                    hasContact={false}
+                    hasVoucher={false}
+                    hasSync={false}
+                    userId="did:key:user1"
+                />,
+            );
+
+            fireEvent.click(screen.getByTestId('checklist-step-backup'));
+            expect(mockNavigate).toHaveBeenCalledWith({
+                view: 'settings',
+                initialSection: 'backup',
+            });
+
+            fireEvent.click(screen.getByTestId('checklist-step-recovery'));
+            expect(mockNavigate).toHaveBeenCalledWith({
+                view: 'settings',
+                initialSection: 'security',
+            });
+
+            fireEvent.click(screen.getByTestId('checklist-step-profileCard'));
+            expect(profileEditorListener).toHaveBeenCalledTimes(1);
+        } finally {
+            window.removeEventListener(OPEN_PROFILE_EDITOR_EVENT, profileEditorListener);
+        }
+    });
+
+    it('hides automatically once all 6 core steps are complete even when optional extras remain open', () => {
+        render(
+            <FirstStepsChecklist
+                profile={FULL_PROFILE}
+                hasBackup={true}
+                hasIdentityRecovery={true}
+                hasContact={true}
+                hasRatedContact={true}
+                hasVoucher={true}
+                hasSync={false}
+                hasQuickPin={false}
+                userId="did:key:user1"
+            />,
+        );
+
+        expect(screen.queryByTestId('first-steps-checklist')).not.toBeInTheDocument();
+    });
+
+    it('is hidden automatically when all 8 steps are completed', () => {
+        render(
+            <FirstStepsChecklist
+                profile={FULL_PROFILE}
+                hasBackup={true}
+                hasIdentityRecovery={true}
+                hasContact={true}
+                hasRatedContact={true}
+                hasVoucher={true}
+                hasSync={true}
+                hasQuickPin={true}
+                userId="did:key:user1"
+            />,
+        );
+
+        expect(screen.queryByTestId('first-steps-checklist')).not.toBeInTheDocument();
+    });
+
+    it('keeps recovery step visible when hasIdentityRecovery is false and routes click to security section', () => {
+        render(
+            <FirstStepsChecklist
+                profile={FULL_PROFILE}
+                hasBackup={true}
+                hasContact={true}
+                hasRatedContact={true}
+                hasVoucher={true}
+                hasSync={true}
+                hasQuickPin={true}
+                hasIdentityRecovery={false}
+                userId="did:key:user1"
+            />,
+        );
+
+        expect(screen.getByTestId('first-steps-checklist')).toBeInTheDocument();
+        expect(screen.getByText('7 von 8 erledigt')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByTestId('checklist-step-recovery'));
+        expect(mockNavigate).toHaveBeenCalledWith({ view: 'settings', initialSection: 'security' });
+    });
+
+    it('remains visible when a contact exists without a trust rating and routes to address_book', () => {
+        render(
+            <FirstStepsChecklist
+                profile={FULL_PROFILE}
+                hasBackup={true}
+                hasIdentityRecovery={true}
+                contactsCount={1}
+                hasContact={true}
+                hasRatedContact={false}
+                hasVoucher={true}
+                hasSync={true}
+                hasQuickPin={true}
+                userId="did:key:user1"
+            />,
+        );
+
+        expect(screen.getByTestId('first-steps-checklist')).toBeInTheDocument();
+        expect(screen.getByText('7 von 8 erledigt')).toBeInTheDocument();
+        fireEvent.click(screen.getByTestId('checklist-step-contact'));
+        expect(mockNavigate).toHaveBeenCalledWith({ view: 'address_book' });
+    });
+
     it('is dismissed when clicking the X button and persists in localStorage', () => {
         const onDismiss = vi.fn();
         const { unmount } = render(
-            <FirstStepsChecklist 
+            <FirstStepsChecklist
                 hasBackup={false}
                 hasContact={false}
                 hasVoucher={false}
                 hasSync={false}
                 userId="did:key:user1"
                 onDismiss={onDismiss}
-            />
+            />,
         );
 
         expect(screen.getByTestId('first-steps-checklist')).toBeInTheDocument();
@@ -114,51 +229,17 @@ describe('FirstStepsChecklist Component', () => {
         expect(localStorage.getItem('humoco_first_steps_dismissed_did:key:user1')).toBe('true');
         expect(screen.queryByTestId('first-steps-checklist')).not.toBeInTheDocument();
 
-        // On fresh mount, useState initializer reads localStorage and keeps checklist hidden
         unmount();
         render(
-            <FirstStepsChecklist 
+            <FirstStepsChecklist
                 hasBackup={false}
                 hasContact={false}
                 hasVoucher={false}
                 hasSync={false}
                 userId="did:key:user1"
-            />
+            />,
         );
         expect(screen.queryByTestId('first-steps-checklist')).not.toBeInTheDocument();
-    });
-
-    it('is hidden automatically when all steps are completed', () => {
-        render(
-            <FirstStepsChecklist 
-                hasBackup={true}
-                hasContact={true}
-                hasVoucher={true}
-                hasSync={true}
-                userId="did:key:user1"
-            />
-        );
-
-        expect(screen.queryByTestId('first-steps-checklist')).not.toBeInTheDocument();
-    });
-
-    it('keeps backup step incomplete when hasIdentityRecovery is false and routes click to security section', () => {
-        render(
-            <FirstStepsChecklist
-                hasBackup={true}
-                hasContact={true}
-                hasVoucher={true}
-                hasSync={true}
-                hasIdentityRecovery={false}
-                userId="did:key:user1"
-            />
-        );
-
-        expect(screen.getByTestId('first-steps-checklist')).toBeInTheDocument();
-        expect(screen.getByText('3 von 4 erledigt')).toBeInTheDocument();
-
-        fireEvent.click(screen.getByTestId('checklist-step-backup'));
-        expect(mockNavigate).toHaveBeenCalledWith({ view: 'settings', initialSection: 'security' });
     });
 
     it('isolates dismissal state per userId and falls back to profileScope', () => {
@@ -169,7 +250,7 @@ describe('FirstStepsChecklist Component', () => {
                 hasVoucher={false}
                 hasSync={false}
                 userId="did:key:user1"
-            />
+            />,
         );
         fireEvent.click(screen.getByTestId('dismiss-checklist-button'));
         expect(screen.queryByTestId('first-steps-checklist')).not.toBeInTheDocument();
@@ -182,7 +263,7 @@ describe('FirstStepsChecklist Component', () => {
                 hasVoucher={false}
                 hasSync={false}
                 userId="did:key:user2"
-            />
+            />,
         );
         expect(screen.getByTestId('first-steps-checklist')).toBeInTheDocument();
         second.unmount();
@@ -194,7 +275,7 @@ describe('FirstStepsChecklist Component', () => {
                 hasVoucher={false}
                 hasSync={false}
                 profileScope="profile-a"
-            />
+            />,
         );
         fireEvent.click(screen.getByTestId('dismiss-checklist-button'));
         expect(localStorage.getItem('humoco_first_steps_dismissed_profile-a')).toBe('true');
@@ -204,17 +285,21 @@ describe('FirstStepsChecklist Component', () => {
         render(
             <FirstStepsChecklist
                 hasBackup={false}
+                hasIdentityRecovery={false}
                 hasContact={false}
                 hasVoucher={false}
                 hasSync={false}
                 userId="did:key:user1"
-            />
+            />,
         );
 
-        fireEvent.keyDown(screen.getByTestId('checklist-step-contact'), { key: 'Enter' });
-        expect(mockNavigate).toHaveBeenCalledWith({ view: 'address_book' });
+        fireEvent.keyDown(screen.getByTestId('checklist-step-backup'), { key: 'Enter' });
+        expect(mockNavigate).toHaveBeenCalledWith({ view: 'settings', initialSection: 'backup' });
 
-        fireEvent.keyDown(screen.getByTestId('checklist-step-sync'), { key: ' ' });
-        expect(mockNavigate).toHaveBeenCalledWith({ view: 'settings', initialSection: 'sync' });
+        fireEvent.keyDown(screen.getByTestId('checklist-step-recovery'), { key: ' ' });
+        expect(mockNavigate).toHaveBeenCalledWith({
+            view: 'settings',
+            initialSection: 'security',
+        });
     });
 });

@@ -17,6 +17,7 @@ export type SettingsSection =
     | 'profile'
     | 'standards'
     | 'security'
+    | 'access'
     | 'connection'
     | 'advanced';
 

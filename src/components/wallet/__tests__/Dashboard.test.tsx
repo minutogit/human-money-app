@@ -453,12 +453,19 @@ describe('Dashboard Component', () => {
         expect(await screen.findByTestId('first-steps-checklist')).toBeInTheDocument();
         firstRender.unmount();
 
+        vi.mocked(profileService.getProfile).mockResolvedValue({
+            id: 'did:key:own',
+            firstName: 'Alice',
+            lastName: 'Tester',
+            geo: ['48.13:11.58:20'],
+        });
         vi.mocked(contactService.getContacts).mockResolvedValue([
             {
                 did: 'did:key:contact1',
                 profile: { id: 'did:key:contact1', firstName: 'Bob' },
                 tags: [],
                 addedAt: '2024-01-01T00:00:00Z',
+                trustLevel: 1,
             },
         ]);
         vi.mocked(marketService.getSyncOverviewStatus).mockResolvedValue({
@@ -497,6 +504,26 @@ describe('Dashboard Component', () => {
             expect(screen.getByText('Minuto Standard')).toBeInTheDocument();
         });
         expect(screen.queryByTestId('first-steps-checklist')).not.toBeInTheDocument();
+    });
+
+    it('refreshes FirstStepsChecklist live when MY_PROFILE_UPDATED_EVENT fires', async () => {
+        render(<Dashboard />);
+
+        expect(await screen.findByTestId('first-steps-checklist')).toBeInTheDocument();
+        expect(screen.getByTestId('checklist-step-location')).toBeInTheDocument();
+
+        vi.mocked(profileService.getProfile).mockResolvedValue({
+            id: 'did:key:own',
+            firstName: 'Alice',
+            lastName: 'Tester',
+            geo: ['48.13:11.58:20'],
+        });
+
+        fireEvent(window, new CustomEvent('humoco:my-profile-updated'));
+
+        await waitFor(() => {
+            expect(screen.queryByTestId('checklist-step-location')).not.toBeInTheDocument();
+        });
     });
 
     it('omits unread-messages-dashboard-card even when inbox has unread threads', async () => {

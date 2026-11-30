@@ -60,19 +60,25 @@ export function Dashboard() {
                 />
 
                 <FirstStepsChecklist
+                    isLoading={data.isLoading}
+                    profile={data.userProfile}
                     hasBackup={Boolean(
                         data.appConfig?.lifecycle.lastBackupAt ||
+                            data.appConfig?.lifecycle.lastSyncBackupAt ||
                             data.appConfig?.securityPolicy.backupSyncFolder ||
                             data.protectionStatus?.hasVoucherBackup,
                     )}
+                    hasIdentityRecovery={Boolean(data.protectionStatus?.hasIdentityRecovery)}
+                    hasQuickPin={data.hasQuickPin}
+                    contactsCount={data.contactsCount}
                     hasContact={data.contactsCount > 0}
+                    hasRatedContact={data.hasRatedContact}
                     hasVoucher={
                         data.activeVouchersCount > 0 ||
                         data.incompleteCount > 0 ||
                         data.balances.length > 0
                     }
                     hasSync={data.syncConnectedCount > 0}
-                    hasIdentityRecovery={Boolean(data.protectionStatus?.hasIdentityRecovery)}
                     userId={data.userId}
                     profileScope={data.profileScope}
                 />

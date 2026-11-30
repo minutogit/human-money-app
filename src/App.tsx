@@ -21,6 +21,7 @@ import { ShellTitleContext } from "./components/ui/PageHeader";
 import { GlobalFileDropZone } from "./components/shell/GlobalFileDropZone";
 import { GuardianReleaseModal } from "./components/auth/GuardianReleaseModal";
 import { GlobalProfileEditorModal } from "./components/profile/GlobalProfileEditorModal";
+import { SetupChecklistModal } from "./components/wallet/SetupChecklistModal";
 import { EventToastStack } from "./components/shell/EventToastStack";
 import { parseCardUri } from "./utils/humocoUri";
 import { classifyExtension, classifyHumocoFile, extractHumocoDeepLink, formatCardImportStatusFeedback } from "./utils/humocoFileClassifier";
@@ -629,6 +630,7 @@ function AppContent() {
                     initialOwnerDid={releaseInitialOwnerDid}
                 />
                 <GlobalProfileEditorModal />
+                <SetupChecklistModal />
                 <EventToastStack />
             </div>
     );

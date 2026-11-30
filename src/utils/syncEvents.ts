@@ -5,6 +5,7 @@ import { FrontendMyMarketProfile, FrontendSyncOverviewStatus } from '../types';
 export const SYNC_STATUS_UPDATED_EVENT = 'humoco:sync-status-updated';
 export const MY_PROFILE_UPDATED_EVENT = 'humoco:my-profile-updated';
 export const OPEN_PROFILE_EDITOR_EVENT = 'humoco:open-profile-editor';
+export const OPEN_SETUP_CHECKLIST_EVENT = 'humoco:open-setup-checklist';
 export const APP_NOTICES_UPDATED_EVENT = 'humoco:app-notices-updated';
 export const TRANSIENT_SYNC_TOAST_EVENT = 'humoco:transient-sync-toast';
 
@@ -28,6 +29,12 @@ export function notifyMyProfileUpdated(detail?: FrontendMyMarketProfile): void {
 export function openOwnProfileEditor(): void {
     if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent(OPEN_PROFILE_EDITOR_EVENT));
+    }
+}
+
+export function openSetupChecklist(): void {
+    if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent(OPEN_SETUP_CHECKLIST_EVENT));
     }
 }
 

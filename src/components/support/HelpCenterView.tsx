@@ -28,7 +28,10 @@ import {
     Compass,
     Heart,
     Terminal,
+    ListChecks,
+    ArrowRight,
 } from 'lucide-react';
+import { openSetupChecklist } from '../../utils/syncEvents';
 
 interface HelpCenterViewProps {
     initialTopic?: HelpTopicId;
@@ -190,6 +193,32 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ initialTopic, on
 
     const renderContent = () => (
         <div className="space-y-6">
+            {isAuthenticated && (
+                <button
+                    type="button"
+                    onClick={() => openSetupChecklist()}
+                    data-testid="help-center-checklist-btn"
+                    className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border border-theme-subtle/70 bg-bg-app/40 hover:border-theme-primary/40 hover:bg-theme-primary/5 transition-colors text-left cursor-pointer"
+                >
+                    <div className="flex items-center gap-3 min-w-0">
+                        <div className="p-2 rounded-xl bg-theme-primary/10 text-theme-primary shrink-0">
+                            <ListChecks size={16} />
+                        </div>
+                        <div className="min-w-0">
+                            <p className="text-xs font-bold text-theme-primary">
+                                {t('helpCenter.openSetupChecklistTitle', 'Einrichtungs-Checkliste öffnen')}
+                            </p>
+                            <p className="text-[11px] text-theme-light truncate">
+                                {t(
+                                    'helpCenter.openSetupChecklistDesc',
+                                    'Prüfe auf einen Blick, ob Sicherung, Visitenkarte, Standort & Kontakte eingerichtet sind.',
+                                )}
+                            </p>
+                        </div>
+                    </div>
+                    <ArrowRight size={15} className="text-theme-light shrink-0" />
+                </button>
+            )}
             {/* Search and Category Filters */}
             <div className="space-y-4">
                 {/* Search Bar */}

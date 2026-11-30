@@ -719,4 +719,36 @@ describe('StatusChip Component', () => {
             configSpy.mockRestore();
         }
     });
+
+    it('opens the setup checklist modal from the footer link and closes the popover', async () => {
+        vi.mocked(backupService.getBackupStatus).mockResolvedValue(healthyBackup);
+        vi.mocked(marketService.getSyncOverviewStatus).mockResolvedValue({
+            connectedCount: 1,
+            pendingCount: 0,
+            friendSyncs: 1,
+            publicSyncs: 0,
+            hasOwnSync: true,
+            lastSyncAt: Math.floor(Date.now() / 1000),
+        });
+
+        const checklistListener = vi.fn();
+        window.addEventListener('humoco:open-setup-checklist', checklistListener);
+        try {
+            render(<StatusChip />);
+
+            await waitFor(() => {
+                expect(screen.getByTestId('status-chip-button')).toBeInTheDocument();
+            });
+
+            fireEvent.click(screen.getByTestId('status-chip-button'));
+            const checklistBtn = screen.getByTestId('status-chip-checklist-btn');
+            expect(checklistBtn).toBeInTheDocument();
+
+            fireEvent.click(checklistBtn);
+            expect(checklistListener).toHaveBeenCalledTimes(1);
+            expect(screen.queryByTestId('status-chip-popover')).not.toBeInTheDocument();
+        } finally {
+            window.removeEventListener('humoco:open-setup-checklist', checklistListener);
+        }
+    });
 });

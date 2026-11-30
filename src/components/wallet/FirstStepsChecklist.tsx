@@ -1,18 +1,135 @@
-// src/components/FirstStepsChecklist.tsx
+// src/components/wallet/FirstStepsChecklist.tsx
 import React, { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { 
-    CheckCircle2, 
-    Circle, 
-    X, 
-    HardDrive, 
-    UserPlus, 
-    Ticket, 
+import {
+    CheckCircle2,
+    Circle,
+    X,
+    HardDrive,
+    ShieldCheck,
+    UserSquare2,
+    MapPin,
+    UserPlus,
+    Ticket,
     Cloud,
-    ArrowRight
+    KeyRound,
+    ArrowRight,
+    ListChecks,
 } from "lucide-react";
 import { Card } from "../ui/Card";
 import { useNavigation } from "../../context/NavigationContext";
+import { PublicProfile } from "../../types";
+import { openOwnProfileEditor, openSetupChecklist } from "../../utils/syncEvents";
+import {
+    evaluateSetupChecklist,
+    SetupChecklistAction,
+    SetupChecklistStep,
+    SetupChecklistStepId,
+} from "../../utils/setupChecklist";
+
+export const SETUP_STEP_ICONS: Record<
+    SetupChecklistStepId,
+    React.ComponentType<{ size?: number; className?: string }>
+> = {
+    backup: HardDrive,
+    recovery: ShieldCheck,
+    profileCard: UserSquare2,
+    location: MapPin,
+    contact: UserPlus,
+    voucher: Ticket,
+    sync: Cloud,
+    quickPin: KeyRound,
+};
+
+export function executeSetupChecklistAction(
+    action: SetupChecklistAction,
+    navigate: ReturnType<typeof useNavigation>["navigate"],
+): void {
+    if (action.kind === "open_profile_editor") {
+        openOwnProfileEditor();
+        return;
+    }
+    navigate(action.target);
+}
+
+export interface SetupChecklistStepRowProps {
+    step: SetupChecklistStep;
+    onSelect: (step: SetupChecklistStep) => void;
+    testIdPrefix?: string;
+    showDoneBadge?: boolean;
+}
+
+export const SetupChecklistStepRow: React.FC<SetupChecklistStepRowProps> = ({
+    step,
+    onSelect,
+    testIdPrefix = "checklist-step",
+    showDoneBadge = false,
+}) => {
+    const { t } = useTranslation();
+    const Icon = SETUP_STEP_ICONS[step.id];
+
+    return (
+        <button
+            type="button"
+            onClick={() => onSelect(step)}
+            onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onSelect(step);
+                }
+            }}
+            data-testid={`${testIdPrefix}-${step.id}`}
+            className={`w-full p-3 rounded-xl border transition-all duration-150 flex items-center justify-between gap-3 text-left cursor-pointer group ${
+                step.done
+                    ? "bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200/60 dark:border-emerald-900/40 opacity-85 hover:opacity-100"
+                    : "bg-white/80 dark:bg-gray-800/70 border-theme-subtle/60 hover:border-theme-primary hover:shadow-xs"
+            }`}
+        >
+            <div className="flex items-start gap-3 min-w-0">
+                <div className="shrink-0 mt-0.5">
+                    {step.done ? (
+                        <CheckCircle2 size={18} className="text-emerald-500" />
+                    ) : (
+                        <Circle
+                            size={18}
+                            className="text-theme-placeholder group-hover:text-theme-primary transition-colors"
+                        />
+                    )}
+                </div>
+                <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                        <Icon size={14} className="text-theme-light shrink-0" />
+                        <p
+                            className={`text-xs font-bold leading-snug ${
+                                step.done
+                                    ? "text-emerald-800 dark:text-emerald-200"
+                                    : "text-theme-primary"
+                            }`}
+                        >
+                            {t(step.titleKey)}
+                        </p>
+                        {showDoneBadge && step.done && (
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300">
+                                {t("dashboard.setupChecklist.doneBadge", "Erledigt")}
+                            </span>
+                        )}
+                    </div>
+                    <p className="text-[11px] text-theme-light leading-snug mt-0.5">
+                        {t(step.descKey)}
+                    </p>
+                    {step.hintKey && (
+                        <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300 leading-snug mt-1">
+                            {t(step.hintKey)}
+                        </p>
+                    )}
+                </div>
+            </div>
+            <div className="shrink-0 text-theme-placeholder group-hover:text-theme-primary transition-colors">
+                <ArrowRight size={14} />
+            </div>
+        </button>
+    );
+};
 
 export interface FirstStepsChecklistProps {
     hasBackup: boolean;
@@ -20,9 +137,15 @@ export interface FirstStepsChecklistProps {
     hasVoucher: boolean;
     hasSync: boolean;
     hasIdentityRecovery?: boolean;
+    profile?: PublicProfile | null;
+    hasRatedContact?: boolean;
+    hasQuickPin?: boolean;
+    contactsCount?: number;
+    isLoading?: boolean;
     userId?: string;
     profileScope?: string;
     onDismiss?: () => void;
+    onOpenFullChecklist?: () => void;
 }
 
 export const FirstStepsChecklist: React.FC<FirstStepsChecklistProps> = ({
@@ -31,9 +154,15 @@ export const FirstStepsChecklist: React.FC<FirstStepsChecklistProps> = ({
     hasVoucher,
     hasSync,
     hasIdentityRecovery,
+    profile,
+    hasRatedContact,
+    hasQuickPin = false,
+    contactsCount,
+    isLoading = false,
     userId,
     profileScope,
     onDismiss,
+    onOpenFullChecklist,
 }) => {
     const { t } = useTranslation();
     const { navigate } = useNavigation();
@@ -57,8 +186,23 @@ export const FirstStepsChecklist: React.FC<FirstStepsChecklistProps> = ({
         }
     }, [storageKey]);
 
-    const isBackupComplete = hasBackup && (hasIdentityRecovery ?? true);
-    const allCompleted = isBackupComplete && hasContact && hasVoucher;
+    if (isLoading) {
+        return null;
+    }
+
+    const resolvedContactsCount = contactsCount ?? (hasContact ? 1 : 0);
+    const resolvedHasRatedContact = hasRatedContact ?? hasContact;
+
+    const evaluation = evaluateSetupChecklist({
+        profile,
+        hasBackup,
+        hasIdentityRecovery: hasIdentityRecovery ?? true,
+        hasQuickPin,
+        contactsCount: resolvedContactsCount,
+        hasRatedContact: resolvedHasRatedContact,
+        hasVoucher,
+        syncConnectedCount: hasSync ? 1 : 0,
+    });
 
     const handleDismiss = () => {
         setIsDismissed(true);
@@ -70,50 +214,21 @@ export const FirstStepsChecklist: React.FC<FirstStepsChecklistProps> = ({
         onDismiss?.();
     };
 
-    if (isDismissed || allCompleted) {
+    if (isDismissed || evaluation.coreDone) {
         return null;
     }
 
-    const steps = [
-        {
-            id: "backup",
-            title: t("dashboard.stepBackupTitle"),
-            desc: t("dashboard.stepBackupDesc"),
-            done: isBackupComplete,
-            icon: HardDrive,
-            onClick: () =>
-                navigate({
-                    view: "settings",
-                    initialSection: hasIdentityRecovery === false && hasBackup ? "security" : "backup",
-                }),
-        },
-        {
-            id: "contact",
-            title: t("dashboard.stepContactTitle"),
-            desc: t("dashboard.stepContactDesc"),
-            done: hasContact,
-            icon: UserPlus,
-            onClick: () => navigate({ view: "address_book" }),
-        },
-        {
-            id: "voucher",
-            title: t("dashboard.stepVoucherTitle"),
-            desc: t("dashboard.stepVoucherDesc"),
-            done: hasVoucher,
-            icon: Ticket,
-            onClick: () => navigate({ view: "create_voucher" }),
-        },
-        {
-            id: "sync",
-            title: t("dashboard.stepSyncTitle"),
-            desc: t("dashboard.stepSyncDesc"),
-            done: hasSync,
-            icon: Cloud,
-            onClick: () => navigate({ view: "settings", initialSection: "sync" }),
-        },
-    ];
+    const progressPercent = Math.round(
+        (evaluation.completedCount / Math.max(evaluation.totalCount, 1)) * 100,
+    );
 
-    const completedCount = steps.filter((s) => s.done).length;
+    const handleOpenAll = () => {
+        if (onOpenFullChecklist) {
+            onOpenFullChecklist();
+            return;
+        }
+        openSetupChecklist();
+    };
 
     return (
         <div data-testid="first-steps-checklist">
@@ -121,86 +236,58 @@ export const FirstStepsChecklist: React.FC<FirstStepsChecklistProps> = ({
                 variant="glass"
                 className="p-5 border border-theme-subtle/60 bg-gradient-to-br from-white/90 to-theme-subtle/10 dark:from-gray-900/90 dark:to-gray-800/40 shadow-sm"
             >
-            <div className="flex items-center justify-between pb-3 border-b border-theme-subtle/40 mb-3">
-                <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-bold text-theme-primary">
-                        {t("dashboard.firstStepsTitle")}
-                    </h3>
-                    <span className="text-[11px] font-semibold text-theme-light bg-theme-subtle/30 px-2 py-0.5 rounded-full">
-                        {t("dashboard.stepsProgress", {
-                            completed: completedCount,
-                            total: steps.length,
-                        })}
-                    </span>
-                </div>
-                <button
-                    type="button"
-                    onClick={handleDismiss}
-                    aria-label={t("dashboard.dismissChecklist")}
-                    title={t("dashboard.dismissChecklist")}
-                    className="p-1 rounded-lg text-theme-light hover:text-theme-secondary hover:bg-bg-app transition-colors cursor-pointer"
-                    data-testid="dismiss-checklist-button"
-                >
-                    <X size={16} />
-                </button>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
-                {steps.map((step) => {
-                    const Icon = step.icon;
-                    return (
-                        <div
-                            key={step.id}
-                            onClick={step.onClick}
-                            role="button"
-                            tabIndex={0}
-                            onKeyDown={(e) => {
-                                if (e.key === "Enter" || e.key === " ") {
-                                    e.preventDefault();
-                                    step.onClick();
-                                }
-                            }}
-                            data-testid={`checklist-step-${step.id}`}
-                            className={`p-3 rounded-xl border transition-all duration-150 flex items-center justify-between gap-3 text-left cursor-pointer group ${
-                                step.done
-                                    ? "bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200/60 dark:border-emerald-900/40 opacity-75"
-                                    : "bg-white/80 dark:bg-gray-800/70 border-theme-subtle/60 hover:border-theme-primary hover:shadow-xs"
-                            }`}
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-theme-subtle/40 mb-3">
+                    <div className="flex items-center gap-2 min-w-0">
+                        <h3 className="text-sm font-bold text-theme-primary">
+                            {t("dashboard.firstStepsTitle")}
+                        </h3>
+                        <span className="text-[11px] font-semibold text-theme-light bg-theme-subtle/30 px-2 py-0.5 rounded-full whitespace-nowrap">
+                            {t("dashboard.stepsProgress", {
+                                completed: evaluation.completedCount,
+                                total: evaluation.totalCount,
+                            })}
+                        </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                        <button
+                            type="button"
+                            onClick={handleOpenAll}
+                            data-testid="open-full-checklist-button"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold text-theme-primary hover:bg-theme-primary/10 transition-colors cursor-pointer"
                         >
-                            <div className="flex items-center gap-3 min-w-0">
-                                <div className="shrink-0">
-                                    {step.done ? (
-                                        <CheckCircle2 size={18} className="text-emerald-500" />
-                                    ) : (
-                                        <Circle size={18} className="text-theme-placeholder group-hover:text-theme-primary transition-colors" />
-                                    )}
-                                </div>
-                                <div className="min-w-0">
-                                    <div className="flex items-center gap-1.5">
-                                        <Icon size={14} className="text-theme-light shrink-0" />
-                                        <p
-                                            className={`text-xs font-bold leading-snug ${
-                                                step.done
-                                                    ? "text-emerald-800 dark:text-emerald-200"
-                                                    : "text-theme-primary group-hover:text-theme-primary"
-                                            }`}
-                                        >
-                                            {step.title}
-                                        </p>
-                                    </div>
-                                    <p className="text-[11px] text-theme-light leading-snug">
-                                        {step.desc}
-                                    </p>
-                                </div>
-                            </div>
-                            <div className="shrink-0 text-theme-placeholder group-hover:text-theme-primary transition-colors">
-                                <ArrowRight size={14} />
-                            </div>
-                        </div>
-                    );
-                })}
-            </div>
-        </Card>
+                            <ListChecks size={14} />
+                            <span>{t("dashboard.setupChecklist.showAllBtn", "Alle anzeigen")}</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={handleDismiss}
+                            aria-label={t("dashboard.dismissChecklist")}
+                            title={t("dashboard.dismissChecklist")}
+                            className="p-1 rounded-lg text-theme-light hover:text-theme-secondary hover:bg-bg-app transition-colors cursor-pointer"
+                            data-testid="dismiss-checklist-button"
+                        >
+                            <X size={16} />
+                        </button>
+                    </div>
+                </div>
+
+                <div className="w-full h-1.5 rounded-full bg-theme-subtle/30 overflow-hidden mb-3">
+                    <div
+                        className="h-full rounded-full bg-theme-primary transition-all duration-300"
+                        style={{ width: `${progressPercent}%` }}
+                    />
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-2.5">
+                    {evaluation.dashboardPreviewSteps.map((step) => (
+                        <SetupChecklistStepRow
+                            key={step.id}
+                            step={step}
+                            onSelect={(s) => executeSetupChecklistAction(s.action, navigate)}
+                        />
+                    ))}
+                </div>
+            </Card>
         </div>
     );
 };

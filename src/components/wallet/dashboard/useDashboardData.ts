@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { voucherService } from '../../../services/voucherService';
 import { transferService } from '../../../services/transferService';
 import { profileService } from '../../../services/profileService';
+import { authService } from '../../../services/authService';
 import { contactService } from '../../../services/contactService';
 import { settingsService } from '../../../services/settingsService';
 import { marketService } from '../../../services/marketService';
@@ -11,7 +12,11 @@ import { recoveryService } from '../../../services/recoveryService';
 import { backupService } from '../../../services/backupService';
 import { postService } from '../../../services/postService';
 import { APP_EVENTS } from '../../../utils/appEvents';
-import { notifySyncStatusUpdated } from '../../../utils/syncEvents';
+import {
+    MY_PROFILE_UPDATED_EVENT,
+    notifySyncStatusUpdated,
+} from '../../../utils/syncEvents';
+import { hasRatedContacts } from '../../../utils/setupChecklist';
 import { isVoucherExpiringSoon } from '../../../utils/walletEvents';
 import { useNavigation } from '../../../context/NavigationContext';
 import { useSession } from '../../../context/SessionContext';
@@ -20,6 +25,7 @@ import { stringifyError, translateError } from '../../../utils/errorHelper';
 import type {
     AggregatedBalance,
     AppConfigDto,
+    PublicProfile,
     VoucherSummary,
     WalletEvent,
     FrontendPendingSignRequest,
@@ -68,6 +74,9 @@ export function useDashboardData() {
     const [appConfig, setAppConfig] = useState<AppConfigDto | null>(null);
     const [protectionStatus, setProtectionStatus] = useState<RecoveryProtectionStatusDto | null>(null);
     const [contactsCount, setContactsCount] = useState(0);
+    const [hasRatedContact, setHasRatedContact] = useState(false);
+    const [userProfile, setUserProfile] = useState<PublicProfile | null>(null);
+    const [hasQuickPin, setHasQuickPin] = useState(false);
     const [syncConnectedCount, setSyncConnectedCount] = useState(0);
     const [balanceViewMode, setBalanceViewMode] = useState<'spendable' | 'net'>('spendable');
     const mountedRef = useRef(true);
@@ -86,6 +95,8 @@ export function useDashboardData() {
                 syncOverview,
                 recoveryProtection,
                 endorsementOverview,
+                userProfileDto,
+                pinStatus,
             ] = await Promise.all([
                 profileService.getUserId(),
                 voucherService.getTotalBalanceByCurrency(),
@@ -98,13 +109,23 @@ export function useDashboardData() {
                 typeof voucherService?.getEndorsementOverview === 'function'
                     ? Promise.resolve(voucherService.getEndorsementOverview()).catch(() => null)
                     : Promise.resolve(null),
+                typeof profileService?.getProfile === 'function'
+                    ? Promise.resolve(profileService.getProfile()).catch(() => null)
+                    : Promise.resolve(null),
+                folderName && typeof authService?.getProfilePinStatus === 'function'
+                    ? Promise.resolve(authService.getProfilePinStatus(folderName)).catch(() => null)
+                    : Promise.resolve(null),
             ]);
             if (!mountedRef.current || seq !== fetchSeqRef.current) return;
 
+            const safeContacts = contacts || [];
             setUserId(id);
+            setUserProfile(userProfileDto ?? null);
+            setHasQuickPin(Boolean(pinStatus?.enabled));
             setBalances(balanceList || []);
             setRecentEvents(eventHistory || []);
-            setContactsCount((contacts || []).length);
+            setContactsCount(safeContacts.length);
+            setHasRatedContact(hasRatedContacts(safeContacts));
             setProtectionStatus(recoveryProtection);
             setSyncConnectedCount(syncOverview?.connectedCount || 0);
 
@@ -194,7 +215,7 @@ export function useDashboardData() {
         } finally {
             if (mountedRef.current && seq === fetchSeqRef.current) setIsLoading(false);
         }
-    }, []);
+    }, [folderName]);
 
     useEffect(() => {
         mountedRef.current = true;
@@ -218,13 +239,18 @@ export function useDashboardData() {
             loadPostInbox();
             void fetchData();
         };
+        const handleExternalDataUpdated = () => {
+            void fetchData();
+        };
 
         loadPostInbox();
         postService.syncPostChannels(undefined, undefined, { respectCooldown: true }).catch(() => {});
         window.addEventListener(APP_EVENTS.POST_INBOX_UPDATED, handlePostInboxUpdated);
+        window.addEventListener(MY_PROFILE_UPDATED_EVENT, handleExternalDataUpdated);
         return () => {
             mountedRef.current = false;
             window.removeEventListener(APP_EVENTS.POST_INBOX_UPDATED, handlePostInboxUpdated);
+            window.removeEventListener(MY_PROFILE_UPDATED_EVENT, handleExternalDataUpdated);
         };
     }, [fetchData]);
 
@@ -438,6 +464,9 @@ export function useDashboardData() {
         protectionStatus,
         setProtectionStatus,
         contactsCount,
+        hasRatedContact,
+        userProfile,
+        hasQuickPin,
         syncConnectedCount,
         balanceViewMode,
         handleViewModeChange,

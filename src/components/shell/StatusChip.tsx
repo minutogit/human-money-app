@@ -10,6 +10,8 @@ import {
     X,
     Tag,
     RefreshCw,
+    ListChecks,
+    ArrowRight,
 } from "lucide-react";
 import { backupService } from "../../services/backupService";
 import { marketService } from "../../services/marketService";
@@ -26,7 +28,11 @@ import {
 } from "../../types";
 import { evaluateWalletSyncAlert } from "../../utils/walletSyncAlert";
 import { APP_EVENTS, useAppEvent } from "../../utils/appEvents";
-import { notifySyncStatusUpdated, SYNC_STATUS_UPDATED_EVENT } from "../../utils/syncEvents";
+import {
+    notifySyncStatusUpdated,
+    openSetupChecklist,
+    SYNC_STATUS_UPDATED_EVENT,
+} from "../../utils/syncEvents";
 import { formatLastSyncLabel } from "../../utils/appNotices";
 import { useRateLimitCooldown } from "../../hooks/useRateLimitCooldown";
 import { rateLimitManager } from "../../sync/rateLimitManager";
@@ -721,6 +727,26 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
                                 </Button>
                             </div>
                         )}
+                    </div>
+
+                    <div className="mt-3 pt-2.5 border-t border-theme-subtle/50">
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setIsOpen(false);
+                                openSetupChecklist();
+                            }}
+                            data-testid="status-chip-checklist-btn"
+                            className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold text-theme-secondary hover:text-theme-primary hover:bg-bg-app/70 transition-colors cursor-pointer"
+                        >
+                            <span className="flex items-center gap-2">
+                                <ListChecks size={14} className="text-theme-primary shrink-0" />
+                                <span>
+                                    {t("statusChip.openSetupChecklistBtn", "Einrichtungs-Checkliste öffnen")}
+                                </span>
+                            </span>
+                            <ArrowRight size={14} className="text-theme-light shrink-0" />
+                        </button>
                     </div>
                 </div>
             )}

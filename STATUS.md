@@ -1,6 +1,6 @@
 ---
 project: human-money-app
-version: "0.6.0"
+version: "0.6.1"
 phase: "beta"
 health: "green"
 last_updated: "2026-11-28"

@@ -97,12 +97,27 @@ describe('HelpCenterView Component', () => {
         expect(onBack).toHaveBeenCalled();
     });
 
-    it('renders in PageLayout when user is authenticated', () => {
-        mockIsAuthenticated = true;
-        render(<HelpCenterView />);
+    it('renders in PageLayout when user is authenticated and shows setup checklist button only when authenticated', () => {
+        const checklistListener = vi.fn();
+        window.addEventListener('humoco:open-setup-checklist', checklistListener);
+        try {
+            const unauth = render(<HelpCenterView />);
+            expect(screen.queryByTestId('help-center-checklist-btn')).not.toBeInTheDocument();
+            unauth.unmount();
 
-        expect(screen.getAllByText(en['helpCenter.title']).length).toBeGreaterThanOrEqual(1);
-        expect(screen.getAllByText(en['helpCenter.subtitle']).length).toBeGreaterThanOrEqual(1);
+            mockIsAuthenticated = true;
+            render(<HelpCenterView />);
+
+            expect(screen.getAllByText(en['helpCenter.title']).length).toBeGreaterThanOrEqual(1);
+            expect(screen.getAllByText(en['helpCenter.subtitle']).length).toBeGreaterThanOrEqual(1);
+
+            const checklistBtn = screen.getByTestId('help-center-checklist-btn');
+            expect(checklistBtn).toBeInTheDocument();
+            fireEvent.click(checklistBtn);
+            expect(checklistListener).toHaveBeenCalledTimes(1);
+        } finally {
+            window.removeEventListener('humoco:open-setup-checklist', checklistListener);
+        }
     });
 
     it('shows expert topics via disclosure in Simple mode and as category tab in Expert mode', () => {

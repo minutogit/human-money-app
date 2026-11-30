@@ -170,7 +170,7 @@ export function SettingsView({ onBack }: SettingsViewProps) {
                 if (sec === 'profile') {
                     setActiveTab('profile');
                     setInitialOpenSection(undefined);
-                } else if (sec === 'security' || sec === 'backup') {
+                } else if (sec === 'security' || sec === 'backup' || sec === 'access') {
                     setActiveTab('security');
                     setInitialOpenSection(undefined);
                 } else if (sec === 'connection' || sec === 'sync' || sec === 'reach') {
