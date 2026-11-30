@@ -191,17 +191,30 @@ pub(crate) fn prepare_own_card_max_hops_for_write(
     Ok(stored)
 }
 
-#[allow(dead_code)]
-pub(crate) fn set_own_card_max_hops_inner(
-    state: &AppState,
-    service: &mut AppService,
+pub fn set_card_max_hops_impl(
     max_hops: u8,
-    password: Option<&str>,
+    password: Option<String>,
+    state: &AppState,
 ) -> Result<u8, FrontendError> {
-    let stored = prepare_own_card_max_hops_for_write(state, service, max_hops, false, password)?;
-    let max_hops_out = stored.max_hops;
-    save_own_market_profile_state(state, service, &stored, password)?;
-    Ok(max_hops_out)
+    if !(1..=3).contains(&max_hops) {
+        return Err(FrontendError::from(
+            "maxHops must be between 1 and 3".to_string(),
+        ));
+    }
+
+    let wake_market = {
+        let (mut service, resolved_pw) = state.authorize_and_lock_secret(
+            crate::state::RequiredAccess::DailyPay,
+            password.as_deref(),
+        )?;
+        let pw = resolved_pw.as_deref().map(String::as_str);
+        let stored = prepare_own_card_max_hops_for_write(state, &mut service, max_hops, false, pw)?;
+        let wake_market = stored.published;
+        save_own_market_profile_state(state, &mut service, &stored, pw)?;
+        wake_market
+    };
+    super::profile::wake_market_and_backup(state, wake_market);
+    Ok(max_hops)
 }
 
 pub fn sync_own_card_drops_on_settings_change(

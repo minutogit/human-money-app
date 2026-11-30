@@ -33,8 +33,10 @@ describe('TrustLevelRadioCards Component', () => {
 
     rerender(<TrustLevelRadioCards value={0} onChange={onChange} allowUnrated={true} />);
 
-    expect(screen.getByTestId('trust-hint-level-0')).toBeInTheDocument();
-    expect(screen.getByText(/Deine Kontakte sehen, dass du diese Person als echten Menschen bestätigst|Your contacts see that you verify this person as a real human/i)).toBeInTheDocument();
+    const hint0 = screen.getByTestId('trust-hint-level-0');
+    expect(hint0).toBeInTheDocument();
+    expect(hint0.textContent).toMatch(/Bleibt privat auf deinem Gerät|Stays private on your device/i);
+    expect(hint0.textContent).not.toMatch(/Deine Kontakte sehen|Your contacts see/i);
   });
 
   it('displays mutual responsibility hint for levels 1 to 3 when selected, without bürgen or haften', () => {

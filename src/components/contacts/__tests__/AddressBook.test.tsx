@@ -736,10 +736,11 @@ describe('AddressBook Component', () => {
     fireEvent.click(toggleBtn);
 
     expect(screen.getByTestId('expanded-network-options')).toBeInTheDocument();
-    expect(screen.getByTestId('preset-or-custom')).toBeInTheDocument();
+    expect(screen.getByTestId('reach-selector-wot')).toBeInTheDocument();
     expect(screen.getByTestId('reach-reciprocal-hint')).toBeInTheDocument();
-    expect(screen.getByTestId('reach-custom-controls')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /contacts\.wotHops2|\+ deren Kontakte|\+ their contacts/i })).toBeInTheDocument();
+    expect(screen.getByTestId('preset-option-near')).toBeInTheDocument();
+    expect(screen.getByTestId('preset-option-medium')).toBeInTheDocument();
+    expect(screen.getByTestId('preset-option-far')).toBeInTheDocument();
     expect(screen.getByTestId('trust-list-menu-button')).toBeInTheDocument();
   });
 

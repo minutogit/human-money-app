@@ -22,29 +22,6 @@ pub fn preset_values(preset: &str) -> Result<(u8, u8, u8, u8), FrontendError> {
     }
 }
 
-pub fn detect_reach_preset(
-    own_list_max_hops: u8,
-    share_min_level: u8,
-    card_max_hops: u8,
-    media_auto_load_max_hops: u8,
-) -> String {
-    for preset in ["near", "medium", "far"] {
-        if let Ok(expected) = preset_values(preset) {
-            if expected
-                == (
-                    own_list_max_hops,
-                    share_min_level,
-                    card_max_hops,
-                    media_auto_load_max_hops,
-                )
-            {
-                return preset.to_string();
-            }
-        }
-    }
-    "custom".to_string()
-}
-
 pub fn get_reach_preset_impl(
     password: Option<String>,
     state: &AppState,
@@ -58,6 +35,7 @@ pub fn get_reach_preset_impl(
         .map_err(FrontendError::from)?;
     let media_auto_load_max_hops = prefs.media_auto_load_max_hops.min(3);
     let share_min_level = prefs.share_min_level.min(3);
+    let wot_share_via_sync = prefs.wot_share_via_sync;
 
     let reg = state
         .get_or_load_wot_register(&mut service, pw)
@@ -65,19 +43,12 @@ pub fn get_reach_preset_impl(
     let card_max_hops = get_own_card_max_hops_inner(state, &mut service, pw)?;
     let own_list_max_hops = reg.policy.own_list_max_hops.clamp(1, 3);
 
-    let preset = detect_reach_preset(
-        own_list_max_hops,
-        share_min_level,
-        card_max_hops,
-        media_auto_load_max_hops,
-    );
-
     Ok(ReachPresetDto {
-        preset,
         own_list_max_hops,
         card_max_hops,
         share_min_level,
         media_auto_load_max_hops,
+        wot_share_via_sync,
     })
 }
 
@@ -105,6 +76,7 @@ pub fn apply_reach_preset_impl(
     let prev_share_min = prefs.share_min_level;
     prefs.share_min_level = share_min_level.min(3);
     prefs.media_auto_load_max_hops = media_auto_load_max_hops.min(3);
+    let wot_share_via_sync = prefs.wot_share_via_sync;
     let bump_for_eviction = prefs.share_min_level > prev_share_min;
 
     let stored = prepare_own_card_max_hops_for_write(
@@ -127,11 +99,11 @@ pub fn apply_reach_preset_impl(
     crate::services::wot_service::apply_desired_hops_to_cached_contacts(state, &reg);
 
     Ok(ReachPresetDto {
-        preset,
         own_list_max_hops,
         card_max_hops,
         share_min_level,
         media_auto_load_max_hops,
+        wot_share_via_sync,
     })
 }
 
@@ -456,22 +428,12 @@ mod tests {
     }
 
     #[test]
-    fn test_reach_preset_values_and_detection() {
+    fn test_reach_preset_values() {
         assert_eq!(preset_values("near").unwrap(), (1, 2, 1, 1));
         assert_eq!(preset_values("medium").unwrap(), (2, 1, 2, 2));
         assert_eq!(preset_values("far").unwrap(), (3, 1, 3, 2));
         let invalid_err = preset_values("ultra").unwrap_err();
         assert_eq!(invalid_err.message, "Invalid reach preset: ultra");
-
-        assert_eq!(detect_reach_preset(1, 2, 1, 1), "near");
-        assert_eq!(detect_reach_preset(2, 1, 2, 2), "medium");
-        assert_eq!(detect_reach_preset(3, 1, 3, 2), "far");
-
-        assert_eq!(detect_reach_preset(1, 1, 1, 1), "custom");
-        assert_eq!(detect_reach_preset(2, 1, 3, 2), "custom");
-        assert_eq!(detect_reach_preset(2, 2, 2, 2), "custom");
-        assert_eq!(detect_reach_preset(2, 1, 2, 0), "custom");
-        assert_eq!(detect_reach_preset(3, 1, 3, 3), "custom");
     }
 
     #[test]
@@ -628,7 +590,9 @@ mod tests {
         assert_eq!(invalid_err.message, "Invalid reach preset: ultra");
 
         let before_preset = get_reach_preset_impl(Some(pw.clone()), &state).unwrap();
-        assert_eq!(before_preset.preset, "medium");
+        assert_eq!(before_preset.own_list_max_hops, 2);
+        assert_eq!(before_preset.card_max_hops, 2);
+        assert!(!before_preset.wot_share_via_sync);
 
         let fault_guard = crate::test_support::WRITE_FAULT_TEST_LOCK
             .lock()
@@ -655,11 +619,11 @@ mod tests {
 
         let applied_near =
             apply_reach_preset_impl("near".to_string(), Some(pw.clone()), &state).unwrap();
-        assert_eq!(applied_near.preset, "near");
         assert_eq!(applied_near.own_list_max_hops, 1);
         assert_eq!(applied_near.card_max_hops, 1);
         assert_eq!(applied_near.share_min_level, 2);
         assert_eq!(applied_near.media_auto_load_max_hops, 1);
+        assert!(!applied_near.wot_share_via_sync);
         assert_eq!(
             get_reach_preset_impl(Some(pw.clone()), &state).unwrap(),
             applied_near
@@ -667,11 +631,11 @@ mod tests {
 
         let applied_far =
             apply_reach_preset_impl("far".to_string(), Some(pw.clone()), &state).unwrap();
-        assert_eq!(applied_far.preset, "far");
         assert_eq!(applied_far.own_list_max_hops, 3);
         assert_eq!(applied_far.card_max_hops, 3);
         assert_eq!(applied_far.share_min_level, 1);
         assert_eq!(applied_far.media_auto_load_max_hops, 2);
+        assert!(!applied_far.wot_share_via_sync);
         assert_eq!(
             get_reach_preset_impl(Some(pw), &state).unwrap(),
             applied_far
@@ -754,12 +718,126 @@ mod tests {
         }
 
         let via_grant = get_reach_preset_impl(Some(grant.clone()), &state).unwrap();
-        assert_eq!(via_grant.preset, "near");
         assert_eq!(via_grant.own_list_max_hops, 1);
+        assert_eq!(via_grant.card_max_hops, 1);
         assert_eq!(via_grant.share_min_level, 2);
+        assert!(!via_grant.wot_share_via_sync);
 
         let reuse_err = get_reach_preset_impl(Some(grant), &state).unwrap_err();
         assert_eq!(reuse_err.code, "error.auth.sessionTimeout");
+    }
+
+    #[test]
+    fn test_set_card_max_hops_rejects_out_of_range() {
+        let (dir_guard, state, _master_pw) = setup_dailypay_pin_fixture("set_card_hops_bounds");
+        assert!(dir_guard.0.exists());
+
+        let err_zero =
+            crate::services::market_service::set_card_max_hops_impl(0, None, &state).unwrap_err();
+        assert!(
+            err_zero.message.contains("between 1 and 3"),
+            "unexpected error for 0: {}",
+            err_zero.message
+        );
+        let err_four =
+            crate::services::market_service::set_card_max_hops_impl(4, None, &state).unwrap_err();
+        assert!(
+            err_four.message.contains("between 1 and 3"),
+            "unexpected error for 4: {}",
+            err_four.message
+        );
+    }
+
+    #[test]
+    fn test_set_card_max_hops_updates_card_only_and_resigns_published_card() {
+        let (dir_guard, state, _master_pw) = setup_dailypay_pin_fixture("set_card_hops_only");
+        assert!(dir_guard.0.exists());
+
+        let v_before = {
+            let mut svc = state.service.lock().unwrap();
+            let mut prof = crate::services::market_service::load_own_market_profile_state(
+                &state, &mut svc, None,
+            )
+            .unwrap();
+            prof.published = true;
+            prof.max_hops = 1;
+            let now = chrono::Utc::now().timestamp().max(0) as u64;
+            crate::services::market_service::rebuild_and_sign_own_card(&mut svc, &mut prof, now)
+                .unwrap();
+            let v0 = prof.last_card.as_ref().unwrap().payload.v;
+            let mut batch = crate::state::ProfileBatchCommit::new();
+            batch.own_market_profile(prof);
+            batch.commit(&state, &mut svc, None).unwrap();
+            v0
+        };
+
+        reset_wake(&state);
+        let updated_hops =
+            crate::services::market_service::set_card_max_hops_impl(3, None, &state).unwrap();
+        assert_eq!(updated_hops, 3);
+
+        let reach = get_reach_preset_impl(None, &state).unwrap();
+        assert_eq!(reach.card_max_hops, 3);
+        // Decoupling invariant: WoT hops and sync share min level must remain untouched
+        assert_eq!(reach.own_list_max_hops, 2);
+        assert_eq!(reach.share_min_level, 1);
+
+        let signed_card = {
+            let mut svc = state.service.lock().unwrap();
+            crate::services::market_service::load_own_market_profile_state(
+                &state, &mut svc, None,
+            )
+            .unwrap()
+            .last_card
+            .expect("published card must remain signed")
+        };
+        assert_eq!(signed_card.payload.max_hops, 3);
+        assert!(
+            signed_card.payload.v > v_before,
+            "published card version must advance after max_hops change"
+        );
+        let wake = state.sync_control_snapshot().pending_wake;
+        assert!(wake.market, "published card reach update must wake market sync");
+        assert!(wake.sync_backup, "reach update must wake backup sync");
+    }
+
+    #[test]
+    fn test_get_reach_preset_reflects_wot_share_via_sync() {
+        let (dir_guard, state, pw) = setup_s11_settings_fixture("reach_wot_sync_flag");
+        assert!(dir_guard.0.exists());
+
+        // Fixture starts with wot_share_via_sync = false
+        assert!(!get_reach_preset_impl(Some(pw.clone()), &state)
+            .unwrap()
+            .wot_share_via_sync);
+
+        patch_ui_preferences_impl(
+            UiPreferencesPatch {
+                wot_share_via_sync: Some(true),
+                ..Default::default()
+            },
+            Some(pw.clone()),
+            &state,
+        )
+        .unwrap();
+
+        assert!(get_reach_preset_impl(Some(pw.clone()), &state)
+            .unwrap()
+            .wot_share_via_sync);
+
+        patch_ui_preferences_impl(
+            UiPreferencesPatch {
+                wot_share_via_sync: Some(false),
+                ..Default::default()
+            },
+            Some(pw.clone()),
+            &state,
+        )
+        .unwrap();
+
+        assert!(!get_reach_preset_impl(Some(pw), &state)
+            .unwrap()
+            .wot_share_via_sync);
     }
 
     #[test]

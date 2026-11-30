@@ -46,9 +46,10 @@ export function WotNetworkOptionsPanel({
             data-testid="wot-network-options-panel"
         >
             <div className="space-y-4">
-                {/* Block 1 – Unified 3-tier Reach Selector */}
+                {/* Block 1 – Scoped 3-tier WoT Reach Selector */}
                 <div className="space-y-3" data-testid="expanded-network-options">
                     <ReachPresetSelector
+                        scope="wot"
                         protectAction={protectAction}
                         initialOwnListMaxHops={currentMaxHops}
                         disabled={isUpdatingHops}
@@ -100,7 +101,7 @@ export function WotNetworkOptionsPanel({
                                 <span className="font-bold text-amber-950">
                                     {t('contacts.syncRecommendationTitle', 'Empfohlen')}:
                                 </span>{' '}
-                                {t('contacts.syncRecommendationDesc', 'Verbinde einen Sync-Dienst, damit Zahlungen, Bürgschaften und Vertrauenseinstufungen automatisch im Hintergrund fließen und du Dateien nicht manuell austauschen musst.')}
+                                {t('contacts.syncRecommendationDesc', 'Verbinde einen Sync-Dienst, damit Zahlungen, Gutschein-Garantien und Vertrauenseinstufungen automatisch im Hintergrund fließen und du Dateien nicht manuell austauschen musst.')}
                             </p>
                         </div>
                         <Button

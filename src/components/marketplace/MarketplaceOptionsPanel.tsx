@@ -15,7 +15,7 @@ import { truncateUserId } from '../../utils/userIdHelper';
 
 export interface MarketplaceOptionsPanelProps {
     myProfile?: FrontendMyMarketProfile;
-    onUpdateMyProfile?: (patch: { maxHops?: number; validityYears?: number; allowInquiries?: boolean }) => Promise<void>;
+    onUpdateMyProfile?: (patch: { validityYears?: number; allowInquiries?: boolean }) => Promise<void>;
     storedCardCount?: number;
     mutedPeople?: FrontendMutedMarketPerson[];
     onUnmutePerson?: (did: string) => Promise<void> | void;
@@ -65,7 +65,7 @@ export function MarketplaceOptionsPanel({
         };
     }, []);
 
-    const handleUpdateProfile = async (patch: { maxHops?: number; validityYears?: number; allowInquiries?: boolean }) => {
+    const handleUpdateProfile = async (patch: { validityYears?: number; allowInquiries?: boolean }) => {
         if (!onUpdateMyProfile) return;
         setIsUpdatingProfile(true);
         setErrorMsg(null);
@@ -154,14 +154,13 @@ export function MarketplaceOptionsPanel({
                             </h5>
                         </div>
 
-                        {/* Unified 3-tier Reach Selector */}
+                        {/* Scoped 3-tier Marketplace Reach Selector */}
                         <ReachPresetSelector
+                            scope="marketplace"
                             initialCardMaxHops={myProfile.maxHops || 2}
                             disabled={isSaving || isUpdatingProfile}
                             protectAction={protectAction}
-                            onCardMaxHopsChange={async (hops) => {
-                                await handleUpdateProfile({ maxHops: hops });
-                            }}
+                            onNavigateToSyncSettings={onNavigateToSyncSettings}
                             onChanged={() => onSettingsChanged?.()}
                         />
 
@@ -349,8 +348,8 @@ export function MarketplaceOptionsPanel({
                                     {t('contacts.syncRecommendationTitle', 'Empfohlen')}:
                                 </span>{' '}
                                 {t(
-                                    'contacts.syncRecommendationDesc',
-                                    'Verbinde einen Sync-Dienst, damit Zahlungen, Bürgschaften und Vertrauenseinstufungen automatisch im Hintergrund fließen und du Dateien nicht manuell austauschen musst.'
+                                    'marketplace.syncRecommendationDesc',
+                                    'Verbinde einen Sync-Dienst, damit deine Visitenkarte, Inserate und Angebote aus deinem Umfeld automatisch im Hintergrund abgeglichen werden.'
                                 )}
                             </p>
                         </div>

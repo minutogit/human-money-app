@@ -515,21 +515,15 @@ describe('WoT Contacts & Trust Ratings', () => {
         if (cmd === 'get_wot_providers') return Promise.resolve([]);
         if (cmd === 'get_reach_preset') {
           return Promise.resolve({
-            preset: 'medium',
             ownListMaxHops: 2,
             cardMaxHops: 2,
             shareMinLevel: 1,
             mediaAutoLoadMaxHops: 2,
+            wotShareViaSync: true,
           });
         }
-        if (cmd === 'apply_reach_preset') {
-          return Promise.resolve({
-            preset: 'near',
-            ownListMaxHops: 1,
-            cardMaxHops: 1,
-            shareMinLevel: 2,
-            mediaAutoLoadMaxHops: 1,
-          });
+        if (cmd === 'set_wot_max_hops') {
+          return Promise.resolve({ ...mockSummary, ownListMaxHops: 1 });
         }
         return Promise.resolve();
       });
@@ -554,25 +548,26 @@ describe('WoT Contacts & Trust Ratings', () => {
       fireEvent.click(screen.getByTestId('preset-option-near'));
 
       await waitFor(() => {
-        expect(invoke).toHaveBeenCalledWith('apply_reach_preset', {
-          preset: 'near',
-          password: undefined,
+        expect(invoke).toHaveBeenCalledWith('set_wot_max_hops', {
+          maxHops: 1,
+          password: null,
         });
       });
+      expect(invoke).not.toHaveBeenCalledWith('set_card_max_hops', expect.anything());
     });
 
-    it('clicking a hop button in AddressBook (Expert mode) invokes set_wot_max_hops', async () => {
+    it('clicking a reach tier in AddressBook (Expert mode) invokes set_wot_max_hops without touching marketplace card reach', async () => {
       (invoke as unknown as Mock).mockImplementation((cmd: string) => {
         if (cmd === 'get_contacts') return Promise.resolve(mockContacts);
         if (cmd === 'get_wot_summary') return Promise.resolve({ ...mockSummary, ownListMaxHops: 3 });
         if (cmd === 'get_wot_providers') return Promise.resolve([]);
         if (cmd === 'get_reach_preset') {
           return Promise.resolve({
-            preset: 'far',
             ownListMaxHops: 3,
             cardMaxHops: 3,
             shareMinLevel: 1,
             mediaAutoLoadMaxHops: 2,
+            wotShareViaSync: true,
           });
         }
         if (cmd === 'set_wot_max_hops') return Promise.resolve({ ...mockSummary, ownListMaxHops: 2 });
@@ -592,16 +587,54 @@ describe('WoT Contacts & Trust Ratings', () => {
       // Expand network options in Expert mode
       fireEvent.click(screen.getByTestId('toggle-network-options-button'));
 
-      // Find the "2 Hops" granular button in Expert controls
-      const hop2Btn = screen.getByRole('button', { name: /contacts\.wotHops2|2 Hops|\+ their contacts|\+ deren Kontakte/i });
-      expect(hop2Btn).toBeInTheDocument();
-      fireEvent.click(hop2Btn);
+      const mediumBtn = await screen.findByTestId('preset-option-medium');
+      expect(mediumBtn).toBeInTheDocument();
+      fireEvent.click(mediumBtn);
 
       await waitFor(() => {
         expect(invoke).toHaveBeenCalledWith('set_wot_max_hops', {
           maxHops: 2,
           password: null,
         });
+      });
+      expect(invoke).not.toHaveBeenCalledWith('set_card_max_hops', expect.anything());
+    });
+
+    it('shows reverse mismatch hint in WoT options iff ownListMaxHops=1 and cardMaxHops=3', async () => {
+      let ownHops = 1;
+      (invoke as unknown as Mock).mockImplementation((cmd: string) => {
+        if (cmd === 'get_contacts') return Promise.resolve(mockContacts);
+        if (cmd === 'get_wot_summary') return Promise.resolve({ ...mockSummary, ownListMaxHops: ownHops });
+        if (cmd === 'get_wot_providers') return Promise.resolve([]);
+        if (cmd === 'get_reach_preset') {
+          return Promise.resolve({
+            ownListMaxHops: ownHops,
+            cardMaxHops: 3,
+            shareMinLevel: 1,
+            mediaAutoLoadMaxHops: 2,
+            wotShareViaSync: true,
+          });
+        }
+        if (cmd === 'set_wot_max_hops') {
+          ownHops = 2;
+          return Promise.resolve({ ...mockSummary, ownListMaxHops: 2 });
+        }
+        return Promise.resolve();
+      });
+
+      render(<AddressBook onBack={vi.fn()} />);
+      await waitFor(() => expect(screen.getByText('Alice')).toBeInTheDocument());
+
+      fireEvent.click(screen.getByTestId('page-header-more-actions'));
+      fireEvent.click(await screen.findByTestId('toggle-network-options-button'));
+
+      const hint = await screen.findByTestId('reach-wot-marketplace-hint');
+      expect(hint).toHaveTextContent(/Visitenkarte im Marktplatz ist auf „Weit“|business card in the marketplace is set to "Far"/i);
+
+      // Raising WoT to Medium (2) clears the reverse mismatch hint
+      fireEvent.click(screen.getByTestId('preset-option-medium'));
+      await waitFor(() => {
+        expect(screen.queryByTestId('reach-wot-marketplace-hint')).not.toBeInTheDocument();
       });
     });
 

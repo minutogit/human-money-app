@@ -1,9 +1,9 @@
 use crate::{
     models::{FrontendError, FrontendStorageUsageDto, ReachPresetDto},
     services::settings_service::{
-        apply_reach_preset_impl, clear_local_cache_impl, get_app_config_impl,
-        get_reach_preset_impl, get_storage_usage_summary_impl, patch_security_policy_impl,
-        patch_ui_preferences_impl, set_conflict_local_override_impl,
+        clear_local_cache_impl, get_app_config_impl, get_reach_preset_impl,
+        get_storage_usage_summary_impl, patch_security_policy_impl, patch_ui_preferences_impl,
+        set_conflict_local_override_impl,
     },
     settings::{
         AppConfigDto, SecurityPolicy, SecurityPolicyPatch, UiPreferences, UiPreferencesPatch,
@@ -17,15 +17,6 @@ pub fn get_reach_preset(
     state: tauri::State<AppState>,
 ) -> Result<ReachPresetDto, FrontendError> {
     get_reach_preset_impl(password, &state)
-}
-
-#[tauri::command]
-pub fn apply_reach_preset(
-    preset: String,
-    password: Option<String>,
-    state: tauri::State<AppState>,
-) -> Result<ReachPresetDto, FrontendError> {
-    apply_reach_preset_impl(preset, password, &state)
 }
 
 #[tauri::command]

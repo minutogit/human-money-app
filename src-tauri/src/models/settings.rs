@@ -3,11 +3,11 @@ use serde::{Deserialize, Serialize};
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ReachPresetDto {
-    pub preset: String,
     pub own_list_max_hops: u8,
     pub card_max_hops: u8,
     pub share_min_level: u8,
     pub media_auto_load_max_hops: u8,
+    pub wot_share_via_sync: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]

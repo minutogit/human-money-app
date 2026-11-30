@@ -1,82 +1,111 @@
-// src/components/ReachPresetSelector.tsx
-import { useState, useEffect, useCallback } from 'react';
+// src/components/settings/ReachPresetSelector.tsx
+import { useState, useEffect, useCallback, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Home, Building2, Mountain, Info, AlertCircle } from 'lucide-react';
 import { ReachPresetDto, ReachPresetId } from '../../types';
 import { settingsService } from '../../services/settingsService';
 import { wotService } from '../../services/wotService';
 import { marketService } from '../../services/marketService';
-import { PresetOrCustom, PresetOption } from '../ui/PresetOrCustom';
+import { Advanced } from '../ui/Advanced';
 import { HelpIcon } from '../ui/HelpIcon';
 import { translateError, stringifyError } from '../../utils/errorHelper';
 import { logger } from '../../utils/log';
 import type { ProtectActionOptions } from '../../context/SessionContext';
 import type { ProtectActionFn } from '../../utils/fileIo';
-import { protectCommandOptions } from '../../services/commandPolicy';
+
+export type ReachScope = 'marketplace' | 'wot';
 
 export interface ReachPresetSelectorProps {
+    scope: ReachScope;
     /** Optional wrapper for password-protected actions in live mode. */
     protectAction?: ProtectActionFn;
-    /** Called after a preset or granular reach setting has changed in live mode. */
+    /** Called after a reach setting has changed in live mode. */
     onChanged?: (dto: ReachPresetDto) => void;
     /** Optional custom handler for updating WoT forwarding hops (1..3). */
     onWotMaxHopsChange?: (hops: number) => Promise<void> | void;
-    /** Optional custom handler for updating business card max hops (1..3). */
-    onCardMaxHopsChange?: (hops: number) => Promise<void> | void;
+    /** Optional navigation callback to Sync settings when WoT sync is disabled. */
+    onNavigateToSyncSettings?: () => void;
     /** Fallback initial values when tests mock only component-specific IPC calls. */
     initialOwnListMaxHops?: number;
     initialCardMaxHops?: number;
+    /** Increment to trigger a refresh from backend (used when two selectors share a view). */
+    refreshTrigger?: number;
     showHeader?: boolean;
+    /** Whether to show marketplace-side Expert controls (auto-load images) below the cards. */
+    showExpertExtras?: boolean;
     disabled?: boolean;
     className?: string;
 }
 
-const PRESET_TUPLES: Record<
-    ReachPresetId,
-    Pick<ReachPresetDto, 'ownListMaxHops' | 'shareMinLevel' | 'cardMaxHops' | 'mediaAutoLoadMaxHops'>
-> = {
-    near: { ownListMaxHops: 1, shareMinLevel: 2, cardMaxHops: 1, mediaAutoLoadMaxHops: 1 },
-    medium: { ownListMaxHops: 2, shareMinLevel: 1, cardMaxHops: 2, mediaAutoLoadMaxHops: 2 },
-    far: { ownListMaxHops: 3, shareMinLevel: 1, cardMaxHops: 3, mediaAutoLoadMaxHops: 2 },
-};
+interface TierOption {
+    id: ReachPresetId;
+    hops: 1 | 2 | 3;
+    icon: ReactNode;
+    titleKey: string;
+    descKey: string;
+    fitKey: string;
+    recommended?: boolean;
+}
 
-function detectLocalFallback(
-    ownListMaxHops: number,
-    shareMinLevel: number,
-    cardMaxHops: number,
-    mediaAutoLoadMaxHops: number
-): ReachPresetId | 'custom' {
-    if (ownListMaxHops === 1 && shareMinLevel === 2 && cardMaxHops === 1 && mediaAutoLoadMaxHops === 1) {
-        return 'near';
-    }
-    if (ownListMaxHops === 2 && shareMinLevel === 1 && cardMaxHops === 2 && mediaAutoLoadMaxHops === 2) {
-        return 'medium';
-    }
-    if (ownListMaxHops === 3 && shareMinLevel === 1 && cardMaxHops === 3 && mediaAutoLoadMaxHops === 2) {
-        return 'far';
-    }
-    return 'custom';
+const TIER_OPTIONS: TierOption[] = [
+    {
+        id: 'near',
+        hops: 1,
+        icon: <Home size={16} className="text-theme-primary" />,
+        titleKey: 'settings.reachNearTitle',
+        descKey: 'settings.reachNearDesc',
+        fitKey: 'settings.reachNearFit',
+    },
+    {
+        id: 'medium',
+        hops: 2,
+        icon: <Building2 size={16} className="text-theme-primary" />,
+        titleKey: 'settings.reachMediumTitle',
+        descKey: 'settings.reachMediumDesc',
+        fitKey: 'settings.reachMediumFit',
+        recommended: true,
+    },
+    {
+        id: 'far',
+        hops: 3,
+        icon: <Mountain size={16} className="text-theme-primary" />,
+        titleKey: 'settings.reachFarTitle',
+        descKey: 'settings.reachFarDesc',
+        fitKey: 'settings.reachFarFit',
+    },
+];
+
+function isValidReachDto(res: unknown): res is ReachPresetDto {
+    return Boolean(
+        res &&
+            typeof res === 'object' &&
+            typeof (res as ReachPresetDto).ownListMaxHops === 'number' &&
+            typeof (res as ReachPresetDto).cardMaxHops === 'number'
+    );
 }
 
 export function ReachPresetSelector({
+    scope,
     protectAction,
     onChanged,
     onWotMaxHopsChange,
-    onCardMaxHopsChange,
+    onNavigateToSyncSettings,
     initialOwnListMaxHops = 2,
     initialCardMaxHops = 2,
+    refreshTrigger = 0,
     showHeader = true,
+    showExpertExtras = true,
     disabled = false,
     className = '',
 }: ReachPresetSelectorProps) {
     const { t } = useTranslation();
 
     const [dto, setDto] = useState<ReachPresetDto>(() => ({
-        preset: detectLocalFallback(initialOwnListMaxHops, 1, initialCardMaxHops, 2),
         ownListMaxHops: initialOwnListMaxHops,
         cardMaxHops: initialCardMaxHops,
         shareMinLevel: 1,
         mediaAutoLoadMaxHops: 2,
+        wotShareViaSync: true,
     }));
     const [isUpdating, setIsUpdating] = useState(false);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -84,7 +113,7 @@ export function ReachPresetSelector({
     const runProtected = useCallback(
         async <T,>(
             fn: (password: string | null) => Promise<T>,
-            options?: ProtectActionOptions,
+            options?: ProtectActionOptions
         ): Promise<T | void> => {
             if (protectAction) {
                 return await protectAction(fn, options);
@@ -98,7 +127,7 @@ export function ReachPresetSelector({
         if (typeof settingsService.getReachPreset !== 'function') return null;
         try {
             const res = await settingsService.getReachPreset();
-            if (res && typeof res.preset === 'string') {
+            if (isValidReachDto(res)) {
                 setDto(res);
                 return res;
             }
@@ -114,7 +143,7 @@ export function ReachPresetSelector({
         settingsService
             .getReachPreset()
             .then((res) => {
-                if (mounted && res && typeof res.preset === 'string') {
+                if (mounted && isValidReachDto(res)) {
                     setDto(res);
                 }
             })
@@ -124,140 +153,45 @@ export function ReachPresetSelector({
         return () => {
             mounted = false;
         };
-    }, []);
+    }, [refreshTrigger]);
 
-    const applyOptimisticPatch = useCallback(
-        (patch: Partial<Omit<ReachPresetDto, 'preset'>>) => {
-            setDto((prev) => {
-                const ownListMaxHops = patch.ownListMaxHops ?? prev.ownListMaxHops;
-                const shareMinLevel = patch.shareMinLevel ?? prev.shareMinLevel;
-                const cardMaxHops = patch.cardMaxHops ?? prev.cardMaxHops;
-                const mediaAutoLoadMaxHops = patch.mediaAutoLoadMaxHops ?? prev.mediaAutoLoadMaxHops;
-                return {
-                    preset: detectLocalFallback(
-                        ownListMaxHops,
-                        shareMinLevel,
-                        cardMaxHops,
-                        mediaAutoLoadMaxHops
-                    ),
-                    ownListMaxHops,
-                    shareMinLevel,
-                    cardMaxHops,
-                    mediaAutoLoadMaxHops,
-                };
-            });
-        },
-        []
-    );
-
-    const handleSelectPreset = async (presetId: ReachPresetId) => {
+    const handleSelectHops = async (hops: 1 | 2 | 3) => {
         if (disabled || isUpdating) return;
 
         setIsUpdating(true);
         setErrorMsg(null);
         try {
-            const updated =
-                typeof settingsService.applyReachPreset === 'function'
-                    ? await runProtected(async (pwd) => {
-                          return await settingsService.applyReachPreset(presetId, pwd || undefined);
-                      })
-                    : null;
-            const resolved: ReachPresetDto =
-                updated && typeof updated.preset === 'string'
-                    ? updated
-                    : { preset: presetId, ...PRESET_TUPLES[presetId] };
-            setDto(resolved);
-            onChanged?.(resolved);
-        } catch (err) {
-            logger.error('Failed to apply reach preset: ' + stringifyError(err));
-            setErrorMsg(translateError(err, t));
-        } finally {
-            setIsUpdating(false);
-        }
-    };
-
-    const handleChangeWotHops = async (hops: number) => {
-        if (disabled || isUpdating) return;
-        setIsUpdating(true);
-        setErrorMsg(null);
-        try {
-            if (onWotMaxHopsChange) {
+            let executed = false;
+            if (scope === 'marketplace') {
+                await runProtected(async (pwd) => {
+                    await marketService.setCardMaxHops(hops, pwd || undefined);
+                    executed = true;
+                });
+            } else if (onWotMaxHopsChange) {
                 await onWotMaxHopsChange(hops);
+                executed = true;
             } else {
                 await runProtected(async (pwd) => {
                     await wotService.setMaxHops(hops, pwd || null);
+                    executed = true;
                 });
             }
-            const refreshed = await refreshFromBackend();
-            if (refreshed) {
-                onChanged?.(refreshed);
-            } else {
-                applyOptimisticPatch({ ownListMaxHops: hops });
-            }
-        } catch (err) {
-            logger.error('Failed to update WoT hops: ' + stringifyError(err));
-            setErrorMsg(translateError(err, t));
-        } finally {
-            setIsUpdating(false);
-        }
-    };
 
-    const handleChangeCardMaxHops = async (hops: number) => {
-        if (disabled || isUpdating) return;
-        setIsUpdating(true);
-        setErrorMsg(null);
-        try {
-            if (onCardMaxHopsChange) {
-                await onCardMaxHopsChange(hops);
-            } else {
-                await runProtected(async (pwd) => {
-                    const current = await marketService.getMyMarketProfile(pwd || undefined);
-                    await marketService.saveMyMarketProfile(
-                        {
-                            profile: current.profile,
-                            visibility: current.visibility,
-                            skills: current.skills,
-                            maxHops: hops,
-                            validityYears: current.validityYears ?? 2,
-                            allowInquiries: current.allowInquiries,
-                        },
-                        pwd || undefined
-                    );
-                }, protectCommandOptions('save_my_market_profile'));
-            }
-            const refreshed = await refreshFromBackend();
-            if (refreshed) {
-                onChanged?.(refreshed);
-            } else {
-                applyOptimisticPatch({ cardMaxHops: hops });
-            }
-        } catch (err) {
-            logger.error('Failed to update business card reach: ' + stringifyError(err));
-            setErrorMsg(translateError(err, t));
-        } finally {
-            setIsUpdating(false);
-        }
-    };
+            if (!executed) return;
 
-    const handleChangeShareMinLevel = async (level: number) => {
-        if (disabled || isUpdating) return;
-        setIsUpdating(true);
-        setErrorMsg(null);
-        try {
-            await runProtected(async (pwd) => {
-                await settingsService.patchUiPreferences(
-                    { shareMinLevel: level },
-                    pwd || undefined
-                );
-            });
             const refreshed = await refreshFromBackend();
             if (refreshed) {
                 onChanged?.(refreshed);
             } else {
-                applyOptimisticPatch({ shareMinLevel: level });
+                const patched: ReachPresetDto = {
+                    ...dto,
+                    ...(scope === 'marketplace' ? { cardMaxHops: hops } : { ownListMaxHops: hops }),
+                };
+                setDto(patched);
+                onChanged?.(patched);
             }
         } catch (err) {
-            logger.error('Failed to update sync share min level: ' + stringifyError(err));
+            logger.error(`Failed to update ${scope} reach: ` + stringifyError(err));
             setErrorMsg(translateError(err, t));
         } finally {
             setIsUpdating(false);
@@ -269,17 +203,23 @@ export function ReachPresetSelector({
         setIsUpdating(true);
         setErrorMsg(null);
         try {
+            let executed = false;
             await runProtected(async (pwd) => {
                 await settingsService.patchUiPreferences(
                     { mediaAutoLoadMaxHops: maxHops },
                     pwd || undefined
                 );
+                executed = true;
             });
+            if (!executed) return;
+
             const refreshed = await refreshFromBackend();
             if (refreshed) {
                 onChanged?.(refreshed);
             } else {
-                applyOptimisticPatch({ mediaAutoLoadMaxHops: maxHops });
+                const patched: ReachPresetDto = { ...dto, mediaAutoLoadMaxHops: maxHops };
+                setDto(patched);
+                onChanged?.(patched);
             }
         } catch (err) {
             logger.error('Failed to update media auto-load setting: ' + stringifyError(err));
@@ -289,105 +229,271 @@ export function ReachPresetSelector({
         }
     };
 
-    const activePreset: ReachPresetId | 'custom' = dto.preset;
+    const activeHops = scope === 'marketplace' ? dto.cardMaxHops : dto.ownListMaxHops;
+    const headerTitleKey =
+        scope === 'marketplace' ? 'marketplace.reachTitle' : 'contacts.wotReachTitle';
+    const headerSubtitleKey =
+        scope === 'marketplace' ? 'marketplace.reachSubtitle' : 'contacts.wotReachSubtitle';
 
-    const presets: Array<PresetOption<ReachPresetId>> = [
-        {
-            id: 'near',
-            icon: <Home size={16} className="text-theme-primary" />,
-            title: t('settings.reachNearTitle'),
-            description: (
-                <span>
-                    <span className="block">{t('settings.reachNearDesc')}</span>
-                    <span className="block text-[11px] font-medium text-theme-secondary/80 mt-1">
-                        {t('settings.reachNearFit')}
-                    </span>
-                </span>
-            ),
-        },
-        {
-            id: 'medium',
-            icon: <Building2 size={16} className="text-theme-primary" />,
-            title: t('settings.reachMediumTitle'),
-            recommended: true,
-            description: (
-                <span>
-                    <span className="block">{t('settings.reachMediumDesc')}</span>
-                    <span className="block text-[11px] font-medium text-theme-secondary/80 mt-1">
-                        {t('settings.reachMediumFit')}
-                    </span>
-                </span>
-            ),
-        },
-        {
-            id: 'far',
-            icon: <Mountain size={16} className="text-theme-primary" />,
-            title: t('settings.reachFarTitle'),
-            description: (
-                <span>
-                    <span className="block">{t('settings.reachFarDesc')}</span>
-                    <span className="block text-[11px] font-medium text-theme-secondary/80 mt-1">
-                        {t('settings.reachFarFit')}
-                    </span>
-                </span>
-            ),
-        },
-    ];
+    const showMarketplaceWotMismatch =
+        scope === 'marketplace' &&
+        dto.cardMaxHops === 3 &&
+        (dto.ownListMaxHops < 2 || !dto.wotShareViaSync);
 
-    const renderCustomControls = () => (
-        <div className="space-y-4 pt-1" data-testid="reach-custom-controls">
-            {/* 1. WoT Forwarding (1..3) */}
-            <div className="space-y-2">
-                <span className="text-xs font-bold text-theme-secondary block">
-                    {t('settings.reachCustomWotLabel')}
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    {[
-                        { hops: 1, labelKey: 'contacts.wotHops1' },
-                        { hops: 2, labelKey: 'contacts.wotHops2' },
-                        { hops: 3, labelKey: 'contacts.wotHops3' },
-                    ].map(({ hops, labelKey }) => {
-                        const isSelected = dto.ownListMaxHops === hops;
+    const showWotMarketplaceMismatch =
+        scope === 'wot' && dto.ownListMaxHops === 1 && dto.cardMaxHops === 3;
+
+    return (
+        <div
+            className={`space-y-3 ${className}`}
+            data-testid="reach-preset-selector"
+            data-scope={scope}
+        >
+            <div className="space-y-3" data-testid={`reach-selector-${scope}`}>
+                {showHeader && (
+                    <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                            <h4 className="text-sm font-bold text-theme-secondary">
+                                {t(headerTitleKey)}
+                            </h4>
+                            <HelpIcon topic="visibilityReach" size={14} />
+                        </div>
+                        <p className="text-xs text-theme-light leading-relaxed">
+                            {t(headerSubtitleKey)}
+                        </p>
+                    </div>
+                )}
+
+                {errorMsg && (
+                    <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl flex items-center justify-between gap-2">
+                        <span>{errorMsg}</span>
+                        <button
+                            type="button"
+                            onClick={() => setErrorMsg(null)}
+                            className="text-rose-500 hover:text-rose-700 font-bold cursor-pointer"
+                        >
+                            ×
+                        </button>
+                    </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {TIER_OPTIONS.map((tier) => {
+                        const isSelected = activeHops === tier.hops;
                         return (
                             <button
-                                key={hops}
+                                key={tier.id}
                                 type="button"
                                 disabled={disabled || isUpdating}
-                                onClick={() => handleChangeWotHops(hops)}
-                                className={`px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-50 text-center border ${
+                                onClick={() => handleSelectHops(tier.hops)}
+                                aria-pressed={isSelected}
+                                data-testid={`preset-option-${tier.id}`}
+                                className={`text-left p-4 rounded-2xl border transition-all cursor-pointer disabled:opacity-50 flex flex-col gap-1.5 ${
                                     isSelected
-                                        ? 'bg-theme-primary text-white border-theme-primary shadow-sm'
-                                        : 'bg-white border-theme-subtle text-theme-secondary hover:border-theme-primary/40'
+                                        ? 'bg-theme-primary/10 border-theme-primary shadow-sm ring-2 ring-theme-primary/20'
+                                        : 'bg-white dark:bg-slate-900 border-theme-subtle hover:border-theme-primary/40 hover:bg-bg-app/50'
                                 }`}
                             >
-                                {t(labelKey)}
+                                <div className="flex items-center justify-between gap-2 w-full">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                        <span className="shrink-0">{tier.icon}</span>
+                                        <span className="font-bold text-sm text-theme-secondary truncate">
+                                            {t(tier.titleKey)}
+                                        </span>
+                                    </div>
+                                    {tier.recommended && (
+                                        <span className="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-700 border border-emerald-500/20">
+                                            {t('common.recommended')}
+                                        </span>
+                                    )}
+                                </div>
+                                <p className="text-xs text-theme-light leading-relaxed">
+                                    <span className="block">{t(tier.descKey)}</span>
+                                    <span className="block text-[11px] font-medium text-theme-secondary/80 mt-1">
+                                        {t(tier.fitKey)}
+                                    </span>
+                                </p>
                             </button>
                         );
                     })}
                 </div>
-            </div>
 
-            {/* 2. Card Max Hops (1..3) */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-theme-subtle/30">
-                <label htmlFor="reachSelect" className="text-xs font-bold text-theme-secondary">
-                    {t('settings.reachCustomCardLabel')}
-                </label>
-                <select
-                    id="reachSelect"
-                    data-testid="reach-select"
-                    disabled={disabled || isUpdating}
-                    value={dto.cardMaxHops}
-                    onChange={(e) => handleChangeCardMaxHops(Number(e.target.value))}
-                    className="px-3 py-1.5 rounded-xl text-xs font-medium bg-white border border-theme-subtle text-theme-secondary shrink-0 focus:outline-none focus:ring-2 focus:ring-theme-primary/30 cursor-pointer"
-                >
-                    <option value={1}>{t('marketplace.maxHops1Short')}</option>
-                    <option value={2}>{t('marketplace.maxHops2Short')}</option>
-                    <option value={3}>{t('marketplace.maxHops3Short')}</option>
-                </select>
-            </div>
+                <div className="space-y-2">
+                    {scope === 'wot' && (
+                        <p
+                            className="text-[11px] text-theme-light flex items-start gap-1.5 leading-relaxed"
+                            data-testid="reach-reciprocal-hint"
+                        >
+                            <Info size={13} className="shrink-0 mt-0.5 text-theme-primary" />
+                            <span>{t('settings.reachReciprocalHint')}</span>
+                        </p>
+                    )}
 
-            {/* 3. Sync Service Share Min Level (0..3) */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-theme-subtle/30">
+                    {scope === 'marketplace' && dto.cardMaxHops === 3 && (
+                        <div
+                            className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2 leading-relaxed"
+                            data-testid="reach-far-privacy-hint"
+                        >
+                            <AlertCircle size={15} className="shrink-0 mt-0.5 text-amber-600" />
+                            <span>{t('settings.reachFarPrivacyHint')}</span>
+                        </div>
+                    )}
+
+                    {showMarketplaceWotMismatch && (
+                        <div
+                            className="p-3 rounded-xl bg-bg-app border border-theme-subtle text-theme-secondary text-xs flex items-start gap-2 leading-relaxed"
+                            data-testid="reach-marketplace-wot-hint"
+                        >
+                            <Info size={14} className="shrink-0 mt-0.5 text-theme-primary" />
+                            <span>
+                                {!dto.wotShareViaSync ? (
+                                    <>
+                                        {t('marketplace.reachWotSyncDisabledHint')}
+                                        {onNavigateToSyncSettings && (
+                                            <>
+                                                {' '}
+                                                <button
+                                                    type="button"
+                                                    onClick={onNavigateToSyncSettings}
+                                                    data-testid="reach-open-sync-settings-link"
+                                                    className="underline font-semibold text-theme-primary hover:opacity-80 cursor-pointer"
+                                                >
+                                                    {t('marketplace.openSyncSettingsLink')}
+                                                </button>
+                                            </>
+                                        )}
+                                    </>
+                                ) : (
+                                    t('marketplace.reachWotNarrowHint')
+                                )}
+                            </span>
+                        </div>
+                    )}
+
+                    {showWotMarketplaceMismatch && (
+                        <p
+                            className="text-[11px] text-theme-light flex items-start gap-1.5 leading-relaxed"
+                            data-testid="reach-wot-marketplace-hint"
+                        >
+                            <Info size={13} className="shrink-0 mt-0.5 text-theme-primary" />
+                            <span>{t('contacts.wotReachCardFarHint')}</span>
+                        </p>
+                    )}
+                </div>
+
+                {scope === 'marketplace' && showExpertExtras && (
+                    <Advanced>
+                        <div className="pt-3 border-t border-theme-subtle/60">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                <label
+                                    htmlFor="reachMediaAutoLoadSelect"
+                                    className="text-xs font-bold text-theme-secondary"
+                                >
+                                    {t('settings.reachCustomMediaLabel')}
+                                </label>
+                                <select
+                                    id="reachMediaAutoLoadSelect"
+                                    data-testid="media-auto-load-select"
+                                    disabled={disabled || isUpdating}
+                                    value={dto.mediaAutoLoadMaxHops}
+                                    onChange={(e) =>
+                                        handleChangeMediaAutoLoad(Number(e.target.value))
+                                    }
+                                    className="px-3 py-1.5 rounded-xl text-xs font-medium bg-white border border-theme-subtle text-theme-secondary shrink-0 focus:outline-none focus:ring-2 focus:ring-theme-primary/30 cursor-pointer"
+                                >
+                                    <option value={0}>{t('settings.mediaAutoLoad0')}</option>
+                                    <option value={1}>{t('settings.mediaAutoLoad1')}</option>
+                                    <option value={2}>{t('settings.mediaAutoLoad2')}</option>
+                                    <option value={3}>{t('settings.mediaAutoLoad3')}</option>
+                                </select>
+                            </div>
+                        </div>
+                    </Advanced>
+                )}
+            </div>
+        </div>
+    );
+}
+
+export interface ReachSyncExpertControlsProps {
+    protectAction?: ProtectActionFn;
+    refreshTrigger?: number;
+    onChanged?: (dto: ReachPresetDto) => void;
+    disabled?: boolean;
+}
+
+export function ReachSyncExpertControls({
+    protectAction,
+    refreshTrigger = 0,
+    onChanged,
+    disabled = false,
+}: ReachSyncExpertControlsProps) {
+    const { t } = useTranslation();
+    const [shareMinLevel, setShareMinLevel] = useState(1);
+    const [mediaAutoLoadMaxHops, setMediaAutoLoadMaxHops] = useState(2);
+    const [isUpdating, setIsUpdating] = useState(false);
+
+    useEffect(() => {
+        if (typeof settingsService.getReachPreset !== 'function') return;
+        let mounted = true;
+        settingsService
+            .getReachPreset()
+            .then((res) => {
+                if (mounted && isValidReachDto(res)) {
+                    setShareMinLevel(res.shareMinLevel);
+                    setMediaAutoLoadMaxHops(res.mediaAutoLoadMaxHops);
+                }
+            })
+            .catch((err) => {
+                logger.debug('ReachSyncExpertControls fetch failed: ' + stringifyError(err));
+            });
+        return () => {
+            mounted = false;
+        };
+    }, [refreshTrigger]);
+
+    const patchPref = async (patch: {
+        shareMinLevel?: number;
+        mediaAutoLoadMaxHops?: number;
+    }) => {
+        if (disabled || isUpdating) return;
+        setIsUpdating(true);
+        try {
+            let executed = false;
+            if (protectAction) {
+                await protectAction(async (pwd) => {
+                    await settingsService.patchUiPreferences(patch, pwd || undefined);
+                    executed = true;
+                });
+            } else {
+                await settingsService.patchUiPreferences(patch);
+                executed = true;
+            }
+            if (!executed) return;
+
+            if (patch.shareMinLevel !== undefined) setShareMinLevel(patch.shareMinLevel);
+            if (patch.mediaAutoLoadMaxHops !== undefined) {
+                setMediaAutoLoadMaxHops(patch.mediaAutoLoadMaxHops);
+            }
+
+            if (typeof settingsService.getReachPreset === 'function') {
+                const res = await settingsService.getReachPreset().catch(() => null);
+                if (isValidReachDto(res)) {
+                    setShareMinLevel(res.shareMinLevel);
+                    setMediaAutoLoadMaxHops(res.mediaAutoLoadMaxHops);
+                    onChanged?.(res);
+                }
+            }
+        } catch (err) {
+            logger.error('Failed to update sync reach preference: ' + stringifyError(err));
+        } finally {
+            setIsUpdating(false);
+        }
+    };
+
+    return (
+        <div className="space-y-3 pt-4 mt-4 border-t border-theme-subtle/50" data-testid="reach-sync-expert-controls">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <label htmlFor="shareMinLevel" className="text-xs font-bold text-theme-secondary">
                     {t('settings.reachCustomSyncAccessLabel')}
                 </label>
@@ -395,8 +501,8 @@ export function ReachPresetSelector({
                     id="shareMinLevel"
                     data-testid="reach-share-min-level-select"
                     disabled={disabled || isUpdating}
-                    value={dto.shareMinLevel}
-                    onChange={(e) => handleChangeShareMinLevel(Number(e.target.value))}
+                    value={shareMinLevel}
+                    onChange={(e) => patchPref({ shareMinLevel: Number(e.target.value) })}
                     className="px-3 py-1.5 rounded-xl text-xs font-medium bg-white border border-theme-subtle text-theme-secondary shrink-0 focus:outline-none focus:ring-2 focus:ring-theme-primary/30 cursor-pointer"
                 >
                     <option value={0}>{t('contacts.trustLevel0')}</option>
@@ -406,17 +512,19 @@ export function ReachPresetSelector({
                 </select>
             </div>
 
-            {/* 4. Reader-side Auto-Load Images (0..3) */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-theme-subtle/30">
-                <label htmlFor="reachMediaAutoLoadSelect" className="text-xs font-bold text-theme-secondary">
+                <label
+                    htmlFor="reachMediaAutoLoadSelect"
+                    className="text-xs font-bold text-theme-secondary"
+                >
                     {t('settings.reachCustomMediaLabel')}
                 </label>
                 <select
                     id="reachMediaAutoLoadSelect"
                     data-testid="media-auto-load-select"
                     disabled={disabled || isUpdating}
-                    value={dto.mediaAutoLoadMaxHops}
-                    onChange={(e) => handleChangeMediaAutoLoad(Number(e.target.value))}
+                    value={mediaAutoLoadMaxHops}
+                    onChange={(e) => patchPref({ mediaAutoLoadMaxHops: Number(e.target.value) })}
                     className="px-3 py-1.5 rounded-xl text-xs font-medium bg-white border border-theme-subtle text-theme-secondary shrink-0 focus:outline-none focus:ring-2 focus:ring-theme-primary/30 cursor-pointer"
                 >
                     <option value={0}>{t('settings.mediaAutoLoad0')}</option>
@@ -424,64 +532,6 @@ export function ReachPresetSelector({
                     <option value={2}>{t('settings.mediaAutoLoad2')}</option>
                     <option value={3}>{t('settings.mediaAutoLoad3')}</option>
                 </select>
-            </div>
-        </div>
-    );
-
-    return (
-        <div className={`space-y-3 ${className}`} data-testid="reach-preset-selector">
-            {showHeader && (
-                <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                        <h4 className="text-sm font-bold text-theme-secondary">
-                            {t('settings.reachTitle')}
-                        </h4>
-                        <HelpIcon topic="visibilityReach" size={14} />
-                    </div>
-                    <p className="text-xs text-theme-light leading-relaxed">
-                        {t('settings.reachSubtitle')}
-                    </p>
-                </div>
-            )}
-
-            {errorMsg && (
-                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl flex items-center justify-between gap-2">
-                    <span>{errorMsg}</span>
-                    <button
-                        type="button"
-                        onClick={() => setErrorMsg(null)}
-                        className="text-rose-500 hover:text-rose-700 font-bold cursor-pointer"
-                    >
-                        ×
-                    </button>
-                </div>
-            )}
-
-            <PresetOrCustom<ReachPresetId>
-                presets={presets}
-                value={activePreset}
-                onChange={handleSelectPreset}
-                renderCustom={renderCustomControls}
-            />
-
-            <div className="space-y-2">
-                <p
-                    className="text-[11px] text-theme-light flex items-start gap-1.5 leading-relaxed"
-                    data-testid="reach-reciprocal-hint"
-                >
-                    <Info size={13} className="shrink-0 mt-0.5 text-theme-primary" />
-                    <span>{t('settings.reachReciprocalHint')}</span>
-                </p>
-
-                {activePreset === 'far' && (
-                    <div
-                        className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2 leading-relaxed"
-                        data-testid="reach-far-privacy-hint"
-                    >
-                        <AlertCircle size={15} className="shrink-0 mt-0.5 text-amber-600" />
-                        <span>{t('settings.reachFarPrivacyHint')}</span>
-                    </div>
-                )}
             </div>
         </div>
     );

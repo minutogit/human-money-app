@@ -58,6 +58,15 @@ export const marketService = {
         return res;
     },
 
+    setCardMaxHops: async (maxHops: number, password?: string): Promise<number> => {
+        const res = await invoke<number>("set_card_max_hops", {
+            maxHops,
+            password: password || undefined,
+        });
+        emitAppEvent(APP_EVENTS.MARKET_CARD_UPDATED);
+        return res;
+    },
+
     upsertAd: async (ad: FrontendAdInput, password?: string): Promise<FrontendMyMarketProfile> => {
         const res = await invoke<FrontendMyMarketProfile>("upsert_ad", {
             ad,

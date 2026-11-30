@@ -141,8 +141,13 @@ vi.mock('../services/settingsService', () => ({
             ...patch,
         })),
         prewarmL2Checkout: vi.fn().mockResolvedValue(undefined),
-        getReachPreset: vi.fn().mockResolvedValue('medium'),
-        applyReachPreset: vi.fn().mockResolvedValue({}),
+        getReachPreset: vi.fn().mockResolvedValue({
+            ownListMaxHops: 2,
+            cardMaxHops: 2,
+            shareMinLevel: 1,
+            mediaAutoLoadMaxHops: 2,
+            wotShareViaSync: true,
+        }),
     },
 }));
 

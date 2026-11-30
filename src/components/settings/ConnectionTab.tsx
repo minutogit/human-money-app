@@ -1,12 +1,13 @@
 // src/components/settings/ConnectionTab.tsx
-import React from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Radio } from 'lucide-react';
 import { AppConfigDto, UiPreferencesPatch } from '../../types';
 import { ProtectActionFn } from '../../utils/fileIo';
 import { AutoSyncSummaryCard } from './AutoSyncSummaryCard';
 import { SyncServiceSettingsCard } from './SyncServiceSettingsCard';
-import { ReachPresetSelector } from './ReachPresetSelector';
+import { ReachPresetSelector, ReachSyncExpertControls } from './ReachPresetSelector';
+import { Advanced } from '../ui/Advanced';
 import { Card } from '../ui/Card';
 import { HelpIcon } from '../ui/HelpIcon';
 
@@ -24,6 +25,7 @@ export const ConnectionTab: React.FC<ConnectionTabProps> = ({
     onConfigUpdated,
 }) => {
     const { t } = useTranslation();
+    const [reachRefreshKey, setReachRefreshKey] = useState(0);
 
     return (
         <div
@@ -48,16 +50,34 @@ export const ConnectionTab: React.FC<ConnectionTabProps> = ({
                         <div className="flex items-center gap-2">
                             <Radio size={18} className="text-theme-primary" />
                             <span className="font-black text-xs uppercase tracking-widest">
-                                {t('settings.reachTitle')}
+                                {t('help.visibilityReach.title')}
                             </span>
                             <HelpIcon topic="visibilityReach" size={14} />
                         </div>
                     }
                 >
-                    <p className="text-xs text-theme-light leading-relaxed mb-4">
-                        {t('settings.reachSubtitle')}
-                    </p>
-                    <ReachPresetSelector protectAction={protectAction} showHeader={false} />
+                    <ReachPresetSelector
+                        scope="marketplace"
+                        protectAction={protectAction}
+                        showExpertExtras={false}
+                        refreshTrigger={reachRefreshKey}
+                        onChanged={() => setReachRefreshKey((k) => k + 1)}
+                    />
+                    <div className="border-t border-theme-subtle/50 pt-4 mt-4">
+                        <ReachPresetSelector
+                            scope="wot"
+                            protectAction={protectAction}
+                            refreshTrigger={reachRefreshKey}
+                            onChanged={() => setReachRefreshKey((k) => k + 1)}
+                        />
+                    </div>
+                    <Advanced>
+                        <ReachSyncExpertControls
+                            protectAction={protectAction}
+                            refreshTrigger={reachRefreshKey}
+                            onChanged={() => setReachRefreshKey((k) => k + 1)}
+                        />
+                    </Advanced>
                 </Card>
             </div>
         </div>

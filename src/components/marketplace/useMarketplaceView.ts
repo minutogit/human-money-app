@@ -389,7 +389,6 @@ export function useMarketplaceView({
     };
 
     const handleUpdateMyProfileOptions = async (patch: {
-        maxHops?: number;
         validityYears?: number;
         allowInquiries?: boolean;
     }) => {
@@ -399,7 +398,7 @@ export function useMarketplaceView({
                 profile: myProfile.profile,
                 visibility: myProfile.visibility,
                 skills: myProfile.skills,
-                maxHops: patch.maxHops ?? myProfile.maxHops,
+                maxHops: myProfile.maxHops,
                 validityYears: patch.validityYears ?? myProfile.validityYears ?? 2,
                 allowInquiries: patch.allowInquiries ?? myProfile.allowInquiries,
                 published: myProfile.published,

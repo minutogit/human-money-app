@@ -199,11 +199,11 @@ export interface SecurityPolicyPatch {
 export type ReachPresetId = 'near' | 'medium' | 'far';
 
 export interface ReachPresetDto {
-    preset: ReachPresetId | 'custom';
     ownListMaxHops: number;
     cardMaxHops: number;
     shareMinLevel: number;
     mediaAutoLoadMaxHops: number;
+    wotShareViaSync: boolean;
 }
 
 export interface StorageUsageDto {

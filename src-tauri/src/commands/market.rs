@@ -10,7 +10,7 @@ use crate::services::market_service::{
     get_app_notices_impl, get_known_card_names_impl, get_market_view_impl,
     get_my_market_profile_impl, import_contact_card_impl, mark_app_notices_read_impl,
     renew_ad_impl, resolve_card_recipient_impl, save_my_market_profile_impl, set_ad_published_impl,
-    set_card_published_impl, upsert_ad_impl,
+    set_card_max_hops_impl, set_card_published_impl, upsert_ad_impl,
 };
 use crate::state::AppState;
 
@@ -38,6 +38,15 @@ pub async fn set_card_published(
     state: State<'_, AppState>,
 ) -> Result<FrontendMyMarketProfile, FrontendError> {
     set_card_published_impl(published, password, &state).await
+}
+
+#[tauri::command]
+pub fn set_card_max_hops(
+    max_hops: u8,
+    password: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<u8, FrontendError> {
+    set_card_max_hops_impl(max_hops, password, &state)
 }
 
 #[tauri::command]

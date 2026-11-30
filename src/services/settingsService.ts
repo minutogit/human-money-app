@@ -4,7 +4,6 @@ import {
     AppConfigDto,
     LockProtectionOverviewDto,
     ReachPresetDto,
-    ReachPresetId,
     SecurityPolicy,
     SecurityPolicyPatch,
     StorageUsageDto,
@@ -36,10 +35,6 @@ export const settingsService = {
 
     getReachPreset: async (password?: string): Promise<ReachPresetDto> => {
         return await invoke<ReachPresetDto>("get_reach_preset", { password });
-    },
-
-    applyReachPreset: async (preset: ReachPresetId, password?: string): Promise<ReachPresetDto> => {
-        return await invoke<ReachPresetDto>("apply_reach_preset", { preset, password });
     },
 
     getStorageUsageSummary: async (): Promise<StorageUsageDto> => {
