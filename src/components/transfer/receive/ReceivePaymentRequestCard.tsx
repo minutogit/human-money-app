@@ -9,6 +9,7 @@ import { protectCommandOptions } from '../../../services/commandPolicy';
 import { useOptionalSession } from '../../../context/SessionContext';
 import { buildPaymentRequestText, buildPaymentRequestUri } from '../../../utils/humocoUri';
 import { normalizeGeoList } from '../../../utils/geoUtils';
+import { formatGeoChipLabel } from '../../../utils/offlineGeoMap';
 import { translateError } from '../../../utils/errorHelper';
 import { parseStandardInfo } from '../../../hooks/useParsedStandards';
 import { Input } from '../../ui/Input';
@@ -282,7 +283,7 @@ export function ReceivePaymentRequestCard({
                                 <Globe size={14} className="text-theme-primary shrink-0" />
                                 <span className="font-semibold text-theme-secondary">
                                     {t('transfer.requestPayment.includeGeo', {
-                                        regions: ownGeo.join(', '),
+                                        regions: ownGeo.map((g) => formatGeoChipLabel(g, t)).join(', '),
                                         defaultValue: 'Ungefähre Region(en) mitsenden ({{regions}})',
                                     })}
                                 </span>

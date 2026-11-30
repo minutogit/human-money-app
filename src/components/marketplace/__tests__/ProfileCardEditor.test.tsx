@@ -411,12 +411,12 @@ describe('ProfileCardEditor Component', () => {
     });
   });
 
-  it('background auto-geocode on save never sends street and skips when coordinates visibility is nobody', async () => {
+  it('explicit Expert address geocode never sends street in ~1 km mode and save never runs silent background geocoding', async () => {
     const geoModule = await import('../../../utils/geoUtils');
     const geocodeMock = vi.mocked(geoModule.geocodeAddress);
     geocodeMock.mockClear();
 
-    const onSave = vi.fn();
+    const onSave = vi.fn().mockResolvedValue(undefined);
     const { unmount } = render(
       <ProfileCardEditor
         isOpen={true}
@@ -435,20 +435,25 @@ describe('ProfileCardEditor Component', () => {
 
     unmount();
     render(
-      <ProfileCardEditor
-        isOpen={true}
-        onClose={vi.fn()}
-        myProfile={mockMyProfile}
-        onSave={onSave}
-      />
+      <UiModeProvider initialMode="expert">
+        <ProfileCardEditor
+          isOpen={true}
+          onClose={vi.fn()}
+          myProfile={mockMyProfile}
+          onSave={onSave}
+        />
+      </UiModeProvider>
     );
+    fireEvent.click(screen.getByTestId('geocode-address-btn'));
+    await waitFor(() => {
+      expect(geocodeMock).toHaveBeenCalledWith(
+        { zipCode: '12345', city: 'Holzhausen', country: 'DE' },
+        2,
+        { coarseOnly: true },
+      );
+    });
     fireEvent.click(screen.getByRole('button', { name: /^Speichern$|^Save$/i }));
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
-    expect(geocodeMock).toHaveBeenCalledWith(
-      { zipCode: '12345', city: 'Holzhausen', country: 'DE' },
-      2,
-      { coarseOnly: true },
-    );
   });
 
   it('S11-X1: blocks unsafe avatar URIs in ProfileCardMediaSection and ProfileCardPreview while rendering valid base64 image data URIs', () => {
@@ -782,43 +787,11 @@ describe('ProfileCardEditor Component', () => {
     ).toBeInTheDocument();
   });
 
-  it('supports 4-life-situation geo setup, derives single/wide len-2 & len-3 from coords/city, and clears geo when choosing none', async () => {
+  it('masks raw circle coordinates in Simple mode, exposes them in Expert mode, and syncs marketplace coordinates only from the jittered center without silent geocoding on save', async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
-    const { unmount } = render(
-      <ProfileCardEditor
-        isOpen={true}
-        onClose={vi.fn()}
-        myProfile={{
-          ...mockMyProfile,
-          profile: {
-            ...mockMyProfile.profile,
-            coordinates: undefined,
-            geo: undefined,
-            address: { city: 'München', country: 'DE' },
-          },
-        }}
-        onSave={onSave}
-      />,
-    );
+    vi.mocked(geocodeAddress).mockClear();
 
-    // Selecting single mode with city -> on save derives both ~1-km comfort coordinates and len-4 geo
-    fireEvent.click(screen.getByTestId('geo-mode-single'));
-    fireEvent.click(screen.getByTestId('save-profile-card-button'));
-    await waitFor(() => {
-      expect(onSave).toHaveBeenCalledWith(
-        expect.objectContaining({
-          profile: expect.objectContaining({
-            coordinates: '48.14, 11.58',
-            geo: ['u281'],
-          }),
-        }),
-      );
-    });
-
-    unmount();
-    onSave.mockClear();
-
-    // Simple Mode masks raw geohashes behind friendly region labels
+    // 1. Simple Mode hides raw coordinates behind readable offline city label
     const { unmount: unmountSimple } = render(
       <UiModeProvider initialMode="simple">
         <ProfileCardEditor
@@ -829,19 +802,59 @@ describe('ProfileCardEditor Component', () => {
             profile: {
               ...mockMyProfile.profile,
               coordinates: '52.52, 13.40',
-              geo: ['u33d'],
+              geo: ['52.52:13.4:5'],
             },
           }}
           onSave={onSave}
         />
       </UiModeProvider>,
     );
-    expect(screen.getByTestId('profile-geo-chips')).toHaveTextContent('Region 1');
-    expect(screen.getByTestId('profile-geo-chips')).not.toHaveTextContent('u33d');
+    expect(screen.getByTestId('profile-geo-chips')).toHaveTextContent(/Berlin/i);
+    expect(screen.getByTestId('profile-geo-chips')).not.toHaveTextContent('52.52:13.4:5');
     unmountSimple();
 
-    // Expert Mode exposes raw geohash chips
-    render(
+    // 2. Selecting a region in offline search populates empty coordinates from the jittered circle center without calling geocodeAddress
+    const { unmount: unmountAdd } = render(
+      <UiModeProvider initialMode="simple">
+        <ProfileCardEditor
+          isOpen={true}
+          onClose={vi.fn()}
+          myProfile={{
+            ...mockMyProfile,
+            profile: {
+              ...mockMyProfile.profile,
+              coordinates: undefined,
+              geo: [],
+              address: { city: '', zipCode: '', country: '' },
+            },
+          }}
+          onSave={onSave}
+        />
+      </UiModeProvider>,
+    );
+
+    // Country field is editable independently
+    fireEvent.change(screen.getByTestId('profile-country-input'), { target: { value: 'DE' } });
+    fireEvent.change(screen.getByTestId('geo-place-search-input'), { target: { value: 'Erfurt' } });
+    fireEvent.click(await screen.findByTestId('geo-offline-city-Erfurt'));
+    expect(screen.getByTestId('offline-geo-map-preview')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('save-profile-card-button'));
+    await waitFor(() => {
+      expect(onSave).toHaveBeenCalledTimes(1);
+    });
+    const savedProfile = onSave.mock.calls[0][0].profile;
+    expect(savedProfile.geo).toHaveLength(1);
+    const [latStr, lonStr, radiusStr] = savedProfile.geo[0].split(':');
+    expect(radiusStr).toBe('5');
+    expect(savedProfile.coordinates).toBe(`${Number(latStr).toFixed(2)}, ${Number(lonStr).toFixed(2)}`);
+    expect(savedProfile.address?.country).toBe('DE');
+    expect(geocodeAddress).not.toHaveBeenCalled();
+    unmountAdd();
+    onSave.mockClear();
+
+    // 3. Expert Mode exposes raw geo string, updates auto-synced coordinates on reroll, and clears auto-synced coordinates when geo is removed
+    const { unmount: unmountAutoSync } = render(
       <UiModeProvider initialMode="expert">
         <ProfileCardEditor
           isOpen={true}
@@ -851,7 +864,7 @@ describe('ProfileCardEditor Component', () => {
             profile: {
               ...mockMyProfile.profile,
               coordinates: '52.52, 13.40',
-              geo: ['u33d'],
+              geo: ['52.52:13.4:5'],
             },
           }}
           onSave={onSave}
@@ -859,152 +872,15 @@ describe('ProfileCardEditor Component', () => {
       </UiModeProvider>,
     );
 
-    expect(screen.getByTestId('profile-geo-chips')).toHaveTextContent('u33d');
+    expect(screen.getByTestId('profile-geo-chips')).toHaveTextContent('52.52:13.4:5');
 
-    fireEvent.click(screen.getByTestId('geo-mode-wide'));
-    expect(screen.getByTestId('profile-geo-chips')).toHaveTextContent('u3');
+    fireEvent.click(screen.getByTestId('geo-tier-0-80'));
+    expect(screen.getByTestId('profile-geo-chips')).toHaveTextContent('52.52:13.4:80');
 
-    fireEvent.click(screen.getByTestId('geo-wide-len-3'));
-    expect(screen.getByTestId('profile-geo-chips')).toHaveTextContent('u33');
-
-    fireEvent.click(screen.getByTestId('geo-mode-none'));
+    fireEvent.click(screen.getByTestId('geo-remove-0'));
     expect(screen.queryByTestId('profile-geo-chips')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('save-profile-card-button'));
-    await waitFor(() => {
-      expect(onSave).toHaveBeenCalledWith(
-        expect.objectContaining({
-          profile: expect.objectContaining({
-            coordinates: '52.52, 13.40',
-            geo: [],
-          }),
-        }),
-      );
-    });
-  });
-
-  it('shows geo locating/error feedback in Simple mode and updates stale coordinates when city changes', async () => {
-    let rejectGeocode!: (err: Error) => void;
-    vi.mocked(geocodeAddress).mockImplementationOnce(
-      () => new Promise((_, reject) => { rejectGeocode = reject; }),
-    );
-
-    const onSave = vi.fn().mockResolvedValue(undefined);
-    render(
-      <UiModeProvider initialMode="simple">
-        <ProfileCardEditor
-          isOpen={true}
-          onClose={vi.fn()}
-          myProfile={{
-            ...mockMyProfile,
-            profile: {
-              ...mockMyProfile.profile,
-              coordinates: '52.52, 13.40',
-              geo: ['u33d'],
-              address: { zipCode: '10115', city: 'Berlin', country: 'DE' },
-            },
-          }}
-          onSave={onSave}
-        />
-      </UiModeProvider>,
-    );
-
-    fireEvent.click(screen.getByTestId('geo-derive-city-btn'));
-    expect(screen.getByTestId('profile-geo-locating')).toBeInTheDocument();
-
-    rejectGeocode(new Error('geocode failed'));
-    await waitFor(() => {
-      expect(screen.getByTestId('profile-geo-error')).toBeInTheDocument();
-    });
-
-    // Updating city without manual coordinate edit re-geocodes stale coordinates on submit
-    vi.mocked(geocodeAddress).mockResolvedValueOnce('48.137154, 11.576124');
-    fireEvent.change(screen.getByPlaceholderText(/Ort|City/i), {
-      target: { value: 'München' },
-    });
-
-    // Triggering form submit while save is already in flight must not double-submit
-    let resolveSave: (() => void) | undefined;
-    onSave.mockImplementationOnce(() => new Promise<void>((resolve) => { resolveSave = resolve; }));
-    fireEvent.click(screen.getByTestId('save-profile-card-button'));
-    fireEvent.submit(document.getElementById('profile-card-editor-form')!);
-    await waitFor(() => {
-      expect(onSave).toHaveBeenCalledTimes(1);
-    });
-    resolveSave?.();
-
-    await waitFor(() => {
-      expect(onSave).toHaveBeenCalledTimes(1);
-      expect(onSave).toHaveBeenCalledWith(
-        expect.objectContaining({
-          profile: expect.objectContaining({
-            coordinates: '48.14, 11.58',
-            geo: ['u281'],
-          }),
-        }),
-      );
-    });
-  });
-
-  it('clears stale coordinates and geo when city and zip are emptied or re-geocode fails', async () => {
-    const onSave = vi.fn().mockResolvedValue(undefined);
-    const { unmount } = render(
-      <UiModeProvider initialMode="simple">
-        <ProfileCardEditor
-          isOpen={true}
-          onClose={vi.fn()}
-          myProfile={{
-            ...mockMyProfile,
-            profile: {
-              id: 'did:key:z6MkuSelf',
-              coordinates: '52.52, 13.40',
-              geo: ['u33d'],
-              address: { zipCode: '10115', city: 'Berlin' },
-            },
-            skills: [],
-            ads: [],
-            published: true,
-          }}
-          onSave={onSave}
-        />
-      </UiModeProvider>,
-    );
-
-    // Emptying city and zip removes stale coordinates and geo so empty-card publish guard blocks saving
-    fireEvent.change(screen.getByPlaceholderText(/Ort|City/i), { target: { value: '' } });
-    fireEvent.change(screen.getByPlaceholderText(/PLZ|ZIP/i), { target: { value: '' } });
-    fireEvent.click(screen.getByTestId('save-profile-card-button'));
-
-    await waitFor(() => {
-      expect(onSave).not.toHaveBeenCalled();
-      expect(screen.getByText(/mindestens ein sichtbares Profilfeld|before publishing/i)).toBeInTheDocument();
-    });
-    unmount();
-
-    // Changing city with failing re-geocode clears old Berlin coordinates and geo instead of saving stale values
-    vi.mocked(geocodeAddress).mockRejectedValueOnce(new Error('offline'));
-    render(
-      <UiModeProvider initialMode="simple">
-        <ProfileCardEditor
-          isOpen={true}
-          onClose={vi.fn()}
-          myProfile={{
-            ...mockMyProfile,
-            profile: {
-              ...mockMyProfile.profile,
-              coordinates: '52.52, 13.40',
-              geo: ['u33d'],
-              address: { zipCode: '10115', city: 'Berlin', country: 'DE' },
-            },
-          }}
-          onSave={onSave}
-        />
-      </UiModeProvider>,
-    );
-
-    fireEvent.change(screen.getByPlaceholderText(/Ort|City/i), { target: { value: 'Hamburg' } });
-    fireEvent.click(screen.getByTestId('save-profile-card-button'));
-
     await waitFor(() => {
       expect(onSave).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1015,5 +891,148 @@ describe('ProfileCardEditor Component', () => {
         }),
       );
     });
+    unmountAutoSync();
+    onSave.mockClear();
+
+    // 4. Reroll after picking an offline city keeps marketplace coordinates in sync (never leaks two jitter samples)
+    let rollSeq = 0;
+    const randomSpy = vi
+      .spyOn(globalThis.crypto, 'getRandomValues')
+      .mockImplementation(<T extends ArrayBufferView | null>(arr: T): T => {
+        if (arr instanceof Uint32Array) {
+          rollSeq += 1;
+          arr[0] = rollSeq === 1 ? 0x1000_0000 : 0xe000_0000;
+          arr[1] = rollSeq === 1 ? 0x2000_0000 : 0x9000_0000;
+        }
+        return arr;
+      });
+    try {
+      const { unmount: unmountReroll } = render(
+        <UiModeProvider initialMode="simple">
+          <ProfileCardEditor
+            isOpen={true}
+            onClose={vi.fn()}
+            myProfile={{
+              ...mockMyProfile,
+              profile: {
+                ...mockMyProfile.profile,
+                coordinates: undefined,
+                geo: [],
+              },
+            }}
+            onSave={onSave}
+          />
+        </UiModeProvider>,
+      );
+
+      fireEvent.change(screen.getByTestId('geo-place-search-input'), { target: { value: 'Erfurt' } });
+      fireEvent.click(await screen.findByTestId('geo-offline-city-Erfurt'));
+      fireEvent.click(screen.getByTestId('geo-reroll-0'));
+      fireEvent.click(screen.getByTestId('save-profile-card-button'));
+
+      await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+      const rerolledSaved = onSave.mock.calls[0][0].profile;
+      const [rLat, rLon] = rerolledSaved.geo[0].split(':');
+      expect(rerolledSaved.coordinates).toBe(`${Number(rLat).toFixed(2)}, ${Number(rLon).toFixed(2)}`);
+      unmountReroll();
+    } finally {
+      randomSpy.mockRestore();
+    }
+    onSave.mockClear();
+
+    // 5. Manually chosen coordinates are preserved when geo is removed
+    render(
+      <UiModeProvider initialMode="expert">
+        <ProfileCardEditor
+          isOpen={true}
+          onClose={vi.fn()}
+          myProfile={{
+            ...mockMyProfile,
+            profile: {
+              ...mockMyProfile.profile,
+              coordinates: '48.14, 11.58',
+              geo: ['52.52:13.4:5'],
+            },
+          }}
+          onSave={onSave}
+        />
+      </UiModeProvider>,
+    );
+    fireEvent.click(screen.getByTestId('geo-remove-0'));
+    fireEvent.click(screen.getByTestId('save-profile-card-button'));
+    await waitFor(() => {
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          profile: expect.objectContaining({
+            coordinates: '48.14, 11.58',
+            geo: [],
+          }),
+        }),
+      );
+    });
+  });
+
+  it('does not trigger silent Nominatim geocoding on save when address changes or is cleared', async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(geocodeAddress).mockClear();
+
+    render(
+      <UiModeProvider initialMode="simple">
+        <ProfileCardEditor
+          isOpen={true}
+          onClose={vi.fn()}
+          myProfile={{
+            ...mockMyProfile,
+            profile: {
+              ...mockMyProfile.profile,
+              coordinates: undefined,
+              geo: ['51.11:10.93:5'],
+              address: { zipCode: '99189', city: 'Gebesee', country: 'DE' },
+            },
+          }}
+          onSave={onSave}
+        />
+      </UiModeProvider>,
+    );
+
+    fireEvent.change(screen.getByPlaceholderText(/Ort|City/i), { target: { value: 'München' } });
+    fireEvent.click(screen.getByTestId('save-profile-card-button'));
+
+    await waitFor(() => {
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          profile: expect.objectContaining({
+            geo: ['51.11:10.93:5'],
+            coordinates: '51.11, 10.93',
+          }),
+        }),
+      );
+    });
+    expect(geocodeAddress).not.toHaveBeenCalled();
+  });
+
+  it('prevents double-submit while an in-flight save is pending', async () => {
+    let resolveSave: (() => void) | undefined;
+    const onSave = vi.fn().mockImplementation(
+      () => new Promise<void>((resolve) => { resolveSave = resolve; }),
+    );
+
+    render(
+      <UiModeProvider initialMode="simple">
+        <ProfileCardEditor
+          isOpen={true}
+          onClose={vi.fn()}
+          myProfile={mockMyProfile}
+          onSave={onSave}
+        />
+      </UiModeProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId('save-profile-card-button'));
+    fireEvent.submit(document.getElementById('profile-card-editor-form')!);
+    await waitFor(() => {
+      expect(onSave).toHaveBeenCalledTimes(1);
+    });
+    resolveSave?.();
   });
 });

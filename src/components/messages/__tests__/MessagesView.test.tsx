@@ -224,7 +224,7 @@ describe("MessagesView", () => {
                 amount: "25",
                 note: "Bread",
                 isTest: false,
-                geo: ["u0t8", "u33d"],
+                geo: ["51.11:10.93:5", "52.52:13.4:20"],
                 ephemeralWotList: "signed.sd.jwt~disc",
                 createdAt: 3000,
             },
@@ -245,9 +245,9 @@ describe("MessagesView", () => {
                 view: "send_vouchers",
                 initialRecipientId: "did:key:z6MkRequester",
                 initialNote: "Bread",
-                initialRecipientGeo: ["u0t8", "u33d"],
+                initialRecipientGeo: ["51.11:10.93:5", "52.52:13.4:20"],
                 initialEphemeralWotList: "signed.sd.jwt~disc",
-                initialPaymentUri: expect.stringContaining("geo=u0t8%2Cu33d"),
+                initialPaymentUri: expect.stringContaining("geo=51.11%3A10.93%3A5%2C52.52%3A13.4%3A20"),
             }),
         );
 

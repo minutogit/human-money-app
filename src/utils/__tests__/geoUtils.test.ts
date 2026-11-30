@@ -1,17 +1,20 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
-    normalizeCoordinates,
-    isValidCoordinateString,
-    extractCoordinatesFromUrl,
-    geocodeAddress,
-    getCurrentLocation,
-    roundCoordinates,
+    applyPrivacyJitter,
+    buildOsmCheckUrl,
     calculateDistanceKm,
-    isValidGeohash,
+    extractCoordinatesFromUrl,
+    formatGeoCircle,
+    geocodeAddress,
+    getCurrentDeviceCoordinates,
+    getCurrentLocation,
+    isValidCoordinateString,
+    isValidGeoEntry,
+    normalizeCoordinates,
     normalizeGeoList,
-    encodeGeohash,
-    decodeGeohash,
-    coordsStringToGeohash,
+    parseGeoCircle,
+    roundCoordinates,
+    searchPlacesNominatim,
 } from "../geoUtils";
 
 describe("geoUtils", () => {
@@ -337,41 +340,220 @@ describe("geoUtils", () => {
         });
     });
 
-    describe("geohash routing helpers (ManualGeo)", () => {
-        it("validates strictly lowercase Base32 geohashes of length 2..5 and rejects weights or forbidden letters", () => {
-            expect(isValidGeohash("u0")).toBe(true);
-            expect(isValidGeohash("u0t8")).toBe(true);
-            expect(isValidGeohash("u33dc")).toBe(true);
+    describe("canonical geo circles, privacy jitter, OSM URL, and Nominatim disambiguation", () => {
+        it("validates strictly canonical lat:lon:radius_km strings with 100% Rust parity", () => {
+            expect(isValidGeoEntry("51.11:10.95:5")).toBe(true);
+            expect(isValidGeoEntry("-33.87:151.21:20")).toBe(true);
+            expect(isValidGeoEntry("0:0:1")).toBe(true);
+            expect(isValidGeoEntry("90:180:500")).toBe(true);
+            expect(isValidGeoEntry("-90:-0.05:1")).toBe(true);
 
-            expect(isValidGeohash("u")).toBe(false);
-            expect(isValidGeohash("u33dc1")).toBe(false);
-            expect(isValidGeohash("U0T8")).toBe(false);
-            expect(isValidGeohash("u0t8:2")).toBe(false);
-            expect(isValidGeohash("abcd")).toBe(false); // 'a' forbidden in Base32
-            expect(isValidGeohash("u0i8")).toBe(false); // 'i' forbidden
-            expect(isValidGeohash("u0l8")).toBe(false); // 'l' forbidden
-            expect(isValidGeohash("u0o8")).toBe(false); // 'o' forbidden
+            // Rejects geohashes, trailing zeros, -0, leading zeros, +, 3 decimals, -180 lon, out-of-range radius
+            expect(isValidGeoEntry("u1pf")).toBe(false);
+            expect(isValidGeoEntry("51.10:10.90:5")).toBe(false);
+            expect(isValidGeoEntry("51.0:10:5")).toBe(false);
+            expect(isValidGeoEntry("-0:10:5")).toBe(false);
+            expect(isValidGeoEntry("-0.00:10:5")).toBe(false);
+            expect(isValidGeoEntry("051.1:10:5")).toBe(false);
+            expect(isValidGeoEntry("+51.1:10:5")).toBe(false);
+            expect(isValidGeoEntry("51.111:10.95:5")).toBe(false);
+            expect(isValidGeoEntry("51.1:-180:5")).toBe(false);
+            expect(isValidGeoEntry("51.1:10.9:0")).toBe(false);
+            expect(isValidGeoEntry("51.1:10.9:501")).toBe(false);
+            expect(isValidGeoEntry("51.1:10.9:05")).toBe(false);
+            expect(isValidGeoEntry("51.1:10.9:5:1")).toBe(false);
+            expect(isValidGeoEntry(".5:10:5")).toBe(false);
+            expect(isValidGeoEntry("51.:10:5")).toBe(false);
+
+            const parsed = parseGeoCircle("51.11:10.95:5");
+            expect(parsed).toEqual({ lat: 51.11, lon: 10.95, radiusKm: 5 });
         });
 
-        it("normalizes geo lists by lowercasing, deduplicating, filtering invalid tokens, and capping at 3", () => {
+        it("formats canonical circles with -0 -> 0 and -180 -> 180 normalization", () => {
+            expect(formatGeoCircle(-0.001, -180, 20)).toBe("0:180:20");
+            expect(formatGeoCircle(51.1001, 10.9001, 5)).toBe("51.1:10.9:5");
+            expect(formatGeoCircle(51.11, 10.93, 0)).toBeNull();
+            expect(formatGeoCircle(51.11, 10.93, 501)).toBeNull();
+            expect(formatGeoCircle(51.11, 10.93, 5.5)).toBeNull();
+            expect(formatGeoCircle(Number.NaN, 10.93, 5)).toBeNull();
+        });
+
+        it("normalizes geo lists by trimming, deduplicating, filtering invalid tokens, and capping at 3", () => {
             expect(
-                normalizeGeoList([" U0T8 ", "u0t8", "bad!", "u33dc", "u0mp:2", "u0mp", "ezs4", "u1x0"])
-            ).toEqual(["u0t8", "u33dc", "u0mp"]);
+                normalizeGeoList([
+                    " 51.11:10.95:5 ",
+                    "51.11:10.95:5",
+                    "u1pf",
+                    "51.10:10.95:5",
+                    "52.52:13.4:20",
+                    "48.14:11.58:80",
+                    "50.11:8.68:300",
+                ]),
+            ).toEqual(["51.11:10.95:5", "52.52:13.4:20", "48.14:11.58:80"]);
             expect(normalizeGeoList(null)).toEqual([]);
         });
 
-        it("encodes and decodes coordinates around Germany consistently", () => {
-            const hash = encodeGeohash(48.1371, 11.5761, 4);
-            expect(isValidGeohash(hash)).toBe(true);
-            expect(hash.length).toBe(4);
-            const decoded = decodeGeohash(hash);
-            expect(decoded).not.toBeNull();
-            expect(decoded!.lat).toBeCloseTo(48.1371, 0);
-            expect(decoded!.lon).toBeCloseTo(11.5761, 0);
-            expect(decoded!.radiusKm).toBeGreaterThan(10);
-            expect(decoded!.radiusKm).toBeLessThan(35);
-            expect(coordsStringToGeohash("48.1371, 11.5761", 4)).toBe(hash);
-            expect(coordsStringToGeohash("invalid", 4)).toBeNull();
+        it("applies deterministic non-zero CSPRNG privacy jitter within <= 0.5 * R, wraps antimeridian, and throws without CSPRNG", () => {
+            const getRandomSpy = vi
+                .spyOn(globalThis.crypto, "getRandomValues")
+                .mockImplementation(<T extends ArrayBufferView | null>(arr: T): T => {
+                    if (arr instanceof Uint32Array) {
+                        // u ~= 0.75 -> offset ~= 0.5 * R * sqrt(0.75), v = 0.25 -> due east
+                        arr[0] = 0xc000_0000;
+                        arr[1] = 0x4000_0000;
+                    }
+                    return arr;
+                });
+            try {
+                const jittered = applyPrivacyJitter(51.11, 10.93, 20);
+                const dist = calculateDistanceKm("51.11, 10.93", `${jittered.lat}, ${jittered.lon}`);
+                expect(dist).not.toBeNull();
+                // 0.5 * 20 * sqrt(0.75) ~= 8.66 km, well above 0 (would fail a no-op stub) and <= 10 km + rounding
+                expect(dist!).toBeGreaterThan(5);
+                expect(dist!).toBeLessThanOrEqual(0.5 * 20 + 1.6);
+
+                // Antimeridian wraparound when jittering east from +179.99°
+                const wrapped = applyPrivacyJitter(-16.5, 179.99, 20);
+                expect(wrapped.lon).toBeGreaterThan(-180);
+                expect(wrapped.lon).toBeLessThan(-179);
+            } finally {
+                getRandomSpy.mockRestore();
+            }
+
+            vi.stubGlobal("crypto", undefined);
+            try {
+                expect(() => applyPrivacyJitter(51.11, 10.93, 5)).toThrow(
+                    "Secure random generator unavailable",
+                );
+            } finally {
+                vi.unstubAllGlobals();
+            }
+        });
+
+        it("builds OSM check URLs with radius-appropriate zoom levels", () => {
+            expect(buildOsmCheckUrl({ lat: 51.11, lon: 10.93, radiusKm: 5 })).toBe(
+                "https://www.openstreetmap.org/#map=12/51.11/10.93",
+            );
+            expect(buildOsmCheckUrl({ lat: 51.1, lon: 10.9, radiusKm: 20 })).toBe(
+                "https://www.openstreetmap.org/#map=10/51.1/10.9",
+            );
+            expect(buildOsmCheckUrl({ lat: 51, lon: 11, radiusKm: 80 })).toBe(
+                "https://www.openstreetmap.org/#map=8/51/11",
+            );
+            expect(buildOsmCheckUrl({ lat: 51, lon: 11, radiusKm: 300 })).toBe(
+                "https://www.openstreetmap.org/#map=6/51/11",
+            );
+        });
+
+        it("queries Nominatim with limit=5, addressdetails=1, without User-Agent, and surfaces 429/error/aborted states", async () => {
+            vi.stubGlobal(
+                "fetch",
+                vi.fn().mockResolvedValueOnce({
+                    ok: true,
+                    status: 200,
+                    json: async () => [
+                        {
+                            lat: "51.1139",
+                            lon: "10.9347",
+                            display_name: "Gebesee, Sömmerda, Thüringen, Deutschland",
+                            address: { town: "Gebesee", state: "Thüringen", country: "Deutschland" },
+                        },
+                        {
+                            lat: "51.1140",
+                            lon: "10.9348",
+                            display_name: "Duplicate same spot",
+                            address: { town: "Gebesee", state: "Thüringen", country: "Deutschland" },
+                        },
+                        {
+                            lat: "49.12",
+                            lon: "8.92",
+                            display_name: "Neustadt, Baden-Württemberg, Deutschland",
+                            address: { town: "Neustadt", state: "Baden-Württemberg", country: "Deutschland" },
+                        },
+                    ],
+                } as Response),
+            );
+            try {
+                const results = await searchPlacesNominatim("Gebesee", { language: "de", limit: 5 });
+                expect(results).toHaveLength(2);
+                expect(results[0].shortLabel).toBe("Gebesee, Thüringen, Deutschland");
+                const [calledUrl, init] = vi.mocked(fetch).mock.calls[0];
+                expect(String(calledUrl)).toContain("limit=5");
+                expect(String(calledUrl)).toContain("addressdetails=1");
+                expect(String(calledUrl)).toContain("accept-language=de");
+                expect((init as RequestInit)?.headers).toBeUndefined();
+            } finally {
+                vi.unstubAllGlobals();
+            }
+        });
+
+        it("rejects empty queries, handles Nominatim 429/500/non-array responses, and forwards AbortSignal", async () => {
+            await expect(searchPlacesNominatim("   ")).rejects.toThrow("Address is empty");
+
+            vi.stubGlobal(
+                "fetch",
+                vi
+                    .fn()
+                    .mockResolvedValueOnce({ ok: false, status: 429 } as Response)
+                    .mockResolvedValueOnce({ ok: false, status: 503 } as Response)
+                    .mockResolvedValueOnce({
+                        ok: true,
+                        status: 200,
+                        json: async () => ({ error: "unexpected" }),
+                    } as Response)
+                    .mockImplementationOnce((_url: string, init?: RequestInit) => {
+                        if (init?.signal?.aborted) {
+                            return Promise.reject(new DOMException("Aborted", "AbortError"));
+                        }
+                        return Promise.resolve({ ok: true, status: 200, json: async () => [] } as Response);
+                    }),
+            );
+            try {
+                await expect(searchPlacesNominatim("Berlin")).rejects.toThrow(
+                    "Geocoding rate limit reached. Please try again in a moment.",
+                );
+                await expect(searchPlacesNominatim("Berlin")).rejects.toThrow(
+                    "Geocoding server responded with status: 503",
+                );
+                await expect(searchPlacesNominatim("Berlin")).resolves.toEqual([]);
+
+                const controller = new AbortController();
+                controller.abort();
+                await expect(searchPlacesNominatim("Berlin", { signal: controller.signal })).rejects.toThrow(
+                    "Aborted",
+                );
+            } finally {
+                vi.unstubAllGlobals();
+            }
+        });
+
+        it("requests coarse low-power geolocation via getCurrentDeviceCoordinates", async () => {
+            const getCurrentPosition = vi.fn((success: PositionCallback) => {
+                success({
+                    coords: {
+                        latitude: 51.1139,
+                        longitude: 10.9347,
+                        accuracy: 250,
+                        altitude: null,
+                        altitudeAccuracy: null,
+                        heading: null,
+                        speed: null,
+                    } as unknown as GeolocationCoordinates,
+                    timestamp: Date.now(),
+                } as unknown as GeolocationPosition);
+            });
+            vi.stubGlobal("navigator", { geolocation: { getCurrentPosition } });
+            try {
+                const coords = await getCurrentDeviceCoordinates();
+                expect(coords).toEqual({ lat: 51.1139, lon: 10.9347 });
+                expect(getCurrentPosition).toHaveBeenCalledWith(
+                    expect.any(Function),
+                    expect.any(Function),
+                    expect.objectContaining({ enableHighAccuracy: false }),
+                );
+            } finally {
+                vi.unstubAllGlobals();
+            }
         });
     });
 });

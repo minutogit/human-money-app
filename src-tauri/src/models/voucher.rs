@@ -849,7 +849,7 @@ mod tests {
             last_name: None,
             address: None,
             gender: None,
-            geo: vec!["u0t8".into()],
+            geo: vec!["51.11:10.93:5".into()],
             picture_url: Some("https://example.org/avatar.png".into()),
             ..Default::default()
         };
@@ -857,7 +857,7 @@ mod tests {
         let roundtripped = human_money_core::models::profile::PublicProfile::from(fe_creator);
         assert_eq!(roundtripped.address, None);
         assert_eq!(roundtripped.gender, None);
-        assert_eq!(roundtripped.geo, vec!["u0t8".to_string()]);
+        assert_eq!(roundtripped.geo, vec!["51.11:10.93:5".to_string()]);
         assert_eq!(roundtripped.last_name, None);
         assert_eq!(
             roundtripped.picture_url.as_deref(),
@@ -964,7 +964,7 @@ mod tests {
                 has_collateral: false,
                 creator_first_name: "Alice".into(),
                 creator_last_name: "Smith".into(),
-                creator_geo: vec!["u0t8".into()],
+                creator_geo: vec!["51.11:10.93:5".into()],
                 is_test_voucher: false,
                 display_currency: "FT".into(),
                 display_standard_name: "FreeTaler".into(),

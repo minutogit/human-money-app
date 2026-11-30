@@ -108,7 +108,7 @@ allowed_t_types = ["init", "transfer"]
             id: 'did:key:zMe',
             firstName: 'Max',
             lastName: 'Local',
-            geo: ['u0vf', 'u33d'],
+            geo: ['51.11:10.93:5', '52.52:13.4:20'],
         };
 
         render(
@@ -126,7 +126,7 @@ allowed_t_types = ["init", "transfer"]
 
         await waitFor(() => {
             const calls = vi.mocked(profileService.encodeTextQrSvg).mock.calls;
-            expect(calls[calls.length - 1]?.[0]).toContain('geo=u0vf%2Cu33d');
+            expect(calls[calls.length - 1]?.[0]).toContain('geo=51.11%3A10.93%3A5%2C52.52%3A13.4%3A20');
         });
 
         fireEvent.click(geoCheckbox);
@@ -143,7 +143,7 @@ allowed_t_types = ["init", "transfer"]
             id: 'did:key:zMe',
             firstName: 'Max',
             lastName: 'Local',
-            geo: ['u33d'],
+            geo: ['52.52:13.4:5'],
         };
 
         render(

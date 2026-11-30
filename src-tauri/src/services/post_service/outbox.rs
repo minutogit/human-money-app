@@ -2343,8 +2343,8 @@ pub async fn send_payment_request_via_post_impl(
             let geo_to_send = if include_geo {
                 let mut valid = Vec::new();
                 for raw in wallet_geo {
-                    let g = raw.trim().to_ascii_lowercase();
-                    if human_money_core::services::geo::is_valid_geohash(&g)
+                    let g = raw.trim().to_string();
+                    if human_money_core::services::geo::is_valid_geo_entry(&g)
                         && !valid.contains(&g)
                         && valid.len() < human_money_core::services::geo::MAX_GEO_ENTRIES
                     {

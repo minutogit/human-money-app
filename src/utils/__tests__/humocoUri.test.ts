@@ -224,18 +224,18 @@ describe('humocoUri Utilities', () => {
       });
     });
 
-    it('emits &geo= only when valid entries exist and filters invalid/weighted/excess entries on parse', () => {
+    it('emits &geo= only when valid canonical circles exist and filters invalid/legacy/excess entries on parse', () => {
       const uriWithGeo = buildPaymentRequestUri({
         to: sampleDid,
         amount: '10',
         unit: 'Minuto',
-        geo: ['u0t8', 'u33dc:2', 'u33dc', 'a', 'u0mp', 'u1x0'],
+        geo: ['51.11:10.93:5', 'u33dc', '51.11:10.93:5', '52.52:13.4:20', '48.14:11.58:80', '50.11:8.68:300'],
       });
-      expect(uriWithGeo).toContain('&geo=u0t8%2Cu33dc%2Cu0mp');
-      expect(uriWithGeo).not.toContain(':2');
+      expect(uriWithGeo).toContain('&geo=51.11%3A10.93%3A5%2C52.52%3A13.4%3A20%2C48.14%3A11.58%3A80');
+      expect(uriWithGeo).not.toContain('u33dc');
 
       const parsed = parsePaymentRequest(uriWithGeo);
-      expect(parsed?.geo).toEqual(['u0t8', 'u33dc', 'u0mp']);
+      expect(parsed?.geo).toEqual(['51.11:10.93:5', '52.52:13.4:20', '48.14:11.58:80']);
 
       const uriNoGeo = buildPaymentRequestUri({
         to: sampleDid,
@@ -244,7 +244,7 @@ describe('humocoUri Utilities', () => {
         geo: [],
       });
       expect(uriNoGeo).not.toContain('geo=');
-      expect(parsePaymentRequest(`humoco://pay?to=${encodeURIComponent(sampleDid)}&geo=bad!,u0t8:3`)?.geo).toBeUndefined();
+      expect(parsePaymentRequest(`humoco://pay?to=${encodeURIComponent(sampleDid)}&geo=bad!,u0t8`)?.geo).toBeUndefined();
     });
 
     it('returns null if to is missing or not a did', () => {

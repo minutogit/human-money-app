@@ -1091,19 +1091,26 @@ mod payment_request_tests {
             amount: Some("25.00".to_string()),
             note: Some("Coffee".to_string()),
             is_test: Some(false),
-            geo: vec!["u0t8".to_string(), "u33dc".to_string()],
+            geo: vec!["51.11:10.93:5".to_string(), "52.52:13.4:20".to_string()],
             own_wot_list_sd_jwt: Some("eyJ.eyJ.sig~disc".to_string()),
         };
         validate_payment_request_post_payload(&valid)
             .expect("valid payment request payload must pass");
 
-        let mut weighted_geo = valid.clone();
-        weighted_geo.geo = vec!["u0t8:2".to_string()];
-        let err_geo = validate_payment_request_post_payload(&weighted_geo).unwrap_err();
+        let mut legacy_geohash = valid.clone();
+        legacy_geohash.geo = vec!["u0t8".to_string()];
+        let err_geo = validate_payment_request_post_payload(&legacy_geohash).unwrap_err();
         assert!(matches!(err_geo, MarketError::Validation(_)));
 
+        let mut bad_radius = valid.clone();
+        bad_radius.geo = vec!["51.11:10.93:501".to_string()];
+        assert!(matches!(
+            validate_payment_request_post_payload(&bad_radius).unwrap_err(),
+            MarketError::Validation(_)
+        ));
+
         let mut dup_geo = valid.clone();
-        dup_geo.geo = vec!["u0t8".to_string(), "u0t8".to_string()];
+        dup_geo.geo = vec!["51.11:10.93:5".to_string(), "51.11:10.93:5".to_string()];
         assert!(matches!(
             validate_payment_request_post_payload(&dup_geo).unwrap_err(),
             MarketError::Validation(_)

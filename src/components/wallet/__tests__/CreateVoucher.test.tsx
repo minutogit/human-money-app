@@ -68,7 +68,7 @@ amount_decimal_places = 4`,
           phone: '123456789',
           url: 'https://example.com',
           coordinates: '51.16, 10.45',
-          geo: ['u0vf'],
+          geo: ['51.11:10.93:5'],
           serviceOffer: 'Test services',
           needs: 'Test needs',
           address: {
@@ -950,7 +950,7 @@ amount_decimal_places = 4`,
       <CreateVoucher onVoucherCreated={mockOnVoucherCreated} onCancel={mockOnCancel} />
     );
 
-    expect(await screen.findByTestId('creator-geo-empty-hint')).toBeInTheDocument();
+    expect(await screen.findByTestId('geo-empty-recommendation')).toBeInTheDocument();
 
     await userEvent.selectOptions(await screen.findByLabelText(/Voucher Type/i), 'freetaler_v1');
     await userEvent.type(screen.getByLabelText(/Amount \(e\.g\., 60\)/i), '10');
@@ -1079,12 +1079,14 @@ amount_decimal_places = 4`,
       expect(submitButton).not.toBeDisabled();
     });
 
-    // Trigger geocode error in simple mode and verify visible feedback
+    // Trigger online place search error in simple mode and verify visible feedback
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('Offline geocode error'));
     try {
-      const geocodeBtn = await screen.findByTestId('creator-simple-geocode-btn');
-      await userEvent.click(geocodeBtn);
-      expect(await screen.findByTestId('creator-geo-feedback')).toHaveTextContent('Offline geocode error');
+      const searchInput = await screen.findByTestId('geo-place-search-input');
+      await userEvent.type(searchInput, 'Gebesee');
+      const onlineBtn = await screen.findByTestId('geo-online-search-btn');
+      await userEvent.click(onlineBtn);
+      expect(await screen.findByTestId('profile-geo-error')).toHaveTextContent('Offline geocode error');
     } finally {
       fetchSpy.mockRestore();
     }

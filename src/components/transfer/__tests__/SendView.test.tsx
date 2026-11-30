@@ -1301,7 +1301,7 @@ amount_decimal_places = 4`,
   it('forwards &geo= from payment request URI into prepare_transfer_plan', async () => {
     render(
       <UiModeProvider initialMode="simple">
-        <SendView initialPaymentUri="humoco://pay?to=did:key:z6MkuRecipient99999999999999999999&amount=10&unit=Taler&std=FreeTaler&geo=u0t8%2Cu33d" />
+        <SendView initialPaymentUri="humoco://pay?to=did:key:z6MkuRecipient99999999999999999999&amount=10&unit=Taler&std=FreeTaler&geo=51.11%3A10.93%3A5%2C52.52%3A13.4%3A20" />
       </UiModeProvider>,
     );
 
@@ -1312,7 +1312,7 @@ amount_decimal_places = 4`,
           expect.objectContaining({
             targetAmount: '10',
             recipientId: 'did:key:z6MkuRecipient99999999999999999999',
-            recipientGeo: ['u0t8', 'u33d'],
+            recipientGeo: ['51.11:10.93:5', '52.52:13.4:20'],
           }),
         );
       },

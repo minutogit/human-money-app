@@ -7,6 +7,7 @@ import { Advanced } from '../ui/Advanced';
 import { TechId } from '../ui/TechId';
 import { useTranslation } from 'react-i18next';
 import { PublicProfile, TrustStatus } from '../../types';
+import { formatGeoChipLabel } from '../../utils/offlineGeoMap';
 
 interface CreatorSectionProps {
   creator: PublicProfile;
@@ -66,8 +67,10 @@ export function CreatorSection({
               </InfoRow>
             )}
             <Advanced>
-              <InfoRow label={t('voucher.geoLabel', 'Einlöse-Region (Geohash)')} icon={MapPin}>
-                {creator.geo && creator.geo.length > 0 ? creator.geo.join(', ') : '—'}
+              <InfoRow label={t('voucher.geoLabel', 'Einlöse-Region')} icon={MapPin}>
+                {creator.geo && creator.geo.length > 0
+                  ? creator.geo.map((entry) => formatGeoChipLabel(entry, t)).join(' · ')
+                  : '—'}
               </InfoRow>
             </Advanced>
           </div>

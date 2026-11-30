@@ -417,6 +417,7 @@ export function useVoucherCreation() {
             collateral: { ...collateral, amount: normalizedCollateral },
             creator: {
                 ...identity,
+                geo: normalizeGeoList(identity.geo),
                 gender: creatorGender,
                 address: { ...identity.address, fullAddress }
             },

@@ -161,7 +161,7 @@ fn prepare_transfer_plan_geo_and_ephemeral_wot_invariants() {
                 "v-charlie",
                 &charlie_did,
                 &alice_id,
-                vec!["u0t8".into()],
+                vec!["51.11:10.93:5".into()],
                 "50",
                 &valid_future,
                 None,
@@ -191,14 +191,14 @@ fn prepare_transfer_plan_geo_and_ephemeral_wot_invariants() {
     let bob_wot_jwt = sign_own_wot_sd_jwt(&bob_sk, &bob_did, vec![(&dave_did, 3)]);
     let dave_wot_jwt = sign_own_wot_sd_jwt(&dave_sk, &dave_did, vec![(&charlie_did, 3)]);
 
-    // 1. Valid ephemeral OwnListOnly JWT from Bob + recipient_geo ["u0t8"]
+    // 1. Valid ephemeral OwnListOnly JWT from Bob + recipient_geo ["51.11:10.93:5"]
     let plan = prepare_transfer_plan_impl(
         None,
         "50".into(),
         Some(std_uuid.clone()),
         bob_did.clone(),
         Some(true),
-        Some(vec!["u0t8".into()]),
+        Some(vec!["51.11:10.93:5".into()]),
         Some(bob_wot_jwt),
         Some(std_map.clone()),
         &state,
@@ -222,14 +222,15 @@ fn prepare_transfer_plan_geo_and_ephemeral_wot_invariants() {
     }
 
     // 2. Mismatched iss JWT (Dave's JWT passed for recipient Bob) must yield NO WoT bonus;
-    //    geo match ("u0t8") selects Charlie cleanly with s_geo == 900.
+    //    geo match ("51.11:10.93:5") selects Charlie cleanly with s_geo == 900.
+    //    Legacy geohash tokens ("u0t8") in recipient_geo are sanitized away cleanly.
     let geo_plan = prepare_transfer_plan_impl(
         None,
         "50".into(),
         Some(std_uuid),
         bob_did,
         Some(true),
-        Some(vec!["u0t8".into()]),
+        Some(vec!["u0t8".into(), "51.11:10.93:5".into()]),
         Some(dave_wot_jwt),
         Some(std_map),
         &state,
@@ -412,7 +413,7 @@ async fn setup_alice_and_bob_post_pay_fixture(
     {
         let mut s = alice_state.service.lock().unwrap();
         let mut prof = s.with_wallet(|w| w.profile.to_public_profile()).unwrap();
-        prof.geo = vec!["u0t8".to_string()];
+        prof.geo = vec!["51.11:10.93:5".to_string()];
         s.update_public_profile(prof, Some(TEST_PW)).unwrap();
     }
     let (bob_state, bob_did, server_b, bob_sync_desc, _) =

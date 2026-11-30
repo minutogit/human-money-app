@@ -244,14 +244,14 @@ describe('useVoucherCreation', () => {
                 firstName: 'Alice',
                 lastName: 'Smith',
                 gender: '1',
-                geo: ['u0vf'],
+                geo: ['51.11:10.93:5'],
             }));
         });
         act(() => {
             validationErrors = result.current.validate();
         });
         expect(validationErrors).toEqual({});
-        expect(result.current.identity.geo).toEqual(['u0vf']);
+        expect(result.current.identity.geo).toEqual(['51.11:10.93:5']);
     });
 
     it('prepares voucher payload with decimal normalization, live committee, and clears state on empty or failed standard parse', async () => {

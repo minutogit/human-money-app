@@ -202,7 +202,7 @@ pub fn save_my_market_profile_impl(
         .profile
         .geo
         .into_iter()
-        .map(|g| g.trim().to_ascii_lowercase())
+        .map(|g| g.trim().to_string())
         .filter(|g| !g.is_empty())
         .collect();
     core_profile.geo = normalized_geo;

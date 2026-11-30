@@ -1,21 +1,14 @@
 // src/components/voucher/CreatorIdentityForm.tsx
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { UserCircle, Mail, Phone, Globe, Briefcase, Heart, ChevronDown, ChevronUp, Info, Edit3, MapPin, Plus, X } from "lucide-react";
+import { UserCircle, Mail, Phone, Globe, Briefcase, Heart, ChevronDown, ChevronUp, Info, Edit3 } from "lucide-react";
 import { Card } from "../ui/Card";
 import { Input } from "../ui/Input";
 import { Button } from "../ui/Button";
 import { ExpertTabsLayout } from "../ui/ExpertTabsLayout";
 import { CreatorData } from "../../types";
-import {
-    coordsStringToGeohash,
-    geocodeAddress,
-    getCurrentLocation,
-    isValidGeohash,
-    MAX_GEO_ENTRIES,
-    normalizeGeoList,
-} from "../../utils/geoUtils";
+import { GeoRegionEditor } from "../geo/GeoRegionEditor";
 
 interface CreatorIdentityFormProps {
     identity: CreatorData;
@@ -39,90 +32,9 @@ export function CreatorIdentityForm({
     genderRef
 }: CreatorIdentityFormProps) {
     const { t } = useTranslation();
-    const [isLocating, setIsLocating] = useState(false);
-    const [isGeocoding, setIsGeocoding] = useState(false);
-    const [geoFeedback, setGeoFeedback] = useState("");
-    const [geoFeedbackError, setGeoFeedbackError] = useState(false);
     const [isNeedsExpanded, setIsNeedsExpanded] = useState(false);
     const [isEditingSimple, setIsEditingSimple] = useState(false);
-    const [manualGeoInput, setManualGeoInput] = useState("");
-    const geoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const isMountedRef = useRef(true);
 
-    useEffect(() => {
-        isMountedRef.current = true;
-        return () => {
-            isMountedRef.current = false;
-            if (geoTimerRef.current) {
-                clearTimeout(geoTimerRef.current);
-                geoTimerRef.current = null;
-            }
-        };
-    }, []);
-
-    const scheduleClearGeoFeedback = (delayMs: number) => {
-        if (geoTimerRef.current) {
-            clearTimeout(geoTimerRef.current);
-        }
-        geoTimerRef.current = setTimeout(() => {
-            if (!isMountedRef.current) return;
-            setGeoFeedback("");
-            geoTimerRef.current = null;
-        }, delayMs);
-    };
-
-    const applyDerivedGeo = (coords: string, successKey: string) => {
-        const hash = coordsStringToGeohash(coords, 4);
-        if (!hash) {
-            setGeoFeedback(t('voucher.creator.invalidGeoHash', 'Keine gültige Region ermittelt'));
-            setGeoFeedbackError(true);
-            return;
-        }
-        const nextGeo = normalizeGeoList([hash, ...(identity.geo || [])]);
-        onIdentityChange({ ...identity, geo: nextGeo });
-        setGeoFeedback(t(successKey));
-    };
-
-    const handleUseGPS = async () => {
-        setIsLocating(true);
-        setGeoFeedback(t('profile.locating'));
-        setGeoFeedbackError(false);
-        try {
-            const coords = await getCurrentLocation();
-            if (!isMountedRef.current) return;
-            applyDerivedGeo(coords, 'profile.locationDetected');
-            scheduleClearGeoFeedback(3000);
-        } catch (e) {
-            if (!isMountedRef.current) return;
-            const msg = e instanceof Error ? e.message : t('profile.gpsFailed');
-            setGeoFeedback(msg);
-            setGeoFeedbackError(true);
-            scheduleClearGeoFeedback(5000);
-        } finally {
-            if (isMountedRef.current) setIsLocating(false);
-        }
-    };
-
-    const handleGeocodeAddress = async () => {
-        if (!identity.address) return;
-        setIsGeocoding(true);
-        setGeoFeedback(t('profile.geocodingAddress'));
-        setGeoFeedbackError(false);
-        try {
-            const coords = await geocodeAddress(identity.address);
-            if (!isMountedRef.current) return;
-            applyDerivedGeo(coords, 'profile.coordinatesResolved');
-            scheduleClearGeoFeedback(3000);
-        } catch (e) {
-            if (!isMountedRef.current) return;
-            const msg = e instanceof Error ? e.message : t('profile.lookupFailed');
-            setGeoFeedback(msg);
-            setGeoFeedbackError(true);
-            scheduleClearGeoFeedback(5000);
-        } finally {
-            if (isMountedRef.current) setIsGeocoding(false);
-        }
-    };
     const handleChange = (field: string, value: string) => {
         onIdentityChange({ ...identity, [field]: value });
     };
@@ -242,64 +154,12 @@ export function CreatorIdentityForm({
 
                 {renderGenderField()}
 
-                {identity.geo.length > 0 ? (
-                    <div
-                        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-900"
-                        data-testid="creator-geo-confirmed"
-                    >
-                        <span className="flex items-center gap-1.5 font-medium">
-                            <MapPin size={14} className="text-emerald-600" />
-                            {t('voucher.creator.geoConfirmed', {
-                                regions: identity.geo.join(', '),
-                                defaultValue: 'Einlöse-Region hinterlegt: {{regions}}',
-                            })}
-                        </span>
-                    </div>
-                ) : (
-                    <div
-                        className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-950"
-                        data-testid="creator-geo-empty-hint"
-                    >
-                        <span>
-                            {t(
-                                'voucher.creator.geoEmptyNotice',
-                                'Ohne regionale Zuordnung ist dieser Gutschein für andere später schwerer zu finden (optional).',
-                            )}
-                        </span>
-                        <div className="flex items-center gap-2">
-                            <Button
-                                type="button"
-                                size="xs"
-                                variant="outline"
-                                disabled={isLocating || isGeocoding}
-                                onClick={handleUseGPS}
-                                data-testid="creator-simple-gps-btn"
-                            >
-                                📍 {t('profile.gpsButton')}
-                            </Button>
-                            {identity.address.city?.trim() && (
-                                <Button
-                                    type="button"
-                                    size="xs"
-                                    variant="outline"
-                                    disabled={isLocating || isGeocoding}
-                                    onClick={handleGeocodeAddress}
-                                    data-testid="creator-simple-geocode-btn"
-                                >
-                                    🔍 {t('profile.autoAddressButton')}
-                                </Button>
-                            )}
-                        </div>
-                    </div>
-                )}
-                {geoFeedback && (
-                    <p
-                        data-testid="creator-geo-feedback"
-                        className={`text-xs font-semibold px-1 ${geoFeedbackError ? 'text-rose-600' : 'text-emerald-700'}`}
-                    >
-                        {geoFeedback}
-                    </p>
-                )}
+                <GeoRegionEditor
+                    geo={identity.geo || []}
+                    onChange={(nextGeo) => onIdentityChange({ ...identity, geo: nextGeo })}
+                    addressForShortcut={identity.address}
+                    compact
+                />
             </div>
         </Card>
     );
@@ -371,100 +231,13 @@ export function CreatorIdentityForm({
                             <label className="text-[10px] font-black text-theme-light uppercase tracking-widest">{t('profile.country')}</label>
                             <Input value={identity.address.country || ""} onChange={(e) => handleAddressChange('country', e.target.value)} />
                         </div>
-                        <div className="col-span-1 md:col-span-2 space-y-2">
-                            <label className="text-[10px] font-black text-theme-light uppercase tracking-widest">
-                                {t('voucher.geoLabel', 'Einlöse-Region (Geohash)')}
-                            </label>
-                            {identity.geo.length > 0 && (
-                                <div className="flex flex-wrap gap-1.5" data-testid="creator-geo-chips">
-                                    {identity.geo.map((hash) => (
-                                        <span
-                                            key={hash}
-                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-theme-primary/10 text-theme-primary text-xs font-mono font-bold"
-                                        >
-                                            <span>{hash}</span>
-                                            <button
-                                                type="button"
-                                                onClick={() =>
-                                                    onIdentityChange({
-                                                        ...identity,
-                                                        geo: identity.geo.filter((g) => g !== hash),
-                                                    })
-                                                }
-                                                className="hover:text-rose-600 cursor-pointer"
-                                                aria-label={t('profile.geo.removeRegion', 'Region entfernen')}
-                                            >
-                                                <X size={12} />
-                                            </button>
-                                        </span>
-                                    ))}
-                                </div>
-                            )}
-                            <div className="flex items-center gap-2">
-                                <Input
-                                    value={manualGeoInput}
-                                    onChange={(e) => setManualGeoInput(e.target.value)}
-                                    placeholder={t('voucher.creator.geoPlaceholder', 'z. B. u33d (max. 3)')}
-                                    maxLength={5}
-                                    className="font-mono"
-                                    data-testid="creator-geo-input"
-                                />
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    disabled={!isValidGeohash(manualGeoInput) || identity.geo.length >= MAX_GEO_ENTRIES}
-                                    onClick={() => {
-                                        const next = normalizeGeoList([...identity.geo, manualGeoInput]);
-                                        onIdentityChange({ ...identity, geo: next });
-                                        setManualGeoInput("");
-                                    }}
-                                    data-testid="creator-add-geo-btn"
-                                >
-                                    <Plus size={14} />
-                                </Button>
-                            </div>
-                            <div className="flex items-center justify-between flex-wrap gap-2 min-h-[26px]">
-                                <div className="flex-1 min-w-[120px]">
-                                    {identity.geo.length === 0 && (
-                                        <p className="text-[10px] text-amber-700 font-medium">
-                                            {t(
-                                                'voucher.creator.geoEmptyNotice',
-                                                'Ohne regionale Zuordnung ist dieser Gutschein für andere später schwerer zu finden (optional).',
-                                            )}
-                                        </p>
-                                    )}
-                                    {geoFeedback && (
-                                        <p className={`text-[10px] font-bold ${geoFeedbackError ? 'text-rose-500 animate-pulse' : 'text-emerald-500'}`}>
-                                            {geoFeedback}
-                                        </p>
-                                    )}
-                                </div>
-                                <div className="flex gap-2">
-                                    <button
-                                        type="button"
-                                        onClick={handleUseGPS}
-                                        disabled={isLocating || isGeocoding}
-                                        className="text-[9px] font-black uppercase tracking-widest text-theme-primary hover:bg-theme-primary/10 transition-all flex items-center gap-1.5 bg-theme-primary/5 px-2.5 py-1 rounded-full border border-theme-primary/20 disabled:opacity-50 cursor-pointer"
-                                        title={t('profile.gpsTooltip')}
-                                    >
-                                        {isLocating ? <span className="w-2.5 h-2.5 border border-theme-primary border-t-transparent rounded-full animate-spin inline-block"></span> : "📍"}
-                                        <span>{t('profile.gpsButton')}</span>
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={handleGeocodeAddress}
-                                        disabled={isLocating || isGeocoding || !identity.address.city}
-                                        className="text-[9px] font-black uppercase tracking-widest text-theme-primary hover:bg-theme-primary/10 transition-all flex items-center gap-1.5 bg-theme-primary/5 px-2.5 py-1 rounded-full border border-theme-primary/20 disabled:opacity-50 cursor-pointer"
-                                        title={t('profile.autoAddressTooltip')}
-                                    >
-                                        {isGeocoding ? <span className="w-2.5 h-2.5 border border-theme-primary border-t-transparent rounded-full animate-spin inline-block"></span> : "🔍"}
-                                        <span>{t('profile.autoAddressButton')}</span>
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
                     </div>
+                    <GeoRegionEditor
+                        geo={identity.geo || []}
+                        onChange={(nextGeo) => onIdentityChange({ ...identity, geo: nextGeo })}
+                        addressForShortcut={identity.address}
+                        compact
+                    />
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-theme-subtle/40">
