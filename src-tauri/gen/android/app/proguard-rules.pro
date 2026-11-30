@@ -19,3 +19,16 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Keep Tauri Android runtime, JNI bridges, and plugin classes/annotations
+-keep class app.tauri.** { *; }
+-keep class com.plugin.** { *; }
+-keep class human.money.app.** { *; }
+-keep @app.tauri.annotation.TauriPlugin class * { *; }
+-keep @app.tauri.annotation.InvokeArg class * { *; }
+-keepclassmembers class * {
+    @app.tauri.annotation.Command <methods>;
+    @app.tauri.annotation.ActivityCallback <methods>;
+    @app.tauri.annotation.PermissionCallback <methods>;
+    native <methods>;
+}
