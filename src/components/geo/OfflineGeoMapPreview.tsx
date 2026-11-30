@@ -18,35 +18,50 @@ export interface OfflineGeoMapPreviewProps {
     circles: readonly GeoCircle[];
     originAnchors?: ReadonlyArray<{ lat: number; lon: number } | null>;
     compact?: boolean;
+    height?: number;
+    colorIndex?: number;
+    showAnchorLegend?: boolean;
     className?: string;
 }
 
-const CIRCLE_PALETTE = [
+export const GEO_CIRCLE_PALETTE = [
     { stroke: '#0284c7', fill: 'rgba(2, 132, 199, 0.16)' },
     { stroke: '#0d9488', fill: 'rgba(13, 148, 136, 0.16)' },
     { stroke: '#6366f1', fill: 'rgba(99, 102, 241, 0.16)' },
-];
+] as const;
 
 const SVG_W = 640;
 const ZOOM_STEPS = [0.25, 0.5, 1, 2, 4, 8] as const;
 const DEFAULT_ZOOM_INDEX = 2;
+
+function serializeCirclesKey(circles: readonly GeoCircle[]): string {
+    return circles.map((c) => `${c.lat}:${c.lon}:${c.radiusKm}`).join('|');
+}
+
+function serializeAnchorsKey(anchors?: ReadonlyArray<{ lat: number; lon: number } | null>): string {
+    if (!anchors || anchors.length === 0) return '';
+    return anchors.map((a) => (a ? `${a.lat}:${a.lon}` : '')).join('|');
+}
 
 /**
  * Pure 100% offline SVG overview map rendering 1..3 canonical geo circles over
  * bundled Natural Earth borders and GeoNames reference cities with interactive
  * button zoom and zero network requests.
  */
-export const OfflineGeoMapPreview: React.FC<OfflineGeoMapPreviewProps> = ({
+const OfflineGeoMapPreviewImpl: React.FC<OfflineGeoMapPreviewProps> = ({
     circles,
     originAnchors = [],
     compact = false,
+    height,
+    colorIndex = 0,
+    showAnchorLegend = true,
     className = '',
 }) => {
     const { t } = useTranslation();
-    const svgH = compact ? 185 : 230;
+    const svgH = height ?? (compact ? 185 : 230);
     const [zoomIndex, setZoomIndex] = useState<number>(DEFAULT_ZOOM_INDEX);
 
-    const circlesKey = circles.map((c) => `${c.lat}:${c.lon}:${c.radiusKm}`).join('|');
+    const circlesKey = serializeCirclesKey(circles);
     useEffect(() => {
         setZoomIndex(DEFAULT_ZOOM_INDEX);
     }, [circlesKey]);
@@ -144,7 +159,7 @@ export const OfflineGeoMapPreview: React.FC<OfflineGeoMapPreviewProps> = ({
                     {/* Active geo circles */}
                     <g>
                         {circles.map((circle, idx) => {
-                            const palette = CIRCLE_PALETTE[idx % CIRCLE_PALETTE.length];
+                            const palette = GEO_CIRCLE_PALETTE[(idx + colorIndex) % GEO_CIRCLE_PALETTE.length];
                             const [cx, cy] = projection.project(
                                 circle.lat,
                                 unwrapLonForViewport(circle.lon, projection.viewport),
@@ -287,7 +302,7 @@ export const OfflineGeoMapPreview: React.FC<OfflineGeoMapPreviewProps> = ({
                 </svg>
             </div>
 
-            {hasVisibleAnchor && (
+            {showAnchorLegend && hasVisibleAnchor && (
                 <p className="text-[11px] text-theme-light flex items-center gap-1.5">
                     <span className="inline-block w-2.5 h-2.5 rounded-full border border-dashed border-amber-600 shrink-0" />
                     <span>
@@ -301,3 +316,15 @@ export const OfflineGeoMapPreview: React.FC<OfflineGeoMapPreviewProps> = ({
         </div>
     );
 };
+
+export const OfflineGeoMapPreview = React.memo(
+    OfflineGeoMapPreviewImpl,
+    (prev, next) =>
+        prev.compact === next.compact &&
+        prev.height === next.height &&
+        prev.colorIndex === next.colorIndex &&
+        prev.showAnchorLegend === next.showAnchorLegend &&
+        prev.className === next.className &&
+        serializeCirclesKey(prev.circles) === serializeCirclesKey(next.circles) &&
+        serializeAnchorsKey(prev.originAnchors) === serializeAnchorsKey(next.originAnchors),
+);

@@ -286,6 +286,28 @@ describe('Dashboard Component', () => {
         });
     });
 
+    it('counts active vouchers expiring within 180 days (120d included, 200d excluded) in dashboard banner', async () => {
+        const dayMs = 24 * 60 * 60 * 1000;
+        vi.mocked(voucherService.getSummaries).mockResolvedValue([
+            {
+                ...mockVouchers[0],
+                localInstanceId: 'inst-120d',
+                validUntil: new Date(Date.now() + 120 * dayMs).toISOString(),
+            },
+            {
+                ...mockVouchers[0],
+                localInstanceId: 'inst-200d',
+                validUntil: new Date(Date.now() + 200 * dayMs).toISOString(),
+            },
+        ]);
+
+        render(<Dashboard />);
+
+        await waitFor(() => {
+            expect(screen.getByText('dashboard.expiringSoonTitle:1')).toBeInTheDocument();
+        });
+    });
+
     it('omits duplicate TechId and profile header pill even in expert mode because Sidebar shows identity', async () => {
         render(
             <UiModeProvider initialMode="expert">

@@ -12,6 +12,7 @@ import { backupService } from '../../../services/backupService';
 import { postService } from '../../../services/postService';
 import { APP_EVENTS } from '../../../utils/appEvents';
 import { notifySyncStatusUpdated } from '../../../utils/syncEvents';
+import { isVoucherExpiringSoon } from '../../../utils/walletEvents';
 import { useNavigation } from '../../../context/NavigationContext';
 import { useSession } from '../../../context/SessionContext';
 import { logger } from '../../../utils/log';
@@ -141,14 +142,11 @@ export function useDashboardData() {
                 allSummaries.filter((v: VoucherSummary) => v.status === 'quarantined').length,
             );
 
-            const now = new Date();
-            const thirtyDays = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+            const nowMs = Date.now();
             setExpiringSoonCount(
-                allSummaries.filter((v: VoucherSummary) => {
-                    if (v.status !== 'active' || !v.validUntil) return false;
-                    const exp = new Date(v.validUntil);
-                    return exp > now && exp <= thirtyDays;
-                }).length,
+                allSummaries.filter(
+                    (v: VoucherSummary) => v.status === 'active' && isVoucherExpiringSoon(v.validUntil, nowMs),
+                ).length,
             );
 
             setAppConfig(userSettings);

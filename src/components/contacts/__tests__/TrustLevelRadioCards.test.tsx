@@ -119,4 +119,53 @@ describe('TrustLevelRadioCards Component', () => {
     expect(screen.queryByTestId('trust-level-2')).not.toBeInTheDocument();
     expect(screen.queryByTestId('trust-level-3')).not.toBeInTheDocument();
   });
+
+  it('collapses to only the selected option with expand control when collapsed=true and value is rated', () => {
+    const onChange = vi.fn();
+    const onRequestExpand = vi.fn();
+    render(
+      <TrustLevelRadioCards
+        value={2}
+        onChange={onChange}
+        allowUnrated={true}
+        collapsed={true}
+        onRequestExpand={onRequestExpand}
+      />
+    );
+
+    const summaryBtn = screen.getByTestId('trust-level-collapsed-summary');
+    expect(summaryBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(summaryBtn).toHaveTextContent(/contacts\.trustLevel2|Freund|Friend/i);
+    expect(summaryBtn).toHaveTextContent(/contacts\.trustLevel2Desc|Ich kenne die Person gut|I know this person well/i);
+    expect(summaryBtn).toHaveTextContent(/contacts\.changeTrustLevelBtn|Ändern|Change/i);
+
+    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('trust-level-0')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('trust-level-1')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('trust-level-3')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('trust-level-unrated')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('trust-hint-levels-1-to-3')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('trust-privacy-disclosure-note')).not.toBeInTheDocument();
+
+    fireEvent.click(summaryBtn);
+    expect(onRequestExpand).toHaveBeenCalledTimes(1);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('stays expanded when collapsed=true but value is null (unrated)', () => {
+    const onChange = vi.fn();
+    render(
+      <TrustLevelRadioCards
+        value={null}
+        onChange={onChange}
+        allowUnrated={true}
+        collapsed={true}
+      />
+    );
+
+    expect(screen.queryByTestId('trust-level-collapsed-summary')).not.toBeInTheDocument();
+    expect(screen.getByRole('radiogroup')).toBeInTheDocument();
+    expect(screen.getByTestId('trust-level-unrated')).toBeInTheDocument();
+    expect(screen.getByTestId('trust-level-2')).toBeInTheDocument();
+  });
 });

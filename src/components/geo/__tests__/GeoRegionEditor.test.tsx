@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useState } from 'react';
 import { GeoRegionEditor } from '../GeoRegionEditor';
@@ -458,5 +458,56 @@ describe('GeoRegionEditor', () => {
         const emitted = JSON.parse(screen.getByTestId('controlled-geo-output').textContent || '[]') as string[];
         expect(emitted).toHaveLength(1);
         expect(geoUtils.isValidGeoEntry(emitted[0])).toBe(true);
+    });
+
+    it('renders an independent mini-map inside each region card for multiple regions with separate zoom and single anchor legend', () => {
+        const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+        try {
+            render(
+                <UiModeProvider initialMode="simple">
+                    <ControlledEditor />
+                </UiModeProvider>,
+            );
+
+            // Region 1: Erfurt (default 5 km)
+            fireEvent.change(screen.getByTestId('geo-place-search-input'), { target: { value: 'Erfurt' } });
+            fireEvent.click(screen.getByTestId('geo-offline-city-Erfurt'));
+
+            // Region 2: Berlin (20 km)
+            fireEvent.click(screen.getByTestId('geo-add-another-btn'));
+            fireEvent.click(screen.getByTestId('geo-default-tier-20'));
+            fireEvent.change(screen.getByTestId('geo-place-search-input'), { target: { value: 'Berlin' } });
+            fireEvent.click(screen.getByTestId('geo-offline-city-Berlin'));
+
+            // Region 3: Hamburg (80 km)
+            fireEvent.click(screen.getByTestId('geo-add-another-btn'));
+            fireEvent.click(screen.getByTestId('geo-default-tier-80'));
+            fireEvent.change(screen.getByTestId('geo-place-search-input'), { target: { value: 'Hamburg' } });
+            fireEvent.click(screen.getByTestId('geo-offline-city-Hamburg'));
+
+            const card0 = screen.getByTestId('geo-region-card-0');
+            const card1 = screen.getByTestId('geo-region-card-1');
+            const card2 = screen.getByTestId('geo-region-card-2');
+
+            const map0 = within(card0).getByTestId('offline-geo-map-preview');
+            const map1 = within(card1).getByTestId('offline-geo-map-preview');
+            const map2 = within(card2).getByTestId('offline-geo-map-preview');
+
+            expect(screen.getAllByTestId('offline-geo-map-preview')).toHaveLength(3);
+            expect(within(map0).getByText('5 km')).toBeInTheDocument();
+            expect(within(map1).getByText('20 km')).toBeInTheDocument();
+            expect(within(map2).getByText('80 km')).toBeInTheDocument();
+
+            // Independent zoom state: zooming in card 0 shows reset only inside card 0
+            fireEvent.click(within(map0).getByTestId('geo-map-zoom-in'));
+            expect(within(map0).getByTestId('geo-map-zoom-reset')).toBeInTheDocument();
+            expect(within(map1).queryByTestId('geo-map-zoom-reset')).not.toBeInTheDocument();
+            expect(within(map2).queryByTestId('geo-map-zoom-reset')).not.toBeInTheDocument();
+
+            // Anchor legend is rendered exactly once for all anchored regions
+            expect(screen.getAllByTestId('geo-anchor-legend')).toHaveLength(1);
+        } finally {
+            randomSpy.mockRestore();
+        }
     });
 });

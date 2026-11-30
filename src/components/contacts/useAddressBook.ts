@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { contactService } from '../../services/contactService';
 import { marketService } from '../../services/marketService';
 import { postService } from '../../services/postService';
+import { profileService } from '../../services/profileService';
 import { recoveryService } from '../../services/recoveryService';
 import { settingsService } from '../../services/settingsService';
 import { wotService } from '../../services/wotService';
@@ -77,6 +78,7 @@ export function useAddressBook({
     const navigation = useOptionalNavigation();
 
     const [contacts, setContacts] = useState<Contact[]>([]);
+    const [ownUserId, setOwnUserId] = useState<string>('');
     const [wotSummary, setWotSummary] = useState<WotSummaryDto | null>(null);
     const [providers, setProviders] = useState<WotProviderDto[]>([]);
     const [syncOverview, setSyncOverview] = useState<FrontendSyncOverviewStatus | null>(null);
@@ -144,7 +146,7 @@ export function useAddressBook({
         const seq = ++loadSeqRef.current;
         setIsLoading(true);
         try {
-            const [contactsResult, summaryResult, providersResult, postInbox, dropStatus, protectionStatus, cardNames] =
+            const [contactsResult, summaryResult, providersResult, postInbox, dropStatus, protectionStatus, cardNames, loadedOwnUserId] =
                 await Promise.all([
                     contactService.getContacts(),
                     wotService.getSummary().catch((e) => {
@@ -161,10 +163,14 @@ export function useAddressBook({
                     typeof marketService?.getKnownCardNames === 'function'
                         ? marketService.getKnownCardNames().catch(() => [] as FrontendKnownCardSummary[])
                         : Promise.resolve([] as FrontendKnownCardSummary[]),
+                    typeof profileService?.getUserId === 'function'
+                        ? Promise.resolve(profileService.getUserId()).catch(() => '')
+                        : Promise.resolve(''),
                 ]);
 
             if (!mountedRef.current || seq !== loadSeqRef.current) return;
             setContacts(contactsResult);
+            setOwnUserId(typeof loadedOwnUserId === 'string' ? loadedOwnUserId : '');
             setKnownCards(Array.isArray(cardNames) ? cardNames : []);
             setWotSummary(summaryResult ?? null);
             setProviders(providersResult ?? []);
@@ -721,10 +727,16 @@ export function useAddressBook({
 
     const currentMaxHops = wotSummary?.ownListMaxHops ?? 2;
 
+    const isOwnSubaccount = useCallback(
+        (did: string) => Boolean(ownUserId) && isSameRootIdentity(did, ownUserId),
+        [ownUserId],
+    );
+
     return {
         navigation,
         protectAction,
         contacts,
+        isOwnSubaccount,
         wotSummary,
         providers,
         activeTab,

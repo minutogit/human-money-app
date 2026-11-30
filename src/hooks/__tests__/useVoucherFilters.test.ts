@@ -128,17 +128,25 @@ describe('useVoucherFilters', () => {
         expect(result.current.filteredVouchers[0].localInstanceId).toBe('inst-3');
     });
 
-    it('filters by expiringSoonOnly (< 30 days and active)', () => {
-        const { result } = renderHook(() => useVoucherFilters({ vouchers: mockVouchers, ownUserId: 'did:key:user-own' }));
+    it('filters by expiringSoonOnly (< 180 days and active) and enforces exact 180-day boundary', () => {
+        const longDatedVoucher: VoucherSummary = {
+            ...mockVouchers[1],
+            localInstanceId: 'inst-long',
+            validUntil: new Date(Date.now() + 200 * 24 * 60 * 60 * 1000).toISOString(), // 200 days -> outside 180d
+        };
+        const { result } = renderHook(() =>
+            useVoucherFilters({
+                vouchers: [...mockVouchers, longDatedVoucher],
+                ownUserId: 'did:key:user-own',
+            }),
+        );
 
         act(() => {
             result.current.setExpiringSoonOnly(true);
         });
-        // inst-1 is active & 10 days -> matches
-        // inst-2 is active & 90 days -> does not match
-        // inst-3 is archived & 5 days -> status is not active -> does not match
-        expect(result.current.filteredVouchers.length).toBe(1);
-        expect(result.current.filteredVouchers[0].localInstanceId).toBe('inst-1');
+        // inst-1 (active, 10 days) & inst-2 (active, 90 days) match < 180 days
+        // inst-3 (archived, 5 days) & inst-long (active, 200 days) do not match
+        expect(result.current.filteredVouchers.map((v) => v.localInstanceId)).toEqual(['inst-1', 'inst-2']);
     });
 
     it('searches by free-text case-insensitive', () => {
@@ -205,7 +213,7 @@ describe('useVoucherFilters', () => {
 
         expect(result.current.expiringSoonOnly).toBe(true);
         expect(result.current.activeFilterCount).toBe(1);
-        expect(result.current.filteredVouchers.map((v) => v.localInstanceId)).toEqual(['inst-1']);
+        expect(result.current.filteredVouchers.map((v) => v.localInstanceId)).toEqual(['inst-1', 'inst-2']);
 
         act(() => {
             result.current.toggleStatusFilter('active');

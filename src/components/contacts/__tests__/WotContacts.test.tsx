@@ -242,7 +242,8 @@ describe('WoT Contacts & Trust Ratings', () => {
         />
       );
 
-      // Downgrade to Level 0
+      // Expand collapsed trust options for already-rated contact, then downgrade to Level 0
+      fireEvent.click(screen.getByTestId('trust-level-collapsed-summary'));
       const level0Btn = screen.getByText(/contacts\.trustLevel0|Real Person|Verified as human|Als Mensch bestätigt/i).closest('button');
       expect(level0Btn).toBeInTheDocument();
       fireEvent.click(level0Btn!);

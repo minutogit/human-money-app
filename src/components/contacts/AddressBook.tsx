@@ -170,6 +170,7 @@ const AddressBook: React.FC<AddressBookProps> = ({
                             contact={contact}
                             isGuardian={state.isGuardianFor(contact.did)}
                             isGuardianWard={state.isWardFor(contact.did)}
+                            isOwnSubaccount={state.isOwnSubaccount(contact.did)}
                             knownCard={state.findKnownCardForContact(contact.did)}
                             creatorBalance={getActiveBalanceForDid(contact.did)}
                             onOpenCard={state.navigation ? state.handleOpenContactCard : undefined}

@@ -196,7 +196,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ openClaimsCount }) => {
         } md:translate-x-0 flex flex-col border-r border-theme-subtle`}
       >
         {/* Profile Header */}
-        <div className="p-2.5 border-b border-theme-subtle bg-bg-app/30 space-y-1.5 shrink-0">
+        <div className="px-3 py-2.5 min-h-16 flex flex-col justify-center gap-1.5 border-b border-theme-subtle bg-bg-app/30 shrink-0">
           <div className="flex items-center justify-between gap-2">
           <div
             onClick={() => {
@@ -230,13 +230,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ openClaimsCount }) => {
                 : "hover:bg-theme-primary/5"
             }`}
           >
-            <div className="ring-2 ring-theme-primary/20 rounded-full p-0.5 shadow-sm shrink-0">
-              <UserAvatar
-                size={34}
-                pictureUrl={userAvatarUrl}
-                name={displayProfileName || profileName || t('common.guest')}
-              />
-            </div>
+            <UserAvatar
+              size={44}
+              pictureUrl={userAvatarUrl}
+              name={displayProfileName || profileName || t('common.guest')}
+              className="ring-2 ring-theme-primary/25 shadow-sm"
+            />
             <div className="flex flex-col min-w-0 flex-1">
               <h2 className="text-sm font-bold text-theme-secondary truncate flex items-center gap-1.5">
                 {(displayProfileName || profileName) || (hasCachedSession ? t('auth.loggedIn') : t('auth.sessionLocked'))}

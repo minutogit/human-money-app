@@ -2637,6 +2637,16 @@
     },
     "source_text": "Address Book"
   },
+  "contacts.changeTrustLevelBtn": {
+    "source_text": "Change",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated",
+      "en": "ai-translated"
+    }
+  },
   "contacts.chooseProposedLevel": {
     "source_text": "Trust level to confirm:",
     "status": {
@@ -2659,6 +2669,16 @@
   },
   "contacts.clipboardReadFailed": {
     "source_text": "Could not read from clipboard.",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated",
+      "en": "ai-translated"
+    }
+  },
+  "contacts.collapseTrustLevelBtn": {
+    "source_text": "Collapse",
     "status": {
       "de": "ai-translated",
       "es": "ai-translated",
@@ -3998,6 +4018,26 @@
     },
     "ai_hint": "Fallback display name for a contact without first/last name or organization."
   },
+  "contacts.unratedCalloutTitle": {
+    "source_text": "This contact is not rated yet",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated",
+      "en": "ai-translated"
+    }
+  },
+  "contacts.unratedOverviewTooltip": {
+    "source_text": "Not rated yet – click to rate",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated",
+      "en": "ai-translated"
+    }
+  },
   "contacts.updateContact": {
     "source_text": "Update Contact",
     "status": {
@@ -4630,7 +4670,7 @@
     }
   },
   "dashboard.expiringSoonDesc": {
-    "source_text": "These active vouchers will expire within the next 30 days. Click here to view them in your wallet.",
+    "source_text": "These active vouchers will expire within the next 180 days. Click here to view them under My Vouchers.",
     "status": {
       "de": "ai-translated",
       "es": "ai-translated",
@@ -17434,7 +17474,7 @@
     }
   },
   "voucher.filter.expiringSoon": {
-    "source_text": "Expiring soon (< 30 days)",
+    "source_text": "Expiring soon (< 180 days)",
     "status": {
       "de": "ai-translated",
       "es": "ai-translated",

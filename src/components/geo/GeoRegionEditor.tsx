@@ -44,7 +44,7 @@ import {
     searchOfflineCities,
 } from '../../utils/offlineGeoMap';
 import { translateError } from '../../utils/errorHelper';
-import { OfflineGeoMapPreview } from './OfflineGeoMapPreview';
+import { GEO_CIRCLE_PALETTE, OfflineGeoMapPreview } from './OfflineGeoMapPreview';
 
 export interface GeoRegionEditorProps {
     geo: string[];
@@ -460,6 +460,7 @@ export const GeoRegionEditor: React.FC<GeoRegionEditorProps> = ({
                         {parsedCircles.map((circle, idx) => {
                             const raw = normalizedEntries[idx];
                             const hasAnchor = Boolean(anchorByEntry[raw]);
+                            const palette = GEO_CIRCLE_PALETTE[idx % GEO_CIRCLE_PALETTE.length];
                             const customDraft = customRadiusDrafts[raw] ?? String(circle.radiusKm);
                             const parsedCustomRadius = Number(customDraft);
                             const isValidCustomRadius =
@@ -468,13 +469,13 @@ export const GeoRegionEditor: React.FC<GeoRegionEditorProps> = ({
                                 parsedCustomRadius <= MAX_GEO_RADIUS_KM;
                             return (
                                 <div
-                                    key={idx}
+                                    key={raw}
                                     className="p-2.5 rounded-xl bg-white border border-theme-subtle space-y-2 shadow-2xs"
                                     data-testid={`geo-region-card-${idx}`}
                                 >
                                     <div className="flex items-center justify-between gap-2">
                                         <div className="flex items-center gap-1.5 min-w-0">
-                                            <MapPin size={13} className="text-theme-primary shrink-0" />
+                                            <MapPin size={13} className="shrink-0" style={{ color: palette.stroke }} />
                                             <span className="text-xs font-bold text-theme-secondary truncate">
                                                 {formatGeoChipLabel(circle, t)}
                                             </span>
@@ -578,9 +579,32 @@ export const GeoRegionEditor: React.FC<GeoRegionEditorProps> = ({
                                             </div>
                                         </Advanced>
                                     </div>
+
+                                    <OfflineGeoMapPreview
+                                        circles={[circle]}
+                                        originAnchors={[originAnchors[idx] ?? null]}
+                                        colorIndex={idx}
+                                        compact={compact}
+                                        height={parsedCircles.length > 1 ? 155 : compact ? 175 : 210}
+                                        showAnchorLegend={false}
+                                    />
                                 </div>
                             );
                         })}
+                        {originAnchors.some((a) => a !== null) && (
+                            <p
+                                data-testid="geo-anchor-legend"
+                                className="text-[11px] text-theme-light flex items-center gap-1.5"
+                            >
+                                <span className="inline-block w-2.5 h-2.5 rounded-full border border-dashed border-amber-600 shrink-0" />
+                                <span>
+                                    {t(
+                                        'profile.geo.anchorLegend',
+                                        'Gestrichelter Punkt = dein lokaler Bezugsort (wird nie gespeichert). Geteilt wird nur der markierte Kreis.',
+                                    )}
+                                </span>
+                            </p>
+                        )}
                     </div>
                 )}
 
@@ -816,13 +840,6 @@ export const GeoRegionEditor: React.FC<GeoRegionEditorProps> = ({
                         {localError}
                     </p>
                 )}
-
-                {/* Live Offline Zoomable SVG Map Preview */}
-                <OfflineGeoMapPreview
-                    circles={parsedCircles}
-                    originAnchors={originAnchors}
-                    compact={compact}
-                />
 
                 {/* Collapsible 1-line privacy & GPS explanation */}
                 <div className="pt-0.5">

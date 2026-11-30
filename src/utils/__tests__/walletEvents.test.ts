@@ -13,6 +13,8 @@ import {
     summarizeTransactionHistory,
     formatSignedNetBalance,
     formatRelativeExpiry,
+    isVoucherExpiringSoon,
+    VOUCHER_EXPIRING_SOON_DAYS,
 } from '../walletEvents';
 import type { TransactionRecord, WalletEvent } from '../../types';
 
@@ -373,5 +375,19 @@ describe('walletEvents utilities', () => {
             'dashboard.expiresInYears:{"count":2}',
         );
         expect(formatSignedNetBalance('not-a-number')).toBe('not-a-number');
+    });
+
+    it('treats vouchers expiring strictly within (0, 180 days] as expiring soon', () => {
+        const now = Date.UTC(2026, 5, 1, 12, 0, 0);
+        const dayMs = 24 * 60 * 60 * 1000;
+        expect(VOUCHER_EXPIRING_SOON_DAYS).toBe(180);
+
+        expect(isVoucherExpiringSoon(undefined, now)).toBe(false);
+        expect(isVoucherExpiringSoon('not-a-date', now)).toBe(false);
+        expect(isVoucherExpiringSoon(new Date(now).toISOString(), now)).toBe(false);
+        expect(isVoucherExpiringSoon(new Date(now - 1).toISOString(), now)).toBe(false);
+        expect(isVoucherExpiringSoon(new Date(now + 1).toISOString(), now)).toBe(true);
+        expect(isVoucherExpiringSoon(new Date(now + 180 * dayMs).toISOString(), now)).toBe(true);
+        expect(isVoucherExpiringSoon(new Date(now + 180 * dayMs + 1).toISOString(), now)).toBe(false);
     });
 });

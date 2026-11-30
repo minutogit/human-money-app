@@ -21,7 +21,7 @@ import { parseContactCard, parseHumocoInput, normalizeSyncUrlInput } from '../..
 import { formatSyncHostLabel } from '../../utils/syncUrl';
 import { isExactSameUserId, isSameRootIdentity } from '../../utils/userIdHelper';
 import { notifySyncStatusUpdated } from '../../utils/syncEvents';
-import { Clipboard, CheckCircle2, AlertCircle, Server, Trash2, MessageSquare } from 'lucide-react';
+import { Clipboard, CheckCircle2, AlertCircle, ChevronUp, Server, Trash2, MessageSquare } from 'lucide-react';
 import { ComposeMessageModal } from '../messages/ComposeMessageModal';
 
 interface ContactDialogProps {
@@ -73,6 +73,9 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
     const [ownUserIdLoaded, setOwnUserIdLoaded] = useState<boolean>(false);
     const [allContacts, setAllContacts] = useState<Contact[]>([]);
     const [hasManualTrustOverride, setHasManualTrustOverride] = useState<boolean>(false);
+    const [isTrustExpanded, setIsTrustExpanded] = useState<boolean>(
+        existingContact?.trustLevel === null || existingContact?.trustLevel === undefined,
+    );
     const isMountedRef = useRef(true);
     const cardResolveGenRef = useRef(0);
     const probeGenRef = useRef(0);
@@ -144,6 +147,7 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
         !existingContact && siblingContact && !hasManualTrustOverride
             ? (siblingContact.trustLevel ?? null)
             : trustLevel;
+    const isTrustSectionCollapsed = !isTrustExpanded && displayedTrustLevel !== null;
 
     useEffect(() => {
         let cancelled = false;
@@ -184,8 +188,12 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
                 existingContact.tags.length > 0 || (existingContact.notes || '').trim().length > 0,
             );
             setTrustLevel(existingContact.trustLevel ?? null);
+            setIsTrustExpanded(
+                existingContact.trustLevel === null || existingContact.trustLevel === undefined,
+            );
             setSyncs(existingContact.syncs ? [...existingContact.syncs].slice(0, 3) : []);
         } else {
+            setIsTrustExpanded(true);
             setShowTagsNotes(false);
             const initSyncs: FrontendSyncDescriptor[] =
                 initialSyncs && initialSyncs.length > 0
@@ -807,15 +815,31 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
 
                     {/* Personal Trust Rating */}
                     <div className="space-y-2 pt-1 border-t border-theme-subtle/50">
-                        <div className="flex items-center gap-1.5">
-                            <label className="text-xs font-bold text-theme-light uppercase tracking-widest">
-                                {t('contacts.trustSectionLabel')}
-                            </label>
-                            <HelpIcon topic="wotNetwork" size={14} />
+                        <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5">
+                                <label className="text-xs font-bold text-theme-light uppercase tracking-widest">
+                                    {t('contacts.trustSectionLabel')}
+                                </label>
+                                <HelpIcon topic="wotNetwork" size={14} />
+                            </div>
+                            {!isTrustSectionCollapsed && displayedTrustLevel !== null && !isOwnSubaccount && (
+                                <button
+                                    type="button"
+                                    data-testid="trust-level-collapse-btn"
+                                    aria-expanded={true}
+                                    onClick={() => setIsTrustExpanded(false)}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold text-theme-secondary hover:text-theme-primary hover:bg-theme-primary/5 border border-theme-subtle/70 transition-colors cursor-pointer"
+                                >
+                                    <span>{t('contacts.collapseTrustLevelBtn', 'Einklappen')}</span>
+                                    <ChevronUp size={13} aria-hidden="true" />
+                                </button>
+                            )}
                         </div>
-                        <p className="text-[11px] text-theme-light leading-tight">
-                            {t('contacts.trustNetworkHint')}
-                        </p>
+                        {!isTrustSectionCollapsed && (
+                            <p className="text-[11px] text-theme-light leading-tight">
+                                {t('contacts.trustNetworkHint')}
+                            </p>
+                        )}
                         <div className="pt-1 space-y-2">
                             {siblingContact && (
                                 <div
@@ -848,6 +872,25 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
                                 </div>
                             ) : (
                                 <>
+                                    {displayedTrustLevel === null && (
+                                        <div
+                                            data-testid="unrated-trust-callout"
+                                            className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 flex items-start gap-2"
+                                        >
+                                            <AlertCircle size={15} className="shrink-0 mt-0.5 text-amber-600" aria-hidden="true" />
+                                            <div className="space-y-0.5 text-[11px] leading-snug">
+                                                <p className="font-bold">
+                                                    {t('contacts.unratedCalloutTitle', 'Dieser Kontakt ist noch nicht eingestuft')}
+                                                </p>
+                                                <p data-testid="unrated-trust-sync-hint" className="text-amber-900/90">
+                                                    {t(
+                                                        'contacts.trustLevelUnratedSyncHint',
+                                                        'Hinweis: Der automatische Abgleich von Visitenkarten und Vertrauensnetz wird erst ab Vertrauensstufe 1 aktiviert.',
+                                                    )}
+                                                </p>
+                                            </div>
+                                        </div>
+                                    )}
                                     <TrustLevelRadioCards
                                         value={displayedTrustLevel}
                                         onChange={(lvl) => {
@@ -855,18 +898,9 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
                                             setTrustLevel(lvl);
                                         }}
                                         allowUnrated={true}
+                                        collapsed={isTrustSectionCollapsed}
+                                        onRequestExpand={() => setIsTrustExpanded(true)}
                                     />
-                                    {displayedTrustLevel === null && (
-                                        <p
-                                            data-testid="unrated-trust-sync-hint"
-                                            className="text-[11px] text-theme-light leading-snug bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2"
-                                        >
-                                            {t(
-                                                'contacts.trustLevelUnratedSyncHint',
-                                                'Hinweis: Der automatische Abgleich von Visitenkarten und Vertrauensnetz wird erst ab Vertrauensstufe 1 aktiviert.',
-                                            )}
-                                        </p>
-                                    )}
                                 </>
                             )}
                         </div>

@@ -568,10 +568,77 @@ describe('ContactDialog Component', () => {
 
     expect(screen.queryByTestId('contact-did-input')).not.toBeInTheDocument();
     expect(container.textContent).not.toContain('did:key:');
+    expect(screen.getByTestId('unrated-trust-callout')).toBeInTheDocument();
     expect(screen.getByTestId('unrated-trust-sync-hint')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('trust-level-1'));
+    expect(screen.queryByTestId('unrated-trust-callout')).not.toBeInTheDocument();
     expect(screen.queryByTestId('unrated-trust-sync-hint')).not.toBeInTheDocument();
+  });
+
+  it('starts collapsed for already-rated contact, expands on click, stays open when switching levels, and resets on reopen', () => {
+    const ratedAlice: Contact = {
+      did: 'did:key:z6MkRatedAlice',
+      profile: { id: 'did:key:z6MkRatedAlice', firstName: 'Alice' },
+      tags: [],
+      addedAt: '2026-01-01',
+      trustLevel: 2,
+    };
+    const ratedBob: Contact = {
+      did: 'did:key:z6MkRatedBob',
+      profile: { id: 'did:key:z6MkRatedBob', firstName: 'Bob' },
+      tags: [],
+      addedAt: '2026-01-01',
+      trustLevel: 1,
+    };
+
+    const { rerender } = render(
+      <ContactDialog
+        isOpen={true}
+        onClose={mockOnClose}
+        onSave={mockOnSave}
+        existingContact={ratedAlice}
+      />
+    );
+
+    // Starts collapsed showing only selected trust level summary
+    const summaryBtn = screen.getByTestId('trust-level-collapsed-summary');
+    expect(summaryBtn).toBeInTheDocument();
+    expect(summaryBtn).toHaveTextContent(/contacts\.trustLevel2|Freund|Friend/i);
+    expect(screen.queryByTestId('trust-level-0')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('trust-level-collapse-btn')).not.toBeInTheDocument();
+
+    // Expand to see all options
+    fireEvent.click(summaryBtn);
+    expect(screen.queryByTestId('trust-level-collapsed-summary')).not.toBeInTheDocument();
+    expect(screen.getByTestId('trust-level-0')).toBeInTheDocument();
+    expect(screen.getByTestId('trust-level-3')).toBeInTheDocument();
+    const collapseBtn = screen.getByTestId('trust-level-collapse-btn');
+    expect(collapseBtn).toHaveAttribute('aria-expanded', 'true');
+
+    // Selecting a different level keeps options expanded for comparison
+    fireEvent.click(screen.getByTestId('trust-level-3'));
+    expect(screen.getByTestId('trust-level-0')).toBeInTheDocument();
+    expect(screen.getByTestId('trust-hint-levels-1-to-3')).toBeInTheDocument();
+
+    // Manual collapse collapses to the newly selected level
+    fireEvent.click(screen.getByTestId('trust-level-collapse-btn'));
+    expect(screen.getByTestId('trust-level-collapsed-summary')).toHaveTextContent(/contacts\.trustLevel3|Enger Vertrauter|Close confidant/i);
+
+    // Expand again, then switch to another rated contact -> resets to collapsed
+    fireEvent.click(screen.getByTestId('trust-level-collapsed-summary'));
+    expect(screen.getByTestId('trust-level-0')).toBeInTheDocument();
+
+    rerender(
+      <ContactDialog
+        isOpen={true}
+        onClose={mockOnClose}
+        onSave={mockOnSave}
+        existingContact={ratedBob}
+      />
+    );
+    expect(screen.getByTestId('trust-level-collapsed-summary')).toHaveTextContent(/contacts\.trustLevel1|Bekannt|Acquaintance/i);
+    expect(screen.queryByTestId('trust-level-0')).not.toBeInTheDocument();
   });
 
   it('shows contact-message-btn disabled without syncs and invokes onMessageContact when sync is present', async () => {

@@ -360,6 +360,23 @@ export function formatSignedNetBalance(amountStr?: string): string {
     return num > 0 ? `+${formatted}` : `-${formatted}`;
 }
 
+export const VOUCHER_EXPIRING_SOON_DAYS = 180;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Returns true if the voucher has a valid expiry strictly in the future and
+ * within `VOUCHER_EXPIRING_SOON_DAYS` (180 days) from `referenceTimeMs`.
+ */
+export function isVoucherExpiringSoon(
+    validUntil: string | undefined,
+    referenceTimeMs: number = Date.now(),
+): boolean {
+    if (!validUntil) return false;
+    const expiryMs = new Date(validUntil).getTime();
+    if (Number.isNaN(expiryMs)) return false;
+    return expiryMs > referenceTimeMs && expiryMs <= referenceTimeMs + VOUCHER_EXPIRING_SOON_DAYS * DAY_MS;
+}
+
 export function formatRelativeExpiry(
     validUntil: string | undefined,
     translate: TranslateFn,

@@ -1031,4 +1031,70 @@ describe('AddressBook Component', () => {
       selectedDid: 'shop:ab12@did:key:z123',
     });
   });
+
+  it('shows clickable unrated warning indicators for unrated external contacts, omits them for own subaccounts and rated contacts, and keeps pending handshakes expanded', async () => {
+    (invoke as Mock).mockImplementation((cmd: string) => {
+      if (cmd === 'get_user_id') {
+        return Promise.resolve('did:key:zOwnRoot123');
+      }
+      if (cmd === 'get_contacts') {
+        return Promise.resolve([
+          {
+            did: 'did:key:zExternalUnrated',
+            profile: { id: 'did:key:zExternalUnrated', firstName: 'Unrated', lastName: 'Person' },
+            tags: [],
+            addedAt: '2026-01-01',
+            trustLevel: null,
+          },
+          {
+            did: 'shop:sub1@did:key:zOwnRoot123',
+            profile: { id: 'shop:sub1@did:key:zOwnRoot123', firstName: 'Own', lastName: 'Shop' },
+            tags: [],
+            addedAt: '2026-01-01',
+            trustLevel: null,
+          },
+          {
+            did: 'did:key:zExternalRated',
+            profile: { id: 'did:key:zExternalRated', firstName: 'Rated', lastName: 'Friend' },
+            tags: [],
+            addedAt: '2026-01-01',
+            trustLevel: 2,
+          },
+        ]);
+      }
+      if (cmd === 'get_post_inbox_summary') {
+        return Promise.resolve({
+          pendingWotHandshakes: [
+            {
+              msgId: 'hs-open',
+              senderDid: 'did:key:zExternalUnrated',
+              senderName: 'Unrated Person',
+              proposedLevel: 2,
+              replyRequested: true,
+              receivedAt: 1700000000,
+            },
+          ],
+        });
+      }
+      return Promise.resolve(undefined);
+    });
+
+    render(<AddressBook onBack={mockOnBack} />);
+
+    expect(await screen.findByText('Unrated Person')).toBeInTheDocument();
+    // Only the single external unrated contact gets the exclamation indicator & clickable amber badge
+    const indicators = screen.getAllByTestId('contact-unrated-indicator');
+    expect(indicators).toHaveLength(1);
+    const unratedBadges = screen.getAllByTestId('contact-unrated-badge');
+    expect(unratedBadges).toHaveLength(1);
+
+    // PendingHandshakesList remains expanded with full radio cards (never collapsed)
+    expect(screen.getByTestId('handshake-item-hs-open')).toBeInTheDocument();
+    expect(screen.queryByTestId('trust-level-collapsed-summary')).not.toBeInTheDocument();
+    expect(screen.getByRole('radiogroup')).toBeInTheDocument();
+
+    // Clicking the unrated badge opens ContactDialog for editing
+    fireEvent.click(unratedBadges[0]);
+    expect(screen.getByTestId('contact-dialog')).toBeInTheDocument();
+  });
 });

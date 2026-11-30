@@ -1,7 +1,8 @@
 // src/hooks/useVoucherFilters.ts
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo } from 'react';
 import { VoucherSummary } from '../types';
 import { isSameIdentity } from '../utils/userIdHelper';
+import { isVoucherExpiringSoon } from '../utils/walletEvents';
 
 export type VoucherOriginFilter = 'all' | 'received' | 'own';
 export type VoucherModeFilter = 'all' | 'real' | 'test';
@@ -47,14 +48,6 @@ export function useVoucherFilters({
 
     const [referenceTime] = useState(() => Date.now());
 
-    const isExpiringWithin30Days = useCallback((validUntil?: string) => {
-        if (!validUntil) return false;
-        const expiry = new Date(validUntil).getTime();
-        if (isNaN(expiry)) return false;
-        const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
-        return expiry > referenceTime && expiry <= referenceTime + thirtyDaysMs;
-    }, [referenceTime]);
-
     const filteredVouchers = useMemo(() => {
         const query = searchQuery.trim().toLowerCase();
 
@@ -83,10 +76,10 @@ export function useVoucherFilters({
             if (modeFilter === 'real' && v.isTestVoucher) return false;
             if (modeFilter === 'test' && !v.isTestVoucher) return false;
 
-            // 5. Expiring soon filter (< 30 days)
+            // 5. Expiring soon filter (< 180 days)
             if (expiringSoonOnly) {
                 if (statusName !== 'active') return false;
-                if (!isExpiringWithin30Days(v.validUntil)) return false;
+                if (!isVoucherExpiringSoon(v.validUntil, referenceTime)) return false;
             }
 
             // 6. Search Query
@@ -135,7 +128,7 @@ export function useVoucherFilters({
                     return 0;
             }
         });
-    }, [vouchers, statusFilters, standardFilters, originFilter, modeFilter, expiringSoonOnly, searchQuery, sortOption, ownUserId, isExpiringWithin30Days]);
+    }, [vouchers, statusFilters, standardFilters, originFilter, modeFilter, expiringSoonOnly, searchQuery, sortOption, ownUserId, referenceTime]);
 
     const activeFilterCount = statusFilters.length + 
         standardFilters.length + 

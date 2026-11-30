@@ -3,6 +3,7 @@ import React from 'react';
 import { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import {
+    AlertCircle,
     Building2,
     Edit3,
     IdCard,
@@ -26,6 +27,7 @@ export interface ContactListItemProps {
     contact: Contact;
     isGuardian: boolean;
     isGuardianWard: boolean;
+    isOwnSubaccount?: boolean;
     knownCard?: FrontendKnownCardSummary;
     creatorBalance?: ResolvedCreatorBalance | null;
     onOpenCard?: (did: string) => void;
@@ -112,6 +114,7 @@ export const ContactListItem: React.FC<ContactListItemProps> = ({
     contact,
     isGuardian,
     isGuardianWard,
+    isOwnSubaccount = false,
     knownCard,
     creatorBalance,
     onOpenCard,
@@ -132,6 +135,7 @@ export const ContactListItem: React.FC<ContactListItemProps> = ({
         contact.trustLevel !== null && contact.trustLevel !== undefined
             ? TRUST_BADGE_STYLES[contact.trustLevel]
             : undefined;
+    const isUnratedActionable = !trustBadge && !isOwnSubaccount;
 
     const isPeerListStale =
         Boolean(contact.peerListUpdatedAt) &&
@@ -157,6 +161,15 @@ export const ContactListItem: React.FC<ContactListItemProps> = ({
                                 }
                             />
                         </div>
+                        {isUnratedActionable && (
+                            <span
+                                data-testid="contact-unrated-indicator"
+                                title={t('contacts.unratedOverviewTooltip', 'Noch nicht eingestuft – klicken zum Einstufen')}
+                                className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-amber-500 text-white border-2 border-white shadow-sm flex items-center justify-center"
+                            >
+                                <AlertCircle size={12} strokeWidth={2.5} aria-hidden="true" />
+                            </span>
+                        )}
                     </div>
 
                     <div className="flex gap-1 opacity-100 transition-opacity">
@@ -236,14 +249,32 @@ export const ContactListItem: React.FC<ContactListItemProps> = ({
                             </button>
                         )}
 
-                        <span
-                            title={t('contacts.trustLevelHint')}
-                            className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider border shadow-sm ${
-                                trustBadge ? trustBadge.style : 'bg-slate-50 text-slate-500 border-slate-200'
-                            }`}
-                        >
-                            {t(trustBadge ? trustBadge.key : 'contacts.trustLevelUnrated')}
-                        </span>
+                        {trustBadge ? (
+                            <span
+                                title={t('contacts.trustLevelHint')}
+                                className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider border shadow-sm ${trustBadge.style}`}
+                            >
+                                {t(trustBadge.key)}
+                            </span>
+                        ) : isUnratedActionable ? (
+                            <button
+                                type="button"
+                                data-testid="contact-unrated-badge"
+                                onClick={() => onEdit(contact)}
+                                title={t('contacts.unratedOverviewTooltip', 'Noch nicht eingestuft – klicken zum Einstufen')}
+                                className="px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider border shadow-sm bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300 flex items-center gap-1 cursor-pointer transition-colors"
+                            >
+                                <AlertCircle size={10} aria-hidden="true" />
+                                <span>{t('contacts.trustLevelUnrated')}</span>
+                            </button>
+                        ) : (
+                            <span
+                                title={t('contacts.trustLevelHint')}
+                                className="px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider border shadow-sm bg-slate-50 text-slate-500 border-slate-200"
+                            >
+                                {t('contacts.trustLevelUnrated')}
+                            </span>
+                        )}
 
                         {knownCard && onOpenCard && (
                             <button

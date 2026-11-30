@@ -1,13 +1,15 @@
 // src/components/TrustLevelRadioCards.tsx
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, Info, ShieldCheck } from 'lucide-react';
+import { Check, ChevronDown, Info, ShieldCheck } from 'lucide-react';
 
 export interface TrustLevelRadioCardsProps {
     value: number | null;
     onChange: (level: number | null) => void;
     allowUnrated?: boolean;
     allowedLevels?: number[];
+    collapsed?: boolean;
+    onRequestExpand?: () => void;
     className?: string;
     idPrefix?: string;
 }
@@ -27,6 +29,8 @@ export const TrustLevelRadioCards: React.FC<TrustLevelRadioCardsProps> = ({
     onChange,
     allowUnrated = true,
     allowedLevels,
+    collapsed = false,
+    onRequestExpand,
     className = '',
     idPrefix = 'trust-radio',
 }) => {
@@ -87,6 +91,43 @@ export const TrustLevelRadioCards: React.FC<TrustLevelRadioCardsProps> = ({
     const options = allowedLevels
         ? allOptions.filter((opt) => opt.level === null ? allowUnrated : allowedLevels.includes(opt.level))
         : allOptions;
+
+    const selectedOption = value !== null ? options.find((opt) => opt.level === value) : undefined;
+    if (collapsed && selectedOption) {
+        return (
+            <div className={className}>
+                <button
+                    type="button"
+                    id={`${idPrefix}-collapsed`}
+                    data-testid="trust-level-collapsed-summary"
+                    aria-expanded={false}
+                    onClick={onRequestExpand}
+                    className={`w-full text-left p-3.5 rounded-2xl border transition-all flex items-center justify-between gap-3 cursor-pointer focus:outline-none focus:ring-2 focus:ring-theme-primary/30 ${selectedOption.activeCardClass}`}
+                >
+                    <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                            <div
+                                className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 border-transparent ${selectedOption.activeRadioBg}`}
+                                aria-hidden="true"
+                            >
+                                <Check size={10} className="text-white stroke-[3]" />
+                            </div>
+                            <span className="font-extrabold text-xs text-theme-primary tracking-tight">
+                                {t(selectedOption.labelKey)}
+                            </span>
+                        </div>
+                        <p className="text-[11px] text-theme-secondary/80 pl-6.5 font-normal leading-relaxed">
+                            {t(selectedOption.descKey)}
+                        </p>
+                    </div>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/80 border border-theme-subtle text-[11px] font-bold text-theme-secondary shrink-0">
+                        <span>{t('contacts.changeTrustLevelBtn', 'Ändern')}</span>
+                        <ChevronDown size={13} aria-hidden="true" />
+                    </span>
+                </button>
+            </div>
+        );
+    }
 
     return (
         <div className={`space-y-2.5 ${className}`} role="radiogroup" aria-label={t('contacts.trustSectionLabel')}>
