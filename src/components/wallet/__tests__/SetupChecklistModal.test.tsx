@@ -5,6 +5,7 @@ import {
     OPEN_PROFILE_EDITOR_EVENT,
     openSetupChecklist,
 } from '../../../utils/syncEvents';
+import { APP_EVENTS, emitAppEvent } from '../../../utils/appEvents';
 import { loadSetupChecklistInput, SetupChecklistInput } from '../../../utils/setupChecklist';
 
 const mockNavigate = vi.fn();
@@ -179,5 +180,62 @@ describe('SetupChecklistModal', () => {
         } finally {
             window.removeEventListener(OPEN_PROFILE_EDITOR_EVENT, profileEditorListener);
         }
+    });
+
+    it('drops stale in-flight fetches across logout/profile switch and refreshes on BACKUP_UPDATED', async () => {
+        let resolveProfileA!: (value: SetupChecklistInput) => void;
+        vi.mocked(loadSetupChecklistInput)
+            .mockImplementationOnce(
+                () =>
+                    new Promise((resolve) => {
+                        resolveProfileA = resolve;
+                    }),
+            )
+            .mockResolvedValueOnce(INCOMPLETE_INPUT)
+            .mockResolvedValueOnce(ALL_COMPLETE_INPUT);
+
+        const { rerender } = render(<SetupChecklistModal />);
+
+        // Profile A opens modal and starts slow load
+        act(() => {
+            openSetupChecklist();
+        });
+        expect(await screen.findByTestId('setup-checklist-loading')).toBeInTheDocument();
+
+        // Logout before Profile A request resolves
+        mockIsAuthenticated = false;
+        rerender(<SetupChecklistModal />);
+        expect(screen.queryByTestId('setup-checklist-modal')).not.toBeInTheDocument();
+
+        // Resolve Profile A late -> must be ignored
+        await act(async () => {
+            resolveProfileA(ALL_COMPLETE_INPUT);
+        });
+
+        // Login as Profile B and open modal -> must show Profile B's incomplete state (1/8), not Profile A's 8/8
+        mockIsAuthenticated = true;
+        mockFolderName = 'profile_bob';
+        rerender(<SetupChecklistModal />);
+
+        act(() => {
+            openSetupChecklist();
+        });
+
+        await waitFor(() => {
+            expect(screen.getByTestId('setup-checklist-progress-badge')).toHaveTextContent(
+                '1 von 8 erledigt',
+            );
+        });
+        expect(screen.queryByTestId('setup-checklist-optimal-banner')).not.toBeInTheDocument();
+
+        // Live refresh via BACKUP_UPDATED event updates modal to 8/8
+        act(() => {
+            emitAppEvent(APP_EVENTS.BACKUP_UPDATED);
+        });
+
+        expect(await screen.findByTestId('setup-checklist-optimal-banner')).toBeInTheDocument();
+        expect(screen.getByTestId('setup-checklist-progress-badge')).toHaveTextContent(
+            '8 von 8 erledigt',
+        );
     });
 });

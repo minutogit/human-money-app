@@ -16,7 +16,7 @@ import {
     MY_PROFILE_UPDATED_EVENT,
     notifySyncStatusUpdated,
 } from '../../../utils/syncEvents';
-import { hasRatedContacts } from '../../../utils/setupChecklist';
+import { deriveHasVoucher, hasRatedContacts } from '../../../utils/setupChecklist';
 import { isVoucherExpiringSoon } from '../../../utils/walletEvents';
 import { useNavigation } from '../../../context/NavigationContext';
 import { useSession } from '../../../context/SessionContext';
@@ -77,6 +77,7 @@ export function useDashboardData() {
     const [hasRatedContact, setHasRatedContact] = useState(false);
     const [userProfile, setUserProfile] = useState<PublicProfile | null>(null);
     const [hasQuickPin, setHasQuickPin] = useState(false);
+    const [hasVoucher, setHasVoucher] = useState(false);
     const [syncConnectedCount, setSyncConnectedCount] = useState(0);
     const [balanceViewMode, setBalanceViewMode] = useState<'spendable' | 'net'>('spendable');
     const mountedRef = useRef(true);
@@ -152,6 +153,7 @@ export function useDashboardData() {
             });
             setVoucherCountsByStandard(countsByStandard);
             setActiveVouchersCount(activeVoucherList.length);
+            setHasVoucher(deriveHasVoucher(allSummaries, balanceList || []));
             const incompleteList = allSummaries.filter(
                 (v: VoucherSummary) => v.status === 'incomplete',
             );
@@ -247,10 +249,12 @@ export function useDashboardData() {
         postService.syncPostChannels(undefined, undefined, { respectCooldown: true }).catch(() => {});
         window.addEventListener(APP_EVENTS.POST_INBOX_UPDATED, handlePostInboxUpdated);
         window.addEventListener(MY_PROFILE_UPDATED_EVENT, handleExternalDataUpdated);
+        window.addEventListener(APP_EVENTS.BACKUP_UPDATED, handleExternalDataUpdated);
         return () => {
             mountedRef.current = false;
             window.removeEventListener(APP_EVENTS.POST_INBOX_UPDATED, handlePostInboxUpdated);
             window.removeEventListener(MY_PROFILE_UPDATED_EVENT, handleExternalDataUpdated);
+            window.removeEventListener(APP_EVENTS.BACKUP_UPDATED, handleExternalDataUpdated);
         };
     }, [fetchData]);
 
@@ -467,6 +471,7 @@ export function useDashboardData() {
         hasRatedContact,
         userProfile,
         hasQuickPin,
+        hasVoucher,
         syncConnectedCount,
         balanceViewMode,
         handleViewModeChange,

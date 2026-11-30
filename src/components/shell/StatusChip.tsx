@@ -428,14 +428,14 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
         if (syncAlertSummary.isCriticalLock && syncAlertSummary.statusChipLabel) {
             return syncAlertSummary.statusChipLabel;
         }
+        if ((syncOverview.failingCount ?? 0) > 0) {
+            return t("statusChip.syncFailing", "Mindestens ein Sync-Dienst ist derzeit nicht erreichbar.");
+        }
         if (syncOverview.connectedCount === 0) {
             if ((syncOverview.pendingAuthCount ?? 0) > 0) {
                 return t("statusChip.syncPendingAuth", "Sync wartet auf Freigabe.");
             }
             return t("statusChip.syncOptionalHint", "Optional: Sync-Dienst für automatischen Abgleich einrichten.");
-        }
-        if ((syncOverview.failingCount ?? 0) > 0) {
-            return t("statusChip.syncFailing", "Mindestens ein Sync-Dienst ist derzeit nicht erreichbar.");
         }
         return t("statusChip.syncOk", "Verbunden mit {{count}} Sync-Dienst(en).", {
             count: syncOverview.connectedCount,
@@ -620,7 +620,7 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
                                 </div>
                             </div>
                             <div className="flex flex-col items-end gap-1.5 shrink-0">
-                                {syncOverview.connectedCount > 0 && (
+                                {(syncOverview.connectedCount > 0 || (syncOverview.failingCount ?? 0) > 0) && (
                                     <Button
                                         size="xs"
                                         variant="outline"
@@ -646,7 +646,9 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
                                 >
                                     {syncAlertSummary.isForkDetected
                                         ? t("dashboard.syncAlertOpenBackup", "Sicherung öffnen")
-                                        : syncOverview.connectedCount === 0
+                                        : syncOverview.connectedCount === 0 &&
+                                            (syncOverview.failingCount ?? 0) === 0 &&
+                                            (syncOverview.pendingAuthCount ?? 0) === 0
                                         ? t("statusChip.setup", "Einrichten")
                                         : t("statusChip.open", "Öffnen")}
                                 </Button>

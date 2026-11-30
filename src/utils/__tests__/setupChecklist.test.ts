@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
+    deriveHasBackup,
+    deriveHasVoucher,
     evaluateSetupChecklist,
     hasRatedContacts,
     loadSetupChecklistInput,
@@ -50,6 +52,44 @@ vi.mock('../../services/authService', () => ({
         getProfilePinStatus: vi.fn(),
     },
 }));
+
+import type { AppConfigDto, VoucherSummary } from '../../types';
+
+const BASE_UI_PREFS: AppConfigDto['uiPreferences'] = {
+    uiMode: 'simple',
+    lastUsedDirectory: null,
+    balanceViewMode: 'spendable',
+    marketShowUnknown: true,
+    maxStoredCards: 2000,
+    marketSendCardOnPayment: false,
+    marketSyncEnabled: true,
+    shareMinLevel: 1,
+    marketPollWifiOnly: false,
+    wotShareViaSync: true,
+    postAcceptFromContacts: true,
+    mediaAutoLoadMaxHops: 2,
+};
+
+function makeVoucherSummary(status: VoucherSummary['status']): VoucherSummary {
+    return {
+        localInstanceId: `inst-${status}`,
+        creatorId: 'did:key:alice',
+        currentAmount: '100',
+        unit: 'MIN',
+        displayCurrency: 'Minuto',
+        displayStandardName: 'Minuto',
+        rawStandardName: 'Minuto',
+        voucherStandardUuid: 'uuid-min',
+        status,
+        isTestVoucher: false,
+        validUntil: '2027-01-01T00:00:00Z',
+        description: 'Test',
+        transactionCount: 1,
+        signaturesCount: 1,
+        hasCollateral: false,
+        allowPartialTransfers: true,
+    };
+}
 
 const BASE_EMPTY: SetupChecklistInput = {
     profile: null,
@@ -243,5 +283,99 @@ describe('setupChecklist evaluation', () => {
             hasVoucher: false,
             syncConnectedCount: 2,
         });
+    });
+
+    it('derives hasBackup and hasVoucher consistently for config, summaries, and balances', async () => {
+        expect(deriveHasBackup(null, null)).toBe(false);
+        expect(
+            deriveHasBackup(
+                {
+                    uiPreferences: BASE_UI_PREFS,
+                    securityPolicy: {
+                        sessionTimeoutSeconds: 600,
+                        privacyDefault: 'ask',
+                        devModeUnlocked: false,
+                        autoBackupEnabled: false,
+                        syncBackupEnabled: false,
+                        backupSyncFolder: null,
+                        marketSelectedSyncs: [],
+                        publicSyncs: [],
+                    },
+                    lifecycle: {
+                        pendingRestoreL2Reconciliation: false,
+                        backupDirty: false,
+                        lastSyncBackupAt: '2026-11-30T10:00:00Z',
+                    },
+                },
+                null,
+            ),
+        ).toBe(true);
+        expect(
+            deriveHasBackup(
+                {
+                    uiPreferences: BASE_UI_PREFS,
+                    securityPolicy: {
+                        sessionTimeoutSeconds: 600,
+                        privacyDefault: 'ask',
+                        devModeUnlocked: false,
+                        autoBackupEnabled: true,
+                        syncBackupEnabled: false,
+                        backupSyncFolder: '/backups',
+                        marketSelectedSyncs: [],
+                        publicSyncs: [],
+                    },
+                    lifecycle: {
+                        pendingRestoreL2Reconciliation: false,
+                        backupDirty: false,
+                    },
+                },
+                null,
+            ),
+        ).toBe(true);
+
+        expect(deriveHasVoucher([{ status: 'archived' }], [])).toBe(false);
+        expect(deriveHasVoucher([{ status: 'incomplete' }], [])).toBe(true);
+        expect(deriveHasVoucher([], [{ unit: 'MIN' }])).toBe(true);
+
+        vi.mocked(profileService.getProfile).mockResolvedValue({ id: 'did:key:alice' });
+        vi.mocked(settingsService.getConfig).mockResolvedValue({
+            uiPreferences: BASE_UI_PREFS,
+            securityPolicy: {
+                sessionTimeoutSeconds: 600,
+                privacyDefault: 'ask',
+                devModeUnlocked: false,
+                autoBackupEnabled: false,
+                syncBackupEnabled: false,
+                backupSyncFolder: '/sync-backup',
+                marketSelectedSyncs: [],
+                publicSyncs: [],
+            },
+            lifecycle: {
+                pendingRestoreL2Reconciliation: false,
+                backupDirty: false,
+            },
+        });
+        vi.mocked(recoveryService.getRecoveryProtectionStatus).mockRejectedValue(
+            new Error('no recovery status'),
+        );
+        vi.mocked(contactService.getContacts).mockResolvedValue([]);
+        vi.mocked(voucherService.getSummaries).mockResolvedValue([
+            makeVoucherSummary('archived'),
+            makeVoucherSummary('incomplete'),
+        ]);
+        vi.mocked(voucherService.getTotalBalanceByCurrency).mockResolvedValue([]);
+        vi.mocked(marketService.getSyncOverviewStatus).mockResolvedValue({
+            connectedCount: 0,
+            pendingCount: 0,
+            friendSyncs: 0,
+            publicSyncs: 0,
+            hasOwnSync: false,
+            lastSyncAt: null,
+        });
+
+        const loaded = await loadSetupChecklistInput(null);
+        expect(loaded.hasBackup).toBe(true);
+        expect(loaded.hasVoucher).toBe(true);
+        expect(loaded.hasQuickPin).toBe(false);
     });
 });

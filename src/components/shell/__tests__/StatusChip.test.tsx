@@ -851,4 +851,34 @@ describe('StatusChip Component', () => {
         expect(protRow.querySelector('.bg-slate-400')).not.toBeInTheDocument();
         expect(protRow).toHaveTextContent('1 Gutschein-Konflikt(e) erkannt – bitte prüfen.');
     });
+
+    it('shows failing summary, last updated timestamp, pull button, and "Öffnen" when connectedCount is 0 and failingCount > 0', async () => {
+        vi.mocked(backupService.getBackupStatus).mockResolvedValue(healthyBackup);
+        vi.mocked(marketService.getSyncOverviewStatus).mockResolvedValue({
+            connectedCount: 0,
+            pendingCount: 0,
+            pendingAuthCount: 0,
+            failingCount: 1,
+            friendSyncs: 0,
+            publicSyncs: 0,
+            hasOwnSync: false,
+            lastSyncAt: Math.floor(Date.now() / 1000) - 300,
+        });
+
+        render(<StatusChip />);
+
+        await waitFor(() => {
+            expect(screen.getByTestId('status-chip-button')).toHaveTextContent('1 Empfehlung');
+        });
+
+        fireEvent.click(screen.getByTestId('status-chip-button'));
+        const syncRow = screen.getByTestId('status-chip-row-sync');
+
+        expect(syncRow).toHaveTextContent('Mindestens ein Sync-Dienst ist derzeit nicht erreichbar.');
+        expect(syncRow).not.toHaveTextContent('Optional: Sync-Dienst');
+        expect(syncRow).toHaveTextContent(/Zuletzt aktualisiert:/i);
+        expect(within(syncRow).getByTestId('status-chip-sync-now-btn')).toBeInTheDocument();
+        expect(within(syncRow).getByRole('button', { name: 'Öffnen' })).toBeInTheDocument();
+        expect(within(syncRow).queryByRole('button', { name: 'Einrichten' })).not.toBeInTheDocument();
+    });
 });

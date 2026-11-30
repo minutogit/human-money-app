@@ -878,12 +878,21 @@ pub(crate) async fn poll_sync_channels(
             .await
             {
                 Ok(SlotFetchResult::Modified { bytes: blob, etag }) => {
+                    decode_ctx
+                        .outcome
+                        .sync_health_updates
+                        .push((read_url.clone(), true));
                     if let Some(et) = etag {
                         decode_ctx.sync_state.slot_etags.insert(delta_etag_key, et);
                     }
                     process_card_slot_blob(&mut decode_ctx, &blob, &read_url, &slot_id, true);
                 }
-                Ok(SlotFetchResult::NotModified) => {}
+                Ok(SlotFetchResult::NotModified) => {
+                    decode_ctx
+                        .outcome
+                        .sync_health_updates
+                        .push((read_url.clone(), true));
+                }
                 Ok(SlotFetchResult::NotFound) => {
                     decode_ctx.sync_state.slot_etags.remove(&delta_etag_key);
                 }

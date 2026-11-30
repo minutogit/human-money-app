@@ -68,6 +68,11 @@ export const SetupChecklistModal: React.FC = () => {
     }, [isAuthenticated, folderName]);
 
     useEffect(() => {
+        fetchSeqRef.current += 1;
+        setInput(null);
+    }, [folderName]);
+
+    useEffect(() => {
         const handleOpen = () => {
             if (!isAuthenticated) return;
             setIsOpen(true);
@@ -80,6 +85,7 @@ export const SetupChecklistModal: React.FC = () => {
 
     useEffect(() => {
         if (!isAuthenticated) {
+            fetchSeqRef.current += 1;
             setIsOpen(false);
             setInput(null);
             return;
@@ -94,10 +100,15 @@ export const SetupChecklistModal: React.FC = () => {
         window.addEventListener(MY_PROFILE_UPDATED_EVENT, handleLiveUpdate);
         window.addEventListener(SYNC_STATUS_UPDATED_EVENT, handleLiveUpdate);
         window.addEventListener(APP_EVENTS.POST_INBOX_UPDATED, handleLiveUpdate);
+        window.addEventListener(APP_EVENTS.BACKUP_UPDATED, handleLiveUpdate);
+        window.addEventListener(APP_EVENTS.CONTACTS_UPDATED, handleLiveUpdate);
         return () => {
+            fetchSeqRef.current += 1;
             window.removeEventListener(MY_PROFILE_UPDATED_EVENT, handleLiveUpdate);
             window.removeEventListener(SYNC_STATUS_UPDATED_EVENT, handleLiveUpdate);
             window.removeEventListener(APP_EVENTS.POST_INBOX_UPDATED, handleLiveUpdate);
+            window.removeEventListener(APP_EVENTS.BACKUP_UPDATED, handleLiveUpdate);
+            window.removeEventListener(APP_EVENTS.CONTACTS_UPDATED, handleLiveUpdate);
         };
     }, [isAuthenticated, isOpen, refreshChecklist]);
 

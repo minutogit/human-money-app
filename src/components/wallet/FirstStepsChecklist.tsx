@@ -73,7 +73,7 @@ export const SetupChecklistStepRow: React.FC<SetupChecklistStepRowProps> = ({
             type="button"
             onClick={() => onSelect(step)}
             onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
+                if (!e.repeat && (e.key === "Enter" || e.key === " ")) {
                     e.preventDefault();
                     onSelect(step);
                 }
@@ -196,7 +196,7 @@ export const FirstStepsChecklist: React.FC<FirstStepsChecklistProps> = ({
     const evaluation = evaluateSetupChecklist({
         profile,
         hasBackup,
-        hasIdentityRecovery: hasIdentityRecovery ?? true,
+        hasIdentityRecovery: Boolean(hasIdentityRecovery),
         hasQuickPin,
         contactsCount: resolvedContactsCount,
         hasRatedContact: resolvedHasRatedContact,

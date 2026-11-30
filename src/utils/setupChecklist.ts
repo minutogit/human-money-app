@@ -1,4 +1,11 @@
-import { AppState, Contact, PublicProfile } from '../types';
+import {
+    AppConfigDto,
+    AppState,
+    Contact,
+    PublicProfile,
+    RecoveryProtectionStatusDto,
+    VoucherSummary,
+} from '../types';
 import { normalizeGeoList } from './geoUtils';
 import { profileService } from '../services/profileService';
 import { settingsService } from '../services/settingsService';
@@ -64,6 +71,34 @@ export interface SetupChecklistEvaluation {
  */
 export function hasRatedContacts(contacts: ReadonlyArray<Pick<Contact, 'trustLevel'>>): boolean {
     return contacts.some((c) => c.trustLevel !== null && c.trustLevel !== undefined);
+}
+
+/**
+ * Shared single source of truth for backup completion across Dashboard and SetupChecklistModal.
+ */
+export function deriveHasBackup(
+    config?: AppConfigDto | null,
+    protectionStatus?: RecoveryProtectionStatusDto | null,
+): boolean {
+    return Boolean(
+        config?.lifecycle.lastBackupAt ||
+            config?.lifecycle.lastSyncBackupAt ||
+            config?.securityPolicy.backupSyncFolder ||
+            protectionStatus?.hasVoucherBackup,
+    );
+}
+
+/**
+ * Shared single source of truth for voucher setup completion across Dashboard and SetupChecklistModal.
+ */
+export function deriveHasVoucher(
+    summaries: ReadonlyArray<Pick<VoucherSummary, 'status'>>,
+    balances: ReadonlyArray<unknown>,
+): boolean {
+    const activeOrIncompleteCount = summaries.filter(
+        (v) => v.status === 'active' || v.status === 'incomplete',
+    ).length;
+    return activeOrIncompleteCount > 0 || balances.length > 0;
 }
 
 /**
@@ -228,16 +263,8 @@ export async function loadSetupChecklistInput(
     const safeSummaries = Array.isArray(summaries) ? summaries : [];
     const safeBalances = Array.isArray(balances) ? balances : [];
 
-    const hasBackup = Boolean(
-        config?.lifecycle.lastBackupAt ||
-            config?.lifecycle.lastSyncBackupAt ||
-            config?.securityPolicy.backupSyncFolder ||
-            protectionStatus?.hasVoucherBackup,
-    );
-    const activeOrIncompleteCount = safeSummaries.filter(
-        (v) => v.status === 'active' || v.status === 'incomplete',
-    ).length;
-    const hasVoucher = activeOrIncompleteCount > 0 || safeBalances.length > 0;
+    const hasBackup = deriveHasBackup(config, protectionStatus);
+    const hasVoucher = deriveHasVoucher(safeSummaries, safeBalances);
 
     return {
         profile: profile ?? null,

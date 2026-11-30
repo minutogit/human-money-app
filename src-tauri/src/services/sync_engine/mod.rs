@@ -397,32 +397,37 @@ pub async fn sync_market_channels_with_options(
         }
 
         let any_poll_succeeded = sync_health_updates.iter().any(|(_, ok)| *ok);
-        if uploaded_to > 0 || any_poll_succeeded {
+        let mut market_notices = Vec::new();
+        if imported_cards > 0 || new_ads > 0 {
+            market_notices.push(FrontendAppNotice {
+                id: uuid::Uuid::new_v4().to_string(),
+                kind: "market".to_string(),
+                created_at: now_secs,
+                read: false,
+                imported_payments: 0,
+                imported_receipts: 0,
+                imported_signatures: 0,
+                new_sign_requests: 0,
+                new_wot_handshakes: 0,
+                new_message_threads: 0,
+                new_thread_messages: 0,
+                imported_cards,
+                new_ads,
+                counterparty_name: None,
+                thread_id: None,
+            });
+        }
+        let last_sync_ts = if uploaded_to > 0 || any_poll_succeeded {
+            Some(now_secs)
+        } else {
+            None
+        };
+        if last_sync_ts.is_some() || !market_notices.is_empty() {
             let mut notices_store = load_store_or_default(service, STORE_APP_NOTICES, pw)
                 .map_err(FrontendError::from)?;
-            let mut market_notices = Vec::new();
-            if imported_cards > 0 || new_ads > 0 {
-                market_notices.push(FrontendAppNotice {
-                    id: uuid::Uuid::new_v4().to_string(),
-                    kind: "market".to_string(),
-                    created_at: now_secs,
-                    read: false,
-                    imported_payments: 0,
-                    imported_receipts: 0,
-                    imported_signatures: 0,
-                    new_sign_requests: 0,
-                    new_wot_handshakes: 0,
-                    new_message_threads: 0,
-                    new_thread_messages: 0,
-                    imported_cards,
-                    new_ads,
-                    counterparty_name: None,
-                    thread_id: None,
-                });
-            }
             crate::state::apply_app_notices_update(
                 &mut notices_store,
-                Some(now_secs),
+                last_sync_ts,
                 market_notices,
             );
             next_notices_store = Some(notices_store);
@@ -6049,14 +6054,19 @@ pub(crate) mod tests {
 
         {
             let mut s = bob_state.lock_service().unwrap();
-            let sync_state: StoredSyncState =
-                load_store_or_default(&mut s, STORE_MARKET_SYNC, Some(pw)).unwrap();
-            assert_eq!(sync_state.last_poll_at, None);
-            assert_eq!(sync_state.last_upload_at, None);
+            let sync_state_opt: Option<StoredSyncState> =
+                crate::state::load_store_opt(&mut s, STORE_MARKET_SYNC, Some(pw)).unwrap();
+            assert_eq!(
+                sync_state_opt, None,
+                "unchanged sync_state must not be persisted on offline ticks"
+            );
 
-            let notices: crate::models::StoredAppNotices =
-                load_store_or_default(&mut s, STORE_APP_NOTICES, Some(pw)).unwrap();
-            assert_eq!(notices.last_sync_at, None);
+            let notices_opt: Option<crate::models::StoredAppNotices> =
+                crate::state::load_store_opt(&mut s, STORE_APP_NOTICES, Some(pw)).unwrap();
+            assert_eq!(
+                notices_opt, None,
+                "STORE_APP_NOTICES must not be written when no sync occurred"
+            );
         }
 
         let overview = get_sync_overview_status_impl(Some(pw.to_string()), &bob_state).unwrap();

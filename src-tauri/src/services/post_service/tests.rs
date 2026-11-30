@@ -5440,8 +5440,66 @@ async fn sync_post_channels_no_sync_targets_keeps_poll_cache_last_poll_at_none()
     let poll_cache = super::load_post_poll_cache_with_service(&mut s, Some(password)).unwrap();
     assert_eq!(poll_cache.last_poll_at, None);
 
-    let notices: crate::models::StoredAppNotices =
-        crate::state::load_store_or_default(&mut s, crate::state::STORE_APP_NOTICES, Some(password))
+    let notices: crate::models::StoredAppNotices = crate::state::load_store_or_default(
+        &mut s,
+        crate::state::STORE_APP_NOTICES,
+        Some(password),
+    )
+    .unwrap();
+    assert_eq!(notices.last_sync_at, None);
+}
+
+#[tokio::test]
+async fn sync_post_channels_unreachable_target_does_not_advance_last_poll_or_notices_last_sync_at()
+{
+    let dir_guard = crate::services::fs_helpers::TempDirGuard(crate::test_support::temp_test_dir(
+        "post_unreachable_target_no_ts",
+    ));
+    let password = "TestPassword123!";
+    let bob_state = crate::test_support::create_test_state(crate::test_support::setup_test_app(
+        &dir_guard.0.join("bob"),
+        "Bob",
+        crate::test_support::BOB_PHRASE,
+        password,
+    ));
+
+    let closed_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let closed_port = closed_listener.local_addr().unwrap().port();
+    drop(closed_listener);
+
+    {
+        let mut s = bob_state.service.lock().unwrap();
+        bob_state
+            .mutate_security_policy(&mut s, Some(password), |policy| {
+                policy.public_syncs.push(crate::settings::StoredPublicSync {
+                    write_url: format!("http://127.0.0.1:{closed_port}/sync.php"),
+                    read_url: format!("http://127.0.0.1:{closed_port}/data"),
+                    drop_pub: DROP_PUB_B.to_string(),
+                    access_pubkey: ADMIN_B.to_string(),
+                    enabled: true,
+                    authorized_channels: vec!["post".to_string()],
+                    ..Default::default()
+                });
+            })
             .unwrap();
+    }
+
+    let res = sync_post_channels_impl(None, None, None, Some(password.to_string()), &bob_state)
+        .await
+        .expect("sync_post_channels_impl should degrade cleanly on unreachable server");
+    assert!(res.polled_syncs > 0);
+    assert_eq!(res.uploaded_to, 0);
+    assert!(!res.errors.is_empty());
+
+    let mut s = bob_state.service.lock().unwrap();
+    let poll_cache = super::load_post_poll_cache_with_service(&mut s, Some(password)).unwrap();
+    assert_eq!(poll_cache.last_poll_at, None);
+
+    let notices: crate::models::StoredAppNotices = crate::state::load_store_or_default(
+        &mut s,
+        crate::state::STORE_APP_NOTICES,
+        Some(password),
+    )
+    .unwrap();
     assert_eq!(notices.last_sync_at, None);
 }
