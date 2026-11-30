@@ -162,13 +162,16 @@ export const ContactListItem: React.FC<ContactListItemProps> = ({
                             />
                         </div>
                         {isUnratedActionable && (
-                            <span
+                            <button
+                                type="button"
                                 data-testid="contact-unrated-indicator"
+                                onClick={() => onEdit(contact)}
+                                aria-label={t('contacts.unratedOverviewTooltip', 'Noch nicht eingestuft – klicken zum Einstufen')}
                                 title={t('contacts.unratedOverviewTooltip', 'Noch nicht eingestuft – klicken zum Einstufen')}
-                                className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-amber-500 text-white border-2 border-white shadow-sm flex items-center justify-center"
+                                className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-amber-500 hover:bg-amber-600 text-white border-2 border-white shadow-sm flex items-center justify-center cursor-pointer transition-colors focus:outline-none focus:ring-2 focus:ring-amber-400"
                             >
                                 <AlertCircle size={12} strokeWidth={2.5} aria-hidden="true" />
-                            </span>
+                            </button>
                         )}
                     </div>
 

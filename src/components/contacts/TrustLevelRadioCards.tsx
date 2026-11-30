@@ -93,7 +93,7 @@ export const TrustLevelRadioCards: React.FC<TrustLevelRadioCardsProps> = ({
         : allOptions;
 
     const selectedOption = value !== null ? options.find((opt) => opt.level === value) : undefined;
-    if (collapsed && selectedOption) {
+    if (collapsed && selectedOption && onRequestExpand) {
         return (
             <div className={className}>
                 <button

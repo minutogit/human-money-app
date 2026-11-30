@@ -461,7 +461,14 @@ describe('GeoRegionEditor', () => {
     });
 
     it('renders an independent mini-map inside each region card for multiple regions with separate zoom and single anchor legend', () => {
-        const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+        const randomSpy = vi
+            .spyOn(globalThis.crypto, 'getRandomValues')
+            .mockImplementation(<T extends ArrayBufferView | null>(arr: T): T => {
+                if (arr instanceof Uint32Array) {
+                    arr.fill(0x6000_0000);
+                }
+                return arr;
+            });
         try {
             render(
                 <UiModeProvider initialMode="simple">

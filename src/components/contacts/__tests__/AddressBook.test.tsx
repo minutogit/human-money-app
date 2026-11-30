@@ -1093,7 +1093,13 @@ describe('AddressBook Component', () => {
     expect(screen.queryByTestId('trust-level-collapsed-summary')).not.toBeInTheDocument();
     expect(screen.getByRole('radiogroup')).toBeInTheDocument();
 
-    // Clicking the unrated badge opens ContactDialog for editing
+    // Clicking the avatar exclamation indicator opens ContactDialog for editing
+    fireEvent.click(indicators[0]);
+    expect(screen.getByTestId('contact-dialog')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByTestId('contact-dialog')).not.toBeInTheDocument();
+
+    // Clicking the unrated badge also opens ContactDialog for editing
     fireEvent.click(unratedBadges[0]);
     expect(screen.getByTestId('contact-dialog')).toBeInTheDocument();
   });

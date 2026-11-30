@@ -168,4 +168,21 @@ describe('TrustLevelRadioCards Component', () => {
     expect(screen.getByTestId('trust-level-unrated')).toBeInTheDocument();
     expect(screen.getByTestId('trust-level-2')).toBeInTheDocument();
   });
+
+  it('stays expanded when collapsed=true and value is rated without onRequestExpand handler', () => {
+    const onChange = vi.fn();
+    render(
+      <TrustLevelRadioCards
+        value={2}
+        onChange={onChange}
+        allowUnrated={true}
+        collapsed={true}
+      />
+    );
+
+    expect(screen.queryByTestId('trust-level-collapsed-summary')).not.toBeInTheDocument();
+    expect(screen.getByRole('radiogroup')).toBeInTheDocument();
+    expect(screen.getByTestId('trust-level-0')).toBeInTheDocument();
+    expect(screen.getByTestId('trust-level-2')).toHaveAttribute('aria-checked', 'true');
+  });
 });
