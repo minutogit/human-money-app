@@ -6,13 +6,16 @@ import {
     formatGeoChipLabel,
     getVisibleOfflineCities,
     getVisibleWorldBorderPaths,
+    MAX_ZOOM_LAT_SPAN,
+    MIN_ZOOM_LAT_SPAN,
     projectGeoViewport,
     searchOfflineCities,
     unwrapLonForViewport,
+    zoomGeoViewport,
 } from "../offlineGeoMap";
 
 describe("offlineGeoMap", () => {
-    it("searches world cities offline without network requests and supports diacritic-insensitive matching", () => {
+    it("searches dense world cities and localized aliases offline without network requests", () => {
         const erfurt = searchOfflineCities("erfurt", 5);
         expect(erfurt.length).toBeGreaterThanOrEqual(1);
         expect(erfurt[0].name).toBe("Erfurt");
@@ -21,18 +24,47 @@ describe("offlineGeoMap", () => {
         const nurnberg = searchOfflineCities("nurnberg", 5);
         expect(nurnberg.some((c) => c.name === "Nürnberg")).toBe(true);
 
+        // Localized DACH names and English aliases both resolve offline
+        expect(searchOfflineCities("sommerda", 5).some((c) => c.name === "Sömmerda" && c.countryCode === "DE")).toBe(true);
+        expect(searchOfflineCities("weimar", 5).some((c) => c.name === "Weimar" && c.countryCode === "DE")).toBe(true);
+        expect(searchOfflineCities("Munich", 5).some((c) => c.name === "München" && c.countryCode === "DE")).toBe(true);
+        expect(searchOfflineCities("München", 5).some((c) => c.name === "München" && c.countryCode === "DE")).toBe(true);
+        expect(searchOfflineCities("Köln", 5).some((c) => c.name === "Köln" && c.countryCode === "DE")).toBe(true);
+        expect(searchOfflineCities("Vienna", 5).some((c) => c.name === "Wien" && c.countryCode === "AT")).toBe(true);
+
         expect(searchOfflineCities("a", 5)).toEqual([]);
     });
 
-    it("finds nearest offline city and formats readable labels for Gebesee and Munich", () => {
+    it("finds nearest offline city across dense dataset and formats readable labels for Gebesee", () => {
         const nearestGebesee = findNearestOfflineCity(51.11, 10.93);
         expect(nearestGebesee).not.toBeNull();
-        expect(nearestGebesee!.name).toBe("Erfurt");
-        expect(nearestGebesee!.distanceKm).toBeLessThan(25);
+        expect(nearestGebesee!.name).toBe("Sömmerda");
+        expect(nearestGebesee!.distanceKm).toBeLessThan(16);
 
-        expect(formatGeoChipLabel("51.11:10.93:5")).toBe("Raum Erfurt (~5 km)");
+        expect(formatGeoChipLabel("51.11:10.93:5")).toBe("Raum Sömmerda (~5 km)");
         // Mid-Atlantic point far from any city falls back to coordinates
         expect(formatGeoChipLabel("30:-40:20")).toBe("30, -40 (~20 km)");
+    });
+
+    it("uses radius-aware auto-fit for 5 km circles and zooms down to 1-2 km scale with tier-4 towns", () => {
+        const vp5 = computeViewportForCircles([{ lat: 51.11, lon: 10.93, radiusKm: 5 }], undefined, 640 / 230);
+        const proj5 = projectGeoViewport(vp5, 640, 230);
+        // 5 km circle must NOT default to a coarse 50 km scale bar
+        expect(proj5.scaleBarKm).toBeLessThanOrEqual(10);
+
+        const zoomedIn = zoomGeoViewport(vp5, 8, 640 / 230);
+        expect(zoomedIn.latMax - zoomedIn.latMin).toBeGreaterThanOrEqual(MIN_ZOOM_LAT_SPAN - 1e-6);
+        const projZoomedIn = projectGeoViewport(zoomedIn, 640, 230);
+        expect(projZoomedIn.scaleBarKm).toBeLessThanOrEqual(2);
+
+        // Tier-4 towns appear in close-zoom viewports and are suppressed in continental viewports
+        const closeCities = getVisibleOfflineCities(projectGeoViewport(vp5, 640, 230), 20);
+        expect(closeCities.some((item) => item.city.tier === 4)).toBe(true);
+
+        const zoomedOut = zoomGeoViewport(vp5, 0.001, 640 / 230);
+        expect(zoomedOut.latMax - zoomedOut.latMin).toBeLessThanOrEqual(MAX_ZOOM_LAT_SPAN + 1e-6);
+        const farCities = getVisibleOfflineCities(projectGeoViewport(zoomedOut, 640, 230), 20);
+        expect(farCities.some((item) => item.city.tier > 1)).toBe(false);
     });
 
     it("projects circular viewports, land border paths, and collision-free city labels", () => {
@@ -60,15 +92,20 @@ describe("offlineGeoMap", () => {
         }
     });
 
-    it("keeps polar latitudes (+/-90°) inside non-inverted viewport bounds", () => {
+    it("keeps polar latitudes (+/-90°) inside non-inverted viewport bounds even under extreme zoom", () => {
         for (const poleLat of [90, -90]) {
             const vp = computeViewportForCircles([{ lat: poleLat, lon: 0, radiusKm: 5 }]);
             expect(vp.latMin).toBeGreaterThanOrEqual(-90);
             expect(vp.latMax).toBeLessThanOrEqual(90);
-            expect(vp.latMax - vp.latMin).toBeGreaterThan(1.09);
+            expect(vp.latMax - vp.latMin).toBeGreaterThanOrEqual(0.18 - 1e-6);
 
-            const proj = projectGeoViewport(vp, 640, 230);
-            const [cx, cy] = proj.project(poleLat, unwrapLonForViewport(0, vp));
+            const zoomedPole = zoomGeoViewport(vp, 8, 640 / 230);
+            expect(zoomedPole.latMin).toBeGreaterThanOrEqual(-90);
+            expect(zoomedPole.latMax).toBeLessThanOrEqual(90);
+            expect(zoomedPole.latMax - zoomedPole.latMin).toBeGreaterThanOrEqual(MIN_ZOOM_LAT_SPAN - 1e-6);
+
+            const proj = projectGeoViewport(zoomedPole, 640, 230);
+            const [cx, cy] = proj.project(poleLat, unwrapLonForViewport(0, zoomedPole));
             expect(Number.isFinite(cx)).toBe(true);
             expect(cy).toBeGreaterThanOrEqual(0);
             expect(cy).toBeLessThanOrEqual(230);
@@ -79,15 +116,18 @@ describe("offlineGeoMap", () => {
         expect(emptyPoleVp.latMin).toBeLessThan(emptyPoleVp.latMax);
     });
 
-    it("unwraps antimeridian (+/-180°) circles and anchors cleanly without 360° viewport explosion", () => {
+    it("unwraps antimeridian (+/-180°) circles and anchors cleanly under zoom without 360° viewport explosion", () => {
         const anchor = { lat: -16.5, lon: 179.95 };
         const wrappedCircle = { lat: -16.5, lon: -179.99, radiusKm: 20 };
         const vp = computeViewportForCircles([wrappedCircle], [anchor]);
         expect(vp.lonMax - vp.lonMin).toBeLessThan(40);
 
-        const proj = projectGeoViewport(vp, 640, 230);
-        const [cx] = proj.project(wrappedCircle.lat, unwrapLonForViewport(wrappedCircle.lon, vp));
-        const [ax] = proj.project(anchor.lat, unwrapLonForViewport(anchor.lon, vp));
+        const zoomedIn = zoomGeoViewport(vp, 4, 640 / 230);
+        expect(zoomedIn.lonMax - zoomedIn.lonMin).toBeLessThan(20);
+
+        const proj = projectGeoViewport(zoomedIn, 640, 230);
+        const [cx] = proj.project(wrappedCircle.lat, unwrapLonForViewport(wrappedCircle.lon, zoomedIn));
+        const [ax] = proj.project(anchor.lat, unwrapLonForViewport(anchor.lon, zoomedIn));
         expect(cx).toBeGreaterThanOrEqual(0);
         expect(cx).toBeLessThanOrEqual(640);
         expect(ax).toBeGreaterThanOrEqual(0);
@@ -101,12 +141,12 @@ describe("offlineGeoMap", () => {
         expect(pairVp.lonMax - pairVp.lonMin).toBeLessThan(60);
     });
 
-    it("matches unique exact cities offline with ISO alpha-2 country guard and rejects ambiguous substrings", () => {
-        // Substring ("Hof" -> "Hofuf" in SA) must never auto-match
-        expect(findUniqueExactOfflineCity("Hof", "DE")).toBeNull();
-        expect(findUniqueExactOfflineCity("Hof")).toBeNull();
-        // Country mismatch ("Paris" only in FR) must return null when country is US
-        expect(findUniqueExactOfflineCity("Paris", "US")).toBeNull();
+    it("matches unique exact cities and aliases offline with ISO alpha-2 country guard and rejects ambiguous substrings", () => {
+        // Substring ("Berl" -> "Berlin", "Mün" -> "München") must never auto-match
+        expect(findUniqueExactOfflineCity("Berl", "DE")).toBeNull();
+        expect(findUniqueExactOfflineCity("Mün", "DE")).toBeNull();
+        // Country mismatch ("Paris" only in FR/US check: verify nonexistent country guard)
+        expect(findUniqueExactOfflineCity("München", "FR")).toBeNull();
         // Full country name instead of alpha-2 must fall back to Nominatim
         expect(findUniqueExactOfflineCity("Berlin", "Deutschland")).toBeNull();
 
@@ -114,5 +154,10 @@ describe("offlineGeoMap", () => {
         expect(berlin).not.toBeNull();
         expect(berlin!.name).toBe("Berlin");
         expect(berlin!.countryCode).toBe("DE");
+
+        // Alias match also works uniquely
+        const munich = findUniqueExactOfflineCity("Munich", "DE");
+        expect(munich).not.toBeNull();
+        expect(munich!.name).toBe("München");
     });
 });

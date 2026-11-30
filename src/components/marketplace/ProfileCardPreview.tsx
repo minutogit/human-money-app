@@ -3,6 +3,8 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Eye, Globe, Mail, MapPin, Phone, User } from 'lucide-react';
 import { CardFieldVisibility, FrontendUserProfile, Skill } from '../../types';
+import { normalizeGeoList } from '../../utils/geoUtils';
+import { formatGeoChipLabel } from '../../utils/offlineGeoMap';
 import { Advanced } from '../ui/Advanced';
 import { SegmentedTabs } from '../ui/SegmentedTabs';
 import { isSafeAvatarDataUri } from '../ui/UserAvatar';
@@ -45,6 +47,7 @@ export const ProfileCardPreview: React.FC<ProfileCardPreviewProps> = ({
         isVisibleInPreview('picture') && isSafeAvatarDataUri(profile.pictureUrl)
             ? profile.pictureUrl.trim()
             : undefined;
+    const previewGeoList = normalizeGeoList(profile.geo);
 
     return (
         <div className="lg:col-span-5 sticky top-2 space-y-4">
@@ -92,6 +95,14 @@ export const ProfileCardPreview: React.FC<ProfileCardPreviewProps> = ({
                 </div>
 
                 <div className="space-y-1.5 text-xs text-theme-light pt-2 border-t border-theme-subtle/50">
+                    {previewGeoList.length > 0 && (
+                        <div className="flex items-center gap-2 truncate" data-testid="profile-preview-geo">
+                            <Globe size={13} className="shrink-0 text-theme-primary" />
+                            <span className="truncate">
+                                {previewGeoList.map((g) => formatGeoChipLabel(g, t)).join(' · ')}
+                            </span>
+                        </div>
+                    )}
                     {isVisibleInPreview('city') && profile.address?.city && (
                         <div className="flex items-center gap-2 truncate">
                             <MapPin size={13} className="shrink-0 text-theme-primary" />

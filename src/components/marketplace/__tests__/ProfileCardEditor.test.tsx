@@ -809,6 +809,10 @@ describe('ProfileCardEditor Component', () => {
         />
       </UiModeProvider>,
     );
+    expect(screen.getByTestId('profile-geo-summary')).toHaveTextContent(/Berlin/i);
+    expect(screen.getByTestId('profile-geo-summary')).not.toHaveTextContent('52.52:13.4:5');
+    expect(screen.getByTestId('profile-preview-geo')).toHaveTextContent(/Berlin/i);
+    fireEvent.click(screen.getByTestId('geo-region-disclosure-toggle'));
     expect(screen.getByTestId('profile-geo-chips')).toHaveTextContent(/Berlin/i);
     expect(screen.getByTestId('profile-geo-chips')).not.toHaveTextContent('52.52:13.4:5');
     unmountSimple();
@@ -872,6 +876,7 @@ describe('ProfileCardEditor Component', () => {
       </UiModeProvider>,
     );
 
+    fireEvent.click(screen.getByTestId('geo-region-disclosure-toggle'));
     expect(screen.getByTestId('profile-geo-chips')).toHaveTextContent('52.52:13.4:5');
 
     fireEvent.click(screen.getByTestId('geo-tier-0-80'));
@@ -958,6 +963,7 @@ describe('ProfileCardEditor Component', () => {
         />
       </UiModeProvider>,
     );
+    fireEvent.click(screen.getByTestId('geo-region-disclosure-toggle'));
     fireEvent.click(screen.getByTestId('geo-remove-0'));
     fireEvent.click(screen.getByTestId('save-profile-card-button'));
     await waitFor(() => {

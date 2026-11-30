@@ -101,12 +101,19 @@ describe('GeoRegionEditor', () => {
         }
     });
 
-    it('prevents random-walk when editing a previously saved region without an ephemeral anchor', () => {
+    it('prevents random-walk when editing a previously saved region without an ephemeral anchor and starts collapsed', () => {
         render(
             <UiModeProvider initialMode="expert">
                 <ControlledEditor initialGeo={['51.11:10.93:5']} />
             </UiModeProvider>,
         );
+
+        // Starts collapsed with compact summary when a saved region already exists
+        expect(screen.getByTestId('profile-geo-summary')).toBeInTheDocument();
+        expect(screen.queryByTestId('geo-region-disclosure-content')).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByTestId('geo-region-disclosure-toggle'));
+        expect(screen.getByTestId('geo-region-disclosure-content')).toBeInTheDocument();
 
         // Without an in-RAM origin anchor, "Neu platzieren" is hidden and changing tier preserves exact center
         expect(screen.queryByTestId('geo-reroll-0')).not.toBeInTheDocument();
@@ -230,22 +237,22 @@ describe('GeoRegionEditor', () => {
 
     it('rejects false-positive offline substring matches on address shortcut and enforces the 3-region limit', async () => {
         const searchSpy = vi.spyOn(geoUtils, 'searchPlacesNominatim').mockResolvedValueOnce([
-            { displayName: 'Hof, Bayern, Deutschland', shortLabel: 'Hof, Bayern, Deutschland', lat: 50.31, lon: 11.91 },
+            { displayName: 'Berlstedt, Thüringen, Deutschland', shortLabel: 'Berlstedt, Thüringen, Deutschland', lat: 51.06, lon: 11.24 },
         ]);
 
-        // "Hof" + "DE" must NOT match Saudi "Hofuf" offline; falls back to Nominatim
+        // Substring "Berl" + "DE" must NOT match "Berlin" offline; falls back to Nominatim
         const { unmount } = render(
             <UiModeProvider initialMode="simple">
-                <ControlledEditor addressForShortcut={{ city: 'Hof', country: 'DE' }} />
+                <ControlledEditor addressForShortcut={{ city: 'Berl', country: 'DE' }} />
             </UiModeProvider>,
         );
         fireEvent.click(screen.getByTestId('geo-from-address-btn'));
         await waitFor(() => {
-            expect(searchSpy).toHaveBeenCalledWith('Hof, DE', expect.objectContaining({ limit: 5 }));
+            expect(searchSpy).toHaveBeenCalledWith('Berl, DE', expect.objectContaining({ limit: 5 }));
             const entries = JSON.parse(screen.getByTestId('controlled-geo-output').textContent || '[]') as string[];
             expect(entries).toHaveLength(1);
-            const hof = geoUtils.parseGeoCircle(entries[0])!;
-            expect(geoUtils.haversineKm(50.31, 11.91, hof.lat, hof.lon)).toBeLessThan(10);
+            const berlstedt = geoUtils.parseGeoCircle(entries[0])!;
+            expect(geoUtils.haversineKm(51.06, 11.24, berlstedt.lat, berlstedt.lon)).toBeLessThan(10);
         });
         unmount();
 
@@ -259,6 +266,7 @@ describe('GeoRegionEditor', () => {
                 />
             </UiModeProvider>,
         );
+        fireEvent.click(screen.getByTestId('geo-region-disclosure-toggle'));
         fireEvent.click(screen.getByTestId('geo-add-another-btn'));
         fireEvent.change(screen.getByTestId('geo-manual-input'), { target: { value: '50.98:11.03:5' } });
         fireEvent.click(screen.getByTestId('geo-manual-add-btn'));
@@ -267,5 +275,76 @@ describe('GeoRegionEditor', () => {
         expect(maxed).toEqual(['52.52:13.4:5', '48.14:11.58:20', '50.98:11.03:5']);
         expect(screen.queryByTestId('geo-add-another-btn')).not.toBeInTheDocument();
         expect(screen.queryByTestId('geo-picker-panel')).not.toBeInTheDocument();
+    });
+
+    it('supports map zoom controls down to <= 2 km scale, resets zoom on tier change, and toggles privacy explanation', () => {
+        render(
+            <UiModeProvider initialMode="simple">
+                <ControlledEditor initialGeo={['51.11:10.93:5']} />
+            </UiModeProvider>,
+        );
+
+        fireEvent.click(screen.getByTestId('geo-region-disclosure-toggle'));
+        const parseScaleKm = () => {
+            const txt = screen.getByTestId('geo-map-scale-label').textContent || '';
+            return Number(txt.replace(/\s*km\s*$/i, ''));
+        };
+
+        const initialScale = parseScaleKm();
+        expect(initialScale).toBeLessThanOrEqual(10);
+        expect(screen.queryByTestId('geo-map-zoom-reset')).not.toBeInTheDocument();
+
+        // Zoom in until max zoom -> scale bar reaches <= 2 km
+        fireEvent.click(screen.getByTestId('geo-map-zoom-in'));
+        fireEvent.click(screen.getByTestId('geo-map-zoom-in'));
+        fireEvent.click(screen.getByTestId('geo-map-zoom-in'));
+        expect(parseScaleKm()).toBeLessThanOrEqual(2);
+        expect(screen.getByTestId('geo-map-zoom-reset')).toBeInTheDocument();
+
+        // Changing radius tier resets zoom back to auto-fit
+        fireEvent.click(screen.getByTestId('geo-tier-0-80'));
+        expect(screen.queryByTestId('geo-map-zoom-reset')).not.toBeInTheDocument();
+        expect(parseScaleKm()).toBeGreaterThanOrEqual(20);
+
+        // Zoom out widens scale
+        fireEvent.click(screen.getByTestId('geo-map-zoom-out'));
+        expect(screen.getByTestId('geo-map-zoom-reset')).toBeInTheDocument();
+        fireEvent.click(screen.getByTestId('geo-map-zoom-reset'));
+        expect(screen.queryByTestId('geo-map-zoom-reset')).not.toBeInTheDocument();
+
+        // Privacy explanation is collapsed by default and toggles cleanly
+        expect(screen.queryByTestId('geo-privacy-info-body')).not.toBeInTheDocument();
+        fireEvent.click(screen.getByTestId('geo-privacy-info-toggle'));
+        expect(screen.getByTestId('geo-privacy-info-body')).toBeInTheDocument();
+    });
+
+    it('keeps editor open after first selection, shows public jittered label in banner, and writes zero localStorage entries', async () => {
+        localStorage.clear();
+        vi.spyOn(geoUtils, 'searchPlacesNominatim').mockResolvedValueOnce([
+            { displayName: 'Gebesee, Thüringen, Deutschland', shortLabel: 'Gebesee, Thüringen, Deutschland', lat: 51.1139, lon: 10.9347 },
+        ]);
+
+        render(
+            <UiModeProvider initialMode="simple">
+                <ControlledEditor />
+            </UiModeProvider>,
+        );
+
+        fireEvent.change(screen.getByTestId('geo-place-search-input'), { target: { value: 'Gebesee' } });
+        fireEvent.click(screen.getByTestId('geo-online-search-btn'));
+
+        const banner = await screen.findByTestId('geo-recognized-banner');
+        expect(banner).toHaveTextContent(/Gebesee/);
+        expect(banner).toHaveTextContent(/Sömmerda|Erfurt|Bad Langensalza|Gotha/i);
+
+        // Stays expanded right after first pick so user can inspect/zoom the map
+        expect(screen.getByTestId('geo-region-disclosure-content')).toBeInTheDocument();
+        expect(screen.getByTestId('offline-geo-map-preview')).toBeInTheDocument();
+
+        // Strict privacy invariant: zero localStorage persistence of raw place names
+        expect(localStorage.length).toBe(0);
+        const emitted = JSON.parse(screen.getByTestId('controlled-geo-output').textContent || '[]') as string[];
+        expect(emitted).toHaveLength(1);
+        expect(geoUtils.isValidGeoEntry(emitted[0])).toBe(true);
     });
 });

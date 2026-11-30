@@ -39,6 +39,7 @@ export type HelpTopicId =
     | 'marketplace'
     | 'marketCard'
     | 'cardVisibility'
+    | 'geoRegion'
     | 'ads'
     // Sicherheit & Sicherung / Security & Backup
     | 'whichBackup'
@@ -340,6 +341,16 @@ export const HELP_TOPICS: Record<HelpTopicId, HelpTopic> = {
         shortKey: 'help.cardVisibility.short',
         longKey: 'help.cardVisibility.long',
         related: ['marketCard', 'visibilityReach', 'marketplace'],
+    },
+    geoRegion: {
+        id: 'geoRegion',
+        group: 'marketplace',
+        audience: 'everyone',
+        titleKey: 'help.geoRegion.title',
+        shortKey: 'help.geoRegion.short',
+        longKey: 'help.geoRegion.long',
+        deepDiveKey: 'help.geoRegion.deepDive',
+        related: ['marketCard', 'cardVisibility', 'privacy'],
     },
     ads: {
         id: 'ads',

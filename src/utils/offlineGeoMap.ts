@@ -6,12 +6,22 @@ import { GeoCircle, haversineKm, parseGeoCircle } from "./geoUtils";
 
 const EARTH_RADIUS_KM = 6_371.0;
 
+export const MIN_ZOOM_LAT_SPAN = 0.06;
+export const MAX_ZOOM_LAT_SPAN = 140;
+
 export interface OfflineCity {
     name: string;
     countryCode: string;
     lat: number;
     lon: number;
-    tier: 1 | 2 | 3;
+    tier: 1 | 2 | 3 | 4;
+    alias?: string;
+}
+
+interface IndexedOfflineCity {
+    city: OfflineCity;
+    normName: string;
+    normAlias: string;
 }
 
 export interface OfflineCityMatch extends OfflineCity {
@@ -42,15 +52,40 @@ export interface GeoViewportProjection {
     scaleBarKm: number;
 }
 
-const OFFLINE_CITIES: OfflineCity[] = (
+function normalizeSearchToken(value: string): string {
+    return value
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .trim();
+}
+
+function parseTier(raw: string | number | undefined): 1 | 2 | 3 | 4 {
+    if (raw === 1 || raw === 2 || raw === 3 || raw === 4) {
+        return raw;
+    }
+    return 4;
+}
+
+const INDEXED_OFFLINE_CITIES: IndexedOfflineCity[] = (
     (worldCitiesData as { cities?: Array<Array<string | number>> }).cities || []
-).map((row) => ({
-    name: String(row[0] ?? ""),
-    countryCode: String(row[1] ?? ""),
-    lat: Number(row[2] ?? 0),
-    lon: Number(row[3] ?? 0),
-    tier: row[4] === 1 ? 1 : row[4] === 2 ? 2 : 3,
-}));
+).map((row) => {
+    const name = String(row[0] ?? "");
+    const alias = row.length > 5 && row[5] ? String(row[5]) : undefined;
+    const city: OfflineCity = {
+        name,
+        countryCode: String(row[1] ?? ""),
+        lat: Number(row[2] ?? 0),
+        lon: Number(row[3] ?? 0),
+        tier: parseTier(row[4]),
+        ...(alias ? { alias } : {}),
+    };
+    return {
+        city,
+        normName: normalizeSearchToken(name),
+        normAlias: alias ? normalizeSearchToken(alias) : "",
+    };
+});
 
 interface BorderRing {
     coords: number[];
@@ -76,39 +111,36 @@ const OFFLINE_BORDER_RINGS: BorderRing[] = ((worldBordersData as { rings: number
     return { coords, minLon, maxLon, minLat, maxLat };
 });
 
-function normalizeSearchToken(value: string): string {
-    return value
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .toLowerCase()
-        .trim();
-}
-
 /**
- * Searches the bundled ~2,400 world cities completely offline (0 ms, 0 network requests).
+ * Searches the bundled ~30,800 world cities completely offline (< 1 ms, 0 network requests).
  */
 export function searchOfflineCities(query: string, limit: number = 5): OfflineCity[] {
     const q = normalizeSearchToken(query);
     if (q.length < 2) return [];
 
     const scored: Array<{ city: OfflineCity; rank: number }> = [];
-    for (const city of OFFLINE_CITIES) {
-        const normName = normalizeSearchToken(city.name);
-        if (normName === q) {
+    for (const entry of INDEXED_OFFLINE_CITIES) {
+        const { city, normName, normAlias } = entry;
+        if (normName === q || (normAlias !== "" && normAlias === q)) {
             scored.push({ city, rank: city.tier });
-        } else if (normName.startsWith(q)) {
+        } else if (normName.startsWith(q) || (normAlias !== "" && normAlias.startsWith(q))) {
             scored.push({ city, rank: 10 + city.tier });
-        } else if (normName.includes(q)) {
+        } else if (normName.includes(q) || (normAlias !== "" && normAlias.includes(q))) {
             scored.push({ city, rank: 30 + city.tier });
         }
     }
 
-    scored.sort((a, b) => a.rank - b.rank || a.city.name.localeCompare(b.city.name));
+    scored.sort(
+        (a, b) =>
+            a.rank - b.rank ||
+            a.city.tier - b.city.tier ||
+            a.city.name.localeCompare(b.city.name),
+    );
     return scored.slice(0, Math.max(1, limit)).map((entry) => entry.city);
 }
 
 /**
- * Returns an offline city only when `cityQuery` matches an exact normalized city name uniquely
+ * Returns an offline city only when `cityQuery` matches an exact normalized city name or alias uniquely
  * (optionally constrained to a 2-letter ISO country code). Substring matches and ambiguous names
  * return `null` so the caller can fall back to explicit online disambiguation.
  */
@@ -116,7 +148,10 @@ export function findUniqueExactOfflineCity(cityQuery: string, countryFilter?: st
     const q = normalizeSearchToken(cityQuery);
     if (!q) return null;
 
-    let matches = OFFLINE_CITIES.filter((city) => normalizeSearchToken(city.name) === q);
+    let matches = INDEXED_OFFLINE_CITIES.filter(
+        (entry) => entry.normName === q || (entry.normAlias !== "" && entry.normAlias === q),
+    ).map((entry) => entry.city);
+
     const trimmedCountry = countryFilter?.trim();
     if (trimmedCountry) {
         const cc = trimmedCountry.toUpperCase();
@@ -149,8 +184,9 @@ export function unwrapLonForViewport(lon: number, vp: GeoViewport): number {
 function clampLatWindow(
     centerLat: number,
     latSpan: number,
+    minSpan: number = MIN_ZOOM_LAT_SPAN,
 ): { latMin: number; latMax: number; centerLat: number } {
-    const span = Math.min(180, Math.max(1.1, latSpan));
+    const span = Math.min(180, Math.max(minSpan, latSpan));
     let latMin = centerLat - span / 2;
     let latMax = centerLat + span / 2;
     if (latMax > 90) {
@@ -165,19 +201,26 @@ function clampLatWindow(
 }
 
 /**
- * Finds the closest offline reference city to `(lat, lon)` for human-readable labels.
+ * Finds the closest offline reference city to `(lat, lon)` for human-readable labels,
+ * using an antimeridian-safe latitude bounding-box pre-filter.
  */
 export function findNearestOfflineCity(lat: number, lon: number): OfflineCityMatch | null {
-    if (!Number.isFinite(lat) || !Number.isFinite(lon) || OFFLINE_CITIES.length === 0) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || INDEXED_OFFLINE_CITIES.length === 0) {
         return null;
     }
     let bestCity: OfflineCity | null = null;
     let bestDist = Infinity;
-    for (const city of OFFLINE_CITIES) {
+    let bestDegLat = Infinity;
+
+    for (const { city } of INDEXED_OFFLINE_CITIES) {
+        if (Math.abs(city.lat - lat) > bestDegLat) {
+            continue;
+        }
         const dist = haversineKm(lat, lon, city.lat, city.lon);
         if (dist < bestDist) {
             bestDist = dist;
             bestCity = city;
+            bestDegLat = dist / 111.0 + 0.05;
         }
     }
     return bestCity ? { ...bestCity, distanceKm: bestDist } : null;
@@ -210,7 +253,7 @@ export function formatGeoChipLabel(circleOrRaw: GeoCircle | string, t?: TFunctio
 }
 
 function chooseNiceScaleKm(targetKm: number): number {
-    const candidates = [5, 10, 20, 50, 100, 200, 300, 500, 1000];
+    const candidates = [1, 2, 5, 10, 20, 50, 100, 200, 300, 500, 1000];
     let best = candidates[0];
     let bestDiff = Infinity;
     for (const c of candidates) {
@@ -224,7 +267,7 @@ function chooseNiceScaleKm(targetKm: number): number {
 }
 
 /**
- * Computes an aspect-balanced geographic viewport around 1..3 active circles (and optional ephemeral anchor(s)).
+ * Computes an aspect-balanced, radius-aware geographic viewport around 1..3 active circles (and optional ephemeral anchor(s)).
  */
 export function computeViewportForCircles(
     circles: readonly GeoCircle[],
@@ -242,7 +285,7 @@ export function computeViewportForCircles(
     if (circles.length === 0) {
         const lat = validAnchors[0]?.lat ?? 51.1;
         const lon = validAnchors[0]?.lon ?? 10.9;
-        const clamped = clampLatWindow(lat, 7.0);
+        const clamped = clampLatWindow(lat, 7.0, MIN_ZOOM_LAT_SPAN);
         return {
             latMin: clamped.latMin,
             latMax: clamped.latMax,
@@ -252,6 +295,9 @@ export function computeViewportForCircles(
             centerLon: lon,
         };
     }
+
+    const minRadiusKm = Math.min(...circles.map((c) => c.radiusKm));
+    const minLatSpan = Math.max(0.18, Math.min(1.1, (minRadiusKm * 5.2) / 111.32));
 
     let latMin = Infinity;
     let latMax = -Infinity;
@@ -270,20 +316,21 @@ export function computeViewportForCircles(
         lonMax = Math.max(lonMax, uLon + dLon);
     }
 
+    const anchorPadLat = Math.min(0.15, minLatSpan * 0.25);
     for (const anchor of validAnchors) {
+        const cosAnchor = Math.max(0.2, Math.cos((anchor.lat * Math.PI) / 180));
+        const anchorPadLon = anchorPadLat / cosAnchor;
         const uLon = unwrapLonNear(anchor.lon, refLon);
-        latMin = Math.min(latMin, anchor.lat - 0.15);
-        latMax = Math.max(latMax, anchor.lat + 0.15);
-        lonMin = Math.min(lonMin, uLon - 0.25);
-        lonMax = Math.max(lonMax, uLon + 0.25);
+        latMin = Math.min(latMin, anchor.lat - anchorPadLat);
+        latMax = Math.max(latMax, anchor.lat + anchorPadLat);
+        lonMin = Math.min(lonMin, uLon - anchorPadLon);
+        lonMax = Math.max(lonMax, uLon + anchorPadLon);
     }
 
     const rawCenterLat = (latMin + latMax) / 2;
     const centerLon = (lonMin + lonMax) / 2;
     const cosCenter = Math.max(0.2, Math.cos((rawCenterLat * Math.PI) / 180));
 
-    // Ensure enough regional context (especially for 1..5 km circles) so surrounding cities stay visible.
-    const minLatSpan = 1.1;
     let latSpan = Math.max(minLatSpan, latMax - latMin);
     let lonSpan = Math.max(minLatSpan * (aspectRatio / cosCenter), lonMax - lonMin);
 
@@ -294,7 +341,7 @@ export function computeViewportForCircles(
         latSpan = Math.max(latSpan, (lonSpan * cosCenter) / aspectRatio);
     }
 
-    const clampedLat = clampLatWindow(rawCenterLat, latSpan);
+    const clampedLat = clampLatWindow(rawCenterLat, latSpan, minLatSpan);
     return {
         latMin: clampedLat.latMin,
         latMax: clampedLat.latMax,
@@ -302,6 +349,49 @@ export function computeViewportForCircles(
         lonMax: centerLon + lonSpan / 2,
         centerLat: clampedLat.centerLat,
         centerLon,
+    };
+}
+
+/**
+ * Scales a viewport around its center by `zoomFactor` (`> 1` zooms in, `< 1` zooms out),
+ * clamped safely to `[MIN_ZOOM_LAT_SPAN, MAX_ZOOM_LAT_SPAN]` and `[-90, 90]` polar bounds.
+ */
+export function zoomGeoViewport(
+    baseViewport: GeoViewport,
+    zoomFactor: number,
+    aspectRatio?: number,
+): GeoViewport {
+    if (!Number.isFinite(zoomFactor) || zoomFactor <= 0) {
+        return baseViewport;
+    }
+    const baseLatSpan = Math.max(MIN_ZOOM_LAT_SPAN, baseViewport.latMax - baseViewport.latMin);
+    const cosBase = Math.max(0.2, Math.cos((baseViewport.centerLat * Math.PI) / 180));
+    const effAspect =
+        aspectRatio && Number.isFinite(aspectRatio) && aspectRatio > 0
+            ? aspectRatio
+            : ((baseViewport.lonMax - baseViewport.lonMin) * cosBase) / baseLatSpan;
+
+    const targetLatSpan = Math.max(
+        MIN_ZOOM_LAT_SPAN,
+        Math.min(MAX_ZOOM_LAT_SPAN, baseLatSpan / zoomFactor),
+    );
+    let targetCenterLat = baseViewport.centerLat;
+    if (baseViewport.latMax >= 90 - 1e-6 && baseViewport.latMin > -90 + 1e-6) {
+        targetCenterLat = 90 - targetLatSpan / 2;
+    } else if (baseViewport.latMin <= -90 + 1e-6 && baseViewport.latMax < 90 - 1e-6) {
+        targetCenterLat = -90 + targetLatSpan / 2;
+    }
+    const clampedLat = clampLatWindow(targetCenterLat, targetLatSpan, MIN_ZOOM_LAT_SPAN);
+    const cosCenter = Math.max(0.2, Math.cos((clampedLat.centerLat * Math.PI) / 180));
+    const lonSpan = Math.min(360, ((clampedLat.latMax - clampedLat.latMin) * effAspect) / cosCenter);
+
+    return {
+        latMin: clampedLat.latMin,
+        latMax: clampedLat.latMax,
+        lonMin: baseViewport.centerLon - lonSpan / 2,
+        lonMax: baseViewport.centerLon + lonSpan / 2,
+        centerLat: clampedLat.centerLat,
+        centerLon: baseViewport.centerLon,
     };
 }
 
@@ -355,7 +445,7 @@ export function getVisibleWorldBorderPaths(
     project: (lat: number, lon: number) => [number, number],
 ): string[] {
     const paths: string[] = [];
-    const pad = 2.0;
+    const pad = Math.min(2.0, Math.max(0.35, (vp.latMax - vp.latMin) * 0.25));
 
     // Also include shifted +/-360° copies when viewport crosses antimeridian
     const lonShifts = [0];
@@ -386,7 +476,7 @@ export function getVisibleWorldBorderPaths(
 }
 
 /**
- * Returns collision-filtered offline reference cities inside the viewport.
+ * Returns collision-filtered offline reference cities inside the viewport across 4 detail tiers.
  */
 export function getVisibleOfflineCities(
     proj: GeoViewportProjection,
@@ -394,10 +484,10 @@ export function getVisibleOfflineCities(
 ): ProjectedCity[] {
     const { viewport: vp, project, width, height } = proj;
     const latSpan = vp.latMax - vp.latMin;
-    const maxAllowedTier = latSpan > 18 ? 1 : latSpan > 5.5 ? 2 : 3;
+    const maxAllowedTier = latSpan > 18 ? 1 : latSpan > 5.5 ? 2 : latSpan > 1.5 ? 3 : 4;
 
     const candidates: ProjectedCity[] = [];
-    for (const city of OFFLINE_CITIES) {
+    for (const { city } of INDEXED_OFFLINE_CITIES) {
         if (city.tier > maxAllowedTier) continue;
         if (city.lat < vp.latMin || city.lat > vp.latMax) continue;
 

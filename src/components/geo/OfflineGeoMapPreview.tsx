@@ -1,13 +1,17 @@
 // src/components/geo/OfflineGeoMapPreview.tsx
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { LocateFixed, Minus, Plus } from 'lucide-react';
 import { GeoCircle } from '../../utils/geoUtils';
 import {
     computeViewportForCircles,
     getVisibleOfflineCities,
     getVisibleWorldBorderPaths,
+    MAX_ZOOM_LAT_SPAN,
+    MIN_ZOOM_LAT_SPAN,
     projectGeoViewport,
     unwrapLonForViewport,
+    zoomGeoViewport,
 } from '../../utils/offlineGeoMap';
 
 export interface OfflineGeoMapPreviewProps {
@@ -24,10 +28,13 @@ const CIRCLE_PALETTE = [
 ];
 
 const SVG_W = 640;
+const ZOOM_STEPS = [0.25, 0.5, 1, 2, 4, 8] as const;
+const DEFAULT_ZOOM_INDEX = 2;
 
 /**
  * Pure 100% offline SVG overview map rendering 1..3 canonical geo circles over
- * bundled Natural Earth borders and reference cities with zero network requests.
+ * bundled Natural Earth borders and GeoNames reference cities with interactive
+ * button zoom and zero network requests.
  */
 export const OfflineGeoMapPreview: React.FC<OfflineGeoMapPreviewProps> = ({
     circles,
@@ -37,18 +44,33 @@ export const OfflineGeoMapPreview: React.FC<OfflineGeoMapPreviewProps> = ({
 }) => {
     const { t } = useTranslation();
     const svgH = compact ? 185 : 230;
+    const [zoomIndex, setZoomIndex] = useState<number>(DEFAULT_ZOOM_INDEX);
+
+    const circlesKey = circles.map((c) => `${c.lat}:${c.lon}:${c.radiusKm}`).join('|');
+    useEffect(() => {
+        setZoomIndex(DEFAULT_ZOOM_INDEX);
+    }, [circlesKey]);
+
+    const zoomFactor = ZOOM_STEPS[zoomIndex] ?? 1;
 
     const { projection, borderPaths, visibleCities } = useMemo(() => {
-        const vp = computeViewportForCircles(circles, originAnchors, SVG_W / svgH);
+        const aspect = SVG_W / svgH;
+        const baseVp = computeViewportForCircles(circles, originAnchors, aspect);
+        const vp = zoomGeoViewport(baseVp, zoomFactor, aspect);
         const proj = projectGeoViewport(vp, SVG_W, svgH);
         const borders = getVisibleWorldBorderPaths(vp, proj.project);
-        const cities = getVisibleOfflineCities(proj, compact ? 10 : 14);
+        const maxLabels = zoomFactor > 1 ? (compact ? 12 : 16) : compact ? 10 : 14;
+        const cities = getVisibleOfflineCities(proj, maxLabels);
         return { projection: proj, borderPaths: borders, visibleCities: cities };
-    }, [circles, originAnchors, svgH, compact]);
+    }, [circles, originAnchors, svgH, compact, zoomFactor]);
 
     if (circles.length === 0) {
         return null;
     }
+
+    const latSpan = projection.viewport.latMax - projection.viewport.latMin;
+    const canZoomIn = zoomIndex < ZOOM_STEPS.length - 1 && latSpan > MIN_ZOOM_LAT_SPAN + 1e-4;
+    const canZoomOut = zoomIndex > 0 && latSpan < MAX_ZOOM_LAT_SPAN - 1e-4;
 
     const scaleBarPx = Math.max(24, Math.min(140, projection.kmToPx(projection.scaleBarKm)));
     const sbX = 12;
@@ -59,6 +81,44 @@ export const OfflineGeoMapPreview: React.FC<OfflineGeoMapPreviewProps> = ({
     return (
         <div className={`space-y-1.5 ${className}`} data-testid="offline-geo-map-preview">
             <div className="relative w-full rounded-xl overflow-hidden border border-theme-subtle bg-slate-100/80">
+                {/* Compact overlay zoom controls (no wheel/drag scroll hijacking) */}
+                <div className="absolute top-2 left-2 z-10 flex items-center gap-1 bg-white/90 backdrop-blur-xs border border-slate-200 rounded-lg p-0.5 shadow-2xs">
+                    <button
+                        type="button"
+                        data-testid="geo-map-zoom-in"
+                        disabled={!canZoomIn}
+                        onClick={() => setZoomIndex((idx) => Math.min(ZOOM_STEPS.length - 1, idx + 1))}
+                        aria-label={t('profile.geo.zoomIn', 'Hineinzoomen')}
+                        title={t('profile.geo.zoomIn', 'Hineinzoomen')}
+                        className="p-1 rounded-md text-slate-700 hover:bg-slate-100 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                    >
+                        <Plus size={13} />
+                    </button>
+                    <button
+                        type="button"
+                        data-testid="geo-map-zoom-out"
+                        disabled={!canZoomOut}
+                        onClick={() => setZoomIndex((idx) => Math.max(0, idx - 1))}
+                        aria-label={t('profile.geo.zoomOut', 'Herauszoomen')}
+                        title={t('profile.geo.zoomOut', 'Herauszoomen')}
+                        className="p-1 rounded-md text-slate-700 hover:bg-slate-100 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                    >
+                        <Minus size={13} />
+                    </button>
+                    {zoomIndex !== DEFAULT_ZOOM_INDEX && (
+                        <button
+                            type="button"
+                            data-testid="geo-map-zoom-reset"
+                            onClick={() => setZoomIndex(DEFAULT_ZOOM_INDEX)}
+                            aria-label={t('profile.geo.zoomReset', 'Ansicht zurücksetzen')}
+                            title={t('profile.geo.zoomReset', 'Ansicht zurücksetzen')}
+                            className="p-1 rounded-md text-theme-primary hover:bg-theme-primary/10 cursor-pointer transition-colors"
+                        >
+                            <LocateFixed size={13} />
+                        </button>
+                    )}
+                </div>
+
                 <svg
                     viewBox={`0 0 ${SVG_W} ${svgH}`}
                     className="w-full h-auto block select-none"
@@ -129,14 +189,14 @@ export const OfflineGeoMapPreview: React.FC<OfflineGeoMapPreviewProps> = ({
                     {/* Reference cities (collision-filtered) */}
                     <g>
                         {visibleCities.map(({ city, x, y }) => (
-                            <g key={`${city.name}-${city.countryCode}-${city.lat}`}>
+                            <g key={`${city.name}-${city.countryCode}-${city.lat}-${city.lon}`}>
                                 <circle cx={x.toFixed(1)} cy={y.toFixed(1)} r="2" fill="#334155" fillOpacity="0.75" />
                                 <text
                                     x={(x + 5).toFixed(1)}
                                     y={(y + 3).toFixed(1)}
                                     fill="#1e293b"
                                     fillOpacity="0.88"
-                                    fontSize={city.tier === 1 ? '10.5' : '9.5'}
+                                    fontSize={city.tier === 1 ? '10.5' : city.tier === 4 ? '9' : '9.5'}
                                     fontWeight={city.tier === 1 ? '700' : '500'}
                                 >
                                     {city.name}
@@ -213,6 +273,7 @@ export const OfflineGeoMapPreview: React.FC<OfflineGeoMapPreviewProps> = ({
                             strokeWidth="1.2"
                         />
                         <text
+                            data-testid="geo-map-scale-label"
                             x={(sbX + scaleBarPx / 2).toFixed(1)}
                             y={sbY - 4}
                             textAnchor="middle"

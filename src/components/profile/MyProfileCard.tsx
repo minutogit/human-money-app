@@ -9,6 +9,8 @@ import { MY_PROFILE_UPDATED_EVENT, openOwnProfileEditor } from "../../utils/sync
 import { Button } from "../ui/Button";
 import { UserAvatar } from "../ui/UserAvatar";
 import { hasPublicCardContent } from "../marketplace/useProfileCardEditor";
+import { normalizeGeoList } from "../../utils/geoUtils";
+import { formatGeoChipLabel } from "../../utils/offlineGeoMap";
 import { translateError } from "../../utils/errorHelper";
 
 export interface MyProfileCardProps {
@@ -212,9 +214,11 @@ export const MyProfileCard: React.FC<MyProfileCardProps> = ({
         ? ownCardName || session?.profileName || t("marketplace.anonymousUser", "Mein Profil")
         : ownCardName || t("marketplace.emptyCardTitle", "Visitenkarte noch leer");
 
+    const firstGeo = normalizeGeoList(effectiveProfile.profile.geo)[0];
     const subtitleParts = [
         effectiveProfile.profile.organization,
         effectiveProfile.profile.address?.city,
+        firstGeo ? formatGeoChipLabel(firstGeo, t) : null,
         effectiveProfile.skills.length > 0
             ? (effectiveProfile.skills.length === 1
                   ? t("marketplace.skillsCountOne", "1 Fähigkeit")
