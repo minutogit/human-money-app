@@ -188,7 +188,7 @@ export const ShareCardPanel: React.FC<ShareCardPanelProps> = ({
                             {t('marketplace.qrTooLargeTitle', 'Zu groß für QR-Code')}
                         </h4>
                         <p className="text-[11px] text-theme-light max-w-xs mx-auto leading-relaxed">
-                            {t('marketplace.qrTooLargeDesc', 'Aufgrund umfangreicher Angaben ist der Datenumfang zu groß für einen QR-Code. Bitte teile die Visitenkarte als Datei oder Direktlink.')}
+                            {t('marketplace.qrTooLargeDesc', 'Die signierte Visitenkarte ist für einen zuverlässigen QR-Code zu groß. Nutze den Schnellkontakt-QR (lädt die Karte über Sync) oder teile sie als Datei bzw. Direktlink.')}
                         </p>
                     </div>
                 )}

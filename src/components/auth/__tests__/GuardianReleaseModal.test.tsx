@@ -114,13 +114,18 @@ describe('GuardianReleaseModal Component', () => {
                 ],
             });
         vi.mocked(postService.syncPostChannels).mockResolvedValue({
+            uploadedTo: 0,
+            polledSyncs: 1,
             importedPayments: 0,
+            importedReceipts: 0,
             importedSignatures: 0,
-            importedContactCards: 0,
-            importedWotUpdates: 0,
-            importedRecoveryAssignments: 1,
+            newSignRequests: 0,
+            newWotHandshakes: 0,
+            newMessageThreads: 0,
+            newThreadMessages: 0,
+            prunedBoxes: 0,
             errors: [],
-        } as never);
+        });
 
         render(<GuardianReleaseModal isOpen onClose={onClose} />);
 
@@ -321,5 +326,54 @@ describe('GuardianReleaseModal Component', () => {
 
         expect(screen.queryByTestId('guardian-release-approve-btn')).toBeNull();
         expect(recoveryService.approveGuardianRecoveryRequest).not.toHaveBeenCalled();
+    });
+
+    it('renders clean QR fallback notice when approveGuardianRecoveryRequest returns replyQrSvg: null', async () => {
+        vi.mocked(recoveryService.inspectGuardianRecoveryRequest).mockResolvedValue({
+            sasCode: '482-910',
+            requestedAt: 1700000000,
+            isStale48h: false,
+            nameHint: null,
+            wards: [
+                {
+                    ownerDid: 'did:key:z6MkHans',
+                    ownerDisplayName: 'Hans Müller',
+                    rotationEpoch: 1,
+                    thresholdM: 2,
+                    totalN: 3,
+                    updatedAt: 1700000000,
+                },
+            ],
+        });
+        vi.mocked(recoveryService.approveGuardianRecoveryRequest).mockResolvedValue({
+            ownerDisplayName: 'Hans Müller',
+            sasCode: '482-910',
+            replyUri: 'humoco://recovery-reply?v=1&huge=payload',
+            replyQrSvg: null,
+        });
+
+        render(
+            <GuardianReleaseModal
+                isOpen
+                onClose={onClose}
+                initialRequestUri="humoco://recovery-req?v=1&pk=abc&ts=1700000000"
+            />
+        );
+
+        await waitFor(() => {
+            expect(screen.getByText('Hans Müller')).toBeInTheDocument();
+        });
+
+        fireEvent.change(screen.getByPlaceholderText(/Password|Passwort/i), {
+            target: { value: 'GuardianPass123' },
+        });
+        fireEvent.click(screen.getByTestId('guardian-release-approve-btn'));
+
+        await waitFor(() => {
+            expect(screen.getByText(/482-910/)).toBeInTheDocument();
+        });
+        expect(
+            screen.getByText(/Data is too large|zu groß für einen/i)
+        ).toBeInTheDocument();
     });
 });

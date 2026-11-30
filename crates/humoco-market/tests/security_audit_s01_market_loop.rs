@@ -613,8 +613,11 @@ fn s01_f5_and_q2_stale_future_links_share_mismatch_and_kit_limits() {
         1_700_000_000
     );
 
-    let long_name_uri =
-        build_recovery_request_uri(&[7u8; 32], 1_700_000_000, Some(&"A".repeat(129)));
+    let long_name_uri = format!(
+        "{}&name={}",
+        build_recovery_request_uri(&[7u8; 32], 1_700_000_000, None),
+        "A".repeat(129)
+    );
     assert!(matches!(
         parse_recovery_request_uri(&long_name_uri),
         Err(MarketError::Validation(ref msg)) if msg.contains("name_hint exceeds 128 characters")

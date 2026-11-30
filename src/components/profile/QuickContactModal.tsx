@@ -377,7 +377,7 @@ export const QuickContactModal: React.FC<QuickContactModalProps> = ({
                                             <QrCodeDisplay
                                                 svg={quickContact.qrSvg}
                                                 value={quickContact.uri}
-                                                size={224}
+                                                size={256}
                                                 includeMargin={false}
                                                 renderAs="inline"
                                                 qrTestId="quick-contact-qr-svg"

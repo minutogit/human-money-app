@@ -143,7 +143,7 @@ fn load_keystore_file(keystore_dir: &Path) -> Result<PinKeystoreFile, String> {
 
 fn save_keystore_file(keystore_dir: &Path, store: &PinKeystoreFile) -> Result<(), String> {
     use std::io::Write;
-    fs::create_dir_all(keystore_dir)
+    crate::services::fs_helpers::create_dir_all_restricted(keystore_dir)
         .map_err(|e| format!("Failed to create PIN keystore directory: {}", e))?;
     let path = keystore_path(keystore_dir);
     let tmp = keystore_dir.join(format!(
@@ -173,6 +173,13 @@ fn save_keystore_file(keystore_dir: &Path, store: &PinKeystoreFile) -> Result<()
     if let Err(e) = fs::rename(&tmp, &path) {
         let _ = fs::remove_file(&tmp);
         return Err(format!("Failed to commit PIN keystore: {}", e));
+    }
+    #[cfg(unix)]
+    {
+        let dir = fs::File::open(keystore_dir)
+            .map_err(|e| format!("Failed to open PIN keystore directory: {}", e))?;
+        dir.sync_all()
+            .map_err(|e| format!("Failed to sync PIN keystore directory: {}", e))?;
     }
     Ok(())
 }

@@ -371,15 +371,22 @@ ${qrHtml}
                                         {t('backup.emergencyKitScanQr')}
                                     </p>
                                 </div>
-                                {kitData.qrSvg && (
+                                {kitData.qrSvg ? (
                                     <QrCodeDisplay
                                         svg={kitData.qrSvg}
                                         value={kitData.kitUri}
-                                        size={176}
+                                        size={240}
                                         includeMargin={false}
                                         ariaLabel={t('backup.emergencyKitQrHeading')}
                                         className="shrink-0"
                                     />
+                                ) : (
+                                    <p
+                                        data-testid="emergency-kit-qr-omitted"
+                                        className="text-xs text-slate-600 max-w-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
+                                    >
+                                        {t('backup.emergencyKitQrOmitted', 'QR code omitted because multiple sync URLs exceed scannable print density — all sync addresses and your recovery words are printed below.')}
+                                    </p>
                                 )}
                             </div>
 

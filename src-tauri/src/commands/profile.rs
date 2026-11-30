@@ -136,12 +136,13 @@ pub fn get_my_quick_contact_impl(
         .filter(|u| !u.is_empty())
         .collect();
 
-    const MAX_CONTACT_QR_URI_BYTES: usize = 600;
-    let build_uri = |urls: &[String]| -> String {
+    const MAX_CONTACT_QR_URI_BYTES: usize = humoco_market::MAX_SCREEN_QR_BYTES;
+    let mut qr_name: String = full_name.trim().chars().take(40).collect();
+    let build_uri = |urls: &[String], name_val: &str| -> String {
         let mut serializer = url::form_urlencoded::Serializer::new(String::new());
         serializer.append_pair("did", &own_did);
-        if !full_name.is_empty() {
-            serializer.append_pair("name", &full_name);
+        if !name_val.is_empty() {
+            serializer.append_pair("name", name_val);
         }
         for u in urls {
             serializer.append_pair("sync", u);
@@ -149,10 +150,14 @@ pub fn get_my_quick_contact_impl(
         format!("humoco://contact?{}", serializer.finish())
     };
 
-    let mut uri = build_uri(&sync_urls);
+    let mut uri = build_uri(&sync_urls, &qr_name);
     while sync_urls.len() > 1 && uri.len() > MAX_CONTACT_QR_URI_BYTES {
         sync_urls.pop();
-        uri = build_uri(&sync_urls);
+        uri = build_uri(&sync_urls, &qr_name);
+    }
+    if uri.len() > MAX_CONTACT_QR_URI_BYTES && !qr_name.is_empty() {
+        qr_name.clear();
+        uri = build_uri(&sync_urls, &qr_name);
     }
 
     let qr_svg = humoco_market::encode_qr_svg(uri.as_bytes()).ok();
@@ -176,10 +181,10 @@ pub fn encode_text_qr_svg(text: String) -> Result<String, FrontendError> {
             "QR payload must not be empty".to_string(),
         ));
     }
-    if trimmed.len() > humoco_market::MAX_QR_SHARE_BYTES {
+    if trimmed.len() > humoco_market::MAX_SCREEN_QR_BYTES {
         return Err(FrontendError::from(format!(
             "QR payload exceeds maximum QR capacity of {} bytes",
-            humoco_market::MAX_QR_SHARE_BYTES
+            humoco_market::MAX_SCREEN_QR_BYTES
         )));
     }
     humoco_market::encode_qr_svg(trimmed.as_bytes()).map_err(FrontendError::from)
@@ -278,14 +283,14 @@ mod tests {
             .expect("valid URI should encode as QR SVG");
         assert!(valid.contains("<svg"));
 
-        let max_valid = encode_text_qr_svg("a".repeat(humoco_market::MAX_QR_SHARE_BYTES))
-            .expect("exact MAX_QR_SHARE_BYTES boundary must succeed");
+        let max_valid = encode_text_qr_svg("a".repeat(humoco_market::MAX_SCREEN_QR_BYTES))
+            .expect("exact MAX_SCREEN_QR_BYTES boundary must succeed");
         assert!(max_valid.contains("<svg"));
 
         let empty_err = encode_text_qr_svg("   ".to_string()).unwrap_err();
         assert!(empty_err.message.contains("empty"));
 
-        let oversized = "x".repeat(humoco_market::MAX_QR_SHARE_BYTES + 1);
+        let oversized = "x".repeat(humoco_market::MAX_SCREEN_QR_BYTES + 1);
         let size_err = encode_text_qr_svg(oversized).unwrap_err();
         assert!(size_err.message.contains("capacity"));
     }

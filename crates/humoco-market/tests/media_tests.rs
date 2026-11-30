@@ -13,7 +13,7 @@ use humoco_market::media::{
 };
 use humoco_market::model::{
     Ad, AdKind, CardPayloadInput, DropDescriptor, WireFilter, AVATAR_IMAGE_DIM, MAX_AD_IMAGE_DIM,
-    MAX_AD_MEDIA_BYTES, MAX_AVATAR_DATA_URI_CHARS, MAX_QR_SHARE_BYTES,
+    MAX_AD_MEDIA_BYTES, MAX_AVATAR_DATA_URI_CHARS,
 };
 use humoco_market::sd_card::{decoded_items, render_wire, sign_sd_card, verify_sd_card, CardItem};
 
@@ -835,9 +835,9 @@ fn test_fit_bytes_wire_filter_excludes_picture_and_ad() {
         .iter()
         .any(|(item, _)| matches!(item, CardItem::Ad(_))));
 
-    // Render wire with FitBytes budget
-    let qr_wire = render_wire(&card, 1, WireFilter::FitBytes(MAX_QR_SHARE_BYTES)).unwrap();
-    assert!(qr_wire.len() <= MAX_QR_SHARE_BYTES);
+    // Render wire with FitBytes budget (excluding picture and ads)
+    let qr_wire = render_wire(&card, 1, WireFilter::FitBytes(2400)).unwrap();
+    assert!(qr_wire.len() <= 2400);
 
     let verified = verify_sd_card(&qr_wire).unwrap();
     let decoded = decoded_items(&verified);

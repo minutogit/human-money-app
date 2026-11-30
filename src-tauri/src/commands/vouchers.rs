@@ -2567,7 +2567,7 @@ mod tests {
         let state = crate::test_support::create_test_state(svc);
         let ft_toml = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
 
-        // 1. Roundtrip: FreeTaler [0, 3] with required_signatures = {"guarantor": 3} -> Incomplete
+        // 1. Roundtrip: FreeTaler [0, 12] with required_signatures = {"guarantor": 3} -> Incomplete
         let mut data = make_freetaler_voucher_data(&profile, "25.00", true, true);
         data.required_signatures = std::collections::BTreeMap::from([("guarantor".into(), 3)]);
         let created = create_new_voucher_impl(ft_toml.clone(), data, Some(pw.into()), &state)
@@ -2579,7 +2579,7 @@ mod tests {
         );
         assert_eq!(created.status, "incomplete");
 
-        // 2. Anchor check baseline vs voucher-level guarantor requirement on anchored FreeTaler [0, 3]
+        // 2. Anchor check baseline vs voucher-level guarantor requirement on anchored FreeTaler [0, 12]
         let mut anchored = created.voucher.clone();
         anchored.layer2_anchor = Some(hex::encode([0x11u8; 32]));
         let with_req = evaluate_guarantor_anchor_check_impl(
@@ -2623,12 +2623,22 @@ mod tests {
         assert!(!without_req.required);
         assert!(without_req.passed);
 
-        // 3. Out-of-bounds required_signatures on Tauri creation fails closed before persisting
+        // 3. Max boundary (12) succeeds and out-of-bounds (13) fails closed before persisting
+        let mut max_data = make_freetaler_voucher_data(&profile, "25.00", true, true);
+        max_data.required_signatures = std::collections::BTreeMap::from([("guarantor".into(), 12)]);
+        let max_created = create_new_voucher_impl(ft_toml.clone(), max_data, Some(pw.into()), &state)
+            .await
+            .expect("required_signatures at FreeTaler max=12 must succeed");
+        assert_eq!(
+            max_created.voucher.required_signatures,
+            std::collections::BTreeMap::from([("guarantor".into(), 12)])
+        );
+
         let mut oob_data = make_freetaler_voucher_data(&profile, "25.00", true, true);
-        oob_data.required_signatures = std::collections::BTreeMap::from([("guarantor".into(), 4)]);
+        oob_data.required_signatures = std::collections::BTreeMap::from([("guarantor".into(), 13)]);
         let oob_err = create_new_voucher_impl(ft_toml, oob_data, Some(pw.into()), &state)
             .await
-            .expect_err("required_signatures exceeding FreeTaler max=3 must fail");
+            .expect_err("required_signatures exceeding FreeTaler max=12 must fail");
         assert!(
             oob_err
                 .message

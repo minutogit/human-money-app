@@ -58,7 +58,7 @@ pub struct ExportedMnemonicKitDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user_prefix: Option<String>,
     pub kit_uri: String,
-    pub qr_svg: String,
+    pub qr_svg: Option<String>,
     pub sync_urls: Vec<String>,
     pub guardian_names: Vec<String>,
 }
@@ -206,7 +206,7 @@ pub struct GuardianRecoveryRequestInspectionDto {
 #[serde(rename_all = "camelCase")]
 pub struct ApproveGuardianRecoveryResultDto {
     pub reply_uri: String,
-    pub reply_qr_svg: String,
+    pub reply_qr_svg: Option<String>,
     pub sas_code: String,
     pub owner_display_name: String,
 }

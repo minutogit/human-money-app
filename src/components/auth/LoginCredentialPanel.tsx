@@ -7,6 +7,7 @@ import {
     KeyRound,
     Lock,
     LogIn,
+    Pencil,
     PlusCircle,
     RefreshCw,
     ShieldAlert,
@@ -77,6 +78,7 @@ export interface LoginCredentialPanelProps {
     profiles: ProfileInfo[];
     selectedProfile: string;
     onSelectProfile: (folderName: string) => void;
+    onRequestRename: () => void;
     onRequestDelete: () => void;
     authMethod: 'pin' | 'password';
     onSwitchAuthMethod: (method: 'pin' | 'password') => void;
@@ -107,6 +109,7 @@ export const LoginCredentialPanel: React.FC<LoginCredentialPanelProps> = ({
     profiles,
     selectedProfile,
     onSelectProfile,
+    onRequestRename,
     onRequestDelete,
     authMethod,
     onSwitchAuthMethod,
@@ -345,7 +348,17 @@ export const LoginCredentialPanel: React.FC<LoginCredentialPanelProps> = ({
                 </button>
 
                 {selectedProfile && (
-                    <div className="flex justify-center pt-1">
+                    <div className="flex items-center justify-center gap-5 pt-1">
+                        <button
+                            type="button"
+                            onClick={onRequestRename}
+                            title={t('profile.renameProfile')}
+                            data-testid="rename-profile-btn"
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-theme-light hover:text-theme-primary transition-colors cursor-pointer py-1"
+                        >
+                            <Pencil size={13} />
+                            <span>{t('profile.renameProfile')}</span>
+                        </button>
                         <button
                             type="button"
                             onClick={onRequestDelete}

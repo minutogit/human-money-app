@@ -521,7 +521,8 @@ pub fn run() {
 
             let wallet_path = data_dir.join("wallet_data");
             if !wallet_path.exists() {
-                fs::create_dir_all(&wallet_path).expect("Failed to create wallet data directory");
+                crate::services::fs_helpers::create_dir_all_restricted(&wallet_path)
+                    .expect("Failed to create wallet data directory");
             }
             log::debug!("Wallet data directory initialized");
 
@@ -601,6 +602,7 @@ pub fn run() {
             recover_wallet_and_set_new_password,
             logout,
             delete_profile,
+            rename_profile,
             verify_profile_password,
             handover_to_this_device,
             unlock_session,

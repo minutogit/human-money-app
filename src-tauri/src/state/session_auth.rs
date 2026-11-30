@@ -57,7 +57,7 @@ impl ProfileSessionLock {
         folder_name: &str,
     ) -> Result<Self, crate::models::FrontendError> {
         validate_lock_folder_name(folder_name)?;
-        std::fs::create_dir_all(lock_dir).map_err(|e| {
+        crate::services::fs_helpers::create_dir_all_restricted(lock_dir).map_err(|e| {
             crate::models::FrontendError::from(format!(
                 "Failed to create session lock directory: {}",
                 e

@@ -47,6 +47,10 @@ export function useLoginFlow({ onLoginSuccess, onSwitchToCreate }: UseLoginFlowP
     const [isDeleting, setIsDeleting] = useState(false);
     const [isVerifyingDelete, setIsVerifyingDelete] = useState(false);
     const [deleteError, setDeleteError] = useState('');
+    const [showRenameModal, setShowRenameModal] = useState(false);
+    const [renameValue, setRenameValue] = useState('');
+    const [renameError, setRenameError] = useState('');
+    const [isRenaming, setIsRenaming] = useState(false);
     const [activeSocialSession, setActiveSocialSession] =
         useState<ActiveRecoverySessionDto | null>(null);
 
@@ -367,6 +371,40 @@ export function useLoginFlow({ onLoginSuccess, onSwitchToCreate }: UseLoginFlowP
         }
     };
 
+    const handleOpenRename = () => {
+        const currentName = profiles.find((p) => p.folderName === selectedProfile)?.profileName ?? '';
+        setRenameValue(currentName);
+        setRenameError('');
+        setShowRenameModal(true);
+    };
+
+    const handleRenameProfile = async () => {
+        if (!selectedProfile) return;
+        const trimmed = renameValue.trim();
+        if (!trimmed) {
+            setRenameError(t('profile.renameFailure'));
+            return;
+        }
+        setIsRenaming(true);
+        setRenameError('');
+        try {
+            const updated = await authService.renameProfile({
+                folderName: selectedProfile,
+                newName: trimmed,
+            });
+            setProfiles((prev) =>
+                prev.map((p) => (p.folderName === updated.folderName ? updated : p))
+            );
+            setShowRenameModal(false);
+            setFeedback(t('profile.renamedSuccess'), 'success');
+        } catch (e) {
+            const errorMsg = `${t('profile.renameFailure')}: ${translateError(e, t)}`;
+            setRenameError(errorMsg);
+        } finally {
+            setIsRenaming(false);
+        }
+    };
+
     const activeProfile = profiles.find((p) => p.folderName === selectedProfile);
     const activeProfileName = activeProfile?.profileName || t('profile.unknown');
 
@@ -409,6 +447,13 @@ export function useLoginFlow({ onLoginSuccess, onSwitchToCreate }: UseLoginFlowP
         isVerifyingDelete,
         deleteError,
         setDeleteError,
+        showRenameModal,
+        setShowRenameModal,
+        renameValue,
+        setRenameValue,
+        renameError,
+        setRenameError,
+        isRenaming,
         activeSocialSession,
         passwordInputRef,
         pinInputRef,
@@ -417,5 +462,7 @@ export function useLoginFlow({ onLoginSuccess, onSwitchToCreate }: UseLoginFlowP
         handleHandover,
         handleVerifyDeletePassword,
         handleDeleteProfile,
+        handleOpenRename,
+        handleRenameProfile,
     };
 }

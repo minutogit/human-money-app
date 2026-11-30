@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Lock, ShieldAlert, Trash2, UserX } from 'lucide-react';
+import { AlertTriangle, Lock, Pencil, ShieldAlert, Trash2, UserX } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { HelpIcon } from '../ui/HelpIcon';
 import { Input } from '../ui/Input';
@@ -295,5 +295,101 @@ export const LoginDeleteModals: React.FC<LoginDeleteModalsProps> = ({
                 </div>
             </ModalShell>
         </>
+    );
+};
+
+export interface ProfileRenameModalProps {
+    isOpen: boolean;
+    value: string;
+    error: string;
+    isSaving: boolean;
+    onChange: (value: string) => void;
+    onCancel: () => void;
+    onConfirm: () => void | Promise<void>;
+}
+
+/**
+ * Dialog for renaming a local profile display name without modifying
+ * cryptographic keys or profile folder directories.
+ */
+export const ProfileRenameModal: React.FC<ProfileRenameModalProps> = ({
+    isOpen,
+    value,
+    error,
+    isSaving,
+    onChange,
+    onCancel,
+    onConfirm,
+}) => {
+    const { t } = useTranslation();
+
+    return (
+        <ModalShell isOpen={isOpen} onClose={onCancel} maxWidth="sm">
+            <form
+                onSubmit={(e) => {
+                    e.preventDefault();
+                    void onConfirm();
+                }}
+                className="space-y-6"
+            >
+                <div className="text-center space-y-2">
+                    <div className="w-12 h-12 bg-theme-primary/10 text-theme-primary rounded-2xl flex items-center justify-center mx-auto">
+                        <Pencil size={24} />
+                    </div>
+                    <h2 className="text-xl font-black text-theme-primary tracking-tight">
+                        {t('profile.renameProfileTitle')}
+                    </h2>
+                    <p className="text-xs font-medium text-theme-secondary">
+                        {t('profile.renameProfileDesc')}
+                    </p>
+                </div>
+
+                <div className="space-y-1.5">
+                    <label
+                        htmlFor="rename-profile-input"
+                        className="block text-xs font-bold text-theme-light uppercase tracking-widest"
+                    >
+                        {t('profile.newNameLabel')}
+                    </label>
+                    <Input
+                        id="rename-profile-input"
+                        type="text"
+                        value={value}
+                        onChange={(e) => onChange(e.target.value)}
+                        maxLength={80}
+                        autoFocus
+                        disabled={isSaving}
+                        data-testid="rename-profile-input"
+                    />
+                </div>
+
+                {error && (
+                    <div className="p-3 bg-rose-50 border border-rose-100 rounded-2xl flex items-center gap-2.5">
+                        <AlertTriangle className="text-rose-500 shrink-0" size={16} />
+                        <p className="text-xs font-bold text-rose-800 leading-tight">{error}</p>
+                    </div>
+                )}
+
+                <div className="flex gap-3">
+                    <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={onCancel}
+                        disabled={isSaving}
+                        className="flex-1 rounded-2xl"
+                    >
+                        {t('common.abort')}
+                    </Button>
+                    <Button
+                        type="submit"
+                        disabled={isSaving || !value.trim()}
+                        className="flex-1 rounded-2xl"
+                        data-testid="confirm-rename-profile-btn"
+                    >
+                        {isSaving ? t('profile.renaming') : t('common.save')}
+                    </Button>
+                </div>
+            </form>
+        </ModalShell>
     );
 };

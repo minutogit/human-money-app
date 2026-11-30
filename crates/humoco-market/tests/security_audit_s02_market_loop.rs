@@ -128,9 +128,10 @@ fn assert_alignment_pattern(grid: &[Vec<bool>], center_r: usize, center_c: usize
 }
 
 #[test]
-fn s02_f1_qr_alignment_patterns_present_on_timing_axis_for_v7_to_v40() {
-    // v7 (135 B -> dim 45, centers [6, 22, 38])
-    let svg_v7 = encode_qr_svg(&[b'A'; 135]).unwrap();
+fn s02_f1_qr_alignment_patterns_present_on_timing_axis_for_v7_to_v23() {
+    // Under ECC-M:
+    // v7 has 124 data codewords (max 122 B payload -> dim 45, centers [6, 22, 38])
+    let svg_v7 = encode_qr_svg(&[b'A'; 122]).unwrap();
     let (dim_v7, grid_v7) = parse_qr_svg(&svg_v7);
     assert_eq!(dim_v7, 45);
     assert_alignment_pattern(&grid_v7, 6, 22);
@@ -140,38 +141,38 @@ fn s02_f1_qr_alignment_patterns_present_on_timing_axis_for_v7_to_v40() {
     assert_alignment_pattern(&grid_v7, 38, 22);
     assert_alignment_pattern(&grid_v7, 38, 38);
 
-    // v14 (458 B -> dim 73, centers [6, 26, 46, 66])
-    let svg_v14 = encode_qr_svg(&[b'B'; 458]).unwrap();
+    // v14 has 365 data codewords (max 362 B payload -> dim 73, centers [6, 26, 46, 66])
+    let svg_v14 = encode_qr_svg(&[b'B'; 362]).unwrap();
     let (dim_v14, grid_v14) = parse_qr_svg(&svg_v14);
     assert_eq!(dim_v14, 73);
     for &(r, c) in &[(6, 26), (6, 46), (26, 6), (46, 6)] {
         assert_alignment_pattern(&grid_v14, r, c);
     }
 
-    // v40 (2900 B -> dim 177, centers [6, 30, 58, 86, 114, 142, 170])
-    let svg_v40 = encode_qr_svg(&[b'C'; 2900]).unwrap();
-    let (dim_v40, grid_v40) = parse_qr_svg(&svg_v40);
-    assert_eq!(dim_v40, 177);
-    for &pos in &[30usize, 58, 86, 114, 142] {
-        assert_alignment_pattern(&grid_v40, 6, pos);
-        assert_alignment_pattern(&grid_v40, pos, 6);
+    // v23 print QR (850 B -> dim 109, centers [6, 30, 54, 78, 102])
+    let svg_v23 = humoco_market::encode_qr_svg_print(&[b'C'; 850]).unwrap();
+    let (dim_v23, grid_v23) = parse_qr_svg(&svg_v23);
+    assert_eq!(dim_v23, 109);
+    for &pos in &[30usize, 54, 78] {
+        assert_alignment_pattern(&grid_v23, 6, pos);
+        assert_alignment_pattern(&grid_v23, pos, 6);
     }
 }
 
 #[test]
-fn s02_f2_qr_v34_capacity_and_v35_rollover() {
-    // v34 ISO/IEC 18004 ECC-L has 13*115 + 6*116 = 2191 data codewords -> max 2188 byte-mode payload bytes
-    let svg_2188 = encode_qr_svg(&[b'A'; 2188]).unwrap();
-    let (dim_2188, _) = parse_qr_svg(&svg_2188);
-    assert_eq!(dim_2188, 4 * 34 + 17);
+fn s02_f2_qr_v17_capacity_and_v18_rollover() {
+    // v17 ISO/IEC 18004 ECC-M has 10*46 + 1*47 = 507 data codewords -> max 504 byte-mode payload bytes
+    let svg_504 = encode_qr_svg(&[b'A'; 504]).unwrap();
+    let (dim_504, _) = parse_qr_svg(&svg_504);
+    assert_eq!(dim_504, 4 * 17 + 17);
 
-    let svg_2189 = encode_qr_svg(&[b'A'; 2189]).unwrap();
-    let (dim_2189, _) = parse_qr_svg(&svg_2189);
-    assert_eq!(dim_2189, 4 * 35 + 17);
+    let svg_505 = encode_qr_svg(&[b'A'; 505]).unwrap();
+    let (dim_505, _) = parse_qr_svg(&svg_505);
+    assert_eq!(dim_505, 4 * 18 + 17);
 
-    let svg_2200 = encode_qr_svg(&[b'A'; 2200]).unwrap();
-    let (dim_2200, _) = parse_qr_svg(&svg_2200);
-    assert_eq!(dim_2200, 4 * 35 + 17);
+    let svg_550 = encode_qr_svg(&[b'A'; 550]).unwrap();
+    let (dim_550, _) = parse_qr_svg(&svg_550);
+    assert_eq!(dim_550, 4 * 18 + 17);
 }
 
 #[test]

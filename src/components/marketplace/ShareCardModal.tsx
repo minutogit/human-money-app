@@ -63,7 +63,7 @@ export function ShareCardModal({
                 qrSvg={qrSvg}
                 did={did}
                 qrIsPartial={qrIsPartial}
-                qrSize={224}
+                qrSize={256}
                 resetKey={isOpen}
                 className="space-y-5 pt-2"
             />

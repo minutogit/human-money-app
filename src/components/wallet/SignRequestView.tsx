@@ -554,9 +554,15 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                     <AlertBanner variant={feedbackType || undefined}>{feedbackMsg}</AlertBanner>
                 )}
 
-                {alreadySignedBySelf && (
+                {(alreadySignedBySelf || impact?.alreadySigned) && (
                     <AlertBanner variant="warning" data-testid="already-signed-notice">
                         {t('voucher.signRequest.alreadySignedNotice')}
+                    </AlertBanner>
+                )}
+
+                {impact?.maxSignaturesReached && (
+                    <AlertBanner variant="warning" data-testid="max-signatures-reached-notice">
+                        {t('voucher.signRequest.maxSignaturesReachedNotice')}
                     </AlertBanner>
                 )}
 
@@ -792,6 +798,12 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                                                 )}
                                             </p>
                                             <p>{requiredSignatureProgress.summary}</p>
+                                            <p className="text-[11px] text-sky-800/90">
+                                                {t(
+                                                    'voucher.signRequest.requiredSignaturesHint',
+                                                    'The voucher only becomes valid once at least these signatures are present.',
+                                                )}
+                                            </p>
                                         </div>
                                     </div>
                                 )}
@@ -1070,8 +1082,13 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                         disabled={
                             !selectedRole ||
                             isSigning ||
+                            alreadySignedBySelf ||
                             isGuarantorAnchorBlocked ||
-                            (impact !== null && (!impact.isAllowedRole || impact.fatalConflicts.length > 0))
+                            (impact !== null &&
+                                (!impact.isAllowedRole ||
+                                    Boolean(impact.alreadySigned) ||
+                                    Boolean(impact.maxSignaturesReached) ||
+                                    impact.fatalConflicts.length > 0))
                         }
                         className="w-full py-5 rounded-3xl shadow-premium-lg text-lg gap-3 disabled:opacity-30 disabled:grayscale transition-all"
                     >

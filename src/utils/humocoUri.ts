@@ -293,6 +293,9 @@ export function parseContactCard(input: string): ParsedContactCard | null {
   return null;
 }
 
+export const MAX_PAYMENT_NOTE_CHARS = 100;
+export const MAX_PAYMENT_AMOUNT_CHARS = 16;
+
 /**
  * Builds the compact humoco://pay URI for QR codes and links.
  */
@@ -302,15 +305,17 @@ export function buildPaymentRequestUri(params: PaymentRequestParams): string {
   const cleanUnit = params.unit?.trim();
   const cleanStdUuid = params.standardUuid?.trim();
   const cleanStdName = params.standardName?.trim();
-  const cleanNote = params.note?.trim();
+  const rawNote = params.note?.trim();
+  const cleanNote = rawNote ? Array.from(rawNote).slice(0, MAX_PAYMENT_NOTE_CHARS).join('').trim() : undefined;
   const hasCurrencySpec = Boolean(cleanStdUuid || cleanStdName || cleanUnit);
-  const amountStr =
+  const rawAmount =
     hasCurrencySpec &&
     params.amount !== undefined &&
     params.amount !== null &&
     String(params.amount).trim() !== ''
       ? String(params.amount).trim()
       : undefined;
+  const amountStr = rawAmount ? rawAmount.slice(0, MAX_PAYMENT_AMOUNT_CHARS) : undefined;
 
   const searchParams = new URLSearchParams();
   if (cleanTo) searchParams.set('to', cleanTo);

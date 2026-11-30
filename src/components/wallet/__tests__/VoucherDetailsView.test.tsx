@@ -839,4 +839,23 @@ describe('VoucherDetailsView L2 unreachable holder guidance (S04-Q2)', () => {
             await screen.findByText(/Guarantor claim sent successfully to 1 recipient inbox/i),
         ).toBeInTheDocument();
     });
+
+    it('renders quarantined View Proof button with readable high-contrast rose-600 background', async () => {
+        vi.mocked(voucherService.getDetails).mockResolvedValue({
+            ...mockAnchoredDetails,
+            status: 'quarantined',
+        });
+        vi.mocked(voucherService.getProofId).mockResolvedValue('proof-conflict-1');
+
+        render(
+            <UiModeProvider initialMode="simple">
+                <VoucherDetailsView />
+            </UiModeProvider>,
+        );
+
+        const viewProofBtn = await screen.findByTestId('view-conflict-proof-btn');
+        expect(viewProofBtn.className).toContain('bg-rose-600');
+        expect(viewProofBtn.className).toContain('text-white');
+        expect(viewProofBtn.className).not.toContain('bg-white/20');
+    });
 });

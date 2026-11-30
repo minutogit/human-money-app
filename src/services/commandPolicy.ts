@@ -12,6 +12,7 @@ export const COMMAND_ACCESS_POLICY = {
     // Public / Pre-login / Auth Lifecycle
     list_profiles: "public",
     create_profile: "public",
+    rename_profile: "public",
     login: "public",
     login_with_pin: "public",
     recover_wallet_and_set_new_password: "public",

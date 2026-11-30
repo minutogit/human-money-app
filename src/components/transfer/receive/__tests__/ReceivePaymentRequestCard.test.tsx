@@ -184,4 +184,27 @@ allowed_t_types = ["init", "transfer"]
             );
         });
     });
+
+    it('truncates payment note to 100 chars and shows fallback notice when encodeTextQrSvg rejects', async () => {
+        vi.mocked(profileService.encodeTextQrSvg).mockRejectedValue(
+            new Error('QR payload exceeds 550 bytes'),
+        );
+
+        render(
+            <ReceivePaymentRequestCard
+                ownUserId="did:key:zMe"
+                ownProfile={null}
+                voucherStandards={standards}
+                onCopyError={vi.fn()}
+            />,
+        );
+
+        const noteInput = screen.getByTestId('payment-request-note-input') as HTMLInputElement;
+        expect(noteInput).toHaveAttribute('maxLength', '100');
+
+        fireEvent.change(noteInput, { target: { value: 'A'.repeat(140) } });
+        expect(noteInput.value).toHaveLength(100);
+
+        expect(await screen.findByTestId('payment-request-qr-fallback-notice')).toBeInTheDocument();
+    });
 });

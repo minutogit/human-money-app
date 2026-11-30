@@ -1,9 +1,10 @@
 use crate::error::MarketError;
-use crate::model::MAX_QR_SHARE_BYTES;
+use crate::model::{MAX_PRINT_QR_BYTES, MAX_SCREEN_QR_BYTES};
 
-// QR Code Constants and Tables for ECC Level L (Versions 1..=40)
+// QR Code Constants and Tables for ECC Level L (Versions 1..=40) and ECC Level M (Versions 1..=25)
 
-// RS block definitions for ECC Level L, versions 1..=40
+// RS block definitions for ECC Level L, versions 1..=40 (retained for test parity against RS_BLOCKS_M)
+#[cfg(test)]
 const RS_BLOCKS_L: &[&[(usize, usize)]] = &[
     // v1
     &[(26, 19)],
@@ -510,10 +511,285 @@ const ALIGNMENT_PATTERN_POSITIONS: &[&[usize]] = &[
     &[6, 30, 58, 86, 114, 142, 170], // v40
 ];
 
-// Precomputed Format Information bits for ECC-L (mask 0..7)
+// Precomputed Format Information bits for ECC-L (mask 0..7) — verified against BCH(15,5) in tests
+#[cfg(test)]
 const FORMAT_INFO_L: [u16; 8] = [
     0x77c4, 0x72f3, 0x7daa, 0x789d, 0x662f, 0x6318, 0x6c41, 0x6976,
 ];
+
+// RS block definitions for ECC Level M, versions 1..=25 (ISO/IEC 18004)
+const RS_BLOCKS_M: &[&[(usize, usize)]] = &[
+    // v1
+    &[(26, 16)],
+    // v2
+    &[(44, 28)],
+    // v3
+    &[(70, 44)],
+    // v4
+    &[(50, 32), (50, 32)],
+    // v5
+    &[(67, 43), (67, 43)],
+    // v6
+    &[(43, 27), (43, 27), (43, 27), (43, 27)],
+    // v7
+    &[(49, 31), (49, 31), (49, 31), (49, 31)],
+    // v8
+    &[(60, 38), (60, 38), (61, 39), (61, 39)],
+    // v9
+    &[(58, 36), (58, 36), (58, 36), (59, 37), (59, 37)],
+    // v10
+    &[(69, 43), (69, 43), (69, 43), (69, 43), (70, 44)],
+    // v11
+    &[(80, 50), (81, 51), (81, 51), (81, 51), (81, 51)],
+    // v12
+    &[
+        (58, 36),
+        (58, 36),
+        (58, 36),
+        (58, 36),
+        (58, 36),
+        (58, 36),
+        (59, 37),
+        (59, 37),
+    ],
+    // v13
+    &[
+        (59, 37),
+        (59, 37),
+        (59, 37),
+        (59, 37),
+        (59, 37),
+        (59, 37),
+        (59, 37),
+        (59, 37),
+        (60, 38),
+    ],
+    // v14
+    &[
+        (64, 40),
+        (64, 40),
+        (64, 40),
+        (64, 40),
+        (65, 41),
+        (65, 41),
+        (65, 41),
+        (65, 41),
+        (65, 41),
+    ],
+    // v15
+    &[
+        (65, 41),
+        (65, 41),
+        (65, 41),
+        (65, 41),
+        (65, 41),
+        (66, 42),
+        (66, 42),
+        (66, 42),
+        (66, 42),
+        (66, 42),
+    ],
+    // v16
+    &[
+        (73, 45),
+        (73, 45),
+        (73, 45),
+        (73, 45),
+        (73, 45),
+        (73, 45),
+        (73, 45),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+    ],
+    // v17
+    &[
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (75, 47),
+    ],
+    // v18
+    &[
+        (69, 43),
+        (69, 43),
+        (69, 43),
+        (69, 43),
+        (69, 43),
+        (69, 43),
+        (69, 43),
+        (69, 43),
+        (69, 43),
+        (70, 44),
+        (70, 44),
+        (70, 44),
+        (70, 44),
+    ],
+    // v19
+    &[
+        (70, 44),
+        (70, 44),
+        (70, 44),
+        (71, 45),
+        (71, 45),
+        (71, 45),
+        (71, 45),
+        (71, 45),
+        (71, 45),
+        (71, 45),
+        (71, 45),
+        (71, 45),
+        (71, 45),
+        (71, 45),
+    ],
+    // v20
+    &[
+        (67, 41),
+        (67, 41),
+        (67, 41),
+        (68, 42),
+        (68, 42),
+        (68, 42),
+        (68, 42),
+        (68, 42),
+        (68, 42),
+        (68, 42),
+        (68, 42),
+        (68, 42),
+        (68, 42),
+        (68, 42),
+        (68, 42),
+        (68, 42),
+    ],
+    // v21
+    &[
+        (68, 42),
+        (68, 42),
+        (68, 42),
+        (68, 42),
+        (68, 42),
+        (68, 42),
+        (68, 42),
+        (68, 42),
+        (68, 42),
+        (68, 42),
+        (68, 42),
+        (68, 42),
+        (68, 42),
+        (68, 42),
+        (68, 42),
+        (68, 42),
+        (68, 42),
+    ],
+    // v22
+    &[
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+    ],
+    // v23
+    &[
+        (75, 47),
+        (75, 47),
+        (75, 47),
+        (75, 47),
+        (76, 48),
+        (76, 48),
+        (76, 48),
+        (76, 48),
+        (76, 48),
+        (76, 48),
+        (76, 48),
+        (76, 48),
+        (76, 48),
+        (76, 48),
+        (76, 48),
+        (76, 48),
+        (76, 48),
+        (76, 48),
+    ],
+    // v24
+    &[
+        (73, 45),
+        (73, 45),
+        (73, 45),
+        (73, 45),
+        (73, 45),
+        (73, 45),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+        (74, 46),
+    ],
+    // v25
+    &[
+        (75, 47),
+        (75, 47),
+        (75, 47),
+        (75, 47),
+        (75, 47),
+        (75, 47),
+        (75, 47),
+        (75, 47),
+        (76, 48),
+        (76, 48),
+        (76, 48),
+        (76, 48),
+        (76, 48),
+        (76, 48),
+        (76, 48),
+        (76, 48),
+        (76, 48),
+        (76, 48),
+        (76, 48),
+        (76, 48),
+        (76, 48),
+    ],
+];
+
+const fn compute_format_info(ecc_bits: u16, mask: u16) -> u16 {
+    let data = ((ecc_bits & 0b11) << 3) | (mask & 0b111);
+    let mut rem = data << 10;
+    let mut i = 4isize;
+    while i >= 0 {
+        if ((rem >> (i + 10)) & 1) != 0 {
+            rem ^= 0x537u16 << (i as u32);
+        }
+        i -= 1;
+    }
+    ((data << 10) | rem) ^ 0x5412
+}
 
 // Precomputed Version Information bits for versions 7..=40
 const VERSION_INFO: [u32; 34] = [
@@ -590,16 +866,16 @@ fn rs_remainder(data: &[u8], ec_count: usize) -> Vec<u8> {
     rem
 }
 
-fn select_version(data_len: usize) -> Result<usize, MarketError> {
-    if data_len > MAX_QR_SHARE_BYTES {
+fn select_version_ecc_m(data_len: usize, max_bytes: usize) -> Result<usize, MarketError> {
+    if data_len > max_bytes {
         return Err(MarketError::Validation(format!(
-            "Data length {} exceeds MAX_QR_SHARE_BYTES ({})",
-            data_len, MAX_QR_SHARE_BYTES
+            "Data length {} exceeds practical QR capacity ({})",
+            data_len, max_bytes
         )));
     }
 
-    for v in 1..=40 {
-        let blocks = RS_BLOCKS_L[v - 1];
+    for (idx, blocks) in RS_BLOCKS_M.iter().enumerate() {
+        let v = idx + 1;
         let total_data_codewords: usize = blocks.iter().map(|b| b.1).sum();
         let char_count_bits = if v <= 9 { 8 } else { 16 };
         let header_bits = 4 + char_count_bits;
@@ -610,7 +886,7 @@ fn select_version(data_len: usize) -> Result<usize, MarketError> {
     }
 
     Err(MarketError::Validation(format!(
-        "Data length {} exceeds maximum QR capacity of 2900 bytes",
+        "Data length {} exceeds maximum ECC-M QR capacity",
         data_len
     )))
 }
@@ -645,10 +921,20 @@ impl BitWriter {
     }
 }
 
-#[allow(clippy::needless_range_loop, clippy::manual_range_contains)]
+/// Encodes bytes as an ECC Level M QR code SVG for smartphone screen scanning (`<= MAX_SCREEN_QR_BYTES`).
 pub fn encode_qr_svg(data: &[u8]) -> Result<String, MarketError> {
-    let version = select_version(data.len())?;
-    let blocks = RS_BLOCKS_L[version - 1];
+    encode_qr_svg_with_limit(data, MAX_SCREEN_QR_BYTES)
+}
+
+/// Encodes bytes as an ECC Level M QR code SVG for large printed media (`<= MAX_PRINT_QR_BYTES`).
+pub fn encode_qr_svg_print(data: &[u8]) -> Result<String, MarketError> {
+    encode_qr_svg_with_limit(data, MAX_PRINT_QR_BYTES)
+}
+
+#[allow(clippy::needless_range_loop, clippy::manual_range_contains)]
+fn encode_qr_svg_with_limit(data: &[u8], max_bytes: usize) -> Result<String, MarketError> {
+    let version = select_version_ecc_m(data.len(), max_bytes)?;
+    let blocks = RS_BLOCKS_M[version - 1];
     let total_data_codewords: usize = blocks.iter().map(|b| b.1).sum();
     let char_count_bits = if version <= 9 { 8 } else { 16 };
 
@@ -891,8 +1177,8 @@ pub fn encode_qr_svg(data: &[u8]) -> Result<String, MarketError> {
             col -= 2;
         }
 
-        // Apply format information bits
-        let format_bits = FORMAT_INFO_L[mask_idx];
+        // Apply format information bits (ECC-M = 0b00)
+        let format_bits = compute_format_info(0b00, mask_idx as u16);
         // Vertical format bits
         for i in 0..15 {
             let mod_val = ((format_bits >> i) & 1) == 1;
@@ -1095,4 +1381,51 @@ fn qr_penalty(mat: &[Vec<bool>], dim: usize) -> usize {
     penalty += (diff / 5) * 10;
 
     penalty
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bch_format_info_matches_ecc_l_and_ecc_m_vectors() {
+        for (mask, &expected_l) in FORMAT_INFO_L.iter().enumerate() {
+            assert_eq!(compute_format_info(0b01, mask as u16), expected_l);
+        }
+        // ISO/IEC 18004 Table C.1 for ECC-M (0b00), masks 0..=7
+        const EXPECTED_M: [u16; 8] = [
+            0x5412, 0x5125, 0x5e7c, 0x5b4b, 0x45f9, 0x40ce, 0x4f97, 0x4aa0,
+        ];
+        for (mask, &expected_m) in EXPECTED_M.iter().enumerate() {
+            assert_eq!(compute_format_info(0b00, mask as u16), expected_m);
+        }
+    }
+
+    #[test]
+    fn rs_blocks_m_total_codewords_match_iso_table_through_v25() {
+        assert_eq!(RS_BLOCKS_M.len(), 25);
+        for (idx, (blocks_m, blocks_l)) in RS_BLOCKS_M.iter().zip(RS_BLOCKS_L.iter()).enumerate() {
+            let total_m: usize = blocks_m.iter().map(|b| b.0).sum();
+            let total_l: usize = blocks_l.iter().map(|b| b.0).sum();
+            assert_eq!(total_m, total_l, "total codewords mismatch at v{}", idx + 1);
+            for &(total, data) in *blocks_m {
+                assert!(total > data, "ECC codewords must be positive at v{}", idx + 1);
+            }
+        }
+    }
+
+    #[test]
+    fn screen_and_print_qr_limits_enforced_at_exact_boundaries() {
+        assert!(encode_qr_svg(&vec![b'A'; MAX_SCREEN_QR_BYTES]).is_ok());
+        assert!(matches!(
+            encode_qr_svg(&vec![b'A'; MAX_SCREEN_QR_BYTES + 1]),
+            Err(MarketError::Validation(_))
+        ));
+
+        assert!(encode_qr_svg_print(&vec![b'B'; MAX_PRINT_QR_BYTES]).is_ok());
+        assert!(matches!(
+            encode_qr_svg_print(&vec![b'B'; MAX_PRINT_QR_BYTES + 1]),
+            Err(MarketError::Validation(_))
+        ));
+    }
 }

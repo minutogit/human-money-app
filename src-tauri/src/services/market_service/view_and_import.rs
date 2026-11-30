@@ -436,18 +436,8 @@ pub fn export_forward_card_impl(
     let env = humoco_market::forward_envelope(stored)
         .ok_or_else(|| FrontendError::from("Card reached its maximum hop count".to_string()))?;
 
-    let envelope_json = serde_json::to_string(&env)
-        .map_err(|e| FrontendError::from(format!("Failed to serialize CardEnvelope: {}", e)))?;
-    let share_uri = format!(
-        "humoco://card?env={}",
-        human_money_core::crypto::encode_base64(envelope_json.as_bytes())
-    );
-
-    let qr_svg = if share_uri.len() <= humoco_market::MAX_QR_SHARE_BYTES {
-        humoco_market::encode_qr_svg(share_uri.as_bytes()).ok()
-    } else {
-        None
-    };
+    let (envelope_json, share_uri, qr_svg) =
+        super::card_signing::build_envelope_share_uri_and_qr(&env)?;
 
     Ok(FrontendForwardCardExport {
         did: stored.card.payload.recipient_id().to_string(),

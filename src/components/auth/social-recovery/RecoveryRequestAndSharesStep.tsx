@@ -121,7 +121,7 @@ export const RecoveryRequestAndSharesStep: React.FC<RecoveryRequestAndSharesStep
                         <QrCodeDisplay
                             svg={requestQrSvg}
                             value={session.requestUri}
-                            size={192}
+                            size={256}
                             ariaLabel={t('backup.socialStep1Title')}
                             qrTestId="social-request-qr"
                         />

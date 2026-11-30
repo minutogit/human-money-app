@@ -4,7 +4,7 @@ use std::path::Path;
 
 use humoco_market::{
     build_emergency_kit_uri, canonicalize_owner_account_id, code_to_mnemonic_language,
-    encode_qr_svg, mnemonic_language_to_code, parse_emergency_kit_uri, RecoveryKdfParams,
+    encode_qr_svg_print, mnemonic_language_to_code, parse_emergency_kit_uri, RecoveryKdfParams,
     MAX_RECOVERY_SYNC_DESCRIPTORS,
 };
 
@@ -117,7 +117,7 @@ pub fn export_profile_mnemonic_impl(
     };
 
     let kit_uri = build_emergency_kit_uri(&kit).map_err(FrontendError::from)?;
-    let qr_svg = encode_qr_svg(kit_uri.as_bytes()).map_err(FrontendError::from)?;
+    let qr_svg = encode_qr_svg_print(kit_uri.as_bytes()).ok();
     let sync_urls = active_descriptors
         .into_iter()
         .map(|d| d.write_url)

@@ -31,7 +31,7 @@ export interface ExportedMnemonicKitDto {
     hasBip39Passphrase: boolean;
     userPrefix?: string;
     kitUri: string;
-    qrSvg: string;
+    qrSvg: string | null;
     syncUrls: string[];
     guardianNames: string[];
 }
@@ -131,7 +131,7 @@ export interface GuardianRecoveryRequestInspectionDto {
 
 export interface ApproveGuardianRecoveryResultDto {
     replyUri: string;
-    replyQrSvg: string;
+    replyQrSvg: string | null;
     sasCode: string;
     ownerDisplayName: string;
 }

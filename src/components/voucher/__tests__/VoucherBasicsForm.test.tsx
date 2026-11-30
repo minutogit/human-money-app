@@ -264,14 +264,14 @@ describe('VoucherBasicsForm', () => {
         fireEvent.click(screen.getByTestId('required-sig-inc-guarantor'));
         expect(onReqChange).toHaveBeenCalledWith({ guarantor: 3 });
 
-        // 4. min == 0 && max > 0 (FreeTaler [0, 3]) -> hidden in simple mode, tucked under Advanced in expert mode
+        // 4. min == 0 && max > 0 (FreeTaler [0, 12]) -> directly visible in simple mode (no <Advanced> disclosure)
         const optionalStd: VoucherStandardDefinition = {
             ...mockParsedStandard,
             immutable: {
                 ...mockParsedStandard.immutable,
                 issuance: {
                     ...mockParsedStandard.immutable.issuance,
-                    additionalSignaturesRange: [0, 3],
+                    additionalSignaturesRange: [0, 12],
                     allowedSignatureRoles: ['guarantor'],
                 },
             },
@@ -295,34 +295,16 @@ describe('VoucherBasicsForm', () => {
                     standardRef={{ current: null }}
                     amountRef={{ current: null }}
                     parsedStandard={optionalStd}
+                    requiredSignatures={{ guarantor: 0 }}
+                    onRequiredSignaturesChange={onReqChange}
                 />
             </UiModeProvider>
         );
         expect(screen.queryByTestId('required-signatures-advanced-toggle')).not.toBeInTheDocument();
-
-        rerender(
-            <UiModeProvider initialMode="expert">
-                <VoucherBasicsForm
-                    standards={mockStandardsWithNames}
-                    selectedStandardId="freetaler_v1"
-                    onStandardChange={() => {}}
-                    amount=""
-                    onAmountChange={() => {}}
-                    validityValue={1}
-                    onValidityValueChange={() => {}}
-                    validityUnit="Y"
-                    onValidityUnitChange={() => {}}
-                    nonRedeemable={true}
-                    onNonRedeemableChange={() => {}}
-                    isLoading={false}
-                    errors={{}}
-                    standardRef={{ current: null }}
-                    amountRef={{ current: null }}
-                    parsedStandard={optionalStd}
-                />
-            </UiModeProvider>
-        );
-        expect(screen.getByTestId('required-signatures-advanced-toggle')).toBeInTheDocument();
+        expect(screen.getByTestId('required-signatures-card')).toBeInTheDocument();
+        expect(screen.getByTestId('required-sig-count-guarantor')).toHaveTextContent('0');
+        fireEvent.click(screen.getByTestId('required-sig-inc-guarantor'));
+        expect(onReqChange).toHaveBeenCalledWith({ guarantor: 1 });
     });
 
     it('enforces decrement/lower/upper bounds and multi-role sum capping on steppers', () => {

@@ -220,6 +220,7 @@ pub struct RecoveryKdfParams {
     pub m_kib: u32,
     pub t_cost: u32,
     pub p_cost: u32,
+    #[serde(with = "serde_b64url_16")]
     pub salt: [u8; 16],
 }
 
@@ -446,6 +447,7 @@ pub fn gf256_inv(a: u8) -> Result<u8, MarketError> {
 pub struct ShamirShare {
     #[zeroize(skip)]
     pub index: u8,
+    #[serde(with = "serde_b64url_32")]
     pub y: [u8; 32],
 }
 
@@ -801,7 +803,303 @@ pub fn guardian_entry_signing_bytes(
     buf
 }
 
+mod serde_b64url_16 {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use base64::Engine;
+    use serde::{de::Error as DeError, Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S>(bytes: &[u8; 16], serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        if serializer.is_human_readable() {
+            URL_SAFE_NO_PAD.encode(bytes).serialize(serializer)
+        } else {
+            bytes.as_slice().serialize(serializer)
+        }
+    }
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<[u8; 16], D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        if deserializer.is_human_readable() {
+            let s = String::deserialize(deserializer)?;
+            let decoded = URL_SAFE_NO_PAD
+                .decode(s.trim().as_bytes())
+                .map_err(D::Error::custom)?;
+            decoded
+                .try_into()
+                .map_err(|_| D::Error::custom("expected exactly 16 bytes"))
+        } else {
+            let bytes = Vec::<u8>::deserialize(deserializer)?;
+            bytes
+                .try_into()
+                .map_err(|_| D::Error::custom("expected exactly 16 bytes"))
+        }
+    }
+}
+
+mod serde_b64url_32 {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use base64::Engine;
+    use serde::{de::Error as DeError, Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S>(bytes: &[u8; 32], serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        if serializer.is_human_readable() {
+            URL_SAFE_NO_PAD.encode(bytes).serialize(serializer)
+        } else {
+            bytes.as_slice().serialize(serializer)
+        }
+    }
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<[u8; 32], D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        if deserializer.is_human_readable() {
+            let s = String::deserialize(deserializer)?;
+            let decoded = URL_SAFE_NO_PAD
+                .decode(s.trim().as_bytes())
+                .map_err(D::Error::custom)?;
+            decoded
+                .try_into()
+                .map_err(|_| D::Error::custom("expected exactly 32 bytes"))
+        } else {
+            let bytes = Vec::<u8>::deserialize(deserializer)?;
+            bytes
+                .try_into()
+                .map_err(|_| D::Error::custom("expected exactly 32 bytes"))
+        }
+    }
+}
+
+mod serde_b64url_vec {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use base64::Engine;
+    use serde::{de::Error as DeError, Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        if serializer.is_human_readable() {
+            URL_SAFE_NO_PAD.encode(bytes).serialize(serializer)
+        } else {
+            bytes.serialize(serializer)
+        }
+    }
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<Vec<u8>, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        if deserializer.is_human_readable() {
+            let s = String::deserialize(deserializer)?;
+            URL_SAFE_NO_PAD
+                .decode(s.trim().as_bytes())
+                .map_err(D::Error::custom)
+        } else {
+            Vec::<u8>::deserialize(deserializer)
+        }
+    }
+}
+
+mod serde_b64url_commitments {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use base64::Engine;
+    use serde::{de::Error as DeError, Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S>(items: &[[u8; 16]], serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        if serializer.is_human_readable() {
+            let encoded: Vec<String> = items.iter().map(|c| URL_SAFE_NO_PAD.encode(c)).collect();
+            encoded.serialize(serializer)
+        } else {
+            items.serialize(serializer)
+        }
+    }
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<Vec<[u8; 16]>, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        if deserializer.is_human_readable() {
+            let encoded = Vec::<String>::deserialize(deserializer)?;
+            let mut out = Vec::with_capacity(encoded.len());
+            for s in encoded {
+                let decoded = URL_SAFE_NO_PAD
+                    .decode(s.trim().as_bytes())
+                    .map_err(D::Error::custom)?;
+                let arr: [u8; 16] = decoded
+                    .try_into()
+                    .map_err(|_| D::Error::custom("commitment must be exactly 16 bytes"))?;
+                out.push(arr);
+            }
+            Ok(out)
+        } else {
+            Vec::<[u8; 16]>::deserialize(deserializer)
+        }
+    }
+}
+
+fn compact_drop_url(url: &str) -> String {
+    if let Some(rest) = url.strip_prefix("https://") {
+        if let Some(base) = rest.strip_suffix("/sync.php") {
+            return format!("~{}", base);
+        }
+        return rest.to_string();
+    }
+    url.to_string()
+}
+
+fn expand_drop_url(s: &str) -> String {
+    if s.starts_with("http://") || s.starts_with("https://") {
+        return s.to_string();
+    }
+    if let Some(base) = s.strip_prefix('~') {
+        return format!("https://{}/sync.php", base);
+    }
+    format!("https://{}", s)
+}
+
+fn compact_drop_pub(drop_pub: &str) -> String {
+    if drop_pub.len() == 64 && drop_pub.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        if let Ok(bytes) = hex::decode(drop_pub) {
+            return format!("~{}", URL_SAFE_NO_PAD.encode(bytes));
+        }
+    }
+    drop_pub.to_string()
+}
+
+fn expand_drop_pub(s: &str) -> Result<String, MarketError> {
+    if let Some(b64) = s.strip_prefix('~') {
+        let bytes = URL_SAFE_NO_PAD
+            .decode(b64.as_bytes())
+            .map_err(|e| MarketError::Serialization(format!("Invalid compact drop_pub: {}", e)))?;
+        if bytes.len() != 32 {
+            return Err(MarketError::Serialization(format!(
+                "Compact drop_pub must decode to 32 bytes, got {}",
+                bytes.len()
+            )));
+        }
+        return Ok(hex::encode(bytes));
+    }
+    Ok(s.to_string())
+}
+
+type CompactDropTuple = (String, String, String, String);
+
+fn encode_compact_drops_json(descriptors: &[DropDescriptor]) -> Result<Vec<u8>, MarketError> {
+    let tuples: Vec<CompactDropTuple> = descriptors
+        .iter()
+        .map(|d| {
+            let w = compact_drop_url(&d.write_url);
+            let r = if d.read_url == d.write_url {
+                String::new()
+            } else {
+                compact_drop_url(&d.read_url)
+            };
+            let s = d.slot_id.clone().unwrap_or_default();
+            let p = compact_drop_pub(&d.drop_pub);
+            (w, r, s, p)
+        })
+        .collect();
+    serde_json::to_vec(&tuples).map_err(|e| MarketError::Serialization(e.to_string()))
+}
+
+fn decode_compact_drops_json(bytes: &[u8]) -> Result<Vec<DropDescriptor>, MarketError> {
+    let tuples: Vec<CompactDropTuple> = serde_json::from_slice(bytes)
+        .map_err(|e| MarketError::Serialization(format!("Invalid sync descriptors JSON: {}", e)))?;
+    tuples
+        .into_iter()
+        .map(|(w, r, s, p)| {
+            let write_url = expand_drop_url(&w);
+            let read_url = if r.is_empty() {
+                write_url.clone()
+            } else {
+                expand_drop_url(&r)
+            };
+            let slot_id = if s.is_empty() { None } else { Some(s) };
+            let drop_pub = expand_drop_pub(&p)?;
+            Ok(DropDescriptor {
+                write_url,
+                read_url,
+                slot_id,
+                drop_pub,
+            })
+        })
+        .collect()
+}
+
+mod serde_compact_drops {
+    use super::*;
+    use serde::{de::Error as DeError, Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S>(descriptors: &[DropDescriptor], serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        if serializer.is_human_readable() {
+            let tuples: Vec<CompactDropTuple> = descriptors
+                .iter()
+                .map(|d| {
+                    let w = compact_drop_url(&d.write_url);
+                    let r = if d.read_url == d.write_url {
+                        String::new()
+                    } else {
+                        compact_drop_url(&d.read_url)
+                    };
+                    let s = d.slot_id.clone().unwrap_or_default();
+                    let p = compact_drop_pub(&d.drop_pub);
+                    (w, r, s, p)
+                })
+                .collect();
+            tuples.serialize(serializer)
+        } else {
+            descriptors.serialize(serializer)
+        }
+    }
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<Vec<DropDescriptor>, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        if deserializer.is_human_readable() {
+            let tuples = Vec::<CompactDropTuple>::deserialize(deserializer)?;
+            tuples
+                .into_iter()
+                .map(|(w, r, s, p)| {
+                    let write_url = expand_drop_url(&w);
+                    let read_url = if r.is_empty() {
+                        write_url.clone()
+                    } else {
+                        expand_drop_url(&r)
+                    };
+                    let slot_id = if s.is_empty() { None } else { Some(s) };
+                    let drop_pub = expand_drop_pub(&p).map_err(D::Error::custom)?;
+                    Ok(DropDescriptor {
+                        write_url,
+                        read_url,
+                        slot_id,
+                        drop_pub,
+                    })
+                })
+                .collect()
+        } else {
+            Vec::<DropDescriptor>::deserialize(deserializer)
+        }
+    }
+}
+
 pub mod serde_sig64 {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use base64::Engine;
     use serde::{de::Error as DeError, Deserialize, Deserializer, Serialize, Serializer};
 
     pub fn serialize<S>(sig: &[u8; 64], serializer: S) -> Result<S::Ok, S::Error>
@@ -809,7 +1107,7 @@ pub mod serde_sig64 {
         S: Serializer,
     {
         if serializer.is_human_readable() {
-            hex::encode(sig).serialize(serializer)
+            URL_SAFE_NO_PAD.encode(sig).serialize(serializer)
         } else {
             sig.as_slice().serialize(serializer)
         }
@@ -821,7 +1119,9 @@ pub mod serde_sig64 {
     {
         if deserializer.is_human_readable() {
             let s = String::deserialize(deserializer)?;
-            let bytes = hex::decode(s.trim()).map_err(D::Error::custom)?;
+            let bytes = URL_SAFE_NO_PAD
+                .decode(s.trim().as_bytes())
+                .map_err(D::Error::custom)?;
             bytes
                 .try_into()
                 .map_err(|_| D::Error::custom("owner_sig must be exactly 64 bytes"))
@@ -842,12 +1142,15 @@ pub struct GuardianVaultEntry {
     pub threshold_m: u8,
     pub total_n: u8,
     pub share: ShamirShare,
+    #[serde(with = "serde_b64url_commitments")]
     pub share_commitments: Vec<[u8; 16]>,
+    #[serde(with = "serde_b64url_vec")]
     pub r_enc: Vec<u8>,
     pub kdf_params: RecoveryKdfParams,
     pub question_ids: [u8; 3],
     #[serde(with = "serde_sig64")]
     pub owner_sig: [u8; 64],
+    #[serde(with = "serde_compact_drops")]
     pub backup_sync_descriptors: Vec<DropDescriptor>,
     pub updated_at: u64,
 }
@@ -1222,7 +1525,8 @@ pub fn build_recovery_request_uri(pk_temp: &[u8; 32], ts: u64, name_hint: Option
     let pk_b64 = URL_SAFE_NO_PAD.encode(pk_temp);
     let mut query = format!("v=1&pk={}&ts={}", pk_b64, ts);
     if let Some(name) = name_hint {
-        let trimmed = name.trim();
+        let trimmed: String = name.trim().chars().take(40).collect();
+        let trimmed = trimmed.trim();
         if !trimmed.is_empty() {
             let encoded: String = form_urlencoded::byte_serialize(trimmed.as_bytes()).collect();
             query.push_str(&format!("&name={}", encoded));
@@ -1429,6 +1733,7 @@ pub fn parse_recovery_request_uri(uri: &str) -> Result<RecoveryRequestLink, Mark
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GuardianReleasePayload {
     pub entry: GuardianVaultEntry,
+    #[serde(with = "serde_compact_drops")]
     pub extra_sync_descriptors: Vec<DropDescriptor>,
     pub released_at: u64,
 }
@@ -1866,8 +2171,7 @@ pub fn build_emergency_kit_uri(kit: &EmergencyKitData) -> Result<String, MarketE
         )));
     }
 
-    let sync_json = serde_json::to_vec(&kit.sync_descriptors)
-        .map_err(|e| MarketError::Serialization(e.to_string()))?;
+    let sync_json = encode_compact_drops_json(&kit.sync_descriptors)?;
     let sync_b64 = URL_SAFE_NO_PAD.encode(&sync_json);
 
     let pass_str = if kit.has_bip39_passphrase { "1" } else { "0" };
@@ -1968,10 +2272,7 @@ pub fn parse_emergency_kit_uri(uri: &str) -> Result<EmergencyKitData, MarketErro
                 let sync_bytes = URL_SAFE_NO_PAD.decode(val.as_bytes()).map_err(|e| {
                     MarketError::Validation(format!("Invalid sync base64url: {}", e))
                 })?;
-                let descriptors: Vec<DropDescriptor> = serde_json::from_slice(&sync_bytes)
-                    .map_err(|e| {
-                        MarketError::Serialization(format!("Invalid sync descriptors JSON: {}", e))
-                    })?;
+                let descriptors = decode_compact_drops_json(&sync_bytes)?;
                 validate_recovery_sync_descriptors(&descriptors, "kit")?;
                 sync = Some(descriptors);
             }

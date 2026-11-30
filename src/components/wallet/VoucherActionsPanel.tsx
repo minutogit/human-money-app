@@ -315,7 +315,8 @@ export function VoucherActionsPanel({
                             <Button
                                 variant="secondary"
                                 size="sm"
-                                className="bg-white/20 text-white hover:bg-white/30 border-white/30 backdrop-blur-md"
+                                data-testid="view-conflict-proof-btn"
+                                className="bg-rose-600 text-white hover:bg-rose-700 border-rose-700/20 shadow-sm"
                                 onClick={() => proofId && onViewProof(proofId)}
                                 disabled={!proofId}
                             >

@@ -335,17 +335,15 @@ export const GuardianReleaseModal: React.FC<GuardianReleaseModalProps> = ({
                             </div>
                         )}
 
-                        {approvalResult.replyQrSvg && (
-                            <div className="flex justify-center">
-                                <QrCodeDisplay
-                                    svg={approvalResult.replyQrSvg}
-                                    value={approvalResult.replyUri}
-                                    size={192}
-                                    ariaLabel={t('backup.releaseSuccessTitle')}
-                                    qrTestId="guardian-reply-qr"
-                                />
-                            </div>
-                        )}
+                        <div className="flex justify-center">
+                            <QrCodeDisplay
+                                svg={approvalResult.replyQrSvg}
+                                value={approvalResult.replyUri}
+                                size={256}
+                                ariaLabel={t('backup.releaseSuccessTitle')}
+                                qrTestId="guardian-reply-qr"
+                            />
+                        </div>
 
                         <div className="space-y-2">
                             <Input

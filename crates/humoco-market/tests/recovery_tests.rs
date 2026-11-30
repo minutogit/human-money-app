@@ -1419,3 +1419,101 @@ fn test_f2_guardian_vault_store_rejects_missing_epoch_watermarks() {
     let decoded: GuardianVaultStore = serde_json::from_str(&encoded).unwrap();
     assert_eq!(decoded, store);
 }
+
+#[test]
+fn compact_recovery_kit_and_reply_roundtrip_eight_sync_descriptors() {
+    let descriptors: Vec<DropDescriptor> = (0..8)
+        .map(|i| DropDescriptor {
+            write_url: format!("https://sync{i}.example.org/sync.php"),
+            read_url: if i % 2 == 0 {
+                format!("https://sync{i}.example.org/sync.php")
+            } else {
+                format!("https://sync{i}.example.org/read")
+            },
+            slot_id: if i % 3 == 0 {
+                Some(format!("slot-{i}"))
+            } else {
+                None
+            },
+            drop_pub: hex::encode([i as u8 + 10; 32]),
+        })
+        .collect();
+
+    // 1. Emergency kit with 1 descriptor stays well under MAX_PRINT_QR_BYTES (850)
+    let kit_1 = EmergencyKitData {
+        version: 1,
+        entropy_hex: "11".repeat(32),
+        language_code: 2,
+        user_prefix: Some("main".to_string()),
+        has_bip39_passphrase: true,
+        sync_descriptors: vec![descriptors[0].clone()],
+    };
+    let kit_1_uri = build_emergency_kit_uri(&kit_1).unwrap();
+    assert!(
+        kit_1_uri.len() <= humoco_market::MAX_PRINT_QR_BYTES,
+        "1-sync emergency kit URI ({} B) should fit print QR",
+        kit_1_uri.len()
+    );
+    assert_eq!(parse_emergency_kit_uri(&kit_1_uri).unwrap(), kit_1);
+
+    // 2. Emergency kit with 8 descriptors builds & parses losslessly without crashing
+    let mut kit_8 = kit_1.clone();
+    kit_8.sync_descriptors = descriptors.clone();
+    let kit_8_uri = build_emergency_kit_uri(&kit_8).unwrap();
+    assert_eq!(parse_emergency_kit_uri(&kit_8_uri).unwrap(), kit_8);
+
+    // 3. GuardianVaultEntry & GuardianReleasePayload with 8 descriptors round-trips compactly
+    let sk = make_signing_key(42);
+    let owner_did = create_user_id(&sk.verifying_key(), None).unwrap();
+    let master = RecoveryMasterPayload::new(
+        &owner_did,
+        vec![0xAB; 32],
+        MnemonicLanguage::German,
+        None,
+        false,
+    );
+    let kdf = RecoveryKdfParams::new_production();
+    let q_ids = [1, 2, 3];
+    let answers = ["alpha answer", "beta answer", "gamma answer"];
+    let entries = humoco_market::create_social_recovery_vault_bundle(
+        &sk,
+        &owner_did,
+        "Alice",
+        1,
+        2,
+        3,
+        &q_ids,
+        &answers,
+        &kdf,
+        &master,
+        &descriptors[..3],
+        1_700_000_000,
+    )
+    .unwrap();
+
+    // Compact JSON encoding of GuardianVaultEntry must use base64url strings rather than byte arrays
+    let entry_json = serde_json::to_string(&entries[0]).unwrap();
+    assert!(
+        !entry_json.contains("\"r_enc\":["),
+        "r_enc must serialize compactly as base64url, not JSON int array"
+    );
+
+    let eph_sk = x25519_dalek::StaticSecret::from([77u8; 32]);
+    let eph_pk = x25519_dalek::PublicKey::from(&eph_sk);
+    let reply_payload = GuardianReleasePayload {
+        entry: entries[0].clone(),
+        extra_sync_descriptors: descriptors,
+        released_at: 1_700_000_100,
+    };
+    let reply_uri = seal_guardian_release_reply(eph_pk.as_bytes(), &reply_payload).unwrap();
+    assert_eq!(
+        open_and_verify_guardian_release_reply(&eph_sk.to_bytes(), &reply_uri).unwrap(),
+        reply_payload
+    );
+
+    // 4. Recovery request URI caps name_hint to 40 chars
+    let long_name = "X".repeat(80);
+    let req_uri = build_recovery_request_uri(&[9u8; 32], 1_700_000_000, Some(&long_name));
+    let parsed_req = parse_recovery_request_uri(&req_uri).unwrap();
+    assert_eq!(parsed_req.name_hint.as_deref().map(|s| s.chars().count()), Some(40));
+}

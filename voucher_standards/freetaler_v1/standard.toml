@@ -24,7 +24,7 @@ test_only = true
 [immutable.issuance]
 validity_duration_range = ["P1Y", "P10Y"]
 issuance_minimum_validity_duration = "P1M"
-additional_signatures_range = [0, 3]
+additional_signatures_range = [0, 12]
 allowed_signature_roles = ["guarantor"]
 
 [immutable.custom_rules]
@@ -81,4 +81,4 @@ unit_plural = "Taler"
 
 [signature]
 # The final Base58-encoded Ed25519 signature bound to immutable.identity.issuer_id.
-signature = "8rQVhEEEDhCFLojee4h96W9oNrYC47cPYFDiragPvSwjkg2NEuGCHXx9Boqgw8qXTWAiEY5DbbJdMrJ4fqRb1FE"
+signature = "4dWbXP5p4RoJJgu7Y9qoYTQak9oABucWusgYVgRiFLYvxyHQEmoqQstmzzr6ttswkM7jb6TfpxTkE2dkVTSn7nSf"

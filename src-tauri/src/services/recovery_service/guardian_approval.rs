@@ -114,7 +114,7 @@ pub fn approve_guardian_recovery_request_impl(
 
     let reply_uri =
         seal_guardian_release_reply(&link.pk_temp, &payload).map_err(FrontendError::from)?;
-    let reply_qr_svg = encode_qr_svg(reply_uri.as_bytes()).map_err(FrontendError::from)?;
+    let reply_qr_svg = encode_qr_svg(reply_uri.as_bytes()).ok();
 
     Ok(ApproveGuardianRecoveryResultDto {
         reply_uri,

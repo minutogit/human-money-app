@@ -129,6 +129,8 @@ uuid = "minuto-uuid-123"`,
 
   const mockSignatureImpact: SignatureImpact = {
     isAllowedRole: true,
+    maxSignaturesReached: false,
+    alreadySigned: false,
     fatalConflicts: [],
     resolvedRules: ['Guarantor signature required'],
     gentleHints: [],
@@ -963,6 +965,27 @@ allowed_signature_roles = ["guarantor", "witness"]
 
     const notice = await screen.findByTestId('already-signed-notice');
     expect(notice).toHaveTextContent(/one signature per identity|pro Identität ist nur eine Signatur/i);
+    expect(screen.getByRole('button', { name: /Sign Now/i })).toBeDisabled();
+  });
+
+  it('disables sign button and warns when maximum additional signatures are already reached', async () => {
+    const baseImpl = (invoke as Mock).getMockImplementation();
+    (invoke as Mock).mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'evaluate_signature_suitability') {
+        return Promise.resolve({
+          ...mockSignatureImpact,
+          maxSignaturesReached: true,
+        });
+      }
+      if (baseImpl) return baseImpl(cmd, args);
+      return Promise.resolve(undefined);
+    });
+
+    render(<SignRequestView voucherData={mockVoucherDetails} onBack={mockOnBack} />);
+
+    const notice = await screen.findByTestId('max-signatures-reached-notice');
+    expect(notice).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Sign Now/i })).toBeDisabled();
   });
 
   it('trims optional statement before invoking detached signing and enforces 256 UTF-8 byte input limit', async () => {

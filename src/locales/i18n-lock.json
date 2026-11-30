@@ -757,6 +757,15 @@
     },
     "source_text": "Wallet Password"
   },
+  "backup.emergencyKitQrOmitted": {
+    "source_text": "QR code omitted: your recovery data exceeds the print QR limit (850 bytes) because of multiple Sync endpoints. Use the text recovery link or word list below instead.",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
   "backup.restoreSeedOnlyDesc": {
     "ai_hint": "Description shown on PostRestoreSummary when social recovery finishes without a sync backup archive.",
     "source_text": "Your identity was restored, but no backup archive was loaded. Previously sent or received vouchers are not included.",
@@ -1338,6 +1347,24 @@
       "en": "ai-translated"
     },
     "source_text": "Human Money Protocol v2.0"
+  },
+  "common.qrTooLargeFallback": {
+    "source_text": "Data is too large for a scannable QR code. Please use copy or file sharing instead.",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
+  "common.qrZoomHint": {
+    "source_text": "Tap QR code to enlarge",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
   },
   "common.remove": {
     "source_text": "Remove",
@@ -10590,6 +10617,15 @@
       "en": "ai-translated"
     }
   },
+  "profile.newNameLabel": {
+    "source_text": "New Profile Name",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
   "profile.next": {
     "ai_hint": "Button label to proceed to the next wizard step.",
     "status": {
@@ -11068,6 +11104,60 @@
       "fr": "ai-translated",
       "it": "ai-translated",
       "en": "ai-translated"
+    }
+  },
+  "profile.renameFailure": {
+    "source_text": "Could not rename profile",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
+  "profile.renameProfile": {
+    "source_text": "Rename Profile",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
+  "profile.renameProfileDesc": {
+    "source_text": "Change the display name shown on this device. Your cryptographic identity and recovery phrase stay unchanged.",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
+  "profile.renameProfileTitle": {
+    "source_text": "Rename Local Profile",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
+  "profile.renamedSuccess": {
+    "source_text": "Profile name updated.",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
+  "profile.renaming": {
+    "source_text": "Saving...",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
     }
   },
   "profile.repeatPassword": {
@@ -15794,6 +15884,15 @@
       "en": "ai-translated"
     }
   },
+  "transfer.requestPayment.qrTooLargeHint": {
+    "source_text": "This payment link exceeds the scannable QR size limit (550 bytes). Shorten the note or share the link via copy.",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
   "transfer.requestPayment.readyToShare": {
     "source_text": "Ready for Chat / Email",
     "status": {
@@ -18294,6 +18393,15 @@
       "en": "ai-translated"
     }
   },
+  "voucher.signRequest.maxSignaturesReachedNotice": {
+    "source_text": "This voucher already has the maximum allowed number of guarantor signatures. Additional guarantees are no longer possible.",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
   "voucher.signRequest.openRuleCheck": {
     "source_text": "Note: An open rule checks for your {{field}}",
     "status": {
@@ -18360,6 +18468,15 @@
       "fr": "ai-translated",
       "it": "ai-translated",
       "en": "ai-translated"
+    }
+  },
+  "voucher.signRequest.requiredSignaturesHint": {
+    "source_text": "The creator chose how many signatures are required before this voucher can be activated.",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
     }
   },
   "voucher.signRequest.rulesFulfilled": {

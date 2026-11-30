@@ -372,7 +372,7 @@ async fn test_export_profile_mnemonic_kit() {
 
     assert_eq!(kit.phrase.split_whitespace().count(), 12);
     assert!(kit.kit_uri.starts_with("humoco://kit?"));
-    assert!(kit.qr_svg.starts_with("<svg"));
+    assert!(kit.qr_svg.as_deref().is_some_and(|s| s.starts_with("<svg")));
 
     let parsed = parse_emergency_kit_uri(&kit.kit_uri).expect("URI must parse successfully");
     assert_eq!(parsed.language_code, 1);
@@ -2340,4 +2340,113 @@ fn test_import_guardian_reply_rejects_sas_code_with_recovery_error_code() {
         "Expected contextual recovery error code instead of error.market.validation, got: {:?}",
         err
     );
+}
+
+#[tokio::test]
+async fn test_export_mnemonic_kit_and_guardian_reply_omit_oversized_qr_without_error() {
+    let base_dir = TempDirGuard::new("recovery_oversized_qr_fallback");
+    let pass = "TestPassword123!";
+    let (alice_state, alice_did) = create_wallet_state(&base_dir, "Alice", ALICE_PHRASE, pass);
+    let (bob_state, bob_did) = create_wallet_state(&base_dir, "Bob", BOB_PHRASE, pass);
+    let (_carol_state, carol_did) =
+        create_wallet_state(&base_dir, "Carol", CHARLIE_PHRASE, pass);
+    let (_dave_state, dave_did) = create_wallet_state(&base_dir, "Dave", READER1_PHRASE, pass);
+
+    // 1. Positive baseline: small emergency kit fits print QR limit -> qr_svg is Some
+    let small_kit = export_profile_mnemonic_impl(pass.to_string(), &alice_state)
+        .unwrap()
+        .expect("mnemonic kit must exist");
+    assert!(small_kit.kit_uri.len() <= humoco_market::MAX_PRINT_QR_BYTES);
+    assert!(small_kit
+        .qr_svg
+        .as_deref()
+        .is_some_and(|svg| svg.contains("<svg")));
+
+    // 2. Configure 8 sync descriptors with realistic multi-segment URLs so kit_uri > 850 B
+    // and guardian reply URI > 550 B.
+    {
+        let mut s = alice_state.service.lock().unwrap();
+        let mut pol = alice_state.load_security_policy(&mut s, Some(pass)).unwrap();
+        pol.public_syncs = (0..8)
+            .map(|i| crate::settings::StoredPublicSync {
+                write_url: format!(
+                    "https://sync-provider-{i:02}.community-node-example.org/humoco/v1/drop/sync.php"
+                ),
+                read_url: format!(
+                    "https://sync-provider-{i:02}.community-node-example.org/humoco/v1/drop/data"
+                ),
+                drop_pub: crate::test_support::test_ed25519_pub_hex(0x20 + i as u8),
+                access_pubkey: crate::test_support::test_ed25519_pub_hex(0x40 + i as u8),
+                enabled: true,
+                status: "active".to_string(),
+                ..Default::default()
+            })
+            .collect();
+        alice_state
+            .save_security_policy(&mut s, pol, Some(pass))
+            .unwrap();
+    }
+
+    let large_kit = export_profile_mnemonic_impl(pass.to_string(), &alice_state)
+        .unwrap()
+        .expect("oversized mnemonic kit must still return DTO without error");
+    assert!(
+        large_kit.kit_uri.len() > humoco_market::MAX_PRINT_QR_BYTES,
+        "Expected 8 long sync descriptors to push kit_uri over {} B, got {} B",
+        humoco_market::MAX_PRINT_QR_BYTES,
+        large_kit.kit_uri.len()
+    );
+    assert!(
+        large_kit.qr_svg.is_none(),
+        "Oversized emergency kit must omit print QR instead of returning dense unscannable SVG"
+    );
+    let parsed_large_kit = inspect_emergency_kit_uri_impl(large_kit.kit_uri).unwrap();
+    assert_eq!(parsed_large_kit.sync_descriptors_json.len(), 8);
+
+    // 3. Guardian approval reply with 8 sync descriptors exceeds 550 B screen QR limit ->
+    // reply_qr_svg is None while reply_uri remains valid and importable.
+    save_trusted_contacts(
+        &alice_state,
+        pass,
+        &[
+            (&bob_did, "Bob", 2),
+            (&carol_did, "Carol", 2),
+            (&dave_did, "Dave", 2),
+        ],
+    );
+    save_trusted_contacts(&bob_state, pass, &[(&alice_did, "Alice", 2)]);
+
+    setup_social_recovery_guardians_with_params(
+        pass.to_string(),
+        vec![bob_did.clone(), carol_did, dave_did],
+        2,
+        [1, 2, 3],
+        default_answers(),
+        RecoveryKdfParams::new_fast_test(),
+        &alice_state,
+        None,
+    )
+    .await
+    .unwrap();
+    let owner_state = load_owner_state_unwrap(&alice_state, pass);
+    deliver_sealed_entry_to_guardian(&owner_state, &bob_state, &bob_did, pass);
+
+    let sess_file = base_dir.join("active_recovery_session.json");
+    let sess = start_social_recovery_session_impl(None, None, None, &sess_file).unwrap();
+    let bob_reply =
+        approve_guardian_recovery_request_impl(sess.request_uri, alice_did, Some(pass), &bob_state)
+            .unwrap();
+    assert!(
+        bob_reply.reply_uri.len() > humoco_market::MAX_SCREEN_QR_BYTES,
+        "Expected 8 sync descriptors in guardian reply to exceed {} B, got {} B",
+        humoco_market::MAX_SCREEN_QR_BYTES,
+        bob_reply.reply_uri.len()
+    );
+    assert!(
+        bob_reply.reply_qr_svg.is_none(),
+        "Oversized guardian reply must omit screen QR cleanly"
+    );
+
+    let prog = import_guardian_recovery_reply_impl(bob_reply.reply_uri, &sess_file).unwrap();
+    assert_eq!(prog.collected_count, 1);
 }

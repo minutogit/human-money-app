@@ -261,6 +261,8 @@ export interface CreatorBalanceSummary {
 
 export interface SignatureImpact {
     isAllowedRole: boolean;
+    maxSignaturesReached?: boolean;
+    alreadySigned?: boolean;
     fatalConflicts: string[];
     resolvedRules: string[];
     gentleHints: string[];

@@ -9,7 +9,7 @@ import { logger } from '../../utils/log';
 import { AuthLayout } from './AuthLayout';
 import { DeviceLockoutModal, PostHandoverSuccessModal } from './DeviceLockoutModals';
 import { LoginCredentialPanel, LoginOnboardingCards } from './LoginCredentialPanel';
-import { LoginDeleteModals } from './ProfileDeleteModals';
+import { LoginDeleteModals, ProfileRenameModal } from './ProfileDeleteModals';
 import { ResumeSocialRecoveryBanner } from './ResumeSocialRecoveryBanner';
 import { useLoginFlow } from './useLoginFlow';
 
@@ -105,6 +105,21 @@ export function Login({
                     flow.setDeletePassword('');
                 }}
             />
+            <ProfileRenameModal
+                isOpen={flow.showRenameModal}
+                value={flow.renameValue}
+                error={flow.renameError}
+                isSaving={flow.isRenaming}
+                onChange={(val) => {
+                    flow.setRenameValue(val);
+                    flow.setRenameError('');
+                }}
+                onCancel={() => {
+                    flow.setShowRenameModal(false);
+                    flow.setRenameError('');
+                }}
+                onConfirm={flow.handleRenameProfile}
+            />
 
             <PostHandoverSuccessModal
                 isOpen={flow.showPostHandoverWarning}
@@ -166,6 +181,7 @@ export function Login({
                                 flow.setShowCloneUI(false);
                                 flow.setFeedback('', null);
                             }}
+                            onRequestRename={flow.handleOpenRename}
                             onRequestDelete={() => {
                                 flow.setShowDeletePasswordPrompt(true);
                                 flow.setDeletePassword('');

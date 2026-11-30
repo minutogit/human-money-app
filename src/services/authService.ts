@@ -80,6 +80,13 @@ export const authService = {
         });
     },
 
+    renameProfile: async (args: { folderName: string; newName: string }): Promise<ProfileInfo> => {
+        return await invoke<ProfileInfo>("rename_profile", {
+            folderName: args.folderName,
+            newName: args.newName
+        });
+    },
+
     refreshSessionActivity: async () => {
         return await invoke<void>("refresh_session_activity");
     },

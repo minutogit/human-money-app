@@ -577,4 +577,59 @@ describe('Login Component', () => {
       Boolean(alertEl.compareDocumentPosition(submitBtn) & Node.DOCUMENT_POSITION_FOLLOWING),
     ).toBe(true);
   });
+
+  it('renames selected local profile via modal, updates list, and displays errors on failure', async () => {
+    let shouldFail = false;
+    (invoke as Mock).mockImplementation((cmd: string, args?: { folderName?: string; newName?: string }) => {
+      if (cmd === 'list_profiles') return Promise.resolve(mockProfiles);
+      if (cmd === 'get_local_instance_id') return Promise.resolve('test-instance-id');
+      if (cmd === 'rename_profile') {
+        if (shouldFail) {
+          return Promise.reject(new Error('Profile name cannot be empty'));
+        }
+        return Promise.resolve({
+          folderName: args?.folderName ?? 'profile1',
+          profileName: args?.newName ?? 'Renamed',
+        });
+      }
+      return Promise.resolve(undefined);
+    });
+
+    render(
+      <Login
+        onLoginSuccess={mockOnLoginSuccess}
+        onSwitchToCreate={mockOnSwitchToCreate}
+        onSwitchToRestoreBackup={mockOnSwitchToRestoreBackup}
+        onSwitchToReset={mockOnSwitchToReset}
+      />
+    );
+
+    const renameBtn = await screen.findByTestId('rename-profile-btn');
+    fireEvent.click(renameBtn);
+
+    const input = await screen.findByTestId('rename-profile-input');
+    expect(input).toHaveValue('Test Profile 1');
+    fireEvent.change(input, { target: { value: 'Main Household' } });
+    fireEvent.click(screen.getByTestId('confirm-rename-profile-btn'));
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith('rename_profile', {
+        folderName: 'profile1',
+        newName: 'Main Household',
+      });
+      expect(screen.getByRole('option', { name: 'Main Household' })).toBeInTheDocument();
+    });
+
+    // Error path keeps modal open and surfaces localized failure message
+    shouldFail = true;
+    fireEvent.click(screen.getByTestId('rename-profile-btn'));
+    const input2 = await screen.findByTestId('rename-profile-input');
+    fireEvent.change(input2, { target: { value: 'Invalid Target' } });
+    fireEvent.click(screen.getByTestId('confirm-rename-profile-btn'));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Profile name cannot be empty/i)).toBeInTheDocument();
+    });
+    expect(screen.getByTestId('rename-profile-input')).toBeInTheDocument();
+  });
 });

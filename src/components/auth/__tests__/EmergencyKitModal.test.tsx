@@ -536,4 +536,32 @@ describe('EmergencyKitModal Component', () => {
             expect(el!.textContent).toContain('25th passphrase word');
         });
     });
+
+    it('renders clean omitted-QR notice when backend returns qrSvg: null', async () => {
+        vi.mocked(recoveryService.exportProfileMnemonic).mockResolvedValueOnce({
+            ...mockKitData,
+            qrSvg: null,
+        });
+
+        render(
+            <EmergencyKitModal
+                isOpen={true}
+                onClose={mockOnClose}
+                onSuccess={mockOnSuccess}
+            />
+        );
+
+        fireEvent.change(screen.getByPlaceholderText(/Password|Passwort/i), {
+            target: { value: 'CorrectPassword123' },
+        });
+        fireEvent.click(screen.getByTestId('unlock-emergency-kit-btn'));
+
+        await waitFor(() => {
+            expect(screen.getByText('apple')).toBeInTheDocument();
+        });
+        expect(screen.getByTestId('emergency-kit-qr-omitted')).toBeInTheDocument();
+        expect(screen.getByTestId('emergency-kit-qr-omitted')).toHaveTextContent(
+            /850 bytes|850 Bytes/i
+        );
+    });
 });

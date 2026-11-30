@@ -3,6 +3,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Download, FileText, CheckCircle2, AlertCircle, Info, Upload, Check, QrCode } from 'lucide-react';
 import { ModalShell } from '../ui/ModalShell';
+import { QrCodeDisplay } from '../ui/QrCodeDisplay';
 import { QrScannerModal } from '../ui/QrScannerModal';
 import { Button } from '../ui/Button';
 import { Textarea } from '../ui/Textarea';
@@ -596,10 +597,13 @@ export function ImportCardModal({ isOpen, onClose, onImportSuccess }: ImportCard
                                 <p className="text-[11px] text-theme-light">
                                     {t('marketplace.counterScanHint', 'Sobald dein Gegenüber deinen Code scannt, ist die Verbindung vollständig.')}
                                 </p>
-                                <img
-                                    src={`data:image/svg+xml;utf8,${encodeURIComponent(myProfile.qrSvg)}`}
-                                    alt="HuMoCo Counter QR Code"
-                                    className="w-48 h-48 mx-auto rounded-xl p-2 bg-white shadow-xs border border-theme-subtle object-contain"
+                                <QrCodeDisplay
+                                    svg={myProfile.qrSvg}
+                                    size={240}
+                                    renderAs="img"
+                                    includeMargin={true}
+                                    ariaLabel="HuMoCo Counter QR Code"
+                                    className="mx-auto"
                                 />
                             </div>
                         )}

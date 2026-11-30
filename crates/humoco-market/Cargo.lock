@@ -1039,6 +1039,7 @@ dependencies = [
  "tokio",
  "toml",
  "uuid",
+ "webpki-root-certs",
  "x25519-dalek",
  "zeroize",
 ]
