@@ -26,7 +26,7 @@ pub enum RequiredAccess {
 /// Released automatically on `Drop` (logout, failed login rollback, or process termination).
 pub struct ProfileSessionLock {
     folder_name: String,
-    _file: std::fs::File,
+    _file: Option<std::fs::File>,
 }
 
 /// Result of attempting to acquire a profile session lock prior to login/recovery.
@@ -79,12 +79,24 @@ impl ProfileSessionLock {
         match file.try_lock() {
             Ok(()) => Ok(Self {
                 folder_name: folder_name.to_string(),
-                _file: file,
+                _file: Some(file),
             }),
             Err(std::fs::TryLockError::WouldBlock) => Err(crate::models::FrontendError::with_code(
                 "error.auth.profileAlreadyOpen",
                 "This profile is already open in another app instance.",
             )),
+            #[cfg(target_os = "android")]
+            Err(std::fs::TryLockError::Error(e)) => {
+                log::warn!(
+                    "OS flock unavailable for profile session lock on Android ({}); relying on Android single-process isolation",
+                    e
+                );
+                Ok(Self {
+                    folder_name: folder_name.to_string(),
+                    _file: None,
+                })
+            }
+            #[cfg(not(target_os = "android"))]
             Err(std::fs::TryLockError::Error(e)) => Err(crate::models::FrontendError::from(
                 format!("Failed to acquire profile session lock: {}", e),
             )),

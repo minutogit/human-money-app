@@ -1,11 +1,13 @@
 use super::*;
 
-/// Loopback/localhost sync servers are allowed in unit tests and explicit debug builds only;
+/// Loopback/localhost sync servers are allowed in unit tests and explicit debug builds only
+/// (plus Android debug builds, where USB `adb reverse` tunnels `127.0.0.1` cleanly without env vars);
 /// release builds never honor `HUMOCO_ALLOW_LOOPBACK_SYNC` to avoid env-var SSRF/HTTP downgrades.
 pub(super) fn loopback_sync_allowed() -> bool {
     cfg!(test)
         || (cfg!(debug_assertions)
-            && std::env::var("HUMOCO_ALLOW_LOOPBACK_SYNC").ok().as_deref() == Some("1"))
+            && (cfg!(target_os = "android")
+                || std::env::var("HUMOCO_ALLOW_LOOPBACK_SYNC").ok().as_deref() == Some("1")))
 }
 
 fn is_blocked_v4(v4: std::net::Ipv4Addr, allow_loopback: bool) -> bool {
