@@ -1068,4 +1068,70 @@ describe('RestoreBackupView', () => {
             HTMLElement.prototype.scrollIntoView = origScroll;
         }
     });
+
+    it('hides desktop backup folder option on Android while keeping it visible on Desktop', () => {
+        const uaSpy = vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(
+            'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 Mobile Safari/537.36'
+        );
+        try {
+            const { unmount } = render(
+                <RestoreBackupView onRestoreSuccess={onRestoreSuccess} onBack={onBack} />
+            );
+            expect(screen.getByTestId('choose-file-or-folder-btn')).toHaveTextContent(
+                /Backup File \(\.hmcbackup\)/i
+            );
+            fireEvent.click(screen.getByTestId('choose-file-or-folder-btn'));
+            expect(screen.getByTestId('select-backup-file-btn')).toBeInTheDocument();
+            expect(screen.queryByTestId('select-backup-folder-btn')).toBeNull();
+            expect(screen.queryByTestId('backup-file-dropzone')).toBeNull();
+            unmount();
+
+            uaSpy.mockReturnValue('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36');
+            render(<RestoreBackupView onRestoreSuccess={onRestoreSuccess} onBack={onBack} />);
+            fireEvent.click(screen.getByTestId('choose-file-or-folder-btn'));
+            expect(screen.getByTestId('select-backup-file-btn')).toBeInTheDocument();
+            expect(screen.getByTestId('select-backup-folder-btn')).toBeInTheDocument();
+            expect(screen.getByTestId('backup-file-dropzone')).toBeInTheDocument();
+        } finally {
+            uaSpy.mockRestore();
+        }
+    });
+
+    it('masks internal Android tmp_restore staged path while preserving normal file paths', async () => {
+        vi.mocked(backupService.probeBackup).mockResolvedValue({
+            sourceKind: 'file',
+            protectionMode: 'custom_password',
+            supportsPasswordRestore: true,
+            supportsMnemonicRestore: true,
+            blobCount: 1,
+            customStandardCount: 0,
+        });
+
+        vi.mocked(open).mockResolvedValueOnce(
+            '/data/user/0/human.money.app/tmp_restore/dropped_95abc276-9125-41e6-b861-161441ba221e.hmcbackup'
+        );
+
+        const { unmount } = render(
+            <RestoreBackupView onRestoreSuccess={onRestoreSuccess} onBack={onBack} />
+        );
+        fireEvent.click(screen.getByTestId('choose-file-or-folder-btn'));
+        fireEvent.click(screen.getByTestId('select-backup-file-btn'));
+
+        await waitFor(() => expect(screen.getByTestId('backup-password-input')).toBeInTheDocument());
+        expect(screen.queryByText(/\/data\/user\/0\/human\.money\.app\/tmp_restore/i)).toBeNull();
+        expect(screen.getByTestId('selected-backup-source-label')).toHaveTextContent(
+            /Selected backup file \(\.hmcbackup\)/i
+        );
+        unmount();
+
+        // Positive control: normal desktop path stays visible
+        vi.mocked(open).mockResolvedValueOnce('/home/user/Backups/my-backup.hmcbackup');
+        render(<RestoreBackupView onRestoreSuccess={onRestoreSuccess} onBack={onBack} />);
+        fireEvent.click(screen.getByTestId('choose-file-or-folder-btn'));
+        fireEvent.click(screen.getByTestId('select-backup-file-btn'));
+        await waitFor(() => expect(screen.getByTestId('backup-password-input')).toBeInTheDocument());
+        expect(screen.getByTestId('selected-backup-source-label')).toHaveTextContent(
+            '/home/user/Backups/my-backup.hmcbackup'
+        );
+    });
 });

@@ -117,4 +117,29 @@ describe('IdentityRecoveryCard (.hmcrec offline packages)', () => {
             expect(recoveryService.getRecoveryProtectionStatus).toHaveBeenCalledTimes(2);
         });
     });
+
+    it('uses Android open/save emergency sheet labels on Android and keeps Print button on Desktop', async () => {
+        const uaSpy = vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(
+            'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 Mobile Safari/537.36'
+        );
+        try {
+            const { unmount } = render(<IdentityRecoveryCard />);
+            const manageToggle = await screen.findByTestId('identity-recovery-manage-toggle');
+            fireEvent.click(manageToggle);
+
+            expect(await screen.findByText(/Open \/ save emergency sheet/i)).toBeInTheDocument();
+            expect(screen.getByText(/Save a 1-page offline emergency sheet/i)).toBeInTheDocument();
+            expect(screen.queryByText(/Print Emergency Sheet/i)).toBeNull();
+            expect(screen.getByTestId('identity-recovery-header-title')).not.toHaveClass('truncate');
+            unmount();
+
+            uaSpy.mockReturnValue('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36');
+            render(<IdentityRecoveryCard />);
+            const desktopToggle = await screen.findByTestId('identity-recovery-manage-toggle');
+            fireEvent.click(desktopToggle);
+            expect(await screen.findByText(/Print Emergency Sheet/i)).toBeInTheDocument();
+        } finally {
+            uaSpy.mockRestore();
+        }
+    });
 });

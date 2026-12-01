@@ -2450,3 +2450,82 @@ async fn test_export_mnemonic_kit_and_guardian_reply_omit_oversized_qr_without_e
     let prog = import_guardian_recovery_reply_impl(bob_reply.reply_uri, &sess_file).unwrap();
     assert_eq!(prog.collected_count, 1);
 }
+
+#[tokio::test]
+async fn validate_guardians_rejects_known_offender_with_structured_i18n_code() {
+    use human_money_core::models::conflict::{ConflictRole, ProofOfDoubleSpend, ProofStoreEntry};
+
+    let base_dir = TempDirGuard::new("guardian_known_offender_err");
+    let pass = "TestPassword123!";
+    let (alice_state, alice_did) = create_wallet_state(&base_dir, "alice", ALICE_PHRASE, pass);
+    let (_bob_state, bob_did) = create_wallet_state(&base_dir, "bob", BOB_PHRASE, pass);
+    let (_carol_state, carol_did) = create_wallet_state(&base_dir, "carol", CHARLIE_PHRASE, pass);
+    let (_dave_state, dave_did) = create_wallet_state(&base_dir, "dave", READER1_PHRASE, pass);
+
+    save_trusted_contacts(
+        &alice_state,
+        pass,
+        &[
+            (&bob_did, "Bob", 2),
+            (&carol_did, "Carol", 2),
+            (&dave_did, "Dave", 2),
+        ],
+    );
+
+    // Positive control: before Bob is flagged as KnownOffender, validation passes
+    {
+        let mut s = alice_state.service.lock().unwrap();
+        let contacts = alice_state.load_contacts(&mut s, Some(pass)).unwrap();
+        super::setup::validate_guardian_candidates(
+            &s,
+            &[bob_did.clone(), carol_did.clone(), dave_did.clone()],
+            &alice_did,
+            &contacts,
+        )
+        .expect("clean trusted contacts must pass validation");
+
+        // Seed KnownOffender conflict proof for Bob
+        let service_mut = s.get_unlocked_mut_for_test();
+        service_mut.0.proof_store.proofs.insert(
+            "proof-offender-bob".to_string(),
+            ProofStoreEntry {
+                proof: ProofOfDoubleSpend {
+                    proof_id: "proof-offender-bob".to_string(),
+                    offender_id: bob_did.clone(),
+                    suspected_identity: None,
+                    fork_point_prev_hash: "00".repeat(32),
+                    conflicting_transactions: Vec::new(),
+                    fingerprints: Vec::new(),
+                    victim_witnesses: Vec::new(),
+                    deletable_at: "2099-01-01T00:00:00Z".to_string(),
+                    reporter_id: alice_did.clone(),
+                    report_timestamp: "2026-01-01T00:00:00Z".to_string(),
+                    reporter_signature: "sig".to_string(),
+                    affected_voucher_name: None,
+                    voucher_standard_uuid: None,
+                    resolutions: None,
+                    non_redeemable_test_voucher: false,
+                },
+                local_override: false,
+                local_note: None,
+                conflict_role: ConflictRole::default(),
+            },
+        );
+    }
+
+    let err = setup_social_recovery_guardians_with_params(
+        pass.to_string(),
+        vec![bob_did, carol_did, dave_did],
+        2,
+        [1, 2, 3],
+        default_answers(),
+        RecoveryKdfParams::new_fast_test(),
+        &alice_state,
+        None,
+    )
+    .await
+    .expect_err("KnownOffender guardian must be rejected");
+
+    assert_eq!(err.code, "error.recovery.guardianKnownOffender");
+    assert_eq!(err.details.get("name").map(String::as_str), Some("Bob"));
+}

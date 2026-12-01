@@ -289,7 +289,7 @@ ${qrHtml}
                 {!isNotRetained && step === 'unlock' && (
                     <form onSubmit={handleUnlock} className="space-y-4 animate-in fade-in duration-300">
                         <p className="text-xs text-theme-light">
-                            {t('backup.emergencyKitDesc')}
+                            {isAndroid ? t('backup.emergencyKitDescAndroid') : t('backup.emergencyKitDesc')}
                         </p>
 
                         <div className="space-y-1.5">
@@ -358,7 +358,7 @@ ${qrHtml}
                         {/* Main sheet preview */}
                         <div
                             id="emergency-sheet-printable"
-                            className="p-5 bg-white text-slate-900 rounded-2xl border border-slate-200 shadow-sm space-y-5"
+                            className="p-4 sm:p-5 bg-white text-slate-900 rounded-2xl border border-slate-200 shadow-sm space-y-5"
                         >
                             {/* Red warning alert */}
                             <div className="p-3.5 bg-rose-600 text-white rounded-xl font-black text-xs text-center tracking-wide uppercase shadow-sm">
@@ -379,8 +379,8 @@ ${qrHtml}
                                     <QrCodeDisplay
                                         svg={kitData.qrSvg}
                                         value={kitData.kitUri}
-                                        size={240}
-                                        includeMargin={false}
+                                        size={200}
+                                        includeMargin={true}
                                         ariaLabel={t('backup.emergencyKitQrHeading')}
                                         className="shrink-0"
                                     />

@@ -36,6 +36,10 @@ export interface FileUnlockCredentialsCardProps {
     onInspect: () => void;
 }
 
+function formatBackupSourceLabel(sourcePath: string, stagedLabel: string): string {
+    return /(?:^|[\\/])tmp_restore[\\/]dropped_/.test(sourcePath) ? stagedLabel : sourcePath;
+}
+
 /**
  * Backup file/folder source summary and unlock credentials card (backup password
  * or mnemonic phrase) used to decrypt and inspect the backup manifest.
@@ -53,6 +57,7 @@ export const FileUnlockCredentialsCard: React.FC<FileUnlockCredentialsCardProps>
     onInspect,
 }) => {
     const { t } = useTranslation();
+    const displaySource = formatBackupSourceLabel(sourcePath, t('backup.selectedArchiveFile'));
 
     return (
         <div className="space-y-4">
@@ -65,8 +70,11 @@ export const FileUnlockCredentialsCard: React.FC<FileUnlockCredentialsCardProps>
                                 ? t('backup.sourceKindFolder')
                                 : t('backup.sourceKindArchive')}
                         </p>
-                        <p className="text-xs font-mono text-theme-secondary truncate max-w-md">
-                            {sourcePath}
+                        <p
+                            data-testid="selected-backup-source-label"
+                            className="text-xs font-mono text-theme-secondary truncate max-w-md"
+                        >
+                            {displaySource}
                         </p>
                     </div>
                 </div>

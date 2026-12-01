@@ -51,6 +51,8 @@ describe('EmergencyKitModal Component', () => {
             />
         );
 
+        expect(screen.getByText(/Print a 1-page emergency sheet/i)).toBeInTheDocument();
+
         const passwordInput = screen.getByPlaceholderText(/Password|Passwort/i);
         fireEvent.change(passwordInput, { target: { value: 'CorrectPassword123' } });
 
@@ -580,6 +582,8 @@ describe('EmergencyKitModal Component', () => {
                     onSuccess={mockOnSuccess}
                 />
             );
+
+            expect(screen.getByText(/Save a 1-page offline emergency sheet/i)).toBeInTheDocument();
 
             fireEvent.change(screen.getByPlaceholderText(/Password|Passwort/i), {
                 target: { value: 'CorrectPassword123' },

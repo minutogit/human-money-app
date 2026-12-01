@@ -12,6 +12,7 @@ import {
 import { Button } from '../../ui/Button';
 import { Input } from '../../ui/Input';
 import { SeedPhraseInput, SeedPhraseValue } from '../SeedPhraseInput';
+import { isAndroidPlatform } from '../../../utils/platform';
 
 export interface WordsAndSyncSourceFormProps {
     initialPayload?: string;
@@ -189,41 +190,44 @@ export const FileSourceDropzoneStep: React.FC<FileSourceDropzoneStepProps> = ({
     onSelectFolder,
 }) => {
     const { t } = useTranslation();
+    const isAndroid = isAndroidPlatform();
 
     return (
         <div className="space-y-4">
-            <div
-                data-testid="backup-file-dropzone"
-                onDragEnter={(e) => {
-                    e.preventDefault();
-                    onDragChange(true);
-                }}
-                onDragOver={(e) => e.preventDefault()}
-                onDragLeave={(e) => {
-                    e.preventDefault();
-                    onDragChange(false);
-                }}
-                onDrop={onDrop}
-                className={`hidden sm:block p-8 border-2 border-dashed rounded-3xl text-center space-y-3 transition-all ${
-                    isDragging
-                        ? 'border-theme-primary bg-theme-primary/10'
-                        : 'border-theme-subtle bg-slate-50/70'
-                }`}
-            >
-                <div className="w-12 h-12 rounded-2xl bg-theme-primary/10 text-theme-primary flex items-center justify-center mx-auto">
-                    <UploadCloud size={24} />
+            {!isAndroid && (
+                <div
+                    data-testid="backup-file-dropzone"
+                    onDragEnter={(e) => {
+                        e.preventDefault();
+                        onDragChange(true);
+                    }}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDragLeave={(e) => {
+                        e.preventDefault();
+                        onDragChange(false);
+                    }}
+                    onDrop={onDrop}
+                    className={`hidden sm:block p-8 border-2 border-dashed rounded-3xl text-center space-y-3 transition-all ${
+                        isDragging
+                            ? 'border-theme-primary bg-theme-primary/10'
+                            : 'border-theme-subtle bg-slate-50/70'
+                    }`}
+                >
+                    <div className="w-12 h-12 rounded-2xl bg-theme-primary/10 text-theme-primary flex items-center justify-center mx-auto">
+                        <UploadCloud size={24} />
+                    </div>
+                    <div className="space-y-1">
+                        <p className="text-sm font-bold text-theme-secondary">
+                            {t('backup.dropBackupHereTitle')}
+                        </p>
+                        <p className="text-xs text-theme-light">
+                            {t('backup.dropBackupHereDesc')}
+                        </p>
+                    </div>
                 </div>
-                <div className="space-y-1">
-                    <p className="text-sm font-bold text-theme-secondary">
-                        {t('backup.dropBackupHereTitle')}
-                    </p>
-                    <p className="text-xs text-theme-light">
-                        {t('backup.dropBackupHereDesc')}
-                    </p>
-                </div>
-            </div>
+            )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className={`grid grid-cols-1 ${isAndroid ? '' : 'sm:grid-cols-2'} gap-4`}>
                 <button
                     type="button"
                     data-testid="select-backup-file-btn"
@@ -243,24 +247,26 @@ export const FileSourceDropzoneStep: React.FC<FileSourceDropzoneStepProps> = ({
                     </div>
                 </button>
 
-                <button
-                    type="button"
-                    data-testid="select-backup-folder-btn"
-                    onClick={onSelectFolder}
-                    className="p-5 bg-white border-2 border-theme-subtle hover:border-theme-primary/50 hover:bg-theme-primary/5 rounded-3xl text-left transition-all flex items-center gap-4 cursor-pointer shadow-sm"
-                >
-                    <div className="w-11 h-11 rounded-2xl bg-theme-primary/10 text-theme-primary flex items-center justify-center shrink-0">
-                        <FolderSync size={22} />
-                    </div>
-                    <div className="space-y-0.5 min-w-0">
-                        <h4 className="text-sm font-black text-theme-secondary">
-                            {t('profile.backupRestoreSelectFolder')}
-                        </h4>
-                        <p className="text-xs text-theme-light">
-                            {t('profile.backupRestoreSelectFolderDesc')}
-                        </p>
-                    </div>
-                </button>
+                {!isAndroid && (
+                    <button
+                        type="button"
+                        data-testid="select-backup-folder-btn"
+                        onClick={onSelectFolder}
+                        className="p-5 bg-white border-2 border-theme-subtle hover:border-theme-primary/50 hover:bg-theme-primary/5 rounded-3xl text-left transition-all flex items-center gap-4 cursor-pointer shadow-sm"
+                    >
+                        <div className="w-11 h-11 rounded-2xl bg-theme-primary/10 text-theme-primary flex items-center justify-center shrink-0">
+                            <FolderSync size={22} />
+                        </div>
+                        <div className="space-y-0.5 min-w-0">
+                            <h4 className="text-sm font-black text-theme-secondary">
+                                {t('profile.backupRestoreSelectFolder')}
+                            </h4>
+                            <p className="text-xs text-theme-light">
+                                {t('profile.backupRestoreSelectFolderDesc')}
+                            </p>
+                        </div>
+                    </button>
+                )}
             </div>
         </div>
     );

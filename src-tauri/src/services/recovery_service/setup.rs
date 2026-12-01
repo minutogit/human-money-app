@@ -123,7 +123,7 @@ fn resolve_setup_profile_identity(
         .map_err(|e| FrontendError::from(e.to_string()))
 }
 
-fn validate_guardian_candidates(
+pub(super) fn validate_guardian_candidates(
     service: &human_money_core::app_service::AppService,
     guardian_dids: &[String],
     my_user_id: &str,
@@ -158,10 +158,13 @@ fn validate_guardian_candidates(
             })
             .unwrap_or(false);
         if is_offender {
-            return Err(FrontendError::from(format!(
-                "Guardian {} is flagged as KnownOffender",
-                contact_name
-            )));
+            let mut details = std::collections::HashMap::new();
+            details.insert("name".to_string(), contact_name.clone());
+            return Err(FrontendError {
+                code: "error.recovery.guardianKnownOffender".to_string(),
+                message: format!("Guardian {} is flagged as KnownOffender", contact_name),
+                details,
+            });
         }
     }
     Ok(())

@@ -2,12 +2,19 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { GuardianSetupModal } from '../GuardianSetupModal';
 import { contactService } from '../../../services/contactService';
+import { profileService } from '../../../services/profileService';
 import { recoveryService } from '../../../services/recoveryService';
 import { Contact } from '../../../types';
 
 vi.mock('../../../services/contactService', () => ({
     contactService: {
         getContacts: vi.fn(),
+    },
+}));
+
+vi.mock('../../../services/profileService', () => ({
+    profileService: {
+        checkReputation: vi.fn(),
     },
 }));
 
@@ -48,6 +55,7 @@ describe('GuardianSetupModal Component', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         vi.mocked(contactService.getContacts).mockResolvedValue(mockEligibleContacts);
+        vi.mocked(profileService.checkReputation).mockResolvedValue('clean');
     });
 
     it('renders modal with contact selection and questions when open', async () => {
@@ -403,5 +411,64 @@ describe('GuardianSetupModal Component', () => {
         );
         expect(screen.queryByText('2 / 2')).toBeNull();
         expect(screen.getByTestId('guardian-setup-submit-btn')).toBeDisabled();
+    });
+
+    it('excludes KnownOffender contacts from selectable guardians and does not auto-select them', async () => {
+        vi.mocked(profileService.checkReputation).mockImplementation(async (did: string) =>
+            did === 'did:key:z6MkuContact2' ? { knownOffender: 'proof-1' } : 'clean'
+        );
+
+        render(
+            <GuardianSetupModal
+                isOpen={true}
+                onClose={mockOnClose}
+                onSuccess={mockOnSuccess}
+            />
+        );
+
+        await screen.findByText('Alice Smith');
+        expect(screen.getByText('Carol Williams')).toBeInTheDocument();
+        expect(screen.queryByTestId('select-contact-did:key:z6MkuContact2')).toBeNull();
+        expect(screen.queryByText('Bob Jones')).toBeNull();
+        expect(screen.getByTestId('guardian-min-contacts-hint')).toHaveTextContent(/2/);
+    });
+
+    it('scrolls the modal error banner into view when submission fails', async () => {
+        const origScroll = HTMLElement.prototype.scrollIntoView;
+        const scrollSpy = vi.fn();
+        HTMLElement.prototype.scrollIntoView = scrollSpy;
+        try {
+            vi.mocked(recoveryService.setupSocialRecoveryGuardians).mockRejectedValue({
+                code: 'error.recovery.guardianKnownOffender',
+                message: 'Guardian Bob is flagged as KnownOffender',
+                details: { name: 'Bob' },
+            });
+
+            render(
+                <GuardianSetupModal
+                    isOpen={true}
+                    onClose={mockOnClose}
+                    onSuccess={mockOnSuccess}
+                />
+            );
+
+            await screen.findByText('Alice Smith');
+            fireEvent.change(screen.getByTestId('guardian-answer-0'), { target: { value: 'ValidAnswerOne' } });
+            fireEvent.change(screen.getByTestId('guardian-answer-1'), { target: { value: 'ValidAnswerTwo' } });
+            fireEvent.change(screen.getByTestId('guardian-answer-2'), { target: { value: 'ValidAnswerThree' } });
+            fireEvent.change(screen.getByTestId('guardian-password-input'), {
+                target: { value: 'CorrectPassword123' },
+            });
+            fireEvent.click(screen.getByTestId('guardian-setup-submit-btn'));
+
+            await waitFor(() => {
+                expect(scrollSpy).toHaveBeenCalled();
+                expect(screen.getByRole('alert')).toHaveTextContent(
+                    'Bob is blocked due to a proven fraud attempt (double-spend) and cannot be selected as a recovery contact.'
+                );
+            });
+        } finally {
+            HTMLElement.prototype.scrollIntoView = origScroll;
+        }
     });
 });

@@ -7,9 +7,11 @@ import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { AlertBanner } from '../ui/AlertBanner';
 import { contactService } from '../../services/contactService';
+import { profileService } from '../../services/profileService';
 import { recoveryService } from '../../services/recoveryService';
 import { Contact } from '../../types';
 import { translateError } from '../../utils/errorHelper';
+import { logger } from '../../utils/log';
 import { extractCanonicalDid, isExactSameUserId, isSameRootIdentity } from '../../utils/userIdHelper';
 import { RECOVERY_QUESTION_CATALOG } from '../../constants/recoveryQuestions';
 import { ShieldCheck, Users, CheckCircle2, AlertTriangle, KeyRound } from 'lucide-react';
@@ -53,8 +55,15 @@ export const GuardianSetupModal: React.FC<GuardianSetupModalProps> = ({
     const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
     const [errorMsg, setErrorMsg] = useState<string>('');
     const [deliveryWarning, setDeliveryWarning] = useState<string | null>(null);
+    const errorRef = useRef<HTMLDivElement>(null);
     const initialPropsRef = useRef({ initialGuardianDids, initialThresholdM, initialQuestionIds });
     initialPropsRef.current = { initialGuardianDids, initialThresholdM, initialQuestionIds };
+
+    useEffect(() => {
+        if (errorMsg) {
+            errorRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+        }
+    }, [errorMsg]);
 
     // Reset transient state (including plaintext answers) when opened or closed
     useEffect(() => {
@@ -112,7 +121,22 @@ export const GuardianSetupModal: React.FC<GuardianSetupModalProps> = ({
                         byRoot.set(rootKey, c);
                     }
                 }
-                const eligible = Array.from(byRoot.values());
+                const deduplicated = Array.from(byRoot.values());
+                const reputationResults = await Promise.all(
+                    deduplicated.map(async (c) => {
+                        try {
+                            const status = await profileService.checkReputation(c.did);
+                            return Boolean(
+                                status && typeof status === 'object' && 'knownOffender' in status
+                            );
+                        } catch (reputationErr) {
+                            logger.warn('Guardian reputation check failed for contact', reputationErr);
+                            return false;
+                        }
+                    })
+                );
+                if (!active) return;
+                const eligible = deduplicated.filter((_, idx) => !reputationResults[idx]);
                 setContacts(eligible);
                 setSelectedDids((prev) => {
                     if (prev.length > 0) return prev;
@@ -256,12 +280,14 @@ export const GuardianSetupModal: React.FC<GuardianSetupModalProps> = ({
         >
             <form onSubmit={handleSubmit} className="space-y-6">
                 {errorMsg && (
-                    <AlertBanner
-                        variant="error"
-                        onDismiss={() => setErrorMsg('')}
-                    >
-                        {errorMsg}
-                    </AlertBanner>
+                    <div ref={errorRef}>
+                        <AlertBanner
+                            variant="error"
+                            onDismiss={() => setErrorMsg('')}
+                        >
+                            {errorMsg}
+                        </AlertBanner>
+                    </div>
                 )}
 
                 {deliveryWarning ? (
@@ -496,12 +522,13 @@ export const GuardianSetupModal: React.FC<GuardianSetupModalProps> = ({
                     />
                 </div>
 
-                <div className="flex flex-wrap justify-end gap-3 pt-3">
-                    <Button type="button" variant="outline" onClick={onClose} disabled={isSubmitting}>
+                <div className="flex flex-wrap justify-end gap-2 pt-3">
+                    <Button type="button" size="sm" variant="outline" onClick={onClose} disabled={isSubmitting}>
                         {t('common.cancel')}
                     </Button>
                     <Button
                         type="submit"
+                        size="sm"
                         variant="primary"
                         disabled={!canSubmit}
                         data-testid="guardian-setup-submit-btn"

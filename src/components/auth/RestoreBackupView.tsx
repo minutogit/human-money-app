@@ -28,6 +28,7 @@ import {
     FileUnlockCredentialsCard,
 } from './restore/RestoreCredentialsStep';
 import { useRestoreBackupFlow } from './restore/useRestoreBackupFlow';
+import { isAndroidPlatform } from '../../utils/platform';
 
 export interface RestoreBackupViewProps {
     onRestoreSuccess: (outcome: RestoreOutcomeDto) => void;
@@ -45,6 +46,7 @@ export const RestoreBackupView: React.FC<RestoreBackupViewProps> = ({
     initialMethod,
 }) => {
     const { t } = useTranslation();
+    const isAndroid = isAndroidPlatform();
     const flow = useRestoreBackupFlow({
         onRestoreSuccess,
         onBack,
@@ -221,10 +223,14 @@ export const RestoreBackupView: React.FC<RestoreBackupViewProps> = ({
                                     <FileArchive size={24} />
                                 </div>
                                 <h3 className="font-black text-base text-theme-secondary tracking-tight">
-                                    {t('backup.restoreCardFileTitle')}
+                                    {isAndroid
+                                        ? t('backup.restoreCardFileTitleAndroid')
+                                        : t('backup.restoreCardFileTitle')}
                                 </h3>
                                 <p className="text-xs text-theme-light leading-relaxed">
-                                    {t('backup.restoreCardFileDesc')}
+                                    {isAndroid
+                                        ? t('backup.restoreCardFileDescAndroid')
+                                        : t('backup.restoreCardFileDesc')}
                                 </p>
                             </div>
                             <div className="flex items-center gap-1.5 text-xs font-bold text-theme-primary pt-4">
@@ -338,7 +344,9 @@ export const RestoreBackupView: React.FC<RestoreBackupViewProps> = ({
                     <div className="flex items-center gap-2 pb-3 border-b border-theme-subtle/60">
                         <FileArchive className="text-theme-primary" size={20} />
                         <h3 className="font-black text-sm uppercase tracking-wider text-theme-secondary">
-                            {t('backup.restoreCardFileTitle')}
+                            {isAndroid
+                                ? t('backup.restoreCardFileTitleAndroid')
+                                : t('backup.restoreCardFileTitle')}
                         </h3>
                     </div>
 

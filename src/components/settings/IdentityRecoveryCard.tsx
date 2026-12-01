@@ -13,10 +13,12 @@ import { useSession } from '../../context/SessionContext';
 import { recoveryService } from '../../services/recoveryService';
 import { translateError } from '../../utils/errorHelper';
 import { openFileAsBytes, saveBytesToFile } from '../../utils/fileIo';
+import { isAndroidPlatform } from '../../utils/platform';
 
 export const IdentityRecoveryCard: React.FC = () => {
     const { t } = useTranslation();
     const { protectAction } = useSession();
+    const isAndroid = isAndroidPlatform();
 
     const [protectionStatus, setProtectionStatus] = useState<RecoveryProtectionStatusDto | null>(null);
     const [isManageExpanded, setIsManageExpanded] = useState(false);
@@ -185,7 +187,10 @@ export const IdentityRecoveryCard: React.FC = () => {
                     <div className="flex flex-wrap items-center justify-between gap-2 w-full">
                         <div className="flex items-center gap-2 min-w-0">
                             <ShieldCheck size={18} className="text-theme-primary shrink-0" />
-                            <span className="font-black text-xs uppercase tracking-widest truncate">
+                            <span
+                                data-testid="identity-recovery-header-title"
+                                className="font-black text-xs uppercase tracking-widest break-words leading-snug"
+                            >
                                 {t('backup.socialRecoveryTitle')}
                             </span>
                         </div>
@@ -254,7 +259,9 @@ export const IdentityRecoveryCard: React.FC = () => {
                                     </span>
                                 </div>
                                 <p className="text-[11px] text-theme-light leading-relaxed">
-                                    {t('backup.emergencyKitDesc')}
+                                    {isAndroid
+                                        ? t('backup.emergencyKitDescAndroid')
+                                        : t('backup.emergencyKitDesc')}
                                 </p>
                             </div>
                             <Button
@@ -264,7 +271,11 @@ export const IdentityRecoveryCard: React.FC = () => {
                                 className="w-full text-xs py-2 gap-1.5"
                             >
                                 <FileText size={14} />
-                                <span>{t('backup.emergencyKitPrintButton')}</span>
+                                <span>
+                                    {isAndroid
+                                        ? t('backup.emergencyKitOpenButtonAndroid')
+                                        : t('backup.emergencyKitPrintButton')}
+                                </span>
                             </Button>
                         </div>
 
