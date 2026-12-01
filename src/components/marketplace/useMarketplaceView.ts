@@ -207,7 +207,7 @@ export function useMarketplaceView({
                 logger.error('Failed to load market snapshot: ' + stringifyError(err));
                 setError(translateError(err, t));
             } finally {
-                if (isInitial && mountedRef.current && seq === refreshSeqRef.current) {
+                if (mountedRef.current && seq === refreshSeqRef.current) {
                     setIsLoading(false);
                 }
             }

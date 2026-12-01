@@ -910,12 +910,13 @@ export const AdEditorModal: React.FC<AdEditorModalProps> = ({
                 )}
 
                 {/* Footer buttons */}
-                <div className="flex items-center justify-end gap-2 pt-3 border-t border-theme-subtle/50">
-                    <Button variant="secondary" type="button" onClick={onClose} disabled={isSaving}>
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-theme-subtle/50">
+                    <Button variant="secondary" size="sm" type="button" onClick={onClose} disabled={isSaving}>
                         {t('common.cancel', 'Abbrechen')}
                     </Button>
                     <Button
                         variant="primary"
+                        size="sm"
                         type="submit"
                         data-testid="ad-submit-button"
                         disabled={isSaving || isCompressingImage || !title.trim() || (publishNow && isLimitReached)}

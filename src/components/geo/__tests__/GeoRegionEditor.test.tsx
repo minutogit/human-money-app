@@ -517,4 +517,22 @@ describe('GeoRegionEditor', () => {
             randomSpy.mockRestore();
         }
     });
+
+    it('wraps GPS, address-shortcut, and online-search buttons cleanly inside narrow mobile widths', () => {
+        render(
+            <UiModeProvider initialMode="simple">
+                <ControlledEditor
+                    initialGeo={[]}
+                    addressForShortcut={{ city: 'Berlin', country: 'DE' }}
+                />
+            </UiModeProvider>,
+        );
+
+        for (const testId of ['geo-gps-btn', 'geo-from-address-btn', 'geo-online-search-btn']) {
+            const btn = screen.getByTestId(testId);
+            expect(btn.className).toContain('max-w-full');
+            expect(btn.className).toContain('whitespace-normal');
+            expect(btn.className).toContain('text-left');
+        }
+    });
 });

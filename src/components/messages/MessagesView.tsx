@@ -123,7 +123,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
             if (!mountedRef.current || seq !== loadSeqRef.current) return;
             logger.debug("Failed to load messages inbox: " + String(err));
         } finally {
-            if (isInitial && mountedRef.current && seq === loadSeqRef.current) {
+            if (mountedRef.current && seq === loadSeqRef.current) {
                 setIsLoading(false);
             }
         }

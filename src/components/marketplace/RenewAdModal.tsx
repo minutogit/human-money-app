@@ -86,7 +86,7 @@ export const RenewAdModal: React.FC<RenewAdModalProps> = ({
                 </div>
             }
             footer={
-                <div className="flex items-center justify-end gap-2 w-full">
+                <div className="flex flex-wrap items-center justify-end gap-2 w-full">
                     <Button variant="secondary" onClick={onClose} disabled={isSubmitting} size="sm">
                         {t('common.cancel', 'Abbrechen')}
                     </Button>

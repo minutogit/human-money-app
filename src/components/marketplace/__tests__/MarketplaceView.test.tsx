@@ -1,9 +1,9 @@
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi, Mock } from 'vitest';
 import { MarketplaceView } from '../MarketplaceView';
 import { UiModeProvider } from '../../../context/UiModeContext';
 import { APP_EVENTS, emitAppEvent } from '../../../utils/appEvents';
-import { notifyMyProfileUpdated } from '../../../utils/syncEvents';
+import { notifyMyProfileUpdated, notifySyncStatusUpdated } from '../../../utils/syncEvents';
 import { invoke } from '@tauri-apps/api/core';
 import {
   AppConfigDto,
@@ -1457,5 +1457,41 @@ describe('MarketplaceView Component', () => {
       expect(screen.queryByTestId('reach-far-privacy-hint')).not.toBeInTheDocument();
       expect(screen.queryByTestId('reach-marketplace-wot-hint')).not.toBeInTheDocument();
     });
+  });
+
+  it('clears initial loading state when SYNC_STATUS_UPDATED_EVENT supersedes the initial fetch in flight', async () => {
+    let resolveFirst!: (val: FrontendMarketSnapshot) => void;
+    let calls = 0;
+    const baseImpl = (invoke as Mock).getMockImplementation()!;
+    (invoke as Mock).mockImplementation((cmd: string, args?: unknown) => {
+      if (cmd === 'get_market_view') {
+        calls += 1;
+        if (calls === 1) {
+          return new Promise<FrontendMarketSnapshot>((resolve) => {
+            resolveFirst = resolve;
+          });
+        }
+        return Promise.resolve(mockSnapshot);
+      }
+      return baseImpl(cmd, args);
+    });
+
+    render(<MarketplaceView />);
+    expect(screen.getByText(/Laden|Loading/i)).toBeInTheDocument();
+
+    act(() => {
+      notifySyncStatusUpdated();
+    });
+
+    await waitFor(() => {
+      expect(calls).toBeGreaterThanOrEqual(2);
+    });
+
+    await act(async () => {
+      resolveFirst(mockSnapshot);
+    });
+
+    expect(await screen.findByText('Bio Honey 500g')).toBeInTheDocument();
+    expect(screen.queryByText(/^Laden\.\.\.$|^Loading\.\.\.$/i)).not.toBeInTheDocument();
   });
 });

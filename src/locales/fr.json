@@ -1511,6 +1511,7 @@
   "marketplace.pay": "Payer",
   "marketplace.payBtn": "Envoyer un bon",
   "marketplace.personNeedsNote": "Recherché selon le bon :",
+  "marketplace.personSkillsHeading": "Compétences et offres",
   "marketplace.prefixCardLimitHint": "Note sur les sous-comptes (préfixe {{prefix}}) : Avec la même phrase de récupération, vous pouvez publier jusqu'à 3 cartes de visite simultanément pour tous vos profils et appareils confondus. À partir d'une 4e carte de visite, la plus récente remplace une plus ancienne.",
   "marketplace.previewContact": "Pour les contacts",
   "marketplace.previewForwarded": "Transféré",

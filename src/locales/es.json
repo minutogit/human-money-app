@@ -1511,6 +1511,7 @@
   "marketplace.pay": "Pagar",
   "marketplace.payBtn": "Enviar vale",
   "marketplace.personNeedsNote": "Se busca según el vale:",
+  "marketplace.personSkillsHeading": "Habilidades y ofertas",
   "marketplace.prefixCardLimitHint": "Nota sobre subcuentas (prefijo {{prefix}}): Con la misma frase de recuperación puedes publicar como máximo 3 tarjetas de presentación a la vez entre todos tus perfiles y dispositivos. A partir de la 4.ª, la más reciente sustituye a una anterior.",
   "marketplace.previewContact": "Para contactos",
   "marketplace.previewForwarded": "Reenviado",

@@ -241,8 +241,8 @@ export const MineTab: React.FC<MineTabProps> = ({
                                             </span>
                                             {renderTimingBadge(ad)}
                                             {ad.pricing && (
-                                                <span className="text-xs text-theme-primary font-semibold">
-                                                    · {formatAdPricing(ad.pricing, t)}
+                                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-theme-primary/10 text-theme-primary">
+                                                    {formatAdPricing(ad.pricing, t)}
                                                 </span>
                                             )}
                                         </div>
@@ -349,8 +349,8 @@ export const MineTab: React.FC<MineTabProps> = ({
                                             </span>
                                             {renderTimingBadge(ad)}
                                             {ad.pricing && (
-                                                <span className="text-xs text-theme-primary font-semibold">
-                                                    · {formatAdPricing(ad.pricing, t)}
+                                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-theme-primary/10 text-theme-primary">
+                                                    {formatAdPricing(ad.pricing, t)}
                                                 </span>
                                             )}
                                         </div>

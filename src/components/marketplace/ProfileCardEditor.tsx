@@ -101,7 +101,7 @@ export const ProfileCardEditor: React.FC<ProfileCardEditorProps> = ({
                 </div>
             }
             footer={
-                <div className="flex items-center justify-end gap-3">
+                <div className="flex flex-wrap items-center justify-end gap-3">
                     <Button variant="secondary" type="button" onClick={onClose} disabled={isSaving}>
                         {t('common.cancel', 'Abbrechen')}
                     </Button>

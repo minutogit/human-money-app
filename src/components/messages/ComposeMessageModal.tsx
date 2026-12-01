@@ -248,9 +248,10 @@ export const ComposeMessageModal: React.FC<ComposeMessageModalProps> = ({
                     </p>
                 </div>
 
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-theme-subtle/50">
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-theme-subtle/50">
                     <Button
                         variant="secondary"
+                        size="sm"
                         type="button"
                         onClick={onClose}
                         disabled={isSending}
@@ -259,6 +260,7 @@ export const ComposeMessageModal: React.FC<ComposeMessageModalProps> = ({
                     </Button>
                     <Button
                         variant="primary"
+                        size="sm"
                         type="submit"
                         data-testid="compose-message-submit"
                         disabled={isSending || !hasReachableSync || trimmedLength === 0 || isOverLimit}

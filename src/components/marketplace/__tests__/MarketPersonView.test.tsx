@@ -505,4 +505,12 @@ describe('MarketPersonView Component', () => {
     expect(screen.getByText(/Visitenkarte \(Stufe 2\)|Business card \(Degree 2\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Sync-Dienst|Sync Service/i)).toBeInTheDocument();
   });
+
+  it('renders read-only skills heading without the editor (max. 8) suffix', () => {
+    render(<MarketPersonView person={basePerson} onBack={vi.fn()} />);
+
+    const heading = screen.getByRole('heading', { level: 3, name: /Fähigkeiten & Angebote|Skills & Offers/i });
+    expect(heading).toBeInTheDocument();
+    expect(heading.textContent).not.toMatch(/max\.\s*8/i);
+  });
 });

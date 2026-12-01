@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrontendMessageThread, FrontendPostInboxSummary } from "../../../types";
+import { APP_EVENTS, emitAppEvent } from "../../../utils/appEvents";
 import { MessagesView } from "../MessagesView";
 import { postService } from "../../../services/postService";
 import { contactService } from "../../../services/contactService";
@@ -295,5 +296,35 @@ describe("MessagesView", () => {
 
         fireEvent.click(screen.getByTestId("message-thread-thr_ad_1"));
         expect(screen.getByTestId("message-input-thr_ad_1")).toBeInTheDocument();
+    });
+
+    it("clears initial loading state when POST_INBOX_UPDATED supersedes the initial fetch in flight", async () => {
+        let resolveFirst!: (val: FrontendPostInboxSummary) => void;
+        let calls = 0;
+        vi.mocked(postService.getPostInboxSummary).mockImplementation(() => {
+            calls += 1;
+            if (calls === 1) {
+                return new Promise<FrontendPostInboxSummary>((resolve) => {
+                    resolveFirst = resolve;
+                });
+            }
+            return Promise.resolve(makeInbox([adThread]));
+        });
+
+        render(<MessagesView />);
+
+        act(() => {
+            emitAppEvent(APP_EVENTS.POST_INBOX_UPDATED);
+        });
+
+        await waitFor(() => {
+            expect(calls).toBeGreaterThanOrEqual(2);
+        });
+
+        await act(async () => {
+            resolveFirst(makeInbox([adThread]));
+        });
+
+        expect(await screen.findByTestId("message-thread-thr_ad_1")).toBeInTheDocument();
     });
 });

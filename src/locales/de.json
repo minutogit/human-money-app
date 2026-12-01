@@ -1511,6 +1511,7 @@
   "marketplace.pay": "Bezahlen",
   "marketplace.payBtn": "Gutschein senden",
   "marketplace.personNeedsNote": "Laut Gutschein gesucht:",
+  "marketplace.personSkillsHeading": "Fähigkeiten & Angebote",
   "marketplace.prefixCardLimitHint": "Hinweis zu Unterkonten (Präfix {{prefix}}): Mit derselben Wiederherstellungsphrase lassen sich über alle Profile und Geräte zusammen maximal 3 Visitenkarten gleichzeitig veröffentlichen. Ab einer 4. Visitenkarte verdrängt die neueste eine ältere.",
   "marketplace.previewContact": "Für Kontakte",
   "marketplace.previewForwarded": "Weiterempfohlen",

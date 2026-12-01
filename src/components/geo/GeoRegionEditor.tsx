@@ -691,9 +691,10 @@ export const GeoRegionEditor: React.FC<GeoRegionEditorProps> = ({
                                 variant="outline"
                                 disabled={isSearching || !searchQuery.trim()}
                                 onClick={() => void handleOnlineSearch()}
+                                className="max-w-full whitespace-normal text-left h-auto"
                                 data-testid="geo-online-search-btn"
                             >
-                                <Search size={12} className="mr-1 text-theme-primary" />
+                                <Search size={12} className="mr-1 shrink-0 text-theme-primary" />
                                 {t('profile.geo.onlineSearchBtn', 'Online suchen (OpenStreetMap)')}
                             </Button>
                         </div>
@@ -754,16 +755,17 @@ export const GeoRegionEditor: React.FC<GeoRegionEditorProps> = ({
                         )}
 
                         {/* Offline GPS + Address Shortcut */}
-                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5 min-w-0">
                             <Button
                                 type="button"
                                 size="xs"
                                 variant="outline"
                                 disabled={isSearching}
                                 onClick={() => void handleUseDeviceGps()}
+                                className="max-w-full whitespace-normal text-left h-auto"
                                 data-testid="geo-gps-btn"
                             >
-                                <Navigation size={12} className="mr-1 text-theme-primary" />
+                                <Navigation size={12} className="mr-1 shrink-0 text-theme-primary" />
                                 {t('profile.geo.useDeviceGpsBtn', 'Aktuellen Standort verwenden (GPS · offline)')}
                             </Button>
 
@@ -774,9 +776,10 @@ export const GeoRegionEditor: React.FC<GeoRegionEditorProps> = ({
                                     variant="outline"
                                     disabled={isSearching}
                                     onClick={() => void handleUseAddressShortcut()}
+                                    className="max-w-full whitespace-normal text-left h-auto"
                                     data-testid="geo-from-address-btn"
                                 >
-                                    <MapPin size={12} className="mr-1 text-theme-primary" />
+                                    <MapPin size={12} className="mr-1 shrink-0 text-theme-primary" />
                                     {t('profile.geo.deriveFromCity', 'Aus Profil-Adresse übernehmen')}
                                 </Button>
                             )}

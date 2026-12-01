@@ -641,7 +641,7 @@ export const MarketPersonView: React.FC<MarketPersonViewProps> = ({
                 <div className="flex items-center justify-between">
                     <h3 className="text-xs font-black uppercase tracking-wider text-theme-secondary flex items-center gap-2">
                         <Briefcase size={14} className="text-theme-primary" />
-                        <span>{t('marketplace.sectionSkills', 'Fähigkeiten & Angebote')}</span>
+                        <span>{t('marketplace.personSkillsHeading', 'Fähigkeiten & Angebote')}</span>
                         <span className="text-theme-light font-normal">({(currentPerson.skills || []).length})</span>
                     </h3>
                 </div>

@@ -1511,6 +1511,7 @@
   "marketplace.pay": "Pay",
   "marketplace.payBtn": "Send voucher",
   "marketplace.personNeedsNote": "Sought according to voucher:",
+  "marketplace.personSkillsHeading": "Skills & Offers",
   "marketplace.prefixCardLimitHint": "Subaccount note (prefix {{prefix}}): With the same recovery phrase, you can publish up to 3 business cards simultaneously across all profiles and devices combined. Starting with a 4th business card, the newest replaces an older one.",
   "marketplace.previewContact": "For contacts",
   "marketplace.previewForwarded": "Forwarded",
