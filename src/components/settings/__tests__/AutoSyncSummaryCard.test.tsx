@@ -458,4 +458,80 @@ describe('AutoSyncSummaryCard', () => {
       );
     });
   });
+
+  it('shows unreachable warning and amber indicator instead of green Connected when public sync is offline', async () => {
+    const offlinePublicConfig: AppConfigDto = {
+      ...defaultConfig,
+      securityPolicy: {
+        ...defaultConfig.securityPolicy,
+        publicSyncs: [
+          {
+            writeUrl: 'http://127.0.0.1:18082/sync.php',
+            readUrl: 'http://127.0.0.1:18082/d',
+            dropPub: 'aa'.repeat(32),
+            accessPubkey: 'bb'.repeat(32),
+            enabled: true,
+            authorizedChannels: ['card', 'post'],
+            status: 'active',
+          },
+        ],
+      },
+    };
+    vi.mocked(marketService.discoverAvailableSyncs).mockResolvedValue([
+      {
+        descriptor: {
+          writeUrl: 'http://127.0.0.1:18082/sync.php',
+          readUrl: 'http://127.0.0.1:18082/d',
+          dropPub: 'aa'.repeat(32),
+          status: 'unreachable',
+          failCount: 1,
+        },
+        kind: 'public',
+        sourceLabel: '127.0.0.1:18082',
+        status: 'unreachable',
+        isAuthorized: false,
+        isPaused: false,
+        isSelected: false,
+        activeRank: null,
+        additionalSourceCount: 0,
+      },
+    ]);
+
+    render(<AutoSyncSummaryCard config={offlinePublicConfig} onConfigUpdated={vi.fn()} />);
+
+    const statusEl = await screen.findByTestId('auto-sync-connection-status');
+    await waitFor(() => {
+      expect(statusEl).not.toHaveTextContent(/Connected to 127\.0\.0\.1/i);
+      expect(statusEl).toHaveTextContent(/unreachable|not reachable|nicht erreichbar/i);
+    });
+    const dot = statusEl.previousElementSibling;
+    expect(dot?.className).toContain('bg-amber-500');
+    expect(dot?.className).not.toContain('bg-emerald-500');
+  });
+
+  it('shows public website activation instructions when quick-connecting an unverified public sync with registerUrl', async () => {
+    vi.mocked(marketService.probePublicSync).mockResolvedValue({
+      writeUrl: 'http://127.0.0.1:18082/sync.php',
+      readUrl: 'http://127.0.0.1:18082/d',
+      dropPub: 'aa'.repeat(32),
+      registerUrl: 'http://127.0.0.1:18082/register',
+      accessPubkey: 'bb'.repeat(32),
+      authorizedChannels: [],
+    });
+    vi.mocked(marketService.savePublicSync).mockResolvedValue({
+      writeUrl: 'http://127.0.0.1:18082/sync.php',
+      readUrl: 'http://127.0.0.1:18082/d',
+      dropPub: 'aa'.repeat(32),
+      registerUrl: 'http://127.0.0.1:18082/register',
+      accessPubkey: 'bb'.repeat(32),
+      authorizedChannels: [],
+    });
+
+    render(<AutoSyncSummaryCard config={defaultConfig} showQuickConnect={true} onConfigUpdated={vi.fn()} />);
+
+    fireEvent.click(screen.getByTestId('auto-sync-quick-connect-btn'));
+    expect(
+      await screen.findByText(/Unlock on website|Auf Webseite freischalten/i)
+    ).toBeInTheDocument();
+  });
 });

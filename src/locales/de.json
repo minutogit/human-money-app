@@ -2136,6 +2136,7 @@
   "settings.syncProbeNow": "Jetzt prüfen",
   "settings.syncProbeSuccess": "Sync-Dienste erfolgreich geprüft.",
   "settings.syncProbeUnauthorized": "Sync-Dienst erreichbar, aber dein Schlüssel ist noch nicht freigeschaltet. Bitte den Betreiber, dich in seinem Adressbuch als vertrauten Kontakt einzustufen.",
+  "settings.syncProbeUnauthorizedPublic": "Sync-Dienst erreichbar, aber dein Schlüssel ist noch nicht freigeschaltet. Öffne unten „Auf Webseite freischalten“ und klicke danach auf „Freischaltung prüfen“.",
   "settings.syncPublicChannelsLabel": "Kanäle: {{channels}}",
   "settings.syncPublicCheckAuth": "Freischaltung prüfen",
   "settings.syncPublicCopyKey": "Schlüssel kopieren",

@@ -325,7 +325,12 @@ export function useSyncServiceAdmin({ config, onConfigUpdated }: UseSyncServiceA
                         scheduleBackupPass();
                     }
                 } else {
-                    setProbeResult({ status: 'unauthorized', message: t('settings.syncProbeUnauthorized') });
+                    setProbeResult({
+                        status: 'unauthorized',
+                        message: res.info.registerUrl
+                            ? t('settings.syncProbeUnauthorizedPublic')
+                            : t('settings.syncProbeUnauthorized'),
+                    });
                 }
             }
         } catch (err) {
@@ -389,7 +394,11 @@ export function useSyncServiceAdmin({ config, onConfigUpdated }: UseSyncServiceA
             if (res) {
                 setFeedback({
                     type: res.hasAuth ? 'success' : 'info',
-                    message: res.hasAuth ? t('settings.syncProbeSuccess') : t('settings.syncProbeUnauthorized'),
+                    message: res.hasAuth
+                        ? t('settings.syncProbeSuccess')
+                        : res.info?.registerUrl
+                          ? t('settings.syncProbeUnauthorizedPublic')
+                          : t('settings.syncProbeUnauthorized'),
                 });
             }
         } catch (err) {
@@ -406,6 +415,7 @@ export function useSyncServiceAdmin({ config, onConfigUpdated }: UseSyncServiceA
     const handleCheckPublicDropAuth = async (drop: StoredPublicSync) => {
         setCheckingPublicUrl(drop.writeUrl);
         setFeedback(null);
+        setProbeResult(null);
         try {
             const res = await protectAction(async (pwd) => {
                 return await probeAndSavePublicSync(drop.writeUrl, drop.registerUrl, pwd || undefined);
@@ -413,7 +423,11 @@ export function useSyncServiceAdmin({ config, onConfigUpdated }: UseSyncServiceA
             if (res) {
                 setFeedback({
                     type: res.hasAuth ? 'success' : 'info',
-                    message: res.hasAuth ? t('settings.syncProbeSuccess') : t('settings.syncProbeUnauthorized'),
+                    message: res.hasAuth
+                        ? t('settings.syncProbeSuccess')
+                        : res.info.registerUrl || drop.registerUrl
+                          ? t('settings.syncProbeUnauthorizedPublic')
+                          : t('settings.syncProbeUnauthorized'),
                 });
             }
         } catch (err) {
@@ -542,16 +556,36 @@ export function useSyncServiceAdmin({ config, onConfigUpdated }: UseSyncServiceA
 
     const handleProbeContactSyncs = () =>
         runAction(setIsProbingContacts, async () => {
+            setProbeResult(null);
             await marketService.syncMarketChannels?.({
                 forceUpload: false,
                 background: false,
             }).catch(() => null);
             await marketService.probeContactSyncs(true);
-            await refreshDiscoveredDrops();
-            setFeedback({
-                type: 'success',
-                message: t('settings.syncProbeSuccess', 'Sync-Dienste erfolgreich geprüft.'),
+            const list = await marketService.discoverAvailableSyncs().catch(() => []);
+            const nextList = Array.isArray(list) ? list : [];
+            setDiscoveredDrops(nextList);
+            notifySyncStatusUpdated();
+            const hasUnreachable = nextList.some((item) => {
+                const st = (item.status || item.descriptor?.status || '').toLowerCase();
+                return (
+                    !item.isPaused &&
+                    st !== 'revoked' &&
+                    st !== 'pending_auth' &&
+                    (st === 'unreachable' || (item.descriptor?.failCount ?? 0) > 0)
+                );
             });
+            setFeedback(
+                hasUnreachable
+                    ? {
+                          type: 'error',
+                          message: t('statusChip.syncFailing'),
+                      }
+                    : {
+                          type: 'success',
+                          message: t('settings.syncProbeSuccess', 'Sync-Dienste erfolgreich geprüft.'),
+                      },
+            );
         });
 
     const handleToggleDiscoveredDrop = async (discovered: FrontendDiscoveredSync) => {

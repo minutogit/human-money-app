@@ -17,7 +17,7 @@ import { notifySyncStatusUpdated, SYNC_STATUS_UPDATED_EVENT } from '../../utils/
 import { copyToClipboard } from '../../utils/clipboard';
 import { translateError } from '../../utils/errorHelper';
 import { formatSyncHostLabel } from '../../utils/syncUrl';
-import { collectRevokedNotices, isSafeExternalSyncUrl } from './sync/syncHelpers';
+import { collectRevokedNotices, isSafeExternalSyncUrl, normalizeEndpointUrl } from './sync/syncHelpers';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
 
@@ -80,33 +80,73 @@ export const AutoSyncSummaryCard: React.FC<AutoSyncSummaryCardProps> = ({
         };
     }, [loadDiscovered]);
 
-    const connectedHosts = useMemo(() => {
-        const hosts: string[] = [];
-        const seen = new Set<string>();
+    const { connectedHosts, unreachableHosts } = useMemo(() => {
+        const connected: string[] = [];
+        const unreachable: string[] = [];
+        const seenConnected = new Set<string>();
+        const seenUnreachable = new Set<string>();
 
-        const addHost = (url?: string | null) => {
+        const disabledSet = new Set(
+            (config?.securityPolicy.disabledSyncUrls || [])
+                .map((u) => normalizeEndpointUrl(u))
+                .filter(Boolean),
+        );
+
+        const pushUnique = (list: string[], seen: Set<string>, url?: string | null) => {
             const host = extractHostname(url);
             if (host && !seen.has(host)) {
                 seen.add(host);
-                hosts.push(host);
+                list.push(host);
             }
         };
 
-        for (const pub of config?.securityPolicy.publicSyncs || []) {
-            if (pub.enabled !== false && pub.status !== 'revoked') {
-                addHost(pub.readUrl || pub.writeUrl);
-            }
-        }
-
+        const discoveredUrls = new Set<string>();
         for (const disc of discoveredSyncs) {
-            const st = disc.status || disc.descriptor?.status;
-            if (disc.isAuthorized && st !== 'revoked') {
-                addHost(disc.descriptor?.readUrl || disc.descriptor?.writeUrl);
+            const w = normalizeEndpointUrl(disc.descriptor?.writeUrl);
+            const r = normalizeEndpointUrl(disc.descriptor?.readUrl);
+            if (w) discoveredUrls.add(w);
+            if (r) discoveredUrls.add(r);
+
+            const st = (disc.status || disc.descriptor?.status || '').trim().toLowerCase();
+            if (st === 'revoked' || st === 'pending_auth' || disc.isPaused) {
+                continue;
+            }
+            const targetUrl = disc.descriptor?.readUrl || disc.descriptor?.writeUrl;
+            if (st === 'unreachable' || (disc.descriptor?.failCount ?? 0) > 0) {
+                pushUnique(unreachable, seenUnreachable, targetUrl);
+            } else if (disc.isAuthorized) {
+                pushUnique(connected, seenConnected, targetUrl);
             }
         }
 
-        return hosts;
-    }, [config?.securityPolicy.publicSyncs, discoveredSyncs]);
+        for (const pub of config?.securityPolicy.publicSyncs || []) {
+            const pubStatus = (pub.status || '').trim().toLowerCase();
+            if (
+                pub.enabled === false ||
+                pubStatus === 'revoked' ||
+                pubStatus === 'pending_auth' ||
+                (pub.authorizedChannels?.length ?? 0) === 0
+            ) {
+                continue;
+            }
+            const w = normalizeEndpointUrl(pub.writeUrl);
+            const r = normalizeEndpointUrl(pub.readUrl);
+            if ((w && disabledSet.has(w)) || (r && disabledSet.has(r))) {
+                continue;
+            }
+            if ((w && discoveredUrls.has(w)) || (r && discoveredUrls.has(r))) {
+                continue;
+            }
+            const targetUrl = pub.readUrl || pub.writeUrl;
+            if (pubStatus === 'unreachable') {
+                pushUnique(unreachable, seenUnreachable, targetUrl);
+            } else {
+                pushUnique(connected, seenConnected, targetUrl);
+            }
+        }
+
+        return { connectedHosts: connected, unreachableHosts: unreachable };
+    }, [config?.securityPolicy.disabledSyncUrls, config?.securityPolicy.publicSyncs, discoveredSyncs]);
 
     const postEnabled = config?.uiPreferences.postAcceptFromContacts ?? true;
     const marketEnabled = config?.uiPreferences.marketSyncEnabled ?? true;
@@ -231,15 +271,15 @@ export const AutoSyncSummaryCard: React.FC<AutoSyncSummaryCardProps> = ({
                     },
                     pwd || undefined
                 );
-                return hasAuth;
+                return { hasAuth, hasRegisterUrl: Boolean(info.registerUrl) };
             };
-            const hasAuth = session?.protectAction
+            const saveResult = session?.protectAction
                 ? await session.protectAction(
                       (pwd) => runSave(pwd),
                       protectCommandOptions('save_public_sync'),
                   )
                 : await runSave();
-            if (hasAuth !== null && hasAuth !== undefined) {
+            if (saveResult) {
                 const fresh = await settingsService.getConfig().catch(() => null);
                 if (fresh) {
                     onConfigUpdated?.(fresh);
@@ -247,8 +287,12 @@ export const AutoSyncSummaryCard: React.FC<AutoSyncSummaryCardProps> = ({
                 await loadDiscovered();
                 notifySyncStatusUpdated();
                 setFeedback({
-                    type: hasAuth ? 'success' : 'info',
-                    message: hasAuth ? t('settings.syncProbeSuccess') : t('settings.syncProbeUnauthorized'),
+                    type: saveResult.hasAuth ? 'success' : 'info',
+                    message: saveResult.hasAuth
+                        ? t('settings.syncProbeSuccess')
+                        : saveResult.hasRegisterUrl
+                          ? t('settings.syncProbeUnauthorizedPublic')
+                          : t('settings.syncProbeUnauthorized'),
                 });
             }
         } catch (err) {
@@ -313,7 +357,11 @@ export const AutoSyncSummaryCard: React.FC<AutoSyncSummaryCardProps> = ({
                 notifySyncStatusUpdated();
                 setFeedback({
                     type: res.hasAuth ? 'success' : 'info',
-                    message: res.hasAuth ? t('settings.syncProbeSuccess') : t('settings.syncProbeUnauthorized'),
+                    message: res.hasAuth
+                        ? t('settings.syncProbeSuccess')
+                        : res.info.registerUrl
+                          ? t('settings.syncProbeUnauthorizedPublic')
+                          : t('settings.syncProbeUnauthorized'),
                 });
             }
         } catch (err) {
@@ -356,7 +404,11 @@ export const AutoSyncSummaryCard: React.FC<AutoSyncSummaryCardProps> = ({
                 notifySyncStatusUpdated();
                 setFeedback({
                     type: res.hasAuth ? 'success' : 'info',
-                    message: res.hasAuth ? t('settings.syncProbeSuccess') : t('settings.syncProbeUnauthorized'),
+                    message: res.hasAuth
+                        ? t('settings.syncProbeSuccess')
+                        : res.info.registerUrl
+                          ? t('settings.syncProbeUnauthorizedPublic')
+                          : t('settings.syncProbeUnauthorized'),
                 });
             }
         } catch (err) {
@@ -366,6 +418,7 @@ export const AutoSyncSummaryCard: React.FC<AutoSyncSummaryCardProps> = ({
         }
     };
 
+    const hasOutageOnly = connectedHosts.length === 0 && unreachableHosts.length > 0;
     const statusText =
         connectedHosts.length === 1
             ? t('settings.autoSyncConnectedHost', { host: connectedHosts[0] })
@@ -374,6 +427,8 @@ export const AutoSyncSummaryCard: React.FC<AutoSyncSummaryCardProps> = ({
                   host: connectedHosts[0],
                   more: connectedHosts.length - 1,
               })
+            : hasOutageOnly
+            ? t('statusChip.syncFailing')
             : t('settings.autoSyncDisconnected');
 
     return (
@@ -389,7 +444,11 @@ export const AutoSyncSummaryCard: React.FC<AutoSyncSummaryCardProps> = ({
                     <span className="text-[11px] font-semibold text-theme-secondary flex items-center gap-1.5">
                         <span
                             className={`w-2 h-2 rounded-full ${
-                                connectedHosts.length > 0 ? 'bg-emerald-500' : 'bg-slate-400'
+                                connectedHosts.length > 0
+                                    ? 'bg-emerald-500'
+                                    : hasOutageOnly
+                                      ? 'bg-amber-500'
+                                      : 'bg-slate-400'
                             }`}
                         />
                         <span data-testid="auto-sync-connection-status">{statusText}</span>
@@ -398,7 +457,7 @@ export const AutoSyncSummaryCard: React.FC<AutoSyncSummaryCardProps> = ({
             }
         >
             <div className="space-y-4">
-                {showQuickConnect && connectedHosts.length === 0 && (
+                {showQuickConnect && connectedHosts.length === 0 && !hasOutageOnly && (
                     <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/70 dark:border-amber-800/50">
                         <p className="text-xs text-amber-900 dark:text-amber-200 font-medium">
                             {t('settings.autoSyncDisconnected')}
@@ -493,7 +552,9 @@ export const AutoSyncSummaryCard: React.FC<AutoSyncSummaryCardProps> = ({
                         {pendingPublicSyncs.map((drop) => (
                             <div key={drop.writeUrl} className="space-y-2">
                                 <p className="text-xs font-medium text-amber-900 dark:text-amber-200">
-                                    {t('settings.syncProbeUnauthorized')}
+                                    {drop.registerUrl
+                                        ? t('settings.syncProbeUnauthorizedPublic')
+                                        : t('settings.syncProbeUnauthorized')}
                                 </p>
                                 <div className="flex flex-wrap gap-2">
                                     {isSafeExternalSyncUrl(drop.registerUrl) && (

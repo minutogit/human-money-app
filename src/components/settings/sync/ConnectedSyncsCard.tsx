@@ -354,10 +354,7 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
                                     : t('settings.syncViaContact', { name: localizedSourceLabel }))
                                 : t('settings.syncBadgeKindContact');
                             const canPauseToggle = status !== 'revoked' && status !== 'pending_auth';
-                            const titleLabel =
-                                isOwn || isContactDiscovered
-                                    ? formatSyncHostLabel(displayUrl)
-                                    : localizedSourceLabel;
+                            const titleLabel = formatSyncHostLabel(displayUrl) || localizedSourceLabel;
 
                             return (
                                 <div
@@ -370,7 +367,10 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
                                     <div className="flex items-start justify-between gap-2">
                                         <div className="min-w-0 flex-1">
                                             <div className="flex items-center flex-wrap gap-1.5 min-w-0">
-                                                <span className="font-bold text-theme-primary truncate">
+                                                <span
+                                                    data-testid={`unified-sync-title-${idx}`}
+                                                    className="font-bold text-theme-primary truncate"
+                                                >
                                                     {titleLabel}
                                                 </span>
                                                 <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 text-[10px] font-semibold">
@@ -398,7 +398,7 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
                                                     })}
                                                 </span>
                                             )}
-                                            {matchingPublic && (matchingPublic.authorizedChannels || []).length === 0 && (
+                                            {matchingPublic && status === 'pending_auth' && (matchingPublic.authorizedChannels || []).length === 0 && (
                                                 <span className="text-[10px] text-theme-light block mt-0.5">
                                                     {!matchingPublic.accessPubkey && !hasRegisterUrl
                                                         ? t(

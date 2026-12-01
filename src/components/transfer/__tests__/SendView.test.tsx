@@ -861,6 +861,10 @@ amount_decimal_places = 4`,
   });
 
   it('clears auto-selected vouchers immediately when target amount is cleared', async () => {
+    const formattedZero = Number(0).toLocaleString(undefined, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
     render(<UiModeProvider initialMode="expert"><SendView /></UiModeProvider>);
     await waitFor(() => expect(screen.getByPlaceholderText('0.00')).toBeInTheDocument());
 
@@ -869,13 +873,13 @@ amount_decimal_places = 4`,
 
     await waitFor(() => {
       expect(screen.getByText(/1 Voucher Selected/i)).toBeInTheDocument();
-      expect(screen.queryByText('0.00')).not.toBeInTheDocument();
+      expect(screen.queryByText(formattedZero)).not.toBeInTheDocument();
     });
 
     fireEvent.change(targetAmountInput, { target: { value: '' } });
 
     expect(screen.queryByText(/1 Voucher Selected/i)).not.toBeInTheDocument();
-    expect(screen.getByText('0.00')).toBeInTheDocument();
+    expect(screen.getByText(formattedZero)).toBeInTheDocument();
   });
 
   it('allows humoco://pay URI to override initialVoucherId selection cleanly', async () => {
@@ -2041,6 +2045,28 @@ amount_decimal_places = 4`,
         }),
       ).not.toBeInTheDocument();
     });
+  });
+
+  it('formats initial 0.00 summary amount via formatAmount so German locale displays 0,00', async () => {
+    const originalToLocaleString = Number.prototype.toLocaleString;
+    const spy = vi.spyOn(Number.prototype, 'toLocaleString').mockImplementation(function (
+      this: number,
+      _locales?: Intl.LocalesArgument,
+      options?: Intl.NumberFormatOptions,
+    ) {
+      return new Intl.NumberFormat('de-DE', options).format(this);
+    });
+    try {
+      render(
+        <UiModeProvider initialMode="simple">
+          <SendView />
+        </UiModeProvider>,
+      );
+      expect(await screen.findByText('0,00')).toBeInTheDocument();
+    } finally {
+      spy.mockRestore();
+      expect(Number.prototype.toLocaleString).toBe(originalToLocaleString);
+    }
   });
 });
 

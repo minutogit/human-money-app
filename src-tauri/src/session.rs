@@ -73,6 +73,8 @@ pub struct ActiveProfileCaches {
     pub own_sync_descriptor: Option<Option<humoco_market::DropDescriptor>>,
     /// Normalized write_url of own sync endpoint if last probe failed (session-scoped).
     pub own_sync_unreachable_url: Option<String>,
+    /// Canonical write_url keys of public sync endpoints whose last probe/sync failed (session-scoped).
+    pub unreachable_public_sync_urls: std::collections::HashSet<String>,
     pub post_state: Option<crate::state::StoredPostState>,
     pub post_poll_cache: Option<crate::state::StoredPostPollCache>,
     pub card_store: Option<humoco_market::CardStore>,

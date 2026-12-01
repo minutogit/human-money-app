@@ -22,6 +22,7 @@ import { Advanced } from '../ui/Advanced';
 import { SignatureRequestBanner } from '../voucher/SignatureRequestBanner';
 import type { VoucherDetails, VoucherL2StatusDto } from '../../types';
 import { canRevealInDir } from '../../utils/fileIo';
+import { formatAmount, getDecimalFractionLength, parseDecimalToScaledBigInt } from '../../utils/format';
 
 export interface VoucherStatusInfo {
     id: string;
@@ -168,6 +169,18 @@ export function VoucherActionsPanel({
             : isArchived
               ? '0.00'
               : voucher.nominalValue.amount;
+    const nominalAmount = voucher.nominalValue.amount;
+    const heroDecimals = getDecimalFractionLength(heroAmount);
+    const nominalDecimals = getDecimalFractionLength(nominalAmount);
+    const formattedHeroAmount = formatAmount(heroAmount, heroDecimals);
+    const formattedNominalAmount = formatAmount(nominalAmount, nominalDecimals);
+    const compareScale = Math.max(heroDecimals, nominalDecimals);
+    const scaledHero = parseDecimalToScaledBigInt(heroAmount, compareScale);
+    const scaledNominal = parseDecimalToScaledBigInt(nominalAmount, compareScale);
+    const showNominalDenominator =
+        scaledHero !== null && scaledNominal !== null
+            ? scaledHero !== scaledNominal
+            : heroAmount.trim() !== nominalAmount.trim();
 
     return (
         <>
@@ -231,11 +244,11 @@ export function VoucherActionsPanel({
                         <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-baseline gap-2">
                                 <h1 className="text-4xl sm:text-5xl font-black text-theme-primary tracking-tighter">
-                                    {heroAmount}
+                                    {formattedHeroAmount}
                                 </h1>
-                                {heroAmount !== voucher.nominalValue.amount && (
+                                {showNominalDenominator && (
                                     <span className="text-sm font-bold text-theme-light">
-                                        / {voucher.nominalValue.amount}
+                                        / {formattedNominalAmount}
                                     </span>
                                 )}
                                 <span className="text-xl font-bold text-theme-light uppercase tracking-widest">

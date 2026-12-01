@@ -2136,6 +2136,7 @@
   "settings.syncProbeNow": "Verifica ora",
   "settings.syncProbeSuccess": "Servizi di sincronizzazione verificati con successo.",
   "settings.syncProbeUnauthorized": "Server raggiungibile, ma la tua chiave non è ancora autorizzata. Chiedi al gestore di impostarti come contatto fidato.",
+  "settings.syncProbeUnauthorizedPublic": "Server raggiungibile, ma la tua chiave non è ancora autorizzata. Apri «Attiva sul sito web» in basso e poi clicca su «Verifica attivazione».",
   "settings.syncPublicChannelsLabel": "Canali: {{channels}}",
   "settings.syncPublicCheckAuth": "Verifica attivazione",
   "settings.syncPublicCopyKey": "Copia chiave",

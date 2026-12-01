@@ -2136,6 +2136,7 @@
   "settings.syncProbeNow": "Comprobar ahora",
   "settings.syncProbeSuccess": "Servicios de sincronización comprobados con éxito.",
   "settings.syncProbeUnauthorized": "Servidor accesible, pero tu clave aún no está autorizada. Pide al operador que te califique como contacto de confianza.",
+  "settings.syncProbeUnauthorizedPublic": "Servidor accesible, pero tu clave aún no está autorizada. Pulsa «Activar en la web» abajo y luego pulsa «Verificar activación».",
   "settings.syncPublicChannelsLabel": "Canales: {{channels}}",
   "settings.syncPublicCheckAuth": "Verificar activación",
   "settings.syncPublicCopyKey": "Copiar clave",

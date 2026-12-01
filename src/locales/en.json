@@ -2136,6 +2136,7 @@
   "settings.syncProbeNow": "Probe now",
   "settings.syncProbeSuccess": "Sync services successfully probed.",
   "settings.syncProbeUnauthorized": "Server reachable, but your key is not authorized yet. Ask the operator to set your contact to trusted.",
+  "settings.syncProbeUnauthorizedPublic": "Sync server reachable, but your key is not authorized yet. Click \"Unlock on website\" below and then click \"Check activation\".",
   "settings.syncPublicChannelsLabel": "Channels: {{channels}}",
   "settings.syncPublicCheckAuth": "Check activation",
   "settings.syncPublicCopyKey": "Copy key",

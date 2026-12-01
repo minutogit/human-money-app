@@ -691,10 +691,39 @@ impl AppState {
             self.set_cached_contacts_for_service(service, Some(address_book));
         }
 
-        if let (true, Some(policy)) = (policy_updated, policy_opt) {
-            let _ = self.save_security_policy(service, policy, password);
+        if let (true, Some(policy)) = (policy_updated, &policy_opt) {
+            let _ = self.save_security_policy(service, policy.clone(), password);
         }
-        updated || policy_updated
+
+        let mut public_updates: Vec<(String, bool)> = Vec::new();
+        if let Some(ref policy) = policy_opt {
+            for (url, success) in results {
+                let norm_target = crate::services::common::normalize_sync_url(url);
+                if norm_target.is_empty() {
+                    continue;
+                }
+                for pd in &policy.public_syncs {
+                    let nw = crate::services::common::normalize_sync_url(&pd.write_url);
+                    let nr = crate::services::common::normalize_sync_url(&pd.read_url);
+                    if nw == norm_target || nr == norm_target {
+                        let key =
+                            crate::services::sync_engine::card_sync::canonical_own_sync_probe_key(
+                                &pd.write_url,
+                            );
+                        if !key.is_empty() {
+                            public_updates.push((key, !*success));
+                        }
+                    }
+                }
+            }
+        }
+        let public_health_changed = if !public_updates.is_empty() {
+            self.update_public_sync_reachability(service, &public_updates, policy_opt.as_ref())
+        } else {
+            false
+        };
+
+        updated || policy_updated || public_health_changed
     }
 
     pub fn prune_orphaned_market_selected_syncs(

@@ -1719,6 +1719,7 @@ pub async fn save_public_sync_impl(
                     state, service, &policy, pw,
                 );
 
+                let policy_for_reachability = policy.clone();
                 let mut batch = ProfileBatchCommit::new();
                 batch.security_policy(policy);
                 if let Some(prof) = updated_profile {
@@ -1727,6 +1728,16 @@ pub async fn save_public_sync_impl(
                 batch
                     .commit(state, service, pw)
                     .map_err(FrontendError::from)?;
+                let reachability_updates = if info_opt.is_some() {
+                    vec![(canonical_url.clone(), false)]
+                } else {
+                    Vec::new()
+                };
+                state.update_public_sync_reachability(
+                    service,
+                    &reachability_updates,
+                    Some(&policy_for_reachability),
+                );
                 Ok(stored_enabled)
             },
         )?
@@ -1871,6 +1882,7 @@ pub async fn remove_public_sync_impl(
                         poll_cache
                     });
 
+                let policy_for_reachability = policy.clone();
                 let mut batch = ProfileBatchCommit::new();
                 batch.security_policy(policy);
                 if let Some(prof) = updated_profile {
@@ -1888,6 +1900,11 @@ pub async fn remove_public_sync_impl(
                 batch
                     .commit(state, service, pw)
                     .map_err(FrontendError::from)?;
+                state.update_public_sync_reachability(
+                    service,
+                    &[(canonical_url.clone(), false)],
+                    Some(&policy_for_reachability),
+                );
 
                 if let Some(mut backup_state) = load_store_opt(service, STORE_BACKUP_SYNC_STATE, pw)
                     .map_err(FrontendError::from)?

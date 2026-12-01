@@ -389,6 +389,37 @@ pub async fn sync_market_channels_with_options(
                 &sync_health_updates,
                 now_secs,
             );
+            let mut public_updates: Vec<(String, bool)> = Vec::new();
+            for ps in &policy.public_syncs {
+                if !ps.enabled
+                    || crate::services::sync_endpoints::is_endpoint_revoked(&ps.status)
+                    || ps.status.trim().eq_ignore_ascii_case("pending_auth")
+                    || ps.authorized_channels.is_empty()
+                {
+                    continue;
+                }
+                let ps_write = normalize_sync_url(&ps.write_url);
+                let ps_read = normalize_sync_url(&ps.read_url);
+                let matching: Vec<bool> = sync_health_updates
+                    .iter()
+                    .filter_map(|(url, ok)| {
+                        let target = normalize_sync_url(url);
+                        if !target.is_empty() && (target == ps_read || target == ps_write) {
+                            Some(*ok)
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+                if matching.is_empty() {
+                    continue;
+                }
+                let probe_key = card_sync::canonical_own_sync_probe_key(&ps.write_url);
+                if !probe_key.is_empty() {
+                    public_updates.push((probe_key, !matching.iter().any(|ok| *ok)));
+                }
+            }
+            state.update_public_sync_reachability(service, &public_updates, Some(&policy));
             address_book_changed |= ab_dirty;
             if pol_dirty {
                 policy_changed = true;
@@ -533,6 +564,9 @@ pub fn get_sync_overview_status_impl(
 
     let own_unreachable =
         state.read_cache_slot_for_service(&service, |c| &c.own_sync_unreachable_url);
+    let unreachable_public = state
+        .read_caches_for_service(&service, |c| c.unreachable_public_sync_urls.clone())
+        .unwrap_or_default();
 
     let (security_policy, own_desc_opt, contacts, sync_state) =
         if pw.is_some() || service.is_session_active() {
@@ -606,7 +640,7 @@ pub fn get_sync_overview_status_impl(
         })
         .count();
 
-    let public_syncs = security_policy
+    let active_public_syncs: Vec<&crate::settings::StoredPublicSync> = security_policy
         .public_syncs
         .iter()
         .filter(|d| {
@@ -617,9 +651,20 @@ pub fn get_sync_overview_status_impl(
             d.enabled
                 && !paused
                 && !crate::services::sync_endpoints::is_endpoint_revoked(&d.status)
+                && !d.status.trim().eq_ignore_ascii_case("pending_auth")
                 && !d.authorized_channels.is_empty()
         })
+        .collect();
+
+    let public_unreachable_count = active_public_syncs
+        .iter()
+        .filter(|d| {
+            d.status.eq_ignore_ascii_case("unreachable")
+                || unreachable_public.contains(&card_sync::canonical_own_sync_probe_key(&d.write_url))
+        })
         .count();
+
+    let public_syncs = active_public_syncs.len().saturating_sub(public_unreachable_count);
 
     let pending_public_syncs = security_policy
         .public_syncs
@@ -659,7 +704,8 @@ pub fn get_sync_overview_status_impl(
                 && (d.fail_count > 0 || d.status == "unreachable")
         })
         .count()
-        + usize::from(is_own_unreachable);
+        + usize::from(is_own_unreachable)
+        + public_unreachable_count;
 
     let connected_count = (if has_own_sync { 1 } else { 0 }) + friend_syncs + public_syncs;
     let pending_count = (if pending_own_sync { 1 } else { 0 }) + pending_public_syncs;

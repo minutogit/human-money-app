@@ -96,7 +96,7 @@ export function SendConfirmPanel({
                                 );
                             })
                         ) : (
-                            <span className="text-theme-light">0.00</span>
+                            <span className="text-theme-light">{formatAmount('0', 2)}</span>
                         )}
                     </div>
                 </div>

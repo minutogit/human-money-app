@@ -65,6 +65,7 @@ export function useVoucherDetails(voucherId: string) {
     } | null>(null);
 
     const mountedRef = useRef(true);
+    const detailsSeqRef = useRef(0);
     const l2CheckSeqRef = useRef(0);
     const sigAttachSeqRef = useRef(0);
 
@@ -95,6 +96,7 @@ export function useVoucherDetails(voucherId: string) {
 
     useEffect(() => {
         let active = true;
+        const seq = ++detailsSeqRef.current;
         async function fetchDetails() {
             setIsLoading(true);
             setErrorMsg('');
@@ -106,7 +108,7 @@ export function useVoucherDetails(voucherId: string) {
                     standardsService.getStandards().catch(() => []),
                     profileService.getUserId().catch(() => ''),
                 ]);
-                if (!active) return;
+                if (!active || seq !== detailsSeqRef.current) return;
                 setDetails(result);
                 setConfig(currentConfig);
                 setUserProfile(profile);
@@ -174,13 +176,28 @@ export function useVoucherDetails(voucherId: string) {
     }, [isQuarantined, voucherId]);
 
     const refreshDetails = useCallback(async () => {
+        const seq = ++detailsSeqRef.current;
         try {
             const result = await voucherService.getDetails(voucherId);
-            if (mountedRef.current) setDetails(result);
+            if (mountedRef.current && seq === detailsSeqRef.current) {
+                setDetails(result);
+            }
         } catch (e) {
             logger.error(`Failed to refresh voucher details: ${stringifyError(e)}`);
         }
     }, [voucherId]);
+
+    useEffect(() => {
+        const handleRefreshEvent = () => {
+            void refreshDetails();
+        };
+        window.addEventListener(APP_EVENTS.POST_INBOX_UPDATED, handleRefreshEvent);
+        window.addEventListener(APP_EVENTS.CONFLICTS_UPDATED, handleRefreshEvent);
+        return () => {
+            window.removeEventListener(APP_EVENTS.POST_INBOX_UPDATED, handleRefreshEvent);
+            window.removeEventListener(APP_EVENTS.CONFLICTS_UPDATED, handleRefreshEvent);
+        };
+    }, [refreshDetails]);
 
     const handleCheckL2Status = async () => {
         if (!details) return;

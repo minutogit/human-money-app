@@ -752,11 +752,11 @@ impl AppState {
             .ok_or_else(|| app_state_err(format!("{} not loaded", name)))
     }
 
-    pub(crate) fn read_cache_slot_for_service<T: Clone>(
+    pub(crate) fn read_caches_for_service<R>(
         &self,
         service: &AppService,
-        field: fn(&ActiveProfileCaches) -> &Option<T>,
-    ) -> Option<T> {
+        read: impl FnOnce(&ActiveProfileCaches) -> R,
+    ) -> Option<R> {
         let current_gen = self.current_session_generation();
         let owner_did = service
             .with_wallet(|w| w.get_user_id().to_string())
@@ -768,7 +768,15 @@ impl AppState {
         {
             return None;
         }
-        field(caches).clone()
+        Some(read(caches))
+    }
+
+    pub(crate) fn read_cache_slot_for_service<T: Clone>(
+        &self,
+        service: &AppService,
+        field: fn(&ActiveProfileCaches) -> &Option<T>,
+    ) -> Option<T> {
+        self.read_caches_for_service(service, |caches| field(caches).clone())?
     }
 
     fn read_cache_slot_current_gen<T: Clone>(
@@ -802,6 +810,77 @@ impl AppState {
         if let Some(ref mut caches) = *guard {
             update(caches);
         }
+    }
+
+    /// Updates `unreachable_public_sync_urls` for probed/polled public syncs without
+    /// clobbering concurrent changes to unprobed entries, and prunes stale keys against
+    /// `retain_policy` when supplied. Returns `true` if the set changed.
+    pub(crate) fn update_public_sync_reachability(
+        &self,
+        service: &AppService,
+        updates: &[(String, bool)],
+        retain_policy: Option<&crate::settings::SecurityPolicy>,
+    ) -> bool {
+        let mut changed = false;
+        let allowed_keys: Option<std::collections::HashSet<String>> = retain_policy.map(|policy| {
+            let disabled_set: std::collections::HashSet<String> = policy
+                .disabled_sync_urls
+                .iter()
+                .map(|u| crate::services::common::normalize_sync_url(u))
+                .filter(|u| !u.is_empty())
+                .collect();
+            policy
+                .public_syncs
+                .iter()
+                .filter(|ps| {
+                    let nw = crate::services::common::normalize_sync_url(&ps.write_url);
+                    let nr = crate::services::common::normalize_sync_url(&ps.read_url);
+                    ps.enabled
+                        && !crate::services::sync_endpoints::is_endpoint_revoked(&ps.status)
+                        && !ps.status.trim().eq_ignore_ascii_case("pending_auth")
+                        && !ps.authorized_channels.is_empty()
+                        && (nw.is_empty() || !disabled_set.contains(&nw))
+                        && (nr.is_empty() || !disabled_set.contains(&nr))
+                })
+                .map(|ps| {
+                    crate::services::sync_engine::card_sync::canonical_own_sync_probe_key(
+                        &ps.write_url,
+                    )
+                })
+                .filter(|k| !k.is_empty())
+                .collect()
+        });
+
+        self.write_caches_for_service(service, |caches| {
+            if let Some(ref allowed) = allowed_keys {
+                let prev_len = caches.unreachable_public_sync_urls.len();
+                caches
+                    .unreachable_public_sync_urls
+                    .retain(|k| allowed.contains(k));
+                if caches.unreachable_public_sync_urls.len() != prev_len {
+                    changed = true;
+                }
+            }
+            for (raw_key_or_url, is_unreachable) in updates {
+                let key = crate::services::sync_engine::card_sync::canonical_own_sync_probe_key(
+                    raw_key_or_url,
+                );
+                if key.is_empty() {
+                    continue;
+                }
+                if *is_unreachable {
+                    let is_allowed = allowed_keys
+                        .as_ref()
+                        .is_none_or(|allowed| allowed.contains(&key));
+                    if is_allowed && caches.unreachable_public_sync_urls.insert(key) {
+                        changed = true;
+                    }
+                } else if caches.unreachable_public_sync_urls.remove(&key) {
+                    changed = true;
+                }
+            }
+        });
+        changed
     }
 
     pub(crate) fn write_cache_slot_for_service<T>(
