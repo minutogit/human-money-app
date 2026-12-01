@@ -137,10 +137,10 @@ export const NetworkProtectionCard: React.FC<NetworkProtectionCardProps> = ({
     const servers = overview?.servers ?? [];
 
     const bannerStyle = isReady
-        ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-950 dark:text-emerald-200'
+        ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-950'
         : isDegraded || isSyncing
-            ? 'bg-amber-500/10 border-amber-500/20 text-amber-950 dark:text-amber-200'
-            : 'bg-slate-500/10 border-slate-500/20 text-slate-900 dark:text-slate-200';
+            ? 'bg-amber-500/10 border-amber-500/20 text-amber-950'
+            : 'bg-slate-500/10 border-slate-500/20 text-slate-900';
 
     const sourceLabel = (source: string) => {
         switch (source) {
@@ -192,7 +192,7 @@ export const NetworkProtectionCard: React.FC<NetworkProtectionCardProps> = ({
                 contentTestId="network-protection-content"
                 icon={<Network size={18} className="text-theme-primary" />}
                 headerAccessory={<HelpIcon topic="l2Protection" size={14} />}
-                headerClassName="bg-slate-50/70 dark:bg-slate-800/40"
+                headerClassName="bg-slate-50/70"
                 title={
                     <span className="flex items-center gap-2 font-black text-xs uppercase tracking-widest text-theme-secondary">
                         <span>{t('settings.l2ProtectionTitle')}</span>
@@ -210,9 +210,9 @@ export const NetworkProtectionCard: React.FC<NetworkProtectionCardProps> = ({
                             : t('settings.l2ModePureOfflineTitle')}
                     </span>
                 }
-                className="border border-theme-subtle rounded-2xl overflow-hidden bg-white/50 dark:bg-slate-900/50"
-                buttonClassName="w-full flex items-center justify-between p-5 hover:bg-slate-100/70 dark:hover:bg-slate-800/70 transition-colors text-left cursor-pointer"
-                contentClassName="p-6 border-t border-theme-subtle bg-white dark:bg-slate-900 space-y-5"
+                className="border border-theme-subtle rounded-2xl overflow-hidden bg-white/50"
+                buttonClassName="w-full flex items-center justify-between p-5 hover:bg-slate-100/70 transition-colors text-left cursor-pointer"
+                contentClassName="p-6 border-t border-theme-subtle bg-white space-y-5"
             >
                 <div className="flex justify-end">
                     <Button
@@ -290,7 +290,7 @@ export const NetworkProtectionCard: React.FC<NetworkProtectionCardProps> = ({
                             {servers.map((srv) => (
                                 <div
                                     key={`${srv.source}:${srv.writeUrl}`}
-                                    className="p-3.5 rounded-2xl border border-theme-subtle bg-white/70 dark:bg-slate-900/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                                    className="p-3.5 rounded-2xl border border-theme-subtle bg-white/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                                 >
                                     <div className="min-w-0 space-y-1">
                                         <div className="flex items-center gap-2 flex-wrap">

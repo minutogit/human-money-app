@@ -184,7 +184,7 @@ export const NotificationBell: React.FC = () => {
                 aria-expanded={isOpen}
                 aria-label={t("common.notificationsAria", "Neuigkeiten anzeigen")}
                 data-testid="notification-bell-button"
-                className="relative p-2 rounded-full border border-theme-subtle bg-white dark:bg-gray-800 text-theme-secondary hover:text-theme-primary hover:border-theme-primary/40 transition-all cursor-pointer shadow-xs focus:outline-none focus:ring-2 focus:ring-theme-accent"
+                className="relative p-2 rounded-full border border-theme-subtle bg-white text-theme-secondary hover:text-theme-primary hover:border-theme-primary/40 transition-all cursor-pointer shadow-xs focus:outline-none focus:ring-2 focus:ring-theme-accent"
             >
                 <Bell size={16} />
                 {unreadCount > 0 && (
@@ -203,7 +203,7 @@ export const NotificationBell: React.FC = () => {
                     role="dialog"
                     aria-label={t("common.notificationsTitle", "Neuigkeiten")}
                     data-testid="notification-bell-popover"
-                    className="fixed inset-x-3 top-16 w-auto sm:inset-auto sm:right-0 sm:top-auto sm:absolute sm:mt-2 sm:w-96 rounded-2xl bg-white dark:bg-gray-900 border border-theme-subtle shadow-2xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+                    className="fixed inset-x-3 top-16 w-auto sm:inset-auto sm:right-0 sm:top-auto sm:absolute sm:mt-2 sm:w-96 rounded-2xl bg-white border border-theme-subtle shadow-2xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-150"
                 >
                     {/* Header */}
                     <div className="p-3.5 border-b border-theme-subtle/60 flex items-center justify-between gap-2 bg-bg-app/40">

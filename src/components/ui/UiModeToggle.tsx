@@ -35,7 +35,7 @@ export const UiModeToggle: React.FC<UiModeToggleProps> = ({
                     className={`text-left p-4 rounded-2xl border transition-all cursor-pointer flex items-start gap-3 ${
                         mode === 'simple'
                             ? 'bg-theme-primary/10 border-theme-primary ring-2 ring-theme-primary/20 shadow-sm'
-                            : 'bg-white dark:bg-slate-900 border-theme-subtle hover:border-theme-primary/40'
+                            : 'bg-white border-theme-subtle hover:border-theme-primary/40'
                     }`}
                 >
                     <Sparkles
@@ -62,7 +62,7 @@ export const UiModeToggle: React.FC<UiModeToggleProps> = ({
                     className={`text-left p-4 rounded-2xl border transition-all cursor-pointer flex items-start gap-3 ${
                         mode === 'expert'
                             ? 'bg-theme-primary/10 border-theme-primary ring-2 ring-theme-primary/20 shadow-sm'
-                            : 'bg-white dark:bg-slate-900 border-theme-subtle hover:border-theme-primary/40'
+                            : 'bg-white border-theme-subtle hover:border-theme-primary/40'
                     }`}
                 >
                     <Wrench
@@ -98,7 +98,7 @@ export const UiModeToggle: React.FC<UiModeToggleProps> = ({
                 data-testid="ui-mode-simple"
                 className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                     mode === 'simple'
-                        ? 'bg-white dark:bg-slate-900 text-theme-primary shadow-sm'
+                        ? 'bg-white text-theme-primary shadow-sm'
                         : 'text-theme-light hover:text-theme-secondary'
                 }`}
             >
@@ -111,7 +111,7 @@ export const UiModeToggle: React.FC<UiModeToggleProps> = ({
                 data-testid="ui-mode-expert"
                 className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                     mode === 'expert'
-                        ? 'bg-white dark:bg-slate-900 text-theme-primary shadow-sm'
+                        ? 'bg-white text-theme-primary shadow-sm'
                         : 'text-theme-light hover:text-theme-secondary'
                 }`}
             >

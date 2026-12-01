@@ -181,7 +181,7 @@ export const EventToastStack: React.FC = () => {
             {toasts.map((toast) => (
                 <div
                     key={toast.id}
-                    className="pointer-events-auto p-3.5 rounded-2xl bg-white dark:bg-gray-900 border border-theme-subtle shadow-2xl flex items-start gap-3 animate-in fade-in slide-in-from-bottom-4 duration-200"
+                    className="pointer-events-auto p-3.5 rounded-2xl bg-white border border-theme-subtle shadow-2xl flex items-start gap-3 animate-in fade-in slide-in-from-bottom-4 duration-200"
                     role="status"
                 >
                     <div className="p-2 rounded-xl bg-bg-app border border-theme-subtle shrink-0">

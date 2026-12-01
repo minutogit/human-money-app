@@ -156,7 +156,7 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ initialTopic, on
                 className={`w-full text-left p-4 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
                     isSelected
                         ? 'bg-theme-primary/10 border-theme-primary/40 shadow-sm ring-1 ring-theme-primary/20'
-                        : 'bg-white dark:bg-gray-800/60 border-theme-subtle hover:border-theme-primary/30 hover:bg-theme-primary/5'
+                        : 'bg-white border-theme-subtle hover:border-theme-primary/30 hover:bg-theme-primary/5'
                 }`}
             >
                 <div className="min-w-0 flex-1">
@@ -234,7 +234,7 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ initialTopic, on
                             if (isCompactViewport) setSelectedTopicId(null);
                         }}
                         placeholder={t('helpCenter.searchPlaceholder')}
-                        className="w-full pl-11 pr-10 py-3 bg-white dark:bg-gray-800/80 border border-theme-subtle rounded-2xl text-sm text-theme-secondary placeholder:text-theme-placeholder focus:outline-none focus:ring-2 focus:ring-theme-primary/30 transition-all shadow-sm"
+                        className="w-full pl-11 pr-10 py-3 bg-white border border-theme-subtle rounded-2xl text-sm text-theme-secondary placeholder:text-theme-placeholder focus:outline-none focus:ring-2 focus:ring-theme-primary/30 transition-all shadow-sm"
                     />
                     {searchQuery && (
                         <button
@@ -335,9 +335,9 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ initialTopic, on
                                 }
                                 toggleTestId="help-center-expert-topics-toggle"
                                 contentTestId="help-center-expert-topics"
-                                className="border border-theme-subtle rounded-2xl overflow-hidden bg-slate-50/70 dark:bg-slate-800/40"
+                                className="border border-theme-subtle rounded-2xl overflow-hidden bg-slate-50/70"
                                 buttonClassName="w-full flex items-center justify-between gap-2 px-4 py-3 text-left hover:bg-slate-100/70 transition-colors cursor-pointer"
-                                contentClassName="p-2.5 space-y-2.5 border-t border-theme-subtle bg-white/60 dark:bg-slate-900/40"
+                                contentClassName="p-2.5 space-y-2.5 border-t border-theme-subtle bg-white/60"
                             >
                                 {expertTopics.map(renderTopicButton)}
                             </Disclosure>
@@ -351,7 +351,7 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ initialTopic, on
                         }`}
                     >
                         {activeTopic ? (
-                            <div className="bg-white dark:bg-gray-800/80 border border-theme-subtle rounded-3xl p-6 md:p-8 shadow-sm space-y-6">
+                            <div className="bg-white border border-theme-subtle rounded-3xl p-6 md:p-8 shadow-sm space-y-6">
                                 {/* Mobile back to list button */}
                                 <div className="block lg:hidden pb-3 border-b border-theme-subtle/50">
                                     <button

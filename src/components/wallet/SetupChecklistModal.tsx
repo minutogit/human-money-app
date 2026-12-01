@@ -195,20 +195,20 @@ export const SetupChecklistModal: React.FC = () => {
                         {evaluation.allDone ? (
                             <div
                                 data-testid="setup-checklist-optimal-banner"
-                                className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 flex items-start gap-3"
+                                className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-start gap-3"
                             >
                                 <CheckCircle2
                                     size={18}
-                                    className="text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5"
+                                    className="text-emerald-600 shrink-0 mt-0.5"
                                 />
                                 <div>
-                                    <p className="text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                                    <p className="text-xs font-bold text-emerald-900">
                                         {t(
                                             "dashboard.setupChecklist.statusAllDoneTitle",
                                             "Alles optimal eingerichtet – du hast an alles gedacht!",
                                         )}
                                     </p>
-                                    <p className="text-[11px] text-emerald-800/80 dark:text-emerald-300/80 mt-0.5">
+                                    <p className="text-[11px] text-emerald-800/80 mt-0.5">
                                         {t(
                                             "dashboard.setupChecklist.statusAllDoneDesc",
                                             "Sicherung, Notfallschutz, Visitenkarte, Standort, Kontakte und Komfort-Extras sind vollständig eingerichtet.",
@@ -219,20 +219,20 @@ export const SetupChecklistModal: React.FC = () => {
                         ) : evaluation.coreDone ? (
                             <div
                                 data-testid="setup-checklist-core-done-banner"
-                                className="p-3.5 rounded-2xl bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800/60 flex items-start gap-3"
+                                className="p-3.5 rounded-2xl bg-sky-50 border border-sky-200 flex items-start gap-3"
                             >
                                 <Sparkles
                                     size={18}
-                                    className="text-sky-600 dark:text-sky-400 shrink-0 mt-0.5"
+                                    className="text-sky-600 shrink-0 mt-0.5"
                                 />
                                 <div>
-                                    <p className="text-xs font-bold text-sky-950 dark:text-sky-200">
+                                    <p className="text-xs font-bold text-sky-950">
                                         {t(
                                             "dashboard.setupChecklist.statusCoreDoneTitle",
                                             "Alles Wichtige ist eingerichtet",
                                         )}
                                     </p>
-                                    <p className="text-[11px] text-sky-900/80 dark:text-sky-300/80 mt-0.5">
+                                    <p className="text-[11px] text-sky-900/80 mt-0.5">
                                         {t(
                                             "dashboard.setupChecklist.statusCoreDoneDesc",
                                             "Deine Basis steht vollständig. Optional kannst du unten noch die Komfort-Extras für den Alltag aktivieren.",

@@ -458,8 +458,8 @@ export const AutoSyncSummaryCard: React.FC<AutoSyncSummaryCardProps> = ({
         >
             <div className="space-y-4">
                 {showQuickConnect && connectedHosts.length === 0 && !hasOutageOnly && (
-                    <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/70 dark:border-amber-800/50">
-                        <p className="text-xs text-amber-900 dark:text-amber-200 font-medium">
+                    <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-amber-50/70 border border-amber-200/70">
+                        <p className="text-xs text-amber-900 font-medium">
                             {t('settings.autoSyncDisconnected')}
                         </p>
                         <Button
@@ -503,7 +503,7 @@ export const AutoSyncSummaryCard: React.FC<AutoSyncSummaryCardProps> = ({
                 {revokedNotices.length > 0 && (
                     <div
                         data-testid="auto-sync-revocation-alert"
-                        className="p-3 rounded-xl border border-amber-300 bg-amber-50/90 dark:bg-amber-950/30 space-y-2 text-xs text-amber-950 dark:text-amber-200"
+                        className="p-3 rounded-xl border border-amber-300 bg-amber-50/90 space-y-2 text-xs text-amber-950"
                     >
                         <div className="font-bold flex items-center gap-1.5">
                             <AlertTriangle size={14} className="text-amber-600 shrink-0" />
@@ -547,11 +547,11 @@ export const AutoSyncSummaryCard: React.FC<AutoSyncSummaryCardProps> = ({
                 {pendingPublicSyncs.length > 0 && (
                     <div
                         data-testid="auto-sync-pending-auth-actions"
-                        className="p-3 rounded-xl border border-amber-200/80 bg-amber-50/70 dark:bg-amber-950/20 space-y-2.5"
+                        className="p-3 rounded-xl border border-amber-200/80 bg-amber-50/70 space-y-2.5"
                     >
                         {pendingPublicSyncs.map((drop) => (
                             <div key={drop.writeUrl} className="space-y-2">
-                                <p className="text-xs font-medium text-amber-900 dark:text-amber-200">
+                                <p className="text-xs font-medium text-amber-900">
                                     {drop.registerUrl
                                         ? t('settings.syncProbeUnauthorizedPublic')
                                         : t('settings.syncProbeUnauthorized')}
@@ -602,7 +602,7 @@ export const AutoSyncSummaryCard: React.FC<AutoSyncSummaryCardProps> = ({
                 )}
 
                 {/* Master toggle for background sync */}
-                <label className={`flex items-start gap-3 p-3.5 rounded-xl border border-theme-subtle bg-white dark:bg-slate-900 hover:border-theme-primary/40 transition-colors ${isTogglingMaster ? 'opacity-60 cursor-wait' : 'cursor-pointer'}`}>
+                <label className={`flex items-start gap-3 p-3.5 rounded-xl border border-theme-subtle bg-white hover:border-theme-primary/40 transition-colors ${isTogglingMaster ? 'opacity-60 cursor-wait' : 'cursor-pointer'}`}>
                     <input
                         ref={masterCheckboxRef}
                         type="checkbox"

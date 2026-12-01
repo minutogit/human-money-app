@@ -96,7 +96,7 @@ export function IntegrityReportModal({ report, onClose }: IntegrityReportModalPr
             hideCloseButton={true}
             maxWidth="2xl"
             zIndexClass="z-[100]"
-            className="bg-white dark:bg-gray-900 border-white/10"
+            className="bg-white border-white/10"
             title={
                 <div className="flex items-center gap-4">
                     <div className={`p-3 rounded-2xl shrink-0 ${details.severity === 'error' ? 'bg-red-500 text-white' : details.severity === 'warning' ? 'bg-amber-500 text-white' : 'bg-blue-500 text-white'}`}>
@@ -111,7 +111,7 @@ export function IntegrityReportModal({ report, onClose }: IntegrityReportModalPr
                         )}
                     </div>
                     <div>
-                        <h2 className="text-2xl font-bold text-gray-900 dark:text-white">{details.title}</h2>
+                        <h2 className="text-2xl font-bold text-gray-900">{details.title}</h2>
                         <p className="text-sm font-medium uppercase tracking-wider opacity-60">{t('integrity.reportSubtitle')}</p>
                     </div>
                 </div>
@@ -121,7 +121,7 @@ export function IntegrityReportModal({ report, onClose }: IntegrityReportModalPr
                     <button
                         type="button"
                         onClick={onClose}
-                        className="flex-1 px-6 py-4 rounded-2xl font-bold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors cursor-pointer"
+                        className="flex-1 px-6 py-4 rounded-2xl font-bold text-gray-600 hover:bg-gray-100 transition-colors cursor-pointer"
                     >
                         {t('common.close')}
                     </button>
@@ -145,18 +145,18 @@ export function IntegrityReportModal({ report, onClose }: IntegrityReportModalPr
             }
         >
             <div className="py-2">
-                <p className="text-lg text-gray-600 dark:text-gray-300 mb-6">
+                <p className="text-lg text-gray-600 mb-6">
                     {details.description}
                 </p>
 
                 {details.items && details.items.length > 0 && (
                     <div className="mb-8">
                         <h3 className="text-sm font-bold text-gray-400 uppercase tracking-widest mb-3">{t('integrity.affectedItemsTitle')}</h3>
-                        <div className="bg-gray-50 dark:bg-gray-800/50 rounded-2xl p-4 border border-gray-100 dark:border-gray-800 max-h-48 overflow-y-auto font-mono text-sm">
+                        <div className="bg-gray-50 rounded-2xl p-4 border border-gray-100 max-h-48 overflow-y-auto font-mono text-sm">
                             {details.items.map((item, i) => (
                                 <div key={i} className="py-1 flex items-start gap-2 min-w-0">
                                     <span className="opacity-30 shrink-0">•</span>
-                                    <span className="text-gray-700 dark:text-gray-200 break-all min-w-0">{item}</span>
+                                    <span className="text-gray-700 break-all min-w-0">{item}</span>
                                 </div>
                             ))}
                         </div>
@@ -164,7 +164,7 @@ export function IntegrityReportModal({ report, onClose }: IntegrityReportModalPr
                 )}
 
                 {error && (
-                    <div className="mb-6 p-4 bg-red-500/10 border border-red-500/20 rounded-2xl text-red-600 dark:text-red-400 text-sm flex items-start gap-3">
+                    <div className="mb-6 p-4 bg-red-500/10 border border-red-500/20 rounded-2xl text-red-600 text-sm flex items-start gap-3">
                         <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                         </svg>
@@ -172,7 +172,7 @@ export function IntegrityReportModal({ report, onClose }: IntegrityReportModalPr
                     </div>
                 )}
 
-                <div className="bg-blue-500/5 rounded-2xl p-4 border border-blue-500/10 text-blue-600 dark:text-blue-400 text-sm italic">
+                <div className="bg-blue-500/5 rounded-2xl p-4 border border-blue-500/10 text-blue-600 text-sm italic">
                     {t('integrity.repairInstruction')}
                 </div>
             </div>

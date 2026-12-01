@@ -344,4 +344,12 @@ describe('Sidebar Component', () => {
         expect(avatarContainer?.className).toContain('inline-flex');
         expect(avatarContainer?.className).toContain('ring-2');
     });
+
+    it('invokes lockSession with showLockScreen=true and closes drawer on manual lock click', () => {
+        render(<Sidebar openClaimsCount={0} />);
+
+        fireEvent.click(screen.getByTestId('sidebar-lock-session-btn'));
+        expect(mockSetSidebarOpen).toHaveBeenCalledWith(false);
+        expect(mockLockSession).toHaveBeenCalledWith({ showLockScreen: true });
+    });
 });

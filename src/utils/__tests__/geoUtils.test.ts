@@ -549,7 +549,11 @@ describe("geoUtils", () => {
                 expect(getCurrentPosition).toHaveBeenCalledWith(
                     expect.any(Function),
                     expect.any(Function),
-                    expect.objectContaining({ enableHighAccuracy: false }),
+                    expect.objectContaining({
+                        enableHighAccuracy: false,
+                        timeout: 20000,
+                        maximumAge: 300000,
+                    }),
                 );
             } finally {
                 vi.unstubAllGlobals();

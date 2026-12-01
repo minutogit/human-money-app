@@ -147,7 +147,7 @@ export const BugReportView: React.FC<BugReportViewProps> = ({ onBack }) => {
                                     {t('common.bugReportDebugToggleTitle')}
                                 </span>
                                 {debugEnabled && (
-                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800">
                                         {t('common.bugReportDebugActiveBadge')}
                                     </span>
                                 )}
@@ -166,7 +166,7 @@ export const BugReportView: React.FC<BugReportViewProps> = ({ onBack }) => {
                             className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus:outline-none focus:ring-2 focus:ring-theme-primary/40 disabled:opacity-50 ${
                                 debugEnabled
                                     ? 'bg-theme-primary'
-                                    : 'bg-slate-300 dark:bg-slate-700'
+                                    : 'bg-slate-300'
                             }`}
                         >
                             <span

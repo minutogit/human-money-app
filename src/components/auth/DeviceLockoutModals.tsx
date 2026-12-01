@@ -119,14 +119,14 @@ export const DeviceLockoutModal: React.FC<DeviceLockoutModalProps> = ({
             <div
                 className={`fixed inset-0 ${zIndexClass} flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200`}
             >
-                <div className="max-w-md w-full max-h-[90dvh] overflow-y-auto bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border border-amber-500/30">
+                <div className="max-w-md w-full max-h-[90dvh] overflow-y-auto bg-white rounded-2xl shadow-2xl border border-amber-500/30">
                     <div className="bg-amber-500 p-6 flex justify-center items-center text-white">
                         <Smartphone className="h-14 w-14" />
                     </div>
 
                     <div className="p-6 sm:p-8 space-y-6">
                         <div className="text-center space-y-2">
-                            <h2 className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white">
+                            <h2 className="text-xl sm:text-2xl font-bold text-gray-900">
                                 {t('auth.handoverTitle')}
                             </h2>
                             {profileName && (
@@ -134,13 +134,13 @@ export const DeviceLockoutModal: React.FC<DeviceLockoutModalProps> = ({
                                     {profileName}
                                 </p>
                             )}
-                            <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
+                            <p className="text-sm text-gray-600 leading-relaxed">
                                 {t('auth.handoverSimpleDesc')}
                             </p>
                             <Advanced>
                                 <p
                                     data-testid="forklock-epoch-detail"
-                                    className="text-xs font-mono text-gray-500 dark:text-gray-400"
+                                    className="text-xs font-mono text-gray-500"
                                 >
                                     {t('auth.handoverEpochDetail', {
                                         targetEpoch: targetEpoch !== undefined ? targetEpoch : '?',
@@ -170,7 +170,7 @@ export const DeviceLockoutModal: React.FC<DeviceLockoutModalProps> = ({
                                     type="button"
                                     variant="secondary"
                                     size="sm"
-                                    className="w-full text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/40 hover:bg-rose-50 dark:hover:bg-rose-950/20 flex items-center justify-center gap-2"
+                                    className="w-full text-rose-600 border border-rose-200 hover:bg-rose-50 flex items-center justify-center gap-2"
                                     onClick={onRequestDeleteLocal}
                                 >
                                     <Trash2 size={16} />
@@ -180,11 +180,11 @@ export const DeviceLockoutModal: React.FC<DeviceLockoutModalProps> = ({
                         </div>
 
                         {onReclaim && (
-                            <div className="pt-2 border-t border-gray-100 dark:border-gray-700">
+                            <div className="pt-2 border-t border-gray-100">
                                 <button
                                     type="button"
                                     onClick={handleToggleReclaim}
-                                    className="w-full flex items-center justify-between text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-amber-600 transition-colors py-2 cursor-pointer"
+                                    className="w-full flex items-center justify-between text-xs font-semibold text-gray-500 hover:text-amber-600 transition-colors py-2 cursor-pointer"
                                 >
                                     <span className="flex items-center gap-1.5">
                                         <Key size={14} />
@@ -201,7 +201,7 @@ export const DeviceLockoutModal: React.FC<DeviceLockoutModalProps> = ({
                                         }}
                                         className="mt-3 space-y-3 text-left animate-in slide-in-from-top-2 duration-150"
                                     >
-                                        <p className="text-xs text-gray-500 dark:text-gray-400">
+                                        <p className="text-xs text-gray-500">
                                             {t(
                                                 'auth.handoverReclaimDesc',
                                                 'To reactivate this device, enter your password. This transfers the active lock to this device and deactivates the other device.'
@@ -223,7 +223,7 @@ export const DeviceLockoutModal: React.FC<DeviceLockoutModalProps> = ({
                                             <div
                                                 data-testid="reclaim-error-banner"
                                                 role="alert"
-                                                className="p-2.5 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-lg text-xs text-rose-600 dark:text-rose-400 flex items-center gap-2"
+                                                className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-600 flex items-center gap-2"
                                             >
                                                 <AlertTriangle size={14} className="shrink-0" />
                                                 <span>{reclaimError}</span>
@@ -261,7 +261,7 @@ export const DeviceLockoutModal: React.FC<DeviceLockoutModalProps> = ({
             className={`fixed inset-0 ${zIndexClass} flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-200`}
         >
             <div
-                className={`max-w-md w-full max-h-[90dvh] overflow-y-auto bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border ${
+                className={`max-w-md w-full max-h-[90dvh] overflow-y-auto bg-white rounded-2xl shadow-2xl border ${
                     isClone ? 'border-rose-500/40' : 'border-amber-500/30'
                 }`}
             >
@@ -275,7 +275,7 @@ export const DeviceLockoutModal: React.FC<DeviceLockoutModalProps> = ({
 
                 <div className="p-8 text-center space-y-5">
                     <div className="space-y-2">
-                        <h2 className="text-2xl font-bold text-gray-900 dark:text-white">
+                        <h2 className="text-2xl font-bold text-gray-900">
                             {isClone ? t('auth.concurrentCloneTitle') : t('auth.forkConflictTitle')}
                         </h2>
                         {profileName && (
@@ -285,7 +285,7 @@ export const DeviceLockoutModal: React.FC<DeviceLockoutModalProps> = ({
                         )}
                     </div>
 
-                    <p className="text-gray-600 dark:text-gray-300 leading-relaxed text-sm">
+                    <p className="text-gray-600 leading-relaxed text-sm">
                         {isClone ? t('auth.concurrentCloneDesc') : t('auth.forkDetected')}
                     </p>
 
@@ -293,12 +293,12 @@ export const DeviceLockoutModal: React.FC<DeviceLockoutModalProps> = ({
                     {helpModal}
 
                     {!isClone && (
-                        <div className="bg-amber-50 dark:bg-amber-900/20 rounded-lg p-4 text-left border border-amber-100 dark:border-amber-900/30">
-                            <p className="text-sm text-amber-800 dark:text-amber-300 font-medium flex items-center gap-2">
+                        <div className="bg-amber-50 rounded-lg p-4 text-left border border-amber-100">
+                            <p className="text-sm text-amber-800 font-medium flex items-center gap-2">
                                 <Info className="h-4 w-4 shrink-0" />
                                 {t('auth.forkNextStepTitle')}
                             </p>
-                            <p className="text-sm text-amber-700 dark:text-amber-400 mt-1">
+                            <p className="text-sm text-amber-700 mt-1">
                                 {t('auth.forkRecoveryRequired')}
                             </p>
                         </div>

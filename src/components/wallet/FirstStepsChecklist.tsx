@@ -81,8 +81,8 @@ export const SetupChecklistStepRow: React.FC<SetupChecklistStepRowProps> = ({
             data-testid={`${testIdPrefix}-${step.id}`}
             className={`w-full p-3 rounded-xl border transition-all duration-150 flex items-center justify-between gap-3 text-left cursor-pointer group ${
                 step.done
-                    ? "bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200/60 dark:border-emerald-900/40 opacity-85 hover:opacity-100"
-                    : "bg-white/80 dark:bg-gray-800/70 border-theme-subtle/60 hover:border-theme-primary hover:shadow-xs"
+                    ? "bg-emerald-50/50 border-emerald-200/60 opacity-85 hover:opacity-100"
+                    : "bg-white/80 border-theme-subtle/60 hover:border-theme-primary hover:shadow-xs"
             }`}
         >
             <div className="flex items-start gap-3 min-w-0">
@@ -102,14 +102,14 @@ export const SetupChecklistStepRow: React.FC<SetupChecklistStepRowProps> = ({
                         <p
                             className={`text-xs font-bold leading-snug ${
                                 step.done
-                                    ? "text-emerald-800 dark:text-emerald-200"
+                                    ? "text-emerald-800"
                                     : "text-theme-primary"
                             }`}
                         >
                             {t(step.titleKey)}
                         </p>
                         {showDoneBadge && step.done && (
-                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300">
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
                                 {t("dashboard.setupChecklist.doneBadge", "Erledigt")}
                             </span>
                         )}
@@ -118,7 +118,7 @@ export const SetupChecklistStepRow: React.FC<SetupChecklistStepRowProps> = ({
                         {t(step.descKey)}
                     </p>
                     {step.hintKey && (
-                        <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300 leading-snug mt-1">
+                        <p className="text-[11px] font-medium text-amber-700 leading-snug mt-1">
                             {t(step.hintKey)}
                         </p>
                     )}
@@ -234,7 +234,7 @@ export const FirstStepsChecklist: React.FC<FirstStepsChecklistProps> = ({
         <div data-testid="first-steps-checklist">
             <Card
                 variant="glass"
-                className="p-5 border border-theme-subtle/60 bg-gradient-to-br from-white/90 to-theme-subtle/10 dark:from-gray-900/90 dark:to-gray-800/40 shadow-sm"
+                className="p-5 border border-theme-subtle/60 bg-gradient-to-br from-white/90 to-theme-subtle/10 shadow-sm"
             >
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-theme-subtle/40 mb-3">
                     <div className="flex items-center gap-2 min-w-0">

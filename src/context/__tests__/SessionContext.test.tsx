@@ -1040,4 +1040,132 @@ describe('SessionContext and Session Timeout UX (APP-017)', () => {
     render(<OptionalConsumer />);
     expect(capturedOptional).toBeNull();
   });
+
+  it('shows fullscreen SessionLockScreen on manual lockSession({ showLockScreen: true }), unlocks with valid credential, and keeps silent lockSession() overlay-free', async () => {
+    let sessionCtx!: ReturnType<typeof useSession>;
+    (authService.getSessionStatus as Mock).mockResolvedValue(fullStatus(true));
+    (authService.unlockSession as Mock)
+      .mockRejectedValueOnce(new Error('Invalid wallet password'))
+      .mockResolvedValueOnce(fullStatus(true));
+
+    render(
+      <SessionProvider>
+        <SessionConsumer
+          onContextReady={(ctx) => {
+            sessionCtx = ctx;
+          }}
+        />
+      </SessionProvider>
+    );
+
+    await act(async () => {
+      screen.getByText('Login Alice').click();
+    });
+
+    // Silent lock (used by timeout=0 in Settings) must NOT mount the lock overlay
+    await act(async () => {
+      await sessionCtx.lockSession();
+    });
+    expect(screen.queryByTestId('session-lock-screen')).toBeNull();
+    expect(screen.getByTestId('has-cached-session').textContent).toBe('false');
+
+    // Manual sidebar lock shows the opaque fullscreen overlay
+    await act(async () => {
+      await sessionCtx.lockSession({ showLockScreen: true });
+    });
+    expect(screen.getByTestId('session-lock-screen')).toBeInTheDocument();
+
+    const credInput = screen.getByTestId('session-lock-credential-input');
+    await act(async () => {
+      fireEvent.change(credInput, { target: { value: 'wrong-pass' } });
+      fireEvent.click(screen.getByTestId('session-lock-unlock-btn'));
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid wallet password');
+    expect(screen.getByTestId('session-lock-screen')).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.change(credInput, { target: { value: 'right-pass' } });
+      fireEvent.click(screen.getByTestId('session-lock-unlock-btn'));
+    });
+    await waitFor(() => {
+      expect(screen.queryByTestId('session-lock-screen')).toBeNull();
+    });
+    expect(screen.getByTestId('has-cached-session').textContent).toBe('true');
+
+    // Escape-hatch logout clears session & overlay
+    await act(async () => {
+      await sessionCtx.lockSession({ showLockScreen: true });
+    });
+    expect(screen.getByTestId('session-lock-screen')).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('session-lock-logout-btn'));
+    });
+    expect(screen.queryByTestId('session-lock-screen')).toBeNull();
+    expect(screen.getByTestId('is-authenticated').textContent).toBe('false');
+  });
+
+  it('supports PIN unlock, pinWipedMaxAttempts fallback, and master-password elevation on SessionLockScreen in dailyPay mode', async () => {
+    let sessionCtx!: ReturnType<typeof useSession>;
+    (authService.getSessionStatus as Mock).mockResolvedValue(dailyPayStatus(true, true));
+    (authService.unlockSessionWithPin as Mock)
+      .mockResolvedValueOnce(dailyPayStatus(true, false))
+      .mockRejectedValueOnce({
+        code: 'error.auth.pinWipedMaxAttempts',
+        message: 'PIN wiped',
+      });
+    (authService.elevateSessionWithPassword as Mock).mockResolvedValue(dailyPayStatus(true, true));
+
+    render(
+      <SessionProvider>
+        <SessionConsumer
+          onContextReady={(ctx) => {
+            sessionCtx = ctx;
+          }}
+        />
+      </SessionProvider>
+    );
+
+    await act(async () => {
+      screen.getByText('Login Alice').click();
+    });
+
+    await act(async () => {
+      await sessionCtx.lockSession({ showLockScreen: true });
+    });
+    expect(screen.getByTestId('session-lock-screen')).toBeInTheDocument();
+
+    // Unlock via Quick-PIN
+    await act(async () => {
+      fireEvent.change(screen.getByTestId('session-lock-credential-input'), {
+        target: { value: '123456' },
+      });
+      fireEvent.click(screen.getByTestId('session-lock-unlock-btn'));
+    });
+    expect(authService.unlockSessionWithPin).toHaveBeenCalledWith('123456', 'alice_folder');
+    expect(screen.queryByTestId('session-lock-screen')).toBeNull();
+
+    // Lock again and trigger pinWipedMaxAttempts -> falls back to password elevation
+    await act(async () => {
+      await sessionCtx.lockSession({ showLockScreen: true });
+    });
+    await act(async () => {
+      fireEvent.change(screen.getByTestId('session-lock-credential-input'), {
+        target: { value: '000000' },
+      });
+      fireEvent.click(screen.getByTestId('session-lock-unlock-btn'));
+    });
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByTestId('session-lock-switch-password')).toBeNull();
+
+    // Submitting master password in dailyPay mode must call elevateSessionWithPassword (not unlockSession)
+    await act(async () => {
+      fireEvent.change(screen.getByTestId('session-lock-credential-input'), {
+        target: { value: 'master-pass' },
+      });
+      fireEvent.click(screen.getByTestId('session-lock-unlock-btn'));
+    });
+    expect(authService.elevateSessionWithPassword).toHaveBeenCalledWith('master-pass');
+    expect(authService.unlockSession).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('session-lock-screen')).toBeNull();
+  });
 });

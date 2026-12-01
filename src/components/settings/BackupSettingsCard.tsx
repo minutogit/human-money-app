@@ -574,7 +574,7 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
                             {t('settings.backupCardTitle')}
                         </span>
                     </div>
-                    <div className="flex items-center gap-1.5 text-[10px] font-bold text-theme-light bg-slate-50 dark:bg-slate-800/50 px-3 py-1 rounded-full border border-theme-subtle/50">
+                    <div className="flex items-center gap-1.5 text-[10px] font-bold text-theme-light bg-slate-50 px-3 py-1 rounded-full border border-theme-subtle/50">
                         <Clock size={12} className="text-theme-light" />
                         <span>{t('settings.lastBackup')}: {lastBackupDisplay}</span>
                     </div>
@@ -586,15 +586,15 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
                 <div
                     className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
                         effectiveBackupAt
-                            ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-950 dark:text-emerald-200'
-                            : 'bg-rose-500/10 border-rose-500/20 text-rose-950 dark:text-rose-200'
+                            ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-950'
+                            : 'bg-rose-500/10 border-rose-500/20 text-rose-950'
                     }`}
                 >
                     <div className="flex items-start gap-3">
                         {effectiveBackupAt ? (
-                            <CheckCircle2 size={22} className="text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                            <CheckCircle2 size={22} className="text-emerald-600 shrink-0 mt-0.5" />
                         ) : (
-                            <AlertCircle size={22} className="text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                            <AlertCircle size={22} className="text-rose-600 shrink-0 mt-0.5" />
                         )}
                         <div className="space-y-1">
                             <span className="text-sm font-bold block">
@@ -641,12 +641,12 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
                     }
                     toggleTestId="backup-more-options-toggle"
                     contentTestId="backup-more-options-content"
-                    className="border border-theme-subtle rounded-2xl overflow-hidden bg-white/50 dark:bg-slate-900/50"
-                    buttonClassName="w-full flex items-center justify-between gap-3 p-4 bg-slate-50/70 dark:bg-slate-800/40 hover:bg-slate-100/70 transition-colors text-left cursor-pointer"
-                    contentClassName="p-4 border-t border-theme-subtle bg-white dark:bg-slate-900 space-y-6"
+                    className="border border-theme-subtle rounded-2xl overflow-hidden bg-white/50"
+                    buttonClassName="w-full flex items-center justify-between gap-3 p-4 bg-slate-50/70 hover:bg-slate-100/70 transition-colors text-left cursor-pointer"
+                    contentClassName="p-4 border-t border-theme-subtle bg-white space-y-6"
                 >
                 {/* Protection Mode Section */}
-                <div className="space-y-3 p-4 bg-slate-50/70 dark:bg-slate-800/40 rounded-2xl border border-theme-subtle/60">
+                <div className="space-y-3 p-4 bg-slate-50/70 rounded-2xl border border-theme-subtle/60">
                     <label className="text-[10px] font-black text-theme-light uppercase tracking-widest flex items-center gap-1.5">
                         <ShieldCheck size={13} className="text-theme-primary" />
                         {t('settings.protectionModeTitle')}
@@ -656,8 +656,8 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
                         <label
                             className={`p-3.5 rounded-xl border-2 cursor-pointer transition-all flex flex-col gap-1.5 ${
                                 protectionMode === 'mnemonic_only'
-                                    ? 'bg-white dark:bg-slate-900 border-theme-primary shadow-sm'
-                                    : 'bg-white/50 dark:bg-slate-900/50 border-theme-subtle/60 hover:border-theme-primary/30'
+                                    ? 'bg-white border-theme-primary shadow-sm'
+                                    : 'bg-white/50 border-theme-subtle/60 hover:border-theme-primary/30'
                             }`}
                         >
                             <div className="flex items-center gap-2">
@@ -682,8 +682,8 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
                         <label
                             className={`p-3.5 rounded-xl border-2 cursor-pointer transition-all flex flex-col gap-1.5 ${
                                 protectionMode === 'custom_password'
-                                    ? 'bg-white dark:bg-slate-900 border-theme-primary shadow-sm'
-                                    : 'bg-white/50 dark:bg-slate-900/50 border-theme-subtle/60 hover:border-theme-primary/30'
+                                    ? 'bg-white border-theme-primary shadow-sm'
+                                    : 'bg-white/50 border-theme-subtle/60 hover:border-theme-primary/30'
                             }`}
                         >
                             <div className="flex items-center gap-2">
@@ -741,7 +741,7 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
                 <div className={`grid grid-cols-1 ${isAndroid ? '' : 'md:grid-cols-2'} gap-5`}>
                     {!isAndroid && (
                         /* Action Panel 1: Local Backup Folder */
-                        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-theme-subtle flex flex-col justify-between space-y-4 shadow-sm">
+                        <div className="p-4 rounded-2xl bg-white border border-theme-subtle flex flex-col justify-between space-y-4 shadow-sm">
                         <div className="space-y-3">
                             <div className="flex items-center gap-2">
                                 <FolderSync size={16} className="text-theme-primary" />
@@ -758,7 +758,7 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
                             </div>
 
                             <div className="flex items-center gap-2 pt-1">
-                                <div className="flex-1 min-w-0 px-3 py-2 bg-slate-50 dark:bg-slate-800 rounded-xl border border-theme-subtle/50 text-[10px] font-mono text-theme-secondary truncate">
+                                <div className="flex-1 min-w-0 px-3 py-2 bg-slate-50 rounded-xl border border-theme-subtle/50 text-[10px] font-mono text-theme-secondary truncate">
                                     {syncFolder || t('settings.noFolderSelected')}
                                 </div>
                                 <Button
@@ -831,7 +831,7 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
                     )}
 
                     {/* Action Panel 2: Export Single File */}
-                    <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-theme-subtle flex flex-col justify-between space-y-4 shadow-sm">
+                    <div className="p-4 rounded-2xl bg-white border border-theme-subtle flex flex-col justify-between space-y-4 shadow-sm">
                         <div className="space-y-1.5">
                             <div className="flex items-center gap-2">
                                 <FileArchive size={16} className="text-theme-primary" />
@@ -865,7 +865,7 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
                     </div>
 
                     {/* Action Panel 3: Sync Service Online Backup */}
-                    <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-theme-subtle flex flex-col justify-between space-y-4 shadow-sm md:col-span-2">
+                    <div className="p-4 rounded-2xl bg-white border border-theme-subtle flex flex-col justify-between space-y-4 shadow-sm md:col-span-2">
                         <div className="space-y-3">
                             <div className="flex items-center justify-between">
                                 <div className="flex items-center gap-2">
@@ -901,7 +901,7 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
                             </div>
 
                             {recoveryProtectionStatus?.syncBackupCount === 1 && (
-                                <div className="p-3 bg-blue-50/60 dark:bg-blue-950/20 border border-blue-200/50 dark:border-blue-900/40 rounded-xl text-xs text-blue-800 dark:text-blue-300 flex items-start gap-2">
+                                <div className="p-3 bg-blue-50/60 border border-blue-200/50 rounded-xl text-xs text-blue-800 flex items-start gap-2">
                                     <Info size={14} className="text-blue-500 shrink-0 mt-0.5" />
                                     <span>{t('settings.syncRedundancyTip')}</span>
                                 </div>
@@ -954,14 +954,14 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
                     <div
                         className={`p-4 rounded-2xl border flex items-center gap-3 animate-in fade-in duration-300 ${
                             feedback.type === 'success'
-                                ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
-                                : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                : 'bg-rose-50 border-rose-200 text-rose-800'
                         }`}
                     >
                         {feedback.type === 'success' ? (
-                            <CheckCircle2 size={18} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                            <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
                         ) : (
-                            <AlertCircle size={18} className="text-rose-600 dark:text-rose-400 shrink-0" />
+                            <AlertCircle size={18} className="text-rose-600 shrink-0" />
                         )}
                         <span className="text-xs font-semibold leading-relaxed">{feedback.message}</span>
                     </div>

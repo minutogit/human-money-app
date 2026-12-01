@@ -5388,6 +5388,72 @@ async fn flush_post_slots_reprobes_and_retries_after_http_413_and_reports_payloa
     );
 }
 
+#[tokio::test]
+async fn flush_post_slots_suppresses_payload_too_large_error_when_another_target_succeeds() {
+    let dir_guard = TempDirGuard(temp_test_dir("post_outbox_413_multi_drop"));
+    let password = "TestPassword123!";
+    let alice_state = create_test_state(setup_test_app(
+        &dir_guard.0.join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    ));
+    let bob_svc = setup_test_app(&dir_guard.0.join("bob"), "Bob", BOB_PHRASE, password);
+    let (bob_did, bob_pk) = bob_svc
+        .with_wallet_and_identity(|w, id| (w.get_user_id().to_string(), id.public_key))
+        .unwrap();
+
+    let small_server = MockSyncServer::start("d-small".to_string(), ADMIN_A.to_string()).await;
+    small_server
+        .channel_max_bytes
+        .lock()
+        .unwrap()
+        .insert("post".to_string(), 25_000);
+    let large_server = MockSyncServer::start("d-large".to_string(), ADMIN_B.to_string()).await;
+
+    let (_small_url, _) = setup_test_sync(&small_server, DROP_PUB_A, password, &alice_state).await;
+    let (_large_url, _) = setup_test_sync(&large_server, DROP_PUB_B, password, &alice_state).await;
+
+    let signing_ctx = load_post_signing_context(&alice_state, Some(password)).unwrap();
+    let mut post_state = load_post_state(&alice_state, Some(password)).unwrap();
+    let session = alice_state.begin_session_op().unwrap();
+
+    enqueue_post_envelope(
+        &mut post_state,
+        &signing_ctx.identity.user_id,
+        &signing_ctx.sync_ctx.my_ed_sk,
+        &bob_did,
+        &bob_pk,
+        "msg-30k-delivered-elsewhere".to_string(),
+        None,
+        crate::state::OutboxMessageClass::Control,
+        &signing_ctx.own_reply_syncs,
+        vec![9u8; 30_000],
+        1_700_000_050,
+    )
+    .unwrap();
+    let tag = post_state.outbox_entries[0].entry.tag16;
+
+    let outcome = flush_post_slots_impl(
+        &alice_state,
+        &session,
+        &mut post_state,
+        None,
+        &[],
+        Some(password),
+    )
+    .await;
+    assert_eq!(outcome.deposited_to, 1);
+    assert_eq!(outcome.uploaded_counts_by_tag.get(&tag), Some(&1));
+    assert!(
+        outcome.errors.is_empty(),
+        "Expected payloadTooLarge error to be suppressed when another target deposited the entry, got {:?}",
+        outcome.errors
+    );
+    assert!(small_server.slots.lock().unwrap().is_empty());
+    assert_eq!(large_server.slots.lock().unwrap().len(), 1);
+}
+
 #[test]
 fn enqueue_post_envelope_oversized_maps_to_post_payload_too_large_code() {
     let sk = ed25519_dalek::SigningKey::from_bytes(&[9u8; 32]);

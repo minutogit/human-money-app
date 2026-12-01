@@ -360,7 +360,7 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
                                 <div
                                     key={drop.descriptor.writeUrl || drop.descriptor.readUrl || idx}
                                     data-testid={`unified-sync-row-${idx}`}
-                                    className={`p-3 bg-white dark:bg-slate-900 rounded-xl border border-theme-subtle space-y-2 text-xs ${
+                                    className={`p-3 bg-white rounded-xl border border-theme-subtle space-y-2 text-xs ${
                                         drop.isPaused ? 'opacity-75' : ''
                                     }`}
                                 >
@@ -373,11 +373,11 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
                                                 >
                                                     {titleLabel}
                                                 </span>
-                                                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 text-[10px] font-semibold">
+                                                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold">
                                                     {kindLabel}
                                                 </span>
                                                 {typeof drop.trustLevel === 'number' && drop.trustLevel > 0 && (
-                                                    <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300 text-[10px] font-semibold">
+                                                    <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-semibold">
                                                         {t('settings.syncBadgeTrustLevel', { level: drop.trustLevel })}
                                                     </span>
                                                 )}

@@ -604,7 +604,7 @@ function AppContent() {
                 {/* Fallback for general recovery required (no seal) */}
                 {isRecoveryRequired && !isForkLocked && appState.view !== 'help_center' && (
                     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-                         <div className="max-w-md w-full bg-white dark:bg-gray-800 rounded-2xl p-8 text-center shadow-xl">
+                         <div className="max-w-md w-full bg-white rounded-2xl p-8 text-center shadow-xl">
                             <h2 className="text-xl font-bold mb-4">{t('profile.recoveryRequiredTitle')}</h2>
                             <p className="text-theme-light mb-6">{t('profile.recoveryRequiredDescription')}</p>
                             <Button 

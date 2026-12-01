@@ -299,7 +299,7 @@ export function ReachPresetSelector({
                                 className={`text-left p-4 rounded-2xl border transition-all cursor-pointer disabled:opacity-50 flex flex-col gap-1.5 ${
                                     isSelected
                                         ? 'bg-theme-primary/10 border-theme-primary shadow-sm ring-2 ring-theme-primary/20'
-                                        : 'bg-white dark:bg-slate-900 border-theme-subtle hover:border-theme-primary/40 hover:bg-bg-app/50'
+                                        : 'bg-white border-theme-subtle hover:border-theme-primary/40 hover:bg-bg-app/50'
                                 }`}
                             >
                                 <div className="flex items-center justify-between gap-2 w-full">

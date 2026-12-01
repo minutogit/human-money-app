@@ -42,7 +42,7 @@ export const QuickDeleteProfileModal: React.FC<QuickDeleteProfileModalProps> = (
             maxWidth="sm"
             layer="help"
             title={
-                <h3 className="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                <h3 className="text-lg font-bold text-gray-900 flex items-center gap-2">
                     <Trash2 size={18} className="text-rose-600" />
                     {t('auth.handoverDeleteBtn', 'Remove Local Profile')}
                 </h3>
@@ -70,7 +70,7 @@ export const QuickDeleteProfileModal: React.FC<QuickDeleteProfileModalProps> = (
                     autoFocus
                 />
                 {error && (
-                    <p className="text-xs text-rose-600 dark:text-rose-400 font-medium">
+                    <p className="text-xs text-rose-600 font-medium">
                         {error}
                     </p>
                 )}

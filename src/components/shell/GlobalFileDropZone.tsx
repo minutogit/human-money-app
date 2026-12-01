@@ -226,7 +226,7 @@ export function GlobalFileDropZone({ children }: GlobalFileDropZoneProps) {
 
       {/* Drop Feedback Toast */}
       {dropFeedback && (
-        <div className="fixed top-4 right-4 z-[9999] max-w-sm p-4 bg-white dark:bg-gray-900 border border-theme-subtle rounded-2xl shadow-xl space-y-1 animate-in fade-in slide-in-from-top-2">
+        <div className="fixed top-4 right-4 z-[9999] max-w-sm p-4 bg-white border border-theme-subtle rounded-2xl shadow-xl space-y-1 animate-in fade-in slide-in-from-top-2">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               {dropFeedback.status === 'accepted' ? (
@@ -258,7 +258,7 @@ export function GlobalFileDropZone({ children }: GlobalFileDropZoneProps) {
       {/* Global Drag Overlay */}
       {isDraggingOver && (
         <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-theme-primary/10 backdrop-blur-xs border-4 border-dashed border-theme-primary transition-all duration-200 pointer-events-none">
-          <div className="bg-white dark:bg-gray-900 px-8 py-6 rounded-3xl shadow-xl flex flex-col items-center max-w-sm text-center">
+          <div className="bg-white px-8 py-6 rounded-3xl shadow-xl flex flex-col items-center max-w-sm text-center">
             <div className="w-16 h-16 rounded-full bg-theme-primary/10 flex items-center justify-center text-theme-primary mb-4 animate-bounce">
               <UploadCloud size={32} />
             </div>

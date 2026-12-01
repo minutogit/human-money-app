@@ -2,11 +2,13 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AuthModal } from '../components/ui/AuthModal';
+import { SessionLockScreen } from '../components/ui/SessionLockScreen';
 import { clearAdImageCache } from '../components/marketplace/AdCard';
 import { useIntegrityCheck } from '../hooks/useIntegrityCheck';
 import { useSessionHeartbeat } from '../hooks/useSessionHeartbeat';
 import { useWindowTitleSync } from '../hooks/useWindowTitleSync';
 import { authService, SessionAccessMode, SessionStatusDto } from '../services/authService';
+import { profileService } from '../services/profileService';
 import { settingsService } from '../services/settingsService';
 import { rateLimitManager } from '../sync/rateLimitManager';
 import { APP_EVENTS, emitAppEvent } from '../utils/appEvents';
@@ -54,6 +56,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const [lockdownKind, setLockdownKind] = useState<SecurityLockdownKind>(null);
     const [lockdownDetails, setLockdownDetails] = useState<SecurityLockdownDetails | null>(null);
     const [isRecoveryRequired, setIsRecoveryRequired] = useState(false);
+    const [isScreenLocked, setIsScreenLocked] = useState(false);
     const [sessionTimeoutSeconds, setSessionTimeoutSeconds] = useState<number | null>(null);
 
     const lastHeartbeatRef = useRef(0);
@@ -298,6 +301,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             baseAccessModeRef.current = 'full';
             setAccessMode('full');
             setBaseAccessMode('full');
+            setIsScreenLocked(false);
             setSessionTimeoutSeconds(null);
             clearAdImageCache();
             if (name) setProfileName(name);
@@ -351,6 +355,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         baseAccessModeRef.current = 'full';
         setAccessMode('full');
         setBaseAccessMode('full');
+        setIsScreenLocked(false);
         setSessionTimeoutSeconds(null);
         clearAdImageCache();
         setProfileName('');
@@ -448,7 +453,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         [enqueuePendingRequest, executeWithSessionCheck],
     );
 
-    const lockSession = useCallback(async () => {
+    const lockSession = useCallback(async (options?: { showLockScreen?: boolean }) => {
         try {
             await authService.lockSession();
         } catch (e) {
@@ -459,6 +464,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             accessModeRef.current = fallbackBase;
             setHasCachedSession(false);
             setAccessMode(fallbackBase);
+            if (options?.showLockScreen) {
+                setIsScreenLocked(true);
+            }
             emitAppEvent(APP_EVENTS.SESSION_LOCKED);
         }
     }, []);
@@ -492,11 +500,27 @@ export function SessionProvider({ children }: { children: ReactNode }) {
                 checkIntegrity,
                 clearLocks,
                 lockSession,
+                isScreenLocked,
                 sessionTimeoutSeconds,
                 refreshSessionStatus,
             }}
         >
             {children}
+            {isAuthenticated && isScreenLocked && !isForkLocked && !isRecoveryRequired && (
+                <SessionLockScreen
+                    profileName={displayProfileName || profileName}
+                    folderName={folderName}
+                    credentialKind={baseAccessMode === 'dailyPay' ? 'pin' : 'password'}
+                    onUnlocked={(status) => {
+                        applySessionStatus(status);
+                        setIsScreenLocked(false);
+                    }}
+                    onLogout={() => {
+                        void profileService.logout().catch(() => {});
+                        notifyLogout();
+                    }}
+                />
+            )}
             <AuthModal
                 key={activePending?.id ?? 'closed'}
                 isOpen={isModalOpen}

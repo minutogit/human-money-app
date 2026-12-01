@@ -8,7 +8,7 @@ use humoco_market::{
     DROP_POST_MAX_BYTES, MAX_MESSAGES_PER_THREAD, MAX_STORED_THREADS,
     PAYLOAD_MESSAGE_THREAD_REPLY_V1, PAYLOAD_MESSAGE_THREAD_START_V1,
 };
-use log::warn;
+use log::{info, warn};
 
 use crate::models::{
     FrontendContact, FrontendError, FrontendMessageThread, FrontendPostDepositResult,
@@ -1030,7 +1030,6 @@ async fn flush_post_slots_with_scope(
                             effective_post_max_bytes,
                             sync_desc.write_url
                         );
-                        errors.push("error.sync.payloadTooLarge".to_string());
                     }
                 }
                 break;
@@ -1047,6 +1046,7 @@ async fn flush_post_slots_with_scope(
             }
 
             let pack_oversized = packed.oversized_tags.clone();
+            let attempted_tags = packed.included_tags.clone();
             match upload_single_post_target(
                 &client,
                 &flush_ctx.id_ctx,
@@ -1069,7 +1069,6 @@ async fn flush_post_slots_with_scope(
                                 effective_post_max_bytes,
                                 sync_desc.write_url
                             );
-                            errors.push("error.sync.payloadTooLarge".to_string());
                         }
                     }
                     deposited_to += 1;
@@ -1174,11 +1173,21 @@ async fn flush_post_slots_with_scope(
                     if !is_local_validation && !is_auth_rejection {
                         health_updates.push((sync_desc.write_url.clone(), false));
                     }
-                    warn!(
-                        "PoST deposit upload to {} failed ({}): {:?}",
-                        sync_desc.write_url, err.message, err.sync_error
-                    );
-                    errors.push(err.message);
+                    if is_413 && !attempted_tags.is_empty() {
+                        for t in &attempted_tags {
+                            reported_oversize_tags.insert(*t);
+                        }
+                        warn!(
+                            "PoST deposit upload to {} hit HTTP 413 ({}); deferring error unless all targets reject",
+                            sync_desc.write_url, err.message
+                        );
+                    } else {
+                        warn!(
+                            "PoST deposit upload to {} failed ({}): {:?}",
+                            sync_desc.write_url, err.message, err.sync_error
+                        );
+                        errors.push(err.message);
+                    }
                     break;
                 }
             }
@@ -1225,6 +1234,19 @@ async fn flush_post_slots_with_scope(
         &baseline_channel_max_bytes,
         &flush_ctx.sync_state.channel_max_bytes_by_write_url,
     );
+
+    for tag in &reported_oversize_tags {
+        let count = uploaded_counts_by_tag.get(tag).copied().unwrap_or(0);
+        if count == 0 {
+            errors.push("error.sync.payloadTooLarge".to_string());
+        } else {
+            info!(
+                "Outbox entry {} exceeded one sync service's slot limit but was deposited to {} sync service(s); suppressing degraded warning",
+                hex::encode(tag),
+                count
+            );
+        }
+    }
 
     let deferred_tags: std::collections::HashSet<[u8; 16]> = all_deferred_tags
         .into_iter()

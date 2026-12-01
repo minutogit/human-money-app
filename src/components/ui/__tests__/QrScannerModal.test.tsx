@@ -235,4 +235,37 @@ describe('QrScannerModal', () => {
             }
         }
     });
+
+    it('renders a square camera viewport instead of a squashed 16:9 box', async () => {
+        const stopTrack = vi.fn();
+        const stream = { getTracks: () => [{ stop: stopTrack }] } as unknown as MediaStream;
+        const getUserMedia = vi.fn().mockResolvedValue(stream);
+        const origMediaDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+        const origPlay = HTMLMediaElement.prototype.play;
+        HTMLMediaElement.prototype.play = vi.fn().mockResolvedValue(undefined);
+        Object.defineProperty(navigator, 'mediaDevices', {
+            configurable: true,
+            value: { getUserMedia },
+        });
+        try {
+            const { unmount } = render(
+                <QrScannerModal isOpen={true} onClose={onClose} onScan={onScan} />
+            );
+            const viewport = await screen.findByTestId('qr-scanner-viewport');
+            expect(viewport).toHaveClass('aspect-square');
+            expect(viewport).not.toHaveClass('aspect-video');
+            await waitFor(() => {
+                expect(getUserMedia).toHaveBeenCalled();
+            });
+            unmount();
+            expect(stopTrack).toHaveBeenCalledTimes(1);
+        } finally {
+            HTMLMediaElement.prototype.play = origPlay;
+            if (origMediaDevices) {
+                Object.defineProperty(navigator, 'mediaDevices', origMediaDevices);
+            } else {
+                delete (navigator as unknown as { mediaDevices?: unknown }).mediaDevices;
+            }
+        }
+    });
 });

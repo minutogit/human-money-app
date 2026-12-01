@@ -40,7 +40,8 @@ export interface SessionContextType {
     integrityReport: IntegrityReport | null;
     checkIntegrity: (options?: CheckIntegrityOptions) => Promise<void>;
     clearLocks: () => void;
-    lockSession: () => Promise<void>;
+    lockSession: (options?: { showLockScreen?: boolean }) => Promise<void>;
+    isScreenLocked?: boolean;
     sessionTimeoutSeconds?: number | null;
     refreshSessionStatus?: () => Promise<void>;
 }

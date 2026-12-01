@@ -103,10 +103,10 @@ export const SyncServiceSettingsCard: React.FC<SyncServiceSettingsCardProps> = (
                     <div
                         className={`p-3 rounded-xl border text-xs flex items-center gap-2 ${
                             admin.feedback.type === 'success'
-                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                                 : admin.feedback.type === 'info'
-                                ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800'
-                                : 'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800'
+                                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                : 'bg-rose-50 text-rose-800 border-rose-200'
                         }`}
                     >
                         {admin.feedback.type === 'success' ? (
@@ -142,12 +142,12 @@ export const SyncServiceSettingsCard: React.FC<SyncServiceSettingsCardProps> = (
 
                     {activeTab === 'host' && (
                         <div className="space-y-6 animate-in fade-in duration-200">
-                            <div className="p-4 bg-emerald-500/10 dark:bg-emerald-950/20 rounded-2xl border border-emerald-500/20 space-y-1.5 text-xs text-theme-secondary">
-                                <h4 className="font-bold text-emerald-800 dark:text-emerald-300 text-sm flex items-center gap-1.5">
+                            <div className="p-4 bg-emerald-500/10 rounded-2xl border border-emerald-500/20 space-y-1.5 text-xs text-theme-secondary">
+                                <h4 className="font-bold text-emerald-800 text-sm flex items-center gap-1.5">
                                     <HeartHandshake size={16} />
                                     <span>{t('settings.syncHostCommunityTitle')}</span>
                                 </h4>
-                                <p className="leading-relaxed text-emerald-900/90 dark:text-emerald-200/90 font-medium">
+                                <p className="leading-relaxed text-emerald-900/90 font-medium">
                                     {t('settings.syncHostCommunityDesc')}
                                 </p>
                             </div>

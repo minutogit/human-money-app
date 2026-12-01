@@ -308,7 +308,7 @@ export const GuardianReleaseModal: React.FC<GuardianReleaseModalProps> = ({
                         <div className="p-4 bg-emerald-500/10 border border-emerald-500/20 rounded-2xl flex items-center gap-3">
                             <CheckCircle2 size={24} className="text-emerald-500 shrink-0" />
                             <div>
-                                <h4 className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                                <h4 className="text-xs font-bold text-emerald-800">
                                     {t('backup.releaseSuccessTitle')}
                                 </h4>
                                 <p className="text-xs text-theme-secondary mt-0.5 font-medium">

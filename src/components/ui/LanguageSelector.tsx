@@ -47,7 +47,7 @@ export function LanguageSelector({ variant = 'compact' }: LanguageSelectorProps)
                 data-testid="language-select"
                 value={currentLangCode}
                 onChange={(e) => handleLanguageChange(e.target.value)}
-                className="h-9 px-3 bg-white dark:bg-slate-900 border border-theme-subtle hover:border-theme-primary/40 rounded-xl text-xs font-bold text-theme-secondary outline-none focus:ring-2 focus:ring-theme-primary/20 cursor-pointer shrink-0"
+                className="h-9 px-3 bg-white border border-theme-subtle hover:border-theme-primary/40 rounded-xl text-xs font-bold text-theme-secondary outline-none focus:ring-2 focus:ring-theme-primary/20 cursor-pointer shrink-0"
             >
                 {languages.map((lang) => (
                     <option key={lang.code} value={lang.code}>

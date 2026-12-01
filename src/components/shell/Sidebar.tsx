@@ -191,7 +191,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ openClaimsCount }) => {
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-72 md:w-64 lg:w-72 transform bg-white dark:bg-gray-900 shadow-2xl transition-all duration-300 ease-in-out will-change-transform md:relative ${
+        className={`fixed inset-y-0 left-0 z-50 w-72 md:w-64 lg:w-72 transform bg-white shadow-2xl transition-all duration-300 ease-in-out will-change-transform md:relative ${
           isSidebarOpen ? "translate-x-0" : "max-md:-translate-x-full"
         } md:translate-x-0 flex flex-col border-r border-theme-subtle pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]`}
       >
@@ -253,7 +253,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ openClaimsCount }) => {
                 <div className="mt-1 flex items-center gap-1.5 flex-wrap">
                   <span
                     data-testid="sidebar-access-mode-badge"
-                    className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold tracking-wide border bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800/50"
+                    className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold tracking-wide border bg-sky-50 text-sky-800 border-sky-200"
                   >
                     {t('auth.quickPinModeBadge')}
                   </span>
@@ -277,9 +277,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ openClaimsCount }) => {
           {hasCachedSession && (
             <button
               type="button"
+              data-testid="sidebar-lock-session-btn"
               onClick={(e) => {
                 e.stopPropagation();
-                lockSession();
+                setSidebarOpen(false);
+                void lockSession({ showLockScreen: true });
               }}
               title={t('auth.lockSession')}
               className="p-2 text-theme-light hover:text-theme-primary hover:bg-theme-primary/10 rounded-xl transition-colors cursor-pointer shrink-0"
@@ -365,8 +367,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ openClaimsCount }) => {
                 }}
                 className={`w-full group flex items-center justify-between px-4 py-2 rounded-xl transition-all duration-200 cursor-pointer ${
                   isActive('conflict_list')
-                    ? "bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 font-semibold shadow-sm"
-                    : "text-rose-600 hover:bg-rose-50/60 dark:hover:bg-rose-950/30"
+                    ? "bg-rose-50 text-rose-700 font-semibold shadow-sm"
+                    : "text-rose-600 hover:bg-rose-50/60"
                 }`}
                 data-testid="sidebar-conflict-top-entry"
               >

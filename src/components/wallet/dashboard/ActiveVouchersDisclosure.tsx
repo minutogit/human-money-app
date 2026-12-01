@@ -37,7 +37,7 @@ export function ActiveVouchersDisclosure({
                         {t('dashboard.showMyVouchers', { count: activeVouchers.length })}
                     </span>
                 }
-                className="bg-white/80 dark:bg-slate-900/80 border border-theme-subtle rounded-2xl overflow-hidden shadow-xs"
+                className="bg-white/80 border border-theme-subtle rounded-2xl overflow-hidden shadow-xs"
                 buttonClassName="w-full flex items-center justify-between gap-3 px-5 py-3.5 text-left hover:bg-bg-app/50 transition-colors cursor-pointer"
                 contentClassName="px-5 pb-4 pt-2 border-t border-theme-subtle/60 space-y-2.5"
             >
@@ -63,7 +63,7 @@ export function ActiveVouchersDisclosure({
                                         previousView: { view: 'logged_in' },
                                     })
                                 }
-                                className="w-full text-left px-4 py-3 rounded-xl border border-theme-subtle/80 bg-white dark:bg-slate-900 hover:border-theme-primary/40 hover:bg-bg-app/40 transition-all flex items-center justify-between gap-3 cursor-pointer"
+                                className="w-full text-left px-4 py-3 rounded-xl border border-theme-subtle/80 bg-white hover:border-theme-primary/40 hover:bg-bg-app/40 transition-all flex items-center justify-between gap-3 cursor-pointer"
                             >
                                 <div className="min-w-0 space-y-0.5">
                                     <div className="flex items-center gap-2 flex-wrap">

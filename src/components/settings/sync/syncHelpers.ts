@@ -283,26 +283,26 @@ export function collectRevokedNotices(
  */
 export function getDiscoveredDropBadge(drop: FrontendDiscoveredSync, t: TFunction) {
     const status = drop.status || drop.descriptor.status || 'unverified';
-    let badgeColor = 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
+    let badgeColor = 'bg-slate-100 text-slate-700';
     let statusText = t('settings.syncStatusUnverified', 'Noch nicht geprüft');
     let statusTooltip: string | undefined;
 
     if (status === 'revoked') {
-        badgeColor = 'bg-rose-100 text-rose-800 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800';
+        badgeColor = 'bg-rose-100 text-rose-800 border border-rose-200';
         statusText = t('settings.syncStatusRevoked', 'Geschlossen');
         statusTooltip = drop.descriptor.revocationReason || undefined;
     } else if (drop.isPaused) {
-        badgeColor = 'bg-slate-100 text-slate-700 border border-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700';
+        badgeColor = 'bg-slate-100 text-slate-700 border border-slate-300';
         statusText = t('settings.syncStatusPaused', 'Pausiert');
     } else if (status === 'pending_auth') {
-        badgeColor = 'bg-amber-100 text-amber-800 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800';
+        badgeColor = 'bg-amber-100 text-amber-800 border border-amber-200';
         statusText = t('settings.syncStatusPendingAuthBadge', 'Erreichbar, nicht freigeschaltet');
         statusTooltip = t('settings.syncStatusPendingAuthDesc', 'Sync-Dienst erreichbar, aber dein Schlüssel ist beim Betreiber noch nicht freigeschaltet.');
     } else if (status === 'unreachable') {
-        badgeColor = 'bg-rose-100 text-rose-800 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800';
+        badgeColor = 'bg-rose-100 text-rose-800 border border-rose-200';
         statusText = t('settings.syncStatusOffline', 'Nicht erreichbar (Offline)');
     } else if (status === 'deprecating') {
-        badgeColor = 'bg-amber-100 text-amber-800 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800';
+        badgeColor = 'bg-amber-100 text-amber-800 border border-amber-200';
         const dateStr = drop.descriptor.sunsetAt
             ? new Date(drop.descriptor.sunsetAt * 1000).toLocaleDateString()
             : '';
@@ -312,16 +312,16 @@ export function getDiscoveredDropBadge(drop: FrontendDiscoveredSync, t: TFunctio
         statusTooltip = drop.descriptor.revocationReason || undefined;
     } else if (status === 'active') {
         if (drop.activeRank === 1 || drop.activeRank === 2) {
-            badgeColor = 'bg-emerald-100 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800';
+            badgeColor = 'bg-emerald-100 text-emerald-800 border border-emerald-200';
             statusText = t('settings.syncRankActiveBadge', { rank: drop.activeRank, defaultValue: `#${drop.activeRank} Aktiv` });
         } else if (drop.activeRank === 3) {
-            badgeColor = 'bg-sky-100 text-sky-800 border border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800';
+            badgeColor = 'bg-sky-100 text-sky-800 border border-sky-200';
             statusText = t('settings.syncRankReserveBadge', '#3 Aktiv (Reserve)');
         } else if (drop.isSelected) {
-            badgeColor = 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300';
+            badgeColor = 'bg-emerald-100 text-emerald-800';
             statusText = t('settings.syncStatusConnected', 'Verbunden');
         } else {
-            badgeColor = 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/20 dark:text-emerald-300 dark:border-emerald-800';
+            badgeColor = 'bg-emerald-50 text-emerald-700 border border-emerald-200';
             statusText = t('settings.syncStatusStandby', 'Bereit (Nachrücker)');
         }
     }

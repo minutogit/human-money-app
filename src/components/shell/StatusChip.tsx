@@ -491,10 +491,10 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
 
     const pillStyle =
         overallLevel === "critical"
-            ? "bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800"
+            ? "bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200"
             : overallLevel === "warning"
-            ? "bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800"
-            : "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800";
+            ? "bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-200"
+            : "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200";
 
     const dotStyle =
         overallLevel === "critical"
@@ -535,7 +535,7 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
                     ref={popoverRef}
                     role="dialog"
                     aria-label={t("statusChip.dialogTitle", "Systemstatus")}
-                    className="fixed inset-x-3 top-16 w-auto sm:inset-auto sm:right-0 sm:top-auto sm:absolute sm:mt-2 sm:w-96 p-4 rounded-2xl bg-white dark:bg-gray-900 border border-theme-subtle shadow-2xl z-50 animate-in fade-in zoom-in-95 duration-150 text-theme-secondary"
+                    className="fixed inset-x-3 top-16 w-auto sm:inset-auto sm:right-0 sm:top-auto sm:absolute sm:mt-2 sm:w-96 p-4 rounded-2xl bg-white border border-theme-subtle shadow-2xl z-50 animate-in fade-in zoom-in-95 duration-150 text-theme-secondary"
                     data-testid="status-chip-popover"
                 >
                     <div className="flex items-center justify-between pb-3 border-b border-theme-subtle/50 mb-3">
@@ -702,11 +702,11 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
                         {/* Row 4: Ablaufende Inserate */}
                         {expiringAdsCount > 0 && (
                             <div
-                                className="p-3 rounded-xl bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-800/40 flex items-start justify-between gap-3"
+                                className="p-3 rounded-xl bg-amber-50/50 border border-amber-200/60 flex items-start justify-between gap-3"
                                 data-testid="status-chip-row-ads"
                             >
                                 <div className="flex items-start gap-2.5 min-w-0">
-                                    <div className="p-1.5 rounded-lg bg-amber-100 text-amber-700 dark:bg-amber-900/60 dark:text-amber-300 shrink-0 mt-0.5">
+                                    <div className="p-1.5 rounded-lg bg-amber-100 text-amber-700 shrink-0 mt-0.5">
                                         <Tag size={16} />
                                     </div>
                                     <div className="min-w-0">

@@ -60,9 +60,9 @@ export const AdvancedTab: React.FC<AdvancedTabProps> = ({
                             {t('standards.manageStandardsDescription')}
                         </p>
                     }
-                    className="border border-theme-subtle rounded-2xl overflow-hidden bg-white/50 dark:bg-slate-900/50"
-                    buttonClassName="w-full flex items-center justify-between p-5 bg-slate-50/70 dark:bg-slate-800/40 hover:bg-slate-100/70 transition-colors text-left cursor-pointer"
-                    contentClassName="p-6 border-t border-theme-subtle bg-white dark:bg-slate-900"
+                    className="border border-theme-subtle rounded-2xl overflow-hidden bg-white/50"
+                    buttonClassName="w-full flex items-center justify-between p-5 bg-slate-50/70 hover:bg-slate-100/70 transition-colors text-left cursor-pointer"
+                    contentClassName="p-6 border-t border-theme-subtle bg-white"
                 >
                     <StandardsManager />
                 </Disclosure>

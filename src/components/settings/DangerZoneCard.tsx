@@ -75,12 +75,12 @@ export const DangerZoneCard: React.FC = () => {
         <>
             <div className="p-6 rounded-2xl border-2 border-rose-500/30 bg-rose-500/5 space-y-4">
                 <div className="flex items-start gap-3">
-                    <AlertTriangle size={20} className="text-rose-600 dark:text-rose-400 mt-0.5 shrink-0" />
+                    <AlertTriangle size={20} className="text-rose-600 mt-0.5 shrink-0" />
                     <div className="space-y-1">
-                        <h4 className="text-xs font-black uppercase tracking-wider text-rose-700 dark:text-rose-300">
+                        <h4 className="text-xs font-black uppercase tracking-wider text-rose-700">
                             {t('settings.dangerZoneTitle')}
                         </h4>
-                        <p className="text-xs text-rose-800/80 dark:text-rose-200/80 leading-relaxed font-medium">
+                        <p className="text-xs text-rose-800/80 leading-relaxed font-medium">
                             {t('settings.dangerZoneDesc')}
                         </p>
                     </div>

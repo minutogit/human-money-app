@@ -67,9 +67,9 @@ export const AdvancedDisclosure: React.FC<AdvancedDisclosureProps> = ({
     forceOpen = false,
     toggleTestId,
     contentTestId,
-    className = 'border border-theme-subtle rounded-2xl overflow-hidden bg-white/50 dark:bg-slate-900/50',
-    buttonClassName = 'w-full flex items-center justify-between gap-3 p-4 bg-slate-50/70 dark:bg-slate-800/40 hover:bg-slate-100/70 transition-colors text-left cursor-pointer',
-    contentClassName = 'p-4 border-t border-theme-subtle bg-white dark:bg-slate-900',
+    className = 'border border-theme-subtle rounded-2xl overflow-hidden bg-white/50',
+    buttonClassName = 'w-full flex items-center justify-between gap-3 p-4 bg-slate-50/70 hover:bg-slate-100/70 transition-colors text-left cursor-pointer',
+    contentClassName = 'p-4 border-t border-theme-subtle bg-white',
     children,
 }) => {
     const { t } = useTranslation();

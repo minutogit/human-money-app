@@ -155,7 +155,7 @@ export function BalanceSummaryCards({
                 ) : balances.length === 0 ? (
                     <Card
                         variant="none"
-                        className="border-2 border-dashed border-theme-subtle bg-white/30 dark:bg-gray-800/20 p-8 rounded-3xl flex flex-col items-center justify-center text-center space-y-4"
+                        className="border-2 border-dashed border-theme-subtle bg-white/30 p-8 rounded-3xl flex flex-col items-center justify-center text-center space-y-4"
                         data-testid="dashboard-empty-balances"
                     >
                         <div className="max-w-md mx-auto space-y-2">

@@ -706,7 +706,7 @@ export function DashboardBanners({
                         type="button"
                         data-testid="dashboard-quarantine-banner-btn"
                         onClick={() => onNavigate({ view: 'conflict_list' })}
-                        className="w-full py-2.5 px-4 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-rose-50/40 dark:hover:bg-rose-950/20 transition-colors"
+                        className="w-full py-2.5 px-4 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-rose-50/40 transition-colors"
                     >
                         <div className="flex items-center gap-3 min-w-0">
                             <div className="p-2 rounded-xl bg-rose-500 text-white shrink-0">
@@ -721,7 +721,7 @@ export function DashboardBanners({
                                 <p className="text-xs opacity-70">{t('dashboard.quarantineDesc')}</p>
                             </div>
                         </div>
-                        <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-700 dark:text-rose-300 shrink-0">
+                        <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-700 shrink-0">
                             <span>{t('statusChip.checkConflictsBtn', 'Konflikte prüfen')}</span>
                             <ArrowUpRight size={16} />
                         </span>
@@ -763,7 +763,7 @@ export function DashboardBanners({
                     isBackupOutdated) && (
                     <Card
                         variant="glass"
-                        className="py-3 px-4 flex flex-wrap gap-3 items-center justify-between border-l-4 border-l-amber-500 bg-amber-50/40 dark:bg-amber-950/20"
+                        className="py-3 px-4 flex flex-wrap gap-3 items-center justify-between border-l-4 border-l-amber-500 bg-amber-50/40"
                         hover
                         onClick={() =>
                             onNavigate({
@@ -815,7 +815,7 @@ export function DashboardBanners({
                 !rehearsalSnoozed && (
                     <Card
                         variant="glass"
-                        className="py-3 px-4 flex flex-wrap gap-3 items-center justify-between border-l-4 border-l-indigo-500 bg-indigo-50/40 dark:bg-indigo-950/20"
+                        className="py-3 px-4 flex flex-wrap gap-3 items-center justify-between border-l-4 border-l-indigo-500 bg-indigo-50/40"
                         data-testid="rehearsal-reminder-banner"
                     >
                         <div className="flex items-center gap-4 min-w-0">

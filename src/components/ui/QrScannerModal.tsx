@@ -344,7 +344,10 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                         </div>
                     </div>
                 ) : (
-                    <div className="relative rounded-2xl overflow-hidden bg-slate-950 aspect-video flex items-center justify-center border border-theme-subtle">
+                    <div
+                        data-testid="qr-scanner-viewport"
+                        className="relative rounded-2xl overflow-hidden bg-slate-950 aspect-square w-full max-w-[320px] mx-auto flex items-center justify-center border border-theme-subtle"
+                    >
                         <video
                             ref={videoRef}
                             playsInline
@@ -352,9 +355,9 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                             className="w-full h-full object-cover"
                         />
                         <div className="pointer-events-none absolute inset-6 border-2 border-white/50 rounded-2xl" />
-                        <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-black/60 text-white text-[11px] font-medium flex items-center gap-1.5">
-                            <Camera size={12} />
-                            <span>{t('common.qrPointCameraHint')}</span>
+                        <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 max-w-[calc(100%-1.5rem)] px-3 py-1 rounded-full bg-black/60 text-white text-[11px] font-medium flex items-center gap-1.5">
+                            <Camera size={12} className="shrink-0" />
+                            <span className="truncate">{t('common.qrPointCameraHint')}</span>
                         </div>
                     </div>
                 )}

@@ -431,7 +431,7 @@ describe('SettingsView Component', () => {
         { sessionTimeoutSeconds: 0 },
         'test-password'
       );
-      expect(mockLockSession).toHaveBeenCalled();
+      expect(mockLockSession).toHaveBeenCalledWith();
     });
   });
 

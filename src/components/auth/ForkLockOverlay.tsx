@@ -144,7 +144,7 @@ export function ForkLockOverlay({ onStartRecovery }: ForkLockOverlayProps) {
             <div className="space-y-1.5 text-left">
                 <label
                     htmlFor="fork-lock-profile-select"
-                    className="block text-xs font-semibold text-gray-600 dark:text-gray-300"
+                    className="block text-xs font-semibold text-gray-600"
                 >
                     {t('auth.forkLockSelectProfileLabel')}
                 </label>
@@ -157,7 +157,7 @@ export function ForkLockOverlay({ onStartRecovery }: ForkLockOverlayProps) {
                         setReclaimError('');
                         setDeleteError('');
                     }}
-                    className="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-xs text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                    className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-amber-500/40"
                 >
                     <option value="">{t('auth.forkLockSelectProfilePlaceholder')}</option>
                     {profiles.map((p) => (

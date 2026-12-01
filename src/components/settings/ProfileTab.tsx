@@ -90,7 +90,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                             <button type="button" onClick={() => setErrorMsg(null)} className="text-rose-500 hover:text-rose-700 font-bold ml-2">×</button>
                         </div>
                     )}
-                    <div className="flex items-start gap-3 p-3 bg-white dark:bg-slate-900 border border-theme-subtle rounded-xl hover:border-theme-primary/40 transition-colors pt-3">
+                    <div className="flex items-start gap-3 p-3 bg-white border border-theme-subtle rounded-xl hover:border-theme-primary/40 transition-colors pt-3">
                         <input
                             type="checkbox"
                             id="profileSendCardOnPayment"

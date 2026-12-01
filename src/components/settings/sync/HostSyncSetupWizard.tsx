@@ -123,7 +123,7 @@ export const HostSyncSetupWizard: React.FC<HostSyncSetupWizardProps> = ({
                     <span>{t('settings.syncHostIntroTitle')}</span>
                 </h4>
                 <p className="leading-relaxed">{t('settings.syncHostIntroDesc')}</p>
-                <div className="flex items-center gap-1.5 pt-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                <div className="flex items-center gap-1.5 pt-1 text-[11px] font-semibold text-emerald-700">
                     <Shield size={13} />
                     <span>{t('settings.syncHostPrivacyNotice')}</span>
                 </div>
