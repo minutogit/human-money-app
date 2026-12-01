@@ -63,7 +63,7 @@ export const SearchFilterBar: React.FC<SearchFilterBarProps> = ({
                 <Search
                     size={18}
                     aria-hidden="true"
-                    className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-theme-light group-focus-within:text-theme-primary transition-colors"
+                    className="pointer-events-none z-10 absolute left-3.5 top-1/2 -translate-y-1/2 text-theme-light group-focus-within:text-theme-primary transition-colors"
                 />
                 <input
                     type="text"
@@ -84,7 +84,7 @@ export const SearchFilterBar: React.FC<SearchFilterBarProps> = ({
                         aria-label={resolvedClearLabel}
                         title={resolvedClearLabel}
                         data-testid={clearTestId}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-theme-light hover:text-theme-primary hover:bg-bg-app transition-colors cursor-pointer"
+                        className="z-10 absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-theme-light hover:text-theme-primary hover:bg-bg-app transition-colors cursor-pointer"
                     >
                         <X size={16} aria-hidden="true" />
                     </button>

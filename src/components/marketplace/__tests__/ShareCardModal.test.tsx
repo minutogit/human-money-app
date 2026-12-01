@@ -54,7 +54,7 @@ describe('ShareCardModal Component', () => {
 
     expect(screen.queryByAltText(/HuMoCo (Contact|Business) Card QR Code/i)).not.toBeInTheDocument();
     expect(screen.getByText(/Too large for QR code|Zu groß für QR-Code/i)).toBeInTheDocument();
-    expect(screen.getByText(/Due to extensive (listings|ads)|Aufgrund umfangreicher Inserate/i)).toBeInTheDocument();
+    expect(screen.getByText(/too large for a reliable QR code|für einen zuverlässigen QR-Code zu groß/i)).toBeInTheDocument();
   });
 
   it('copies share URI to clipboard when clicking Copy Link', async () => {

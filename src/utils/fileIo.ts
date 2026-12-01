@@ -4,6 +4,7 @@ import { readFile, writeFile } from '@tauri-apps/plugin-fs';
 import type { UiPreferences } from '../types';
 import { stringifyError } from './errorHelper';
 import { logger } from './log';
+import { isAndroidPlatform } from './platform';
 import { updateLastUsedDirectory } from './settingsUtils';
 
 // Kept local because test setups mock `./settingsUtils` with `updateLastUsedDirectory` only.
@@ -162,6 +163,14 @@ async function persistLastUsedDirectory(
     );
 }
 
+function resolveOpenDialogFilters(filters?: FileDialogFilter[]): FileDialogFilter[] | undefined {
+    // Android SAF maps known extensions (like .json) to restrictive MIME types that grey out custom HuMoCo files.
+    if (!filters || isAndroidPlatform()) {
+        return undefined;
+    }
+    return filters;
+}
+
 /**
  * Prompts the user to select a file or directory path using Tauri's open dialog.
  * Returns `null` when cancelled.
@@ -177,11 +186,12 @@ export async function pickFileOrDirectoryPath(options: {
     }
     const safeDefaultPath =
         options.defaultPath && !isContentUri(options.defaultPath) ? options.defaultPath : undefined;
+    const resolvedFilters = resolveOpenDialogFilters(options.filters);
     const dialogOpts: Parameters<typeof open>[0] = {
         multiple: false,
         ...(options.directory ? { directory: true } : {}),
         ...(safeDefaultPath ? { defaultPath: safeDefaultPath } : {}),
-        ...(options.filters ? { filters: options.filters } : {}),
+        ...(resolvedFilters ? { filters: resolvedFilters } : {}),
     };
     const selected = await open(dialogOpts);
     if (!selected) return null;
@@ -275,10 +285,11 @@ export async function openFileAsBytes(options: OpenFileOptions = {}): Promise<Op
     } else {
         const lastDir = options.uiPreferences?.lastUsedDirectory;
         const defaultPath = lastDir && !isContentUri(lastDir) ? lastDir : undefined;
+        const resolvedFilters = resolveOpenDialogFilters(options.filters);
         const dialogOpts: Parameters<typeof open>[0] = {
             multiple: false,
             ...(defaultPath !== undefined ? { defaultPath } : {}),
-            ...(options.filters !== undefined ? { filters: options.filters } : {}),
+            ...(resolvedFilters !== undefined ? { filters: resolvedFilters } : {}),
         };
         const selected = await open(dialogOpts);
         selectedPath = typeof selected === 'string' && selected.length > 0 ? selected : null;

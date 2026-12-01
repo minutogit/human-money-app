@@ -326,4 +326,60 @@ describe('fileIo & settingsUtils Android content:// safety', () => {
             bytes: [9, 8, 7],
         });
     });
+
+    it('omits file extension filters on Android SAF open dialogs while preserving them on desktop', async () => {
+        const filters = [{ name: 'HuMoCo Visitenkarte (.hmcard)', extensions: ['hmcard', 'json'] }];
+        const originalUserAgentDescriptor = Object.getOwnPropertyDescriptor(
+            window.navigator,
+            'userAgent',
+        );
+        const setUserAgent = (ua: string) => {
+            Object.defineProperty(window.navigator, 'userAgent', {
+                value: ua,
+                configurable: true,
+            });
+        };
+
+        try {
+            // Positive baseline (desktop Linux): filters are preserved cleanly
+            setUserAgent('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36');
+            vi.mocked(open).mockResolvedValueOnce('/home/alice/bob.hmcard');
+            vi.mocked(readFile).mockResolvedValueOnce(new Uint8Array([1, 2]));
+            await openFileAsBytes({ filters });
+            expect(vi.mocked(open).mock.calls[0]?.[0]).toEqual({
+                multiple: false,
+                filters,
+            });
+
+            vi.mocked(open).mockResolvedValueOnce('/home/alice/bob.hmcard');
+            await pickFileOrDirectoryPath({ filters });
+            expect(vi.mocked(open).mock.calls[1]?.[0]).toEqual({
+                multiple: false,
+                filters,
+            });
+
+            // Android SAF: known extensions like .json cause PickActivity to grey out .hmcard; filters must be omitted
+            setUserAgent(
+                'Mozilla/5.0 (Linux; Android 10; BKL-L09) AppleWebKit/537.36 Mobile Safari/537.36',
+            );
+            vi.mocked(open).mockResolvedValueOnce('content://com.android.externalstorage/document/bob.hmcard');
+            vi.mocked(readFile).mockResolvedValueOnce(new Uint8Array([3, 4]));
+            await openFileAsBytes({ filters });
+            const androidOpenBytesArgs = vi.mocked(open).mock.calls[2]?.[0];
+            expect(androidOpenBytesArgs).toEqual({ multiple: false });
+            expect('filters' in (androidOpenBytesArgs ?? {})).toBe(false);
+
+            vi.mocked(open).mockResolvedValueOnce('content://com.android.externalstorage/document/alice.wot');
+            await pickFileOrDirectoryPath({ filters });
+            const androidPickArgs = vi.mocked(open).mock.calls[3]?.[0];
+            expect(androidPickArgs).toEqual({ multiple: false });
+            expect('filters' in (androidPickArgs ?? {})).toBe(false);
+        } finally {
+            if (originalUserAgentDescriptor) {
+                Object.defineProperty(window.navigator, 'userAgent', originalUserAgentDescriptor);
+            } else {
+                Reflect.deleteProperty(window.navigator, 'userAgent');
+            }
+        }
+    });
 });

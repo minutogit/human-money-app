@@ -129,7 +129,7 @@ export const ShareCardPanel: React.FC<ShareCardPanelProps> = ({
                             {linkCopied ? t('marketplace.linkCopied', 'Link kopiert!') : t('marketplace.copyCardLinkBtn', 'Link kopieren')}
                         </div>
                         <div className="text-[10px] text-theme-light break-words">
-                            {t('marketplace.copyCardLinkDesc', 'Kopiert humoco://card Link')}
+                            {t('marketplace.copyCardLinkDesc', 'Direktlink in die Zwischenablage kopieren')}
                         </div>
                     </div>
                 </Button>

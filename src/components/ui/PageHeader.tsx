@@ -104,7 +104,7 @@ export function PageHeader({
                                     <div
                                         data-testid="page-header-more-menu"
                                         onClick={() => setIsMoreOpen(false)}
-                                        className="absolute right-0 mt-2 min-w-[14rem] z-40 rounded-2xl border border-theme-subtle bg-white dark:bg-slate-900 shadow-xl p-2 flex flex-col gap-1.5"
+                                        className="absolute right-0 mt-2 min-w-[14rem] z-40 rounded-2xl border border-theme-subtle bg-white dark:bg-slate-900 shadow-xl p-2 flex flex-col gap-1.5 [&>button]:w-full [&>button]:justify-start [&>button]:text-left"
                                     >
                                         {advancedActions}
                                     </div>
