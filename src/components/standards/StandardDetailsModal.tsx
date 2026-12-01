@@ -6,6 +6,7 @@ import { copyToClipboard } from '../../utils/clipboard';
 import { logger } from '../../utils/log';
 import {
     formatStandardPreviewText,
+    formatValidityDurationRange,
     resolveRuleMessage,
     resolveStandardLocale,
     translateStandardPrivacyMode,
@@ -125,14 +126,15 @@ export function StandardDetailsModal({
                     <div className="p-3 bg-emerald-500/10 text-emerald-600 rounded-xl shrink-0">
                         <ShieldCheck size={28} />
                     </div>
-                    <div className="space-y-1 overflow-hidden min-w-0 flex-1">
-                        <h4 className="text-base font-black text-theme-primary tracking-tight truncate">
+                    <div className="space-y-1 min-w-0 flex-1">
+                        <h4 className="text-base font-black text-theme-primary tracking-tight break-words">
                             {name}
-                            {abbreviation && (
-                                <span className="ml-1 text-theme-secondary font-medium">
-                                    ({abbreviation})
-                                </span>
-                            )}
+                            {abbreviation &&
+                                abbreviation.trim().toLowerCase() !== name.trim().toLowerCase() && (
+                                    <span className="ml-1 text-theme-secondary font-medium">
+                                        ({abbreviation})
+                                    </span>
+                                )}
                         </h4>
                         {unit && (
                             <p className="text-xs text-theme-secondary font-medium">
@@ -140,7 +142,7 @@ export function StandardDetailsModal({
                                 <span className="font-bold text-theme-primary">{unit}</span>
                             </p>
                         )}
-                        <p className="text-[10px] font-mono text-theme-light truncate">
+                        <p className="text-[10px] font-mono text-theme-light break-all">
                             UUID: {uuid}{revision !== undefined ? ` · v${revision}` : ''}
                         </p>
                     </div>
@@ -165,41 +167,38 @@ export function StandardDetailsModal({
 
                 {/* Compact 2x2 Key Rules Grid */}
                 {def && (
-                    <div className="grid grid-cols-2 gap-3 text-xs">
-                        <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/60">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                        <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/60 min-w-0">
                             <span className="text-[10px] font-black uppercase text-theme-light block mb-1">
                                 {t('standards.issuerLabel')}
                             </span>
-                            <span className="font-bold text-theme-primary truncate block">
+                            <span className="font-bold text-theme-primary break-words block">
                                 {def.mutable?.metadata?.issuerName || t('standards.decentralizedIssuer')}
                             </span>
                         </div>
-                        <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/60">
+                        <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/60 min-w-0">
                             <span className="text-[10px] font-black uppercase text-theme-light block mb-1">
                                 {t('standards.validityRangeLabel')}
                             </span>
-                            <span className="font-bold text-theme-primary truncate block">
-                                {def.immutable?.issuance?.validityDurationRange &&
-                                def.immutable.issuance.validityDurationRange.length > 0
-                                    ? def.immutable.issuance.validityDurationRange.join(' – ')
-                                    : t('standards.unlimitedValidity')}
+                            <span className="font-bold text-theme-primary break-words block">
+                                {formatValidityDurationRange(def.immutable?.issuance?.validityDurationRange, t)}
                             </span>
                         </div>
-                        <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/60">
+                        <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/60 min-w-0">
                             <span className="text-[10px] font-black uppercase text-theme-light block mb-1">
                                 {t('standards.divisibleLabel')}
                             </span>
-                            <span className="font-bold text-theme-primary block">
+                            <span className="font-bold text-theme-primary block break-words">
                                 {def.immutable?.features?.allowPartialTransfers
                                     ? t('common.yes')
                                     : t('common.no')}
                             </span>
                         </div>
-                        <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/60">
+                        <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/60 min-w-0">
                             <span className="text-[10px] font-black uppercase text-theme-light block mb-1">
                                 {t('standards.privacyModeLabel')}
                             </span>
-                            <span className="font-bold text-theme-primary block">
+                            <span className="font-bold text-theme-primary block break-words">
                                 {translateStandardPrivacyMode(def.immutable?.features?.privacyMode, t)}
                             </span>
                         </div>

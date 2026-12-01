@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+    formatIsoDuration,
     formatStandardAbbreviation,
     formatStandardUnit,
+    formatValidityDurationRange,
     resolveRuleMessage,
     resolveStandardLocale,
 } from "../standardI18n";
@@ -133,5 +135,32 @@ describe("standardI18n", () => {
         expect(resolveRuleMessage(withoutEnRuleMsg, "gender_balance_male", "ja")).toBe(
             "Default custom rule fallback"
         );
+    });
+
+    it("formats ISO-8601 validity durations and ranges with localized units and fallbacks", () => {
+        const tDe = ((key: string, defaultValue?: string) => {
+            const map: Record<string, string> = {
+                "voucher.basics.year": "Jahr",
+                "voucher.basics.years": "Jahre",
+                "voucher.basics.month": "Monat",
+                "voucher.basics.months": "Monate",
+                "voucher.basics.day": "Tag",
+                "voucher.basics.days": "Tage",
+                "standards.unlimitedValidity": "Unbegrenzt",
+            };
+            return map[key] ?? defaultValue ?? key;
+        }) as unknown as Parameters<typeof formatIsoDuration>[1];
+
+        expect(formatIsoDuration("P1Y", tDe)).toBe("1 Jahr");
+        expect(formatIsoDuration("P10Y", tDe)).toBe("10 Jahre");
+        expect(formatIsoDuration("1Y", tDe)).toBe("1 Jahr");
+        expect(formatIsoDuration("P1Y6M", tDe)).toBe("1 Jahr, 6 Monate");
+        expect(formatIsoDuration("P30D", tDe)).toBe("30 Tage");
+        expect(formatIsoDuration("CUSTOM", tDe)).toBe("CUSTOM");
+
+        expect(formatValidityDurationRange(["P1Y", "P10Y"], tDe)).toBe("1 Jahr – 10 Jahre");
+        expect(formatValidityDurationRange(["P6M", "P30D"], tDe)).toBe("6 Monate – 30 Tage");
+        expect(formatValidityDurationRange([], tDe)).toBe("Unbegrenzt");
+        expect(formatValidityDurationRange(undefined, tDe)).toBe("Unbegrenzt");
     });
 });

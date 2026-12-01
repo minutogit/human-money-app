@@ -15,6 +15,37 @@ import { normalizeUserIdInput, parseHumocoInput } from "../../utils/humocoUri";
 import { findContactByDid } from "../../utils/userIdHelper";
 import { RefreshCw, UploadCloud, CheckCircle2 } from "lucide-react";
 
+/**
+ * Builds a collision-safe `.ask` default filename, adding a sanitized target contact
+ * or DID suffix so Android SAF does not create broken `.ask (1)` duplicates across guarantors.
+ */
+export function buildSigningRequestFilename(
+    voucherId: string,
+    targetDid?: string | null,
+    contactName?: string | null,
+): string {
+    const shortVoucher = voucherId.slice(0, 8);
+    if (!targetDid) {
+        return `signature-request-${shortVoucher}.ask`;
+    }
+    const asciiSource = (contactName ?? '')
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 24)
+        .replace(/-+$/g, '');
+    const didFallback = targetDid.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toLowerCase();
+    const suffix =
+        asciiSource && didFallback
+            ? `${asciiSource}-${didFallback}`
+            : asciiSource || didFallback;
+    return suffix
+        ? `signature-request-${shortVoucher}-${suffix}.ask`
+        : `signature-request-${shortVoucher}.ask`;
+}
+
 interface ExportSigningRequestModalProps {
     isOpen: boolean;
     voucherId: string;
@@ -94,6 +125,7 @@ export function ExportSigningRequestModal({
         setExportError("");
         try {
             let requestConfig: SigningRequestConfig;
+            let resolvedTargetDid: string | null = null;
             if (encryptToDid) {
                 const normalizedDid = await resolveTargetRecipientId(recipientId);
                 if (!normalizedDid) {
@@ -101,6 +133,7 @@ export function ExportSigningRequestModal({
                     setIsExporting(false);
                     return;
                 }
+                resolvedTargetDid = normalizedDid;
                 requestConfig = { type: "TargetDid", value: [normalizedDid, "TrialDecryption"] };
             } else if (protectWithPassword) {
                 if (!exportPassword) {
@@ -128,8 +161,19 @@ export function ExportSigningRequestModal({
             });
             if (!bundleBytes) return;
 
+            const matchedContact = resolvedTargetDid
+                ? findContactByDid(availableContacts, resolvedTargetDid)
+                : undefined;
+            const contactLabel = matchedContact
+                ? [matchedContact.profile?.firstName, matchedContact.profile?.lastName]
+                      .filter((s) => typeof s === 'string' && s.trim().length > 0)
+                      .join(' ') ||
+                  matchedContact.profile?.organization?.trim() ||
+                  null
+                : null;
+
             const saved = await saveBytesToFile(bundleBytes, {
-                defaultFilename: `signature-request-${voucherId.slice(0, 8)}.ask`,
+                defaultFilename: buildSigningRequestFilename(voucherId, resolvedTargetDid, contactLabel),
                 filters: [
                     { name: t('voucher.export.fileFilter'), extensions: ['ask'] },
                     { name: t('voucher.export.allFiles'), extensions: ['*'] }

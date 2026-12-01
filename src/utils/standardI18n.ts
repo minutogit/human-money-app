@@ -103,3 +103,45 @@ export function resolveRuleMessage(
     const fallback = standard?.immutable?.customRules?.[ruleId]?.message;
     return fallback && fallback.trim().length > 0 ? fallback : undefined;
 }
+
+/**
+ * Formats an ISO-8601 duration token (e.g. `P1Y`, `1Y`, `P10Y`, `P1Y6M`, `P30D`)
+ * into localized human-readable text using existing duration unit keys.
+ */
+export function formatIsoDuration(raw: string, t: TFunction): string {
+    const trimmed = raw.trim();
+    const match = /^P?(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)D)?$/i.exec(trimmed);
+    if (!match || (!match[1] && !match[2] && !match[3])) {
+        return trimmed;
+    }
+
+    const parts: string[] = [];
+    const pushUnit = (valStr: string | undefined, singularKey: string, singularDef: string, pluralKey: string, pluralDef: string) => {
+        if (!valStr) return;
+        const n = Number(valStr);
+        const unitLabel = n === 1 ? t(singularKey, singularDef) : t(pluralKey, pluralDef);
+        parts.push(`${n} ${unitLabel}`);
+    };
+
+    pushUnit(match[1], "voucher.basics.year", "Jahr", "voucher.basics.years", "Jahre");
+    pushUnit(match[2], "voucher.basics.month", "Monat", "voucher.basics.months", "Monate");
+    pushUnit(match[3], "voucher.basics.day", "Tag", "voucher.basics.days", "Tage");
+
+    return parts.join(", ");
+}
+
+/**
+ * Formats a standard's `validityDurationRange` array into a human-readable range string.
+ */
+export function formatValidityDurationRange(
+    range: string[] | null | undefined,
+    t: TFunction
+): string {
+    if (!range || range.length === 0) {
+        return t("standards.unlimitedValidity");
+    }
+    const formatted = range
+        .map((item) => formatIsoDuration(item, t))
+        .filter((item) => item.length > 0);
+    return formatted.length > 0 ? formatted.join(" – ") : t("standards.unlimitedValidity");
+}

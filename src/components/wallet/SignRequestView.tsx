@@ -533,8 +533,7 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
     if (postSentSuccess) {
         return (
             <PageLayout 
-                title={t('voucher.signRequest.postSentTitle')} 
-                description={t('voucher.signRequest.postSentDesc')} 
+                title={t('voucher.signRequest.title')} 
                 onBack={onBack}
             >
                 <div className="max-w-xl mx-auto space-y-6 py-12 text-center animate-in fade-in">
@@ -562,8 +561,7 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
     if (savedSigFilePath) {
         return (
             <PageLayout 
-                title={t('voucher.signRequest.signatureSavedTitle')} 
-                description={t('voucher.signRequest.signatureSavedDesc')} 
+                title={t('voucher.signRequest.title')} 
                 onBack={onBack}
             >
                 <div className="max-w-xl mx-auto space-y-6 py-12 text-center">
@@ -578,9 +576,11 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                             {t('voucher.signRequest.signatureSavedDesc')}
                         </p>
                     </div>
-                    <div className="p-4 bg-white/60 border border-theme-subtle rounded-2xl break-all font-mono text-xs text-theme-secondary">
-                        {savedSigFilePath}
-                    </div>
+                    {canRevealInDir(savedSigFilePath) && (
+                        <div className="p-4 bg-white/60 border border-theme-subtle rounded-2xl break-all font-mono text-xs text-theme-secondary">
+                            {savedSigFilePath}
+                        </div>
+                    )}
                     <div className="flex flex-col sm:flex-row gap-3 justify-center pt-4">
                         {canRevealInDir(savedSigFilePath) && (
                             <Button

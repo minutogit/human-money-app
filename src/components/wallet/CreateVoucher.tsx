@@ -415,7 +415,7 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
                             const entries = preparedReqs ? Object.entries(preparedReqs) : [];
                             if (entries.length === 0) return null;
                             const summary = entries
-                                .map(([role, count]) => `${count} ${translateSignatureRole(role, t)}`)
+                                .map(([role, count]) => `${count}× ${translateSignatureRole(role, t)}`)
                                 .join(", ");
                             return (
                                 <p

@@ -1,6 +1,6 @@
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { ExportSigningRequestModal } from '../ExportSigningRequestModal';
+import { buildSigningRequestFilename, ExportSigningRequestModal } from '../ExportSigningRequestModal';
 import type { AppConfigDto } from '../../../types';
 import { marketService } from '../../../services/marketService';
 import { contactService } from '../../../services/contactService';
@@ -307,5 +307,87 @@ describe('ExportSigningRequestModal', () => {
 
     expect(screen.getByTestId('send-signing-request-post-button')).toBeDisabled();
     expect(screen.getByText(en['voucher.signRequest.sentViaPostZeroSyncs'])).toBeInTheDocument();
+  });
+
+  it('disambiguates .ask defaultFilename per guarantor contact including same-name and organization contacts', async () => {
+    expect(buildSigningRequestFilename('9Qq7cmNkXXXX', 'did:key:z6MkAlice123', 'Alice')).toBe(
+      'signature-request-9Qq7cmNk-alice-ice123.ask',
+    );
+    expect(buildSigningRequestFilename('9Qq7cmNkXXXX', 'did:key:z6MkAlice456', 'Alice')).toBe(
+      'signature-request-9Qq7cmNk-alice-ice456.ask',
+    );
+    expect(buildSigningRequestFilename('9Qq7cmNkXXXX', 'did:key:z6MkBob456', 'Bob')).toBe(
+      'signature-request-9Qq7cmNk-bob-bob456.ask',
+    );
+    expect(buildSigningRequestFilename('9Qq7cmNkXXXX', 'did:key:z6MkUmit789', 'Ümit / Test')).toBe(
+      'signature-request-9Qq7cmNk-umit-test-mit789.ask',
+    );
+    expect(buildSigningRequestFilename('9Qq7cmNkXXXX', 'did:key:z6MkSym999', '!!!')).toBe(
+      'signature-request-9Qq7cmNk-sym999.ask',
+    );
+    expect(buildSigningRequestFilename('9Qq7cmNkXXXX', null, 'Alice')).toBe(
+      'signature-request-9Qq7cmNk.ask',
+    );
+
+    vi.mocked(voucherService.createSigningRequest).mockResolvedValueOnce([9, 8, 7]);
+    vi.mocked(save).mockResolvedValueOnce('/tmp/signature-request-v-123456-alice-edid11.ask');
+    vi.mocked(writeFile).mockResolvedValueOnce(undefined);
+
+    render(
+      <ExportSigningRequestModal
+        isOpen={true}
+        voucherId="v-123456789"
+        onClose={vi.fn()}
+        config={null}
+        protectAction={async (action) => action(null)}
+        onConfigRefresh={vi.fn()}
+        contacts={[
+          {
+            did: 'did:key:z6MkAliceDid11',
+            profile: { id: 'did:key:z6MkAliceDid11', firstName: 'Alice' },
+            tags: [],
+            addedAt: '',
+            syncs: [],
+          },
+          {
+            did: 'did:key:z6MkBioOrg2222',
+            profile: { id: 'did:key:z6MkBioOrg2222', organization: 'Bio Hof' },
+            tags: [],
+            addedAt: '',
+            syncs: [],
+          },
+        ]}
+      />,
+    );
+
+    fireEvent.change(screen.getByPlaceholderText(/Enter User ID/i), {
+      target: { value: 'did:key:z6MkAliceDid11' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: en['voucher.export.exportRequest'] }));
+
+    await waitFor(() => {
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          defaultPath: 'signature-request-v-123456-alice-edid11.ask',
+        }),
+      );
+    });
+
+    vi.mocked(voucherService.createSigningRequest).mockResolvedValueOnce([9, 8, 7]);
+    vi.mocked(save).mockResolvedValueOnce('/tmp/signature-request-v-123456-bio-hof-rg2222.ask');
+    vi.mocked(writeFile).mockResolvedValueOnce(undefined);
+
+    fireEvent.change(screen.getByPlaceholderText(/Enter User ID/i), {
+      target: { value: 'did:key:z6MkBioOrg2222' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: en['voucher.export.exportRequest'] }));
+
+    await waitFor(() => {
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          defaultPath: 'signature-request-v-123456-bio-hof-rg2222.ask',
+        }),
+      );
+    });
   });
 });

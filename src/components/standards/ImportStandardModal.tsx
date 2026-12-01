@@ -11,6 +11,7 @@ import { useOptionalSession } from '../../context/SessionContext';
 import {
     formatStandardAbbreviation,
     formatStandardPreviewText,
+    formatValidityDurationRange,
     resolveStandardLocale,
     translateStandardPrivacyMode,
 } from '../../utils/standardI18n';
@@ -103,6 +104,12 @@ export function ImportStandardModal({
     const rulesCount = definition?.immutable?.customRules 
         ? Object.keys(definition.immutable.customRules).length 
         : 0;
+    const abbreviation = definition ? formatStandardAbbreviation(definition) : '';
+    const showAbbreviation =
+        Boolean(definition) &&
+        abbreviation.trim().length > 0 &&
+        abbreviation.trim().toLowerCase() !==
+            definition!.immutable.identity.name.trim().toLowerCase();
 
     return (
         <ConfirmationModal
@@ -136,61 +143,64 @@ export function ImportStandardModal({
                         <div className="space-y-6">
                             {/* Main Metadata Banner */}
                             <div className="p-5 bg-emerald-500/5 rounded-2xl border border-emerald-500/20 flex items-center gap-4">
-                                <div className="p-3 bg-emerald-500/10 text-emerald-600 rounded-xl">
+                                <div className="p-3 bg-emerald-500/10 text-emerald-600 rounded-xl shrink-0">
                                     <ShieldCheck size={28} />
                                 </div>
-                                <div className="space-y-1 overflow-hidden">
-                                    <h4 className="text-base font-black text-theme-primary tracking-tight">
-                                        {definition.immutable.identity.name} ({formatStandardAbbreviation(definition)})
+                                <div className="space-y-1 min-w-0 flex-1">
+                                    <h4 className="text-base font-black text-theme-primary tracking-tight break-words">
+                                        {definition.immutable.identity.name}
+                                        {showAbbreviation && (
+                                            <span className="ml-1 text-theme-secondary font-medium">
+                                                ({abbreviation})
+                                            </span>
+                                        )}
                                     </h4>
-                                    <p className="text-xs text-theme-secondary font-medium">
+                                    <p className="text-xs text-theme-secondary font-medium break-words">
                                         {t('standards.unitLabel')}: <span className="font-bold">{definition.immutable.blueprint.unit}</span>
                                         {' · '}{t('standards.revisionLabel', 'Revision')} <span className="font-bold">v{definition.mutable.revision}</span>
                                     </p>
                                     {resolveStandardLocale(definition, i18n.language)?.description && (
-                                        <p className="text-xs text-theme-light line-clamp-2">
+                                        <p className="text-xs text-theme-light line-clamp-2 break-words">
                                             {formatStandardPreviewText(
                                                 resolveStandardLocale(definition, i18n.language)?.description,
                                             )}
                                         </p>
                                     )}
-                                    <p className="text-[10px] font-mono text-theme-light truncate">
+                                    <p className="text-[10px] font-mono text-theme-light break-all">
                                         UUID: {definition.immutable.identity.uuid}
                                     </p>
                                 </div>
                             </div>
 
                             {/* Details Grid */}
-                            <div className="grid grid-cols-2 gap-3 text-xs">
-                                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/60">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/60 min-w-0">
                                     <span className="text-[10px] font-black uppercase text-theme-light block mb-1">
                                         {t('standards.issuerLabel')}
                                     </span>
-                                    <span className="font-bold text-theme-primary">
+                                    <span className="font-bold text-theme-primary block break-words">
                                         {definition.mutable.metadata.issuerName || t('standards.decentralizedIssuer')}
                                     </span>
                                 </div>
-                                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/60">
+                                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/60 min-w-0">
                                     <span className="text-[10px] font-black uppercase text-theme-light block mb-1">
                                         {t('standards.privacyModeLabel')}
                                     </span>
-                                    <span className="font-bold text-theme-primary">{translateStandardPrivacyMode(definition.immutable.features.privacyMode, t)}</span>
+                                    <span className="font-bold text-theme-primary block break-words">{translateStandardPrivacyMode(definition.immutable.features.privacyMode, t)}</span>
                                 </div>
-                                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/60">
+                                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/60 min-w-0">
                                     <span className="text-[10px] font-black uppercase text-theme-light block mb-1">
                                         {t('standards.validityRangeLabel')}
                                     </span>
-                                    <span className="font-bold text-theme-primary">
-                                        {definition.immutable.issuance.validityDurationRange.length > 0 
-                                            ? definition.immutable.issuance.validityDurationRange.join(', ') 
-                                            : t('standards.unlimitedValidity')}
+                                    <span className="font-bold text-theme-primary block break-words">
+                                        {formatValidityDurationRange(definition.immutable.issuance.validityDurationRange, t)}
                                     </span>
                                 </div>
-                                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/60">
+                                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/60 min-w-0">
                                     <span className="text-[10px] font-black uppercase text-theme-light block mb-1">
                                         {t('standards.divisibleLabel')}
                                     </span>
-                                    <span className="font-bold text-theme-primary">
+                                    <span className="font-bold text-theme-primary block break-words">
                                         {definition.immutable.features.allowPartialTransfers ? t('common.yes') : t('common.no')}
                                     </span>
                                 </div>

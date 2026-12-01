@@ -1125,4 +1125,32 @@ allowed_signature_roles = ["guarantor", "witness"]
       );
     });
   });
+
+  it('shows local .sig path on desktop with a single saved title, while hiding raw Android content:// URIs', async () => {
+    // 1. Desktop local filesystem path
+    (save as Mock).mockResolvedValueOnce('/tmp/exports/signature-voucher-.sig');
+    const firstRender = render(<SignRequestView voucherData={mockVoucherDetails} onBack={mockOnBack} />);
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Sign Now/i })).toBeEnabled();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Sign Now/i }));
+
+    expect(await screen.findByText('/tmp/exports/signature-voucher-.sig')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Show in File Manager|Reveal in Folder|Im Dateimanager zeigen/i })).toBeInTheDocument();
+    expect(screen.getAllByText(/Signature \(\.sig\) Saved!|Unterschrift \(\.sig\) gespeichert!/i)).toHaveLength(1);
+    firstRender.unmount();
+
+    // 2. Android SAF content:// URI must not leak into Simple Mode UI
+    const androidUri = 'content://com.android.providers.downloads.documents/document/25';
+    (save as Mock).mockResolvedValueOnce(androidUri);
+    render(<SignRequestView voucherData={mockVoucherDetails} onBack={mockOnBack} />);
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Sign Now/i })).toBeEnabled();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Sign Now/i }));
+
+    expect(await screen.findByRole('button', { name: /^Done$|^Fertig$/i })).toBeInTheDocument();
+    expect(screen.queryByText(androidUri)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Show in File Manager|Reveal in Folder|Im Dateimanager zeigen/i })).not.toBeInTheDocument();
+  });
 });
