@@ -72,7 +72,13 @@ export function suggestFilename(userId: string): string {
 
     if (userId.includes('@')) {
         const namePart = userId.split('@')[0].split(':')[0];
-        return namePart.replace(/[^a-z0-9_-]/gi, '_');
+        const sanitized = namePart.replace(/[^a-z0-9_-]/gi, '_');
+        if (sanitized) return sanitized;
+        const canonical = extractCanonicalDid(userId);
+        if (canonical !== userId) {
+            return suggestFilename(canonical);
+        }
+        return "transfer";
     }
 
     if (userId.startsWith(DID_KEY_PREFIX)) {
@@ -81,6 +87,30 @@ export function suggestFilename(userId: string): string {
     }
 
     return "transfer";
+}
+
+/**
+ * Builds a collision-resistant `.transfer` filename using seconds precision and an
+ * optional short bundle ID prefix so repeated exports within one minute do not
+ * trigger Android SAF `(1)` duplicate suffixes.
+ */
+export function buildTransferFilename(
+    recipientId: string,
+    timestamp: Date | string,
+    bundleId?: string | null,
+): string {
+    const recipientName = suggestFilename(recipientId);
+    const parsed = timestamp instanceof Date ? timestamp : new Date(timestamp);
+    const effectiveDate = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+    const dateTimePart = effectiveDate
+        .toISOString()
+        .substring(0, 19)
+        .replace(/-/g, '')
+        .replace('T', '_')
+        .replace(/:/g, '');
+    const cleanBundleId = (bundleId ?? '').replace(/[^a-zA-Z0-9]/g, '');
+    const suffix = cleanBundleId ? `_${cleanBundleId.slice(0, 6)}` : '';
+    return `${recipientName}_${dateTimePart}${suffix}.transfer`;
 }
 
 /**

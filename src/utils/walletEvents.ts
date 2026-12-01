@@ -116,7 +116,10 @@ export function resolveEventCounterpartyLabel(
 export function formatWalletEventAmount(event: WalletEvent): string {
     const { amount, displayCurrency } = event.bffData;
     if (!displayCurrency) return '';
-    return `${amount} ${displayCurrency}`;
+    const trimmed = String(amount ?? '').trim();
+    if (!trimmed) return displayCurrency;
+    const decimals = Math.min(18, getDecimalFractionLength(trimmed));
+    return `${formatAmount(trimmed, decimals)} ${displayCurrency}`;
 }
 
 /**

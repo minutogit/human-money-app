@@ -52,7 +52,16 @@ vi.mock('../../../services/settingsService', () => ({
         backupSyncFolder: null,
         backupProtectionMode: null,
         marketSelectedSyncs: [],
-        publicSyncs: [],
+        publicSyncs: [
+          {
+            writeUrl: 'https://sync.example',
+            readUrl: 'https://sync.example',
+            dropPub: 'drop-pub-1',
+            accessPubkey: 'acc-pub-1',
+            enabled: true,
+            authorizedChannels: ['post'],
+          },
+        ],
       },
       lifecycle: {
         pendingRestoreL2Reconciliation: false,
@@ -465,5 +474,62 @@ describe('TransferSuccessView Component (Dual-Delivery & SST-V4 Retry)', () => {
     } finally {
       contactsSpy.mockRestore();
     }
+  });
+
+  it('hides amber pending-deposit banner in pure offline mode when neither local nor recipient sync endpoints exist', async () => {
+    const { settingsService } = await import('../../../services/settingsService');
+    const baseCfg = await settingsService.getConfig();
+    vi.mocked(settingsService.getConfig).mockResolvedValueOnce({
+      ...baseCfg,
+      securityPolicy: {
+        ...baseCfg.securityPolicy,
+        marketSelectedSyncs: [],
+        publicSyncs: [],
+      },
+    });
+
+    render(
+      <UiModeProvider initialMode="simple">
+        <TransferSuccessView
+          bundleData={dummyBundleData}
+          recipientId="did:key:z6MkhcEpgnpa5qQZz8gzdy84xH24RW7GZorVLtGd1614gvG1"
+          summary="15.50 TEST-Taler"
+          bundleId="bundle-offline-999"
+          initialDepositedTo={0}
+          initialRecipientDepositedTo={0}
+          onDone={vi.fn()}
+        />
+      </UiModeProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('post-deposit-retry-card')).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId('save-transfer-file-button')).toBeInTheDocument();
+  });
+
+  it('includes seconds and short bundle suffix in saved .transfer filename to prevent Android SAF collisions', async () => {
+    render(
+      <UiModeProvider initialMode="simple">
+        <TransferSuccessView
+          bundleData={dummyBundleData}
+          recipientId="did:key:z6MkhcEpgnpa5qQZz8gzdy84xH24RW7GZorVLtGd1614gvG1"
+          summary="15.50 TEST-Taler"
+          bundleId="ab12cd34ef56"
+          initialDepositedTo={0}
+          onDone={vi.fn()}
+        />
+      </UiModeProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId('save-transfer-file-button'));
+
+    await waitFor(() => {
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          defaultPath: expect.stringMatching(/^z6MkhcEp_\d{8}_\d{6}_ab12cd\.transfer$/),
+        }),
+      );
+    });
   });
 });

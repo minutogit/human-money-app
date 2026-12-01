@@ -13,6 +13,7 @@ import { canRevealInDir, saveBytesToFile } from '../../utils/fileIo';
 import { useSession } from '../../context/SessionContext';
 import { settingsService } from '../../services/settingsService';
 import { postService } from '../../services/postService';
+import { marketService } from '../../services/marketService';
 import { useContactResolver } from '../../hooks/useContactResolver';
 import { 
     Download, 
@@ -26,7 +27,8 @@ import {
     RefreshCw,
     UploadCloud
 } from 'lucide-react';
-import { suggestFilename } from '../../utils/userIdHelper';
+import { buildTransferFilename, findContactByDid } from '../../utils/userIdHelper';
+import { hasTransferSyncCapability } from '../../utils/syncCapability';
 import { stringifyError, translateError } from '../../utils/errorHelper';
 
 interface TransferSuccessViewProps {
@@ -60,6 +62,7 @@ export function TransferSuccessView({
     const [hasExportedFile, setHasExportedFile] = useState(false);
     const [confirmUnsavedClose, setConfirmUnsavedClose] = useState(false);
     const [config, setConfig] = useState<AppConfigDto | null>(null);
+    const [hasOwnSync, setHasOwnSync] = useState(false);
 
     // Dual-Delivery post state (§6.3): only recipientDepositedTo > 0 means recipient inbox actually received it
     const [depositedTo, setDepositedTo] = useState<number>(initialDepositedTo);
@@ -69,7 +72,7 @@ export function TransferSuccessView({
     const [isRedepositing, setIsRedepositing] = useState(false);
     const [redepositError, setRedepositError] = useState<string | null>(depositError || null);
 
-    const { resolveIdentity } = useContactResolver();
+    const { resolveIdentity, contacts } = useContactResolver();
     const resolvedRecipientName = resolveIdentity(recipientId);
     const hasResolvedRecipientName =
         Boolean(recipientId) &&
@@ -78,6 +81,12 @@ export function TransferSuccessView({
     const safeRecipientDisplayName = hasResolvedRecipientName
         ? resolvedRecipientName
         : formatShortFingerprint(recipientId);
+
+    const recipientContact = findContactByDid(contacts, recipientId);
+    const canUseSync = hasTransferSyncCapability(config, recipientContact, hasOwnSync);
+    const showPendingSyncCard = Boolean(
+        bundleId && (canUseSync || Boolean(redepositError) || depositedTo > 0),
+    );
 
     const isSyncedToRecipient = recipientDeliveredTo > 0;
     const isOwnCopyOnly = recipientDeliveredTo === 0 && depositedTo > 0 && !redepositError;
@@ -92,9 +101,15 @@ export function TransferSuccessView({
         let active = true;
         async function fetchConfig() {
             try {
-                const currentConfig = await settingsService.getConfig().catch(() => null);
+                const [currentConfig, syncOverview] = await Promise.all([
+                    settingsService.getConfig().catch(() => null),
+                    typeof marketService?.getSyncOverviewStatus === 'function'
+                        ? Promise.resolve(marketService.getSyncOverviewStatus()).catch(() => null)
+                        : Promise.resolve(null),
+                ]);
                 if (!active) return;
                 setConfig(currentConfig);
+                setHasOwnSync(Boolean(syncOverview?.hasOwnSync));
             } catch (e) {
                 void logger.error("Failed to load config in TransferSuccessView", e);
             }
@@ -143,10 +158,7 @@ export function TransferSuccessView({
         setFeedback('');
 
         try {
-            const recipientName = suggestFilename(recipientId);
-            const now = new Date();
-            const dateTimePart = now.toISOString().substring(0, 16).replace(/-/g, '').replace('T', '_').replace(/:/g, '');
-            const suggestedFilename = `${recipientName}_${dateTimePart}.transfer`;
+            const suggestedFilename = buildTransferFilename(recipientId, new Date(), bundleId);
 
             const saved = await saveBytesToFile(bundleData, {
                 defaultFilename: suggestedFilename,
@@ -290,7 +302,7 @@ export function TransferSuccessView({
                                     </p>
                                 )}
                             </div>
-                        ) : bundleId ? (
+                        ) : showPendingSyncCard ? (
                             <div data-testid="post-deposit-retry-card" className="p-5 bg-amber-50/80 border border-amber-200 rounded-3xl space-y-3">
                                 <div className="flex items-center gap-2 text-amber-900 font-bold text-sm">
                                     <AlertTriangle size={18} className="text-amber-600 shrink-0" />

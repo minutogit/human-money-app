@@ -65,12 +65,21 @@ export function ReceiveSuccessView({ payload, pendingCommit, launchItem, onFinis
     const [confirmText, setConfirmText] = useState('');
     const [showLeavePendingConfirm, setShowLeavePendingConfirm] = useState(false);
 
+    const rootRef = useRef<HTMLDivElement | null>(null);
+
     useEffect(() => {
         setActivePayload(payload);
         setApprovalError(null);
         setToleranceModal(null);
         setConfirmText('');
     }, [payload]);
+
+    useEffect(() => {
+        const mainEl = rootRef.current?.closest('main');
+        if (mainEl) {
+            mainEl.scrollTop = 0;
+        }
+    }, [activePayload]);
 
     useEffect(() => {
         let active = true;
@@ -309,7 +318,7 @@ export function ReceiveSuccessView({ payload, pendingCommit, launchItem, onFinis
                         : { status: 'unverified' };
 
     return (
-        <div className="flex flex-col items-center justify-center min-h-[80vh] py-12 px-4 animate-in fade-in zoom-in-95 duration-500">
+        <div ref={rootRef} className="flex flex-col items-center justify-center min-h-[80vh] py-12 px-4 animate-in fade-in zoom-in-95 duration-500">
             <div className="w-full max-w-xl space-y-8">
                 {/* Status Hero */}
                 <div className="text-center space-y-4">
@@ -814,12 +823,12 @@ export function ReceiveSuccessView({ payload, pendingCommit, launchItem, onFinis
                                 'Diese Zahlung wurde noch nicht in deine Gutscheine übernommen.',
                             )}
                         </p>
-                    ) : (
+                    ) : !isQuarantined ? (
                         <p className="text-[10px] font-black uppercase tracking-widest text-theme-light flex items-center gap-2">
                             <ShieldCheck size={12} />
                             {t('transfer.receiveSuccess.walletUpdated')}
                         </p>
-                    )}
+                    ) : null}
                 </div>
             </div>
 

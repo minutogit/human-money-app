@@ -13,6 +13,7 @@ import { AppConfigDto, Contact } from "../../types";
 import { saveBytesToFile } from "../../utils/fileIo";
 import { normalizeUserIdInput, parseHumocoInput } from "../../utils/humocoUri";
 import { findContactByDid } from "../../utils/userIdHelper";
+import { hasContactPostSync, hasLocalPostSync } from "../../utils/syncCapability";
 import { RefreshCw, UploadCloud, CheckCircle2 } from "lucide-react";
 
 /**
@@ -82,6 +83,7 @@ export function ExportSigningRequestModal({
     const [postSuccessMsg, setPostSuccessMsg] = useState("");
     const [exportError, setExportError] = useState("");
     const [availableContacts, setAvailableContacts] = useState<Contact[]>(contacts || []);
+    const [hasOwnSync, setHasOwnSync] = useState(false);
     const isMountedRef = useRef(true);
     const cardResolveGenRef = useRef(0);
 
@@ -97,6 +99,16 @@ export function ExportSigningRequestModal({
         if (!isOpen) {
             cardResolveGenRef.current += 1;
             setIsResolvingCard(false);
+            return;
+        }
+        if (typeof marketService?.getSyncOverviewStatus === 'function') {
+            Promise.resolve(marketService.getSyncOverviewStatus())
+                .then((overview) => {
+                    if (isMountedRef.current) {
+                        setHasOwnSync(Boolean(overview?.hasOwnSync));
+                    }
+                })
+                .catch(() => {});
         }
     }, [isOpen]);
 
@@ -374,25 +386,12 @@ export function ExportSigningRequestModal({
                                     const matchedContact = recipientId.trim()
                                         ? findContactByDid(availableContacts, recipientId)
                                         : undefined;
-                                    const contactHasSync = Boolean(
-                                        matchedContact?.syncs?.some((s) => Boolean(s.writeUrl || s.readUrl)),
-                                    );
-                                    const disabledSet = new Set(config?.securityPolicy.disabledSyncUrls ?? []);
-                                    const localHasSync = Boolean(
-                                        config &&
-                                            (config.securityPolicy.marketSelectedSyncs.some(
-                                                (s) => Boolean(s.writeUrl || s.readUrl) && !disabledSet.has(s.writeUrl),
-                                            ) ||
-                                                config.securityPolicy.publicSyncs.some(
-                                                    (s) => s.enabled && !disabledSet.has(s.writeUrl),
-                                                )),
-                                    );
                                     const hasKnownSyncCapability =
                                         config === null
                                             ? true
                                             : matchedContact
-                                              ? contactHasSync
-                                              : localHasSync;
+                                              ? hasContactPostSync(matchedContact)
+                                              : hasLocalPostSync(config, hasOwnSync);
                                     const isPostDisabled =
                                         !recipientId.trim() ||
                                         isResolvingCard ||

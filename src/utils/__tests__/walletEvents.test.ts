@@ -84,10 +84,50 @@ describe('walletEvents utilities', () => {
         expect(dash.kind).toBe('sent');
         expect(dash.label).toContain('dashboard.eventSent');
         expect(dash.label).toContain('Alice');
-        expect(dash.amountDisplay).toBe('50.00 Minuto');
+        const expectedAmount = (50).toLocaleString(undefined, {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+        });
+        expect(dash.amountDisplay).toBe(`${expectedAmount} Minuto`);
         expect(hist.label).toContain('history.eventSent');
         expect(hist.label).toContain('Alice');
-        expect(formatWalletEventAmount(ev)).toBe('50.00 Minuto');
+        expect(formatWalletEventAmount(ev)).toBe(`${expectedAmount} Minuto`);
+
+        const fractionalEv = makeEvent({
+            eventType: 'transferSent',
+            bffData: { displayCurrency: 'TEST-Taler', amount: '15.50', isTestVoucher: true },
+        });
+        const expectedFractional = (15.5).toLocaleString(undefined, {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+        });
+        expect(formatWalletEventAmount(fractionalEv)).toBe(`${expectedFractional} TEST-Taler`);
+
+        const integerEv = makeEvent({
+            eventType: 'voucherActivated',
+            bffData: { displayCurrency: 'TEST-Taler', amount: '100', isTestVoucher: true },
+        });
+        expect(formatWalletEventAmount(integerEv)).toBe('100 TEST-Taler');
+
+        const highPrecisionEv = makeEvent({
+            eventType: 'transferReceived',
+            bffData: {
+                displayCurrency: 'Minuto',
+                amount: '1.1234567890123456789012345',
+                isTestVoucher: false,
+            },
+        });
+        const expectedHighPrecision = (1.1234567890123457).toLocaleString(undefined, {
+            minimumFractionDigits: 18,
+            maximumFractionDigits: 18,
+        });
+        expect(formatWalletEventAmount(highPrecisionEv)).toBe(`${expectedHighPrecision} Minuto`);
+
+        const emptyAmountEv = makeEvent({
+            eventType: 'transferReceived',
+            bffData: { displayCurrency: 'Minuto', amount: '   ', isTestVoucher: false },
+        });
+        expect(formatWalletEventAmount(emptyAmountEv)).toBe('Minuto');
     });
 
     it('groups events by UTC date descending and summarizes currency flows', () => {

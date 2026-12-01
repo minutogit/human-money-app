@@ -3,6 +3,7 @@ import {
     extractDisplayName,
     truncateUserId,
     suggestFilename,
+    buildTransferFilename,
     extractCanonicalDid,
     extractUserIdPrefix,
     isExactSameUserId,
@@ -86,6 +87,7 @@ describe('userIdHelper', () => {
 
         it('suggestFilename sanitizes path traversal and unsupported characters from prefixes', () => {
             expect(suggestFilename(`../evil/dir:chk@${rootId}`)).toBe('___evil_dir');
+            expect(suggestFilename(`@${rootId}`)).toBe('z6MkpTHR');
             expect(suggestFilename('plain-no-did')).toBe('transfer');
         });
 
@@ -98,6 +100,24 @@ describe('userIdHelper', () => {
             expect(truncateUserId(shortSai)).toBe(shortSai);
             expect(truncateUserId('abcdefghijklmnopqrstuvwxyz')).toBe('abcdefghij...uvwxyz');
             expect(extractDisplayName('plain-label')).toBe('plain-label');
+        });
+    });
+
+    describe('buildTransferFilename', () => {
+        it('disambiguates transfers within the same minute using seconds and short bundleId suffix', () => {
+            const first = buildTransferFilename(rootId, '2026-12-01T07:15:04.000Z', 'bundle11aa22');
+            const second = buildTransferFilename(rootId, '2026-12-01T07:15:39.000Z', 'bundle99zz88');
+            const sameSecondDiffBundle = buildTransferFilename(rootId, '2026-12-01T07:15:04.000Z', 'xyz987654');
+
+            expect(first).toBe('z6MkpTHR_20261201_071504_bundle.transfer');
+            expect(second).toBe('z6MkpTHR_20261201_071539_bundle.transfer');
+            expect(sameSecondDiffBundle).toBe('z6MkpTHR_20261201_071504_xyz987.transfer');
+            expect(first).not.toBe(sameSecondDiffBundle);
+        });
+
+        it('falls back cleanly when bundleId is absent or timestamp is invalid', () => {
+            const fallback = buildTransferFilename(saiId, 'not-a-date', null);
+            expect(fallback).toMatch(/^alice_\d{8}_\d{6}\.transfer$/);
         });
     });
 });

@@ -75,4 +75,13 @@ describe('Header Component', () => {
         expect(sendSuccessTitle).toBe('transfer.send');
         expect(sendSuccessTitle).not.toBe('transfer.success.title');
     });
+
+    it('wraps and constrains header title on narrow mobile screens so long titles do not clip into action buttons', () => {
+        mockView = 'transaction_history';
+        render(<Header />);
+
+        const heading = screen.getByRole('heading', { level: 1 });
+        expect(heading).toHaveClass('min-w-0', 'break-words');
+        expect(heading.parentElement).toHaveClass('min-w-0', 'flex-1');
+    });
 });

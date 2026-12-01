@@ -14,6 +14,7 @@ interface TransactionHistoryRowProps {
     isSavingBundle: boolean;
     bundleFeedback?: string;
     isRedepositing: boolean;
+    canRedeposit?: boolean;
     redepositFeedback?: string;
     resolveIdentity: (did?: string | null, providedName?: string | null) => string;
     isKnownContact: (did?: string | null) => boolean;
@@ -31,6 +32,7 @@ export function TransactionHistoryRow({
     isSavingBundle,
     bundleFeedback,
     isRedepositing,
+    canRedeposit = true,
     redepositFeedback,
     resolveIdentity,
     isKnownContact,
@@ -65,7 +67,7 @@ export function TransactionHistoryRow({
                 role="button"
                 tabIndex={0}
                 aria-expanded={isExpanded}
-                className="p-4 cursor-pointer select-none flex items-center justify-between gap-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-primary/40"
+                className="p-4 cursor-pointer select-none flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-primary/40"
                 onClick={() => onToggleExpand(record.id)}
                 onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
@@ -132,8 +134,8 @@ export function TransactionHistoryRow({
                     </div>
                 </div>
 
-                <div className="text-right shrink-0 flex items-center gap-3">
-                    <div>
+                <div className="flex items-center justify-between sm:justify-end gap-3 pl-[54px] sm:pl-0 shrink-0">
+                    <div className="text-left sm:text-right">
                         <p
                             className={`text-base sm:text-lg font-bold font-mono tracking-tight ${
                                 isSent ? 'text-slate-700' : 'text-emerald-600'
@@ -169,6 +171,7 @@ export function TransactionHistoryRow({
                     isSavingBundle={isSavingBundle}
                     bundleFeedback={bundleFeedback}
                     isRedepositing={isRedepositing}
+                    canRedeposit={canRedeposit}
                     redepositFeedback={redepositFeedback}
                     canSaveAsContact={canSaveAsContact}
                     counterpartyDid={counterpartyDid}

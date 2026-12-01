@@ -777,4 +777,59 @@ describe('ReceiveSuccessView payment evidence', () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/WARE NICHT HERAUSGEBEN|DO NOT HAND OVER GOODS/i)).not.toBeInTheDocument();
   });
+
+  it('resets parent main scrollTop to 0 when transitioning from scrolled preview to quarantine warning and omits walletUpdated footer', () => {
+    const quarantinedPayload: ReceiveSuccessPayload = {
+      ...payload,
+      newlyCommitted: true,
+      conflictSummaries: [
+        {
+          proofId: 'proof-scroll-1',
+          offenderId: 'did:key:zOffender',
+          forkPointPrevHash: '00'.repeat(32),
+          reportTimestamp: '2026-01-01T00:00:00Z',
+          conflictRole: 'victim',
+          localOverride: false,
+          endorsementCount: 0,
+          isTestVoucher: false,
+        },
+      ],
+      checkoutVerdict: {
+        outcome: 'Quarantined:Double spend',
+        canReleaseGoodsAutomatically: false,
+        requiresMerchantApproval: false,
+        isGoodsReleaseAuthorized: false,
+      },
+    };
+
+    const { rerender } = render(
+      <main data-testid="scroll-container">
+        <UiModeProvider initialMode="simple">
+          <ReceiveSuccessView
+            payload={{ ...payload, newlyCommitted: false }}
+            onApproveOnTrust={vi.fn()}
+            onDone={vi.fn()}
+          />
+        </UiModeProvider>
+      </main>,
+    );
+
+    const mainEl = screen.getByTestId('scroll-container');
+    mainEl.scrollTop = 480;
+
+    // Opening an in-page confirmation modal with unchanged payload preserves current scrollTop
+    fireEvent.click(screen.getByRole('button', { name: /Ohne Annahme verlassen|Leave without/i }));
+    expect(mainEl.scrollTop).toBe(480);
+
+    rerender(
+      <main data-testid="scroll-container">
+        <UiModeProvider initialMode="simple">
+          <ReceiveSuccessView payload={quarantinedPayload} onDone={vi.fn()} />
+        </UiModeProvider>
+      </main>,
+    );
+
+    expect(mainEl.scrollTop).toBe(0);
+    expect(screen.queryByText(/Profil aktualisiert|Wallet updated/i)).not.toBeInTheDocument();
+  });
 });

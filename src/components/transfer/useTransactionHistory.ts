@@ -3,6 +3,8 @@ import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { transferService } from '../../services/transferService';
 import { postService } from '../../services/postService';
+import { settingsService } from '../../services/settingsService';
+import { marketService } from '../../services/marketService';
 import { APP_EVENTS } from '../../utils/appEvents';
 import { useNavigation } from '../../context/NavigationContext';
 import { useOptionalSession } from '../../context/SessionContext';
@@ -10,12 +12,13 @@ import { useContactResolver } from '../../hooks/useContactResolver';
 import { saveBytesToFile } from '../../utils/fileIo';
 import { buildStatementCsv } from '../../utils/csvExport';
 import { formatSummary } from '../../utils/format';
-import { suggestFilename } from '../../utils/userIdHelper';
+import { buildTransferFilename, findContactByDid } from '../../utils/userIdHelper';
+import { hasTransferSyncCapability } from '../../utils/syncCapability';
 import { summarizeTransactionHistory } from '../../utils/walletEvents';
 import { logger } from '../../utils/log';
 import { translateError, stringifyError } from '../../utils/errorHelper';
 import type { DirectionFilter, PeriodFilter } from './HistoryFilterBar';
-import type { TransactionRecord, WalletEvent } from '../../types';
+import type { AppConfigDto, TransactionRecord, WalletEvent } from '../../types';
 
 export function useTransactionHistory() {
     const { t } = useTranslation();
@@ -24,10 +27,12 @@ export function useTransactionHistory() {
     const protectAction =
         session?.protectAction ??
         (<T,>(action: (password: string | null) => Promise<T>): Promise<T | void> => action(null));
-    const { resolveIdentity, isKnownContact, refresh: refreshContacts } = useContactResolver();
+    const { resolveIdentity, isKnownContact, contacts, refresh: refreshContacts } = useContactResolver();
 
     const [history, setHistory] = useState<TransactionRecord[]>([]);
     const [events, setEvents] = useState<WalletEvent[]>([]);
+    const [config, setConfig] = useState<AppConfigDto | null>(null);
+    const [hasOwnSync, setHasOwnSync] = useState(false);
     const [error, setError] = useState('');
     const [isLoading, setIsLoading] = useState(true);
     const [bundleFeedback, setBundleFeedback] = useState<Record<string, string>>({});
@@ -83,6 +88,24 @@ export function useTransactionHistory() {
                 })
                 .catch(() => {});
         };
+        if (typeof settingsService.getConfig === 'function') {
+            Promise.resolve(settingsService.getConfig())
+                .then((loadedConfig) => {
+                    if (active && loadedConfig) {
+                        setConfig(loadedConfig);
+                    }
+                })
+                .catch(() => {});
+        }
+        if (typeof marketService?.getSyncOverviewStatus === 'function') {
+            Promise.resolve(marketService.getSyncOverviewStatus())
+                .then((overview) => {
+                    if (active) {
+                        setHasOwnSync(Boolean(overview?.hasOwnSync));
+                    }
+                })
+                .catch(() => {});
+        }
         const handlePostInboxUpdated = () => {
             loadPostSummary();
             void fetchHistory();
@@ -177,15 +200,12 @@ export function useTransactionHistory() {
         }
         setIsSavingBundle(record.id);
         try {
-            const recipientName = suggestFilename(record.recipientId ?? '');
-            const dateTimePart = new Date(record.timestamp)
-                .toISOString()
-                .substring(0, 16)
-                .replace(/-/g, '')
-                .replace('T', '_')
-                .replace(/:/g, '');
             const saved = await saveBytesToFile(record.bundleData, {
-                defaultFilename: `${recipientName}_${dateTimePart}.transfer`,
+                defaultFilename: buildTransferFilename(
+                    record.recipientId ?? '',
+                    record.timestamp,
+                    record.bundleId || record.id,
+                ),
                 filters: [{ name: t('history.saveFilterName'), extensions: ['transfer'] }],
             });
             if (saved) {
@@ -325,5 +345,12 @@ export function useTransactionHistory() {
             setPeriodFilter('all');
         },
         protectAction,
+        canRedepositRecord: (record: TransactionRecord, isUnacknowledged: boolean) =>
+            isUnacknowledged ||
+            hasTransferSyncCapability(
+                config,
+                findContactByDid(contacts, record.recipientId),
+                hasOwnSync,
+            ),
     };
 }

@@ -91,6 +91,15 @@ export function TransactionHistoryView() {
                                         Boolean(record.bundleId) &&
                                         state.isRedepositingId === record.bundleId
                                     }
+                                    canRedeposit={state.canRedepositRecord(
+                                        record,
+                                        Boolean(
+                                            record.bundleId &&
+                                                state.unacknowledgedPayments.includes(
+                                                    record.bundleId,
+                                                ),
+                                        ),
+                                    )}
                                     redepositFeedback={
                                         record.bundleId
                                             ? state.redepositFeedback[record.bundleId]

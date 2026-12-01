@@ -5,13 +5,15 @@ import { TransactionHistoryView } from '../TransactionHistoryView';
 import { UiModeProvider } from '../../../context/UiModeContext';
 import { transferService } from '../../../services/transferService';
 import { contactService } from '../../../services/contactService';
-import { TransactionRecord, Contact, WalletEvent } from '../../../types';
+import { settingsService } from '../../../services/settingsService';
+import { AppConfigDto, TransactionRecord, Contact, WalletEvent } from '../../../types';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { save } from '@tauri-apps/plugin-dialog';
 import { writeFile } from '@tauri-apps/plugin-fs';
 
 vi.mock('../../../services/transferService');
 vi.mock('../../../services/contactService');
+vi.mock('../../../services/settingsService');
 vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({
     writeText: vi.fn(),
     readText: vi.fn(),
@@ -101,6 +103,57 @@ const mockContacts: Contact[] = [
     }
 ];
 
+const mockOfflineConfig: AppConfigDto = {
+    uiPreferences: {
+        uiMode: 'simple',
+        lastUsedDirectory: null,
+        balanceViewMode: 'spendable',
+        marketShowUnknown: true,
+        maxStoredCards: 2000,
+        marketSendCardOnPayment: false,
+        marketSyncEnabled: true,
+        shareMinLevel: 1,
+        marketPollWifiOnly: false,
+        wotShareViaSync: true,
+        postAcceptFromContacts: true,
+        mediaAutoLoadMaxHops: 2,
+    },
+    securityPolicy: {
+        sessionTimeoutSeconds: 600,
+        privacyDefault: 'ask',
+        devModeUnlocked: false,
+        autoBackupEnabled: false,
+        syncBackupEnabled: false,
+        backupSyncFolder: null,
+        backupProtectionMode: null,
+        marketSelectedSyncs: [],
+        publicSyncs: [],
+    },
+    lifecycle: {
+        pendingRestoreL2Reconciliation: false,
+        backupDirty: false,
+        lastBackupAt: null,
+        lastSyncBackupAt: null,
+    },
+};
+
+const mockSyncEnabledConfig: AppConfigDto = {
+    ...mockOfflineConfig,
+    securityPolicy: {
+        ...mockOfflineConfig.securityPolicy,
+        publicSyncs: [
+            {
+                writeUrl: 'https://sync.example',
+                readUrl: 'https://sync.example',
+                dropPub: 'drop-pub-1',
+                accessPubkey: 'acc-pub-1',
+                enabled: true,
+                authorizedChannels: ['post'],
+            },
+        ],
+    },
+};
+
 describe('TransactionHistoryView', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -109,6 +162,7 @@ describe('TransactionHistoryView', () => {
         vi.mocked(transferService.getEventHistory).mockResolvedValue([]);
         vi.mocked(contactService.getContacts).mockResolvedValue([...mockContacts]);
         vi.mocked(contactService.saveContact).mockResolvedValue();
+        vi.mocked(settingsService.getConfig).mockResolvedValue(mockSyncEnabledConfig);
     });
 
     const renderWithMode = (mode: 'simple' | 'expert') => {
@@ -644,6 +698,52 @@ describe('TransactionHistoryView', () => {
             expect(screen.queryByText(/error\.sync\.payloadTooLarge/)).not.toBeInTheDocument();
         } finally {
             redepositSpy.mockRestore();
+            postSummarySpy.mockRestore();
+        }
+    });
+
+    it('uses stacked mobile row layout (flex-col sm:flex-row) so short contact names do not truncate on 360px', async () => {
+        renderWithMode('simple');
+
+        const counterparty = await screen.findByText('Bob Baumeister');
+        const rowButton = counterparty.closest('[role="button"]');
+        expect(rowButton).toHaveClass('flex-col', 'sm:flex-row');
+    });
+
+    it('hides history-redeposit-button for offline-only outgoing transfers when neither local nor recipient syncs exist', async () => {
+        vi.mocked(transferService.getHistory).mockResolvedValue([
+            {
+                id: 'tx-sent-offline',
+                direction: 'sent',
+                senderId: 'did:key:zMe',
+                recipientId: 'did:key:z6MkpTHR',
+                timestamp: '2026-11-21T10:00:00.000Z',
+                summableAmounts: { Minuto: '15.50' },
+                countableItems: {},
+                involvedVouchers: ['v-1'],
+                bundleId: 'bundle-offline-1234',
+                bundleData: [4, 5, 6],
+            },
+        ]);
+        vi.mocked(settingsService.getConfig).mockResolvedValue(mockOfflineConfig);
+        const { postService } = await import('../../../services/postService');
+        const postSummarySpy = vi.spyOn(postService, 'getPostInboxSummary').mockResolvedValueOnce({
+            pendingSignRequests: [],
+            pendingWotHandshakes: [],
+            pendingTolerancePayments: [],
+            messageThreads: [],
+            unsupportedMessages: [],
+            unacknowledgedPayments: [],
+        });
+
+        try {
+            renderWithMode('simple');
+            fireEvent.click(await screen.findByText('Bob Baumeister'));
+            await waitFor(() => {
+                expect(screen.getByText('history.txStatus')).toBeInTheDocument();
+            });
+            expect(screen.queryByTestId('history-redeposit-button')).not.toBeInTheDocument();
+        } finally {
             postSummarySpy.mockRestore();
         }
     });

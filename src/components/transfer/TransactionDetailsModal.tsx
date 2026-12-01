@@ -49,6 +49,7 @@ interface TransactionDetailsModalProps {
     isSavingBundle: boolean;
     bundleFeedback?: string;
     isRedepositing: boolean;
+    canRedeposit?: boolean;
     redepositFeedback?: string;
     canSaveAsContact: boolean;
     counterpartyDid: string;
@@ -65,6 +66,7 @@ export function TransactionDetailsModal({
     isSavingBundle,
     bundleFeedback,
     isRedepositing,
+    canRedeposit = true,
     redepositFeedback,
     canSaveAsContact,
     counterpartyDid,
@@ -211,7 +213,7 @@ export function TransactionDetailsModal({
                                 </span>
                             )}
 
-                            {record.bundleId && record.acknowledgedAt == null && (
+                            {record.bundleId && record.acknowledgedAt == null && canRedeposit && (
                                 <div>
                                     <Button
                                         size="sm"
