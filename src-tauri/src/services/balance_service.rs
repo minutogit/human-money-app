@@ -665,14 +665,9 @@ pub fn get_proof_of_double_spend_impl(
             let own_pk =
                 human_money_core::crypto::get_pubkey_from_user_id(wallet.get_user_id()).ok();
             let is_own_offender = own_pk.is_some()
-                && (human_money_core::crypto::get_pubkey_from_user_id(&frontend_proof.offender_id)
+                && human_money_core::crypto::get_pubkey_from_user_id(&frontend_proof.offender_id)
                     .ok()
-                    == own_pk
-                    || frontend_proof
-                        .suspected_identity
-                        .as_deref()
-                        .and_then(|s| human_money_core::crypto::get_pubkey_from_user_id(s).ok())
-                        == own_pk);
+                    == own_pk;
             let can_end =
                 frontend_proof.is_cryptographically_attributed && !is_own_offender && !has_own;
             (has_own, can_end)

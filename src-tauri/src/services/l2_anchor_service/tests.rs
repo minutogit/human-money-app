@@ -577,7 +577,7 @@ fn k1_reconcile_requires_quorum_404_and_survives_corrupt_candidate_entry() {
         change_pubkey_hash: None,
         causal_sig: [5u8; 64],
         root_mig_sig: Some([4u8; 64]),
-        encrypted_payload: [3u8; 265],
+        encrypted_payload: [3u8; human_money_core::humoco_proto::causal::HOP_ENCRYPTED_PAYLOAD_LEN],
         pow_nonce: 0,
     };
     let corrupt_plus_one_404 = StaticSlotProbeResult {

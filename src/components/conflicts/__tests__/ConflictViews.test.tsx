@@ -199,7 +199,7 @@ describe('Conflict Views (.hmcproof export and import)', () => {
       expect(screen.getByTestId('conflict-local-override-section')).toBeInTheDocument();
       expect(container.textContent).not.toContain('did:key:z6MkvOffender');
       expect(screen.queryByTestId('conflict-evidence-section')).not.toBeInTheDocument();
-      expect(screen.queryByText(/SST V4/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/SST V5/i)).not.toBeInTheDocument();
       expect(screen.queryByText(mockProofId)).not.toBeInTheDocument();
     });
 
@@ -286,7 +286,7 @@ describe('Conflict Views (.hmcproof export and import)', () => {
       });
 
       expect(screen.getByTestId('conflict-local-override-section')).toBeInTheDocument();
-      expect(screen.getByText(/SST V4 Cryptographically Proven Identity/i)).toBeInTheDocument();
+      expect(screen.getByText(/SST V5 Cryptographically Proven Identity/i)).toBeInTheDocument();
       expect(screen.getByText(mockProofId)).toBeInTheDocument();
     });
 
@@ -882,14 +882,13 @@ describe('Conflict Views (.hmcproof export and import)', () => {
       });
     });
 
-    it('shows unverified suspected identity warning in expert mode when proof is not cryptographically attributed', async () => {
+    it('shows unverified ephemeral hint warning in expert mode when proof is not cryptographically attributed', async () => {
       (invoke as Mock).mockImplementation((cmd: string) => {
         if (cmd === 'get_proof_of_double_spend') {
           return Promise.resolve({
             proof: {
               proofId: mockProofId,
-              offenderId: 'did:key:z6MkEphemeral999',
-              suspectedIdentity: 'did:key:z6MkSuspect123',
+              offenderId: 'ephemeral:z6MkEphemeral999',
               reportTimestamp: '2024-01-01T00:00:00Z',
               affectedVoucherName: 'Minuto Test',
               conflictingTransactions: [],
@@ -916,15 +915,13 @@ describe('Conflict Views (.hmcproof export and import)', () => {
         expect(screen.getByText('Ephemeral Key / Unverified Local Hint')).toBeInTheDocument();
       });
 
-      expect(screen.getByTestId('conflict-suspected-identity')).toHaveTextContent(
-        'Suspected counterparty (hint)'
-      );
+      expect(screen.getByText('ephemeral:z6MkEphemeral999')).toBeInTheDocument();
       expect(
         screen.getByText(
           'This identity is an unverified local hint from transaction metadata, not mathematically proven by an SST trap.'
         )
       ).toBeInTheDocument();
-      expect(screen.queryByText(/SST V4 Cryptographically Proven Identity/i)).toBeNull();
+      expect(screen.queryByText(/SST V5 Cryptographically Proven Identity/i)).toBeNull();
     });
 
     it('displays error state when get_proof_of_double_spend rejects', async () => {

@@ -1278,7 +1278,10 @@ mod offline_and_degraded_transfer_tests {
                     .iter()
                     .enumerate()
                     .map(|(i, h)| {
-                        let wire = decode_hex_fixed::<605>(h).unwrap();
+                        let wire = decode_hex_fixed::<
+                            { human_money_core::humoco_proto::causal::LOCK_ENTRY_WIRE_LEN },
+                        >(h)
+                        .unwrap();
                         let entry =
                             human_money_core::humoco_proto::causal::LockEntry::from_wire_bytes(
                                 &wire,
@@ -1774,11 +1777,10 @@ mod offline_and_degraded_transfer_tests {
                         proof: human_money_core::models::conflict::ProofOfDoubleSpend {
                             proof_id: proof_id.to_string(),
                             offender_id: did.to_string(),
-                            suspected_identity: None,
                             fork_point_prev_hash: "ff".repeat(32),
                             conflicting_transactions,
                             fingerprints,
-                            victim_witnesses: Vec::new(),
+                            relay_evidence: None,
                             deletable_at: "2099-01-01T00:00:00Z".to_string(),
                             reporter_id: did.to_string(),
                             report_timestamp: "2026-01-01T00:00:00Z".to_string(),

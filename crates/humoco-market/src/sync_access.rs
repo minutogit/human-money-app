@@ -4,7 +4,7 @@ use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 use human_money_core::crypto::{create_user_id, get_pubkey_from_user_id};
 use human_money_core::services::crypto::dh::{ed25519_pub_to_x25519, ed25519_sk_to_x25519_sk};
 use human_money_core::services::crypto::keys::{
-    derive_stealth_ephemeral_point, derive_stealth_secret_key,
+    derive_stealth_output_pair, derive_stealth_secret_and_commitment,
 };
 use human_money_core::services::crypto::utils::sign_ed25519_scalar;
 use serde::{Deserialize, Serialize};
@@ -281,7 +281,7 @@ pub fn derive_member_stealth_pubkey_admin(
         "HUMOCO_DROP_STEALTH_SEED_V1",
         shared.as_bytes(),
     ));
-    let point = derive_stealth_ephemeral_point(member_ed_pub, &stealth_seed)
+    let (point, _) = derive_stealth_output_pair(member_ed_pub, &stealth_seed)
         .map_err(|e| MarketError::Crypto(e.to_string()))?;
     Ok(hex::encode(point.compress().as_bytes()))
 }
@@ -303,9 +303,9 @@ pub fn derive_member_stealth_pubkey(
         "HUMOCO_DROP_STEALTH_SEED_V1",
         shared.as_bytes(),
     ));
-    let (scalar, _, p_pub) = derive_stealth_secret_key(member_ed_sk, &stealth_seed)
-        .map_err(|e| MarketError::Crypto(e.to_string()))?;
-    let _scalar = Zeroizing::new(scalar);
+    let (_scalar, _blinding, _, _, p_pub) =
+        derive_stealth_secret_and_commitment(member_ed_sk, &stealth_seed)
+            .map_err(|e| MarketError::Crypto(e.to_string()))?;
     Ok(hex::encode(p_pub.as_bytes()))
 }
 
@@ -327,9 +327,9 @@ pub fn sign_member_stealth_message(
         "HUMOCO_DROP_STEALTH_SEED_V1",
         shared.as_bytes(),
     ));
-    let (scalar, public_point, p_pub) = derive_stealth_secret_key(member_ed_sk, &stealth_seed)
-        .map_err(|e| MarketError::Crypto(e.to_string()))?;
-    let scalar = Zeroizing::new(scalar);
+    let (scalar, _blinding, public_point, _, p_pub) =
+        derive_stealth_secret_and_commitment(member_ed_sk, &stealth_seed)
+            .map_err(|e| MarketError::Crypto(e.to_string()))?;
     let sig = sign_ed25519_scalar(&scalar, &public_point, message);
     Ok((hex::encode(p_pub.as_bytes()), hex::encode(sig.to_bytes())))
 }

@@ -2492,11 +2492,10 @@ async fn validate_guardians_rejects_known_offender_with_structured_i18n_code() {
                 proof: ProofOfDoubleSpend {
                     proof_id: "proof-offender-bob".to_string(),
                     offender_id: bob_did.clone(),
-                    suspected_identity: None,
                     fork_point_prev_hash: "00".repeat(32),
                     conflicting_transactions: Vec::new(),
                     fingerprints: Vec::new(),
-                    victim_witnesses: Vec::new(),
+                    relay_evidence: None,
                     deletable_at: "2099-01-01T00:00:00Z".to_string(),
                     reporter_id: alice_did.clone(),
                     report_timestamp: "2026-01-01T00:00:00Z".to_string(),

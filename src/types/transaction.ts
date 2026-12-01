@@ -129,8 +129,11 @@ export interface TransactionFingerprint {
     layer2Signature: string;
     senderEphemeralPub: string;
     deletableAt: string;
-    trapR: string;
-    trapS: string;
+    commitmentC: string;
+    trapP: string;
+    sigmaC: string;
+    sigmaZX: string;
+    sigmaZH: string;
     layer2VoucherId: string;
     privacyGuardHash: string;
     createdAtMs: number;
@@ -170,9 +173,6 @@ export interface ProofOfDoubleSpend {
     voucherStandardUuid?: string;
     nonRedeemableTestVoucher: boolean;
     isCryptographicallyAttributed?: boolean;
-    hasVictimWitness?: boolean;
-    victimWitnessCount?: number;
-    suspectedIdentity?: string | null;
 }
 
 export interface ResolutionEndorsement {

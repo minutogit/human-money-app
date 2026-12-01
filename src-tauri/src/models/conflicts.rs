@@ -67,9 +67,6 @@ pub struct FrontendProofOfDoubleSpend {
     pub voucher_standard_uuid: Option<String>,
     pub non_redeemable_test_voucher: bool,
     pub is_cryptographically_attributed: bool,
-    pub has_victim_witness: bool,
-    pub victim_witness_count: usize,
-    pub suspected_identity: Option<String>,
 }
 
 impl From<human_money_core::models::conflict::ProofOfDoubleSpend> for FrontendProofOfDoubleSpend {
@@ -92,9 +89,6 @@ impl From<human_money_core::models::conflict::ProofOfDoubleSpend> for FrontendPr
 
         let is_cryptographically_attributed =
             human_money_core::ValidatedUserId::parse(&p.offender_id).is_ok();
-        let has_victim_witness = !p.victim_witnesses.is_empty();
-        let victim_witness_count = p.victim_witnesses.len();
-        let suspected_identity = p.suspected_identity.clone();
 
         Self {
             proof_id: p.proof_id,
@@ -112,9 +106,6 @@ impl From<human_money_core::models::conflict::ProofOfDoubleSpend> for FrontendPr
             voucher_standard_uuid: None,
             non_redeemable_test_voucher: false,
             is_cryptographically_attributed,
-            has_victim_witness,
-            victim_witness_count,
-            suspected_identity,
         }
     }
 }
@@ -196,9 +187,9 @@ pub struct FrontendProofImportResult {
 mod tests {
     use super::*;
     use human_money_core::models::conflict::{
-        ProofOfDoubleSpend, ResolutionEndorsement, TrustStatus, VictimWitnessDisclosure,
+        ProofOfDoubleSpend, ResolutionEndorsement, TrustStatus,
     };
-    use human_money_core::models::voucher::{Transaction, TrapWitness};
+    use human_money_core::models::voucher::Transaction;
     use human_money_core::services::crypto::{create_user_id, generate_ed25519_keypair_for_tests};
     use human_money_core::wallet::types::ProofOfDoubleSpendSummary;
 
@@ -231,8 +222,7 @@ mod tests {
             reporter_signature: "sig".into(),
             resolutions: None,
             fingerprints: vec![],
-            victim_witnesses: vec![],
-            suspected_identity: None,
+            relay_evidence: None,
             affected_voucher_name: None,
             voucher_standard_uuid: None,
             non_redeemable_test_voucher: false,
@@ -306,11 +296,10 @@ mod tests {
             ConflictRole::Witness,
         ));
         assert_eq!(witness_summary.conflict_role, "witness");
-
-        // Empty victim_witnesses -> false / 0
-        let empty_witness_proof = FrontendProofOfDoubleSpend::from(make_dummy_proof(&valid_did));
-        assert!(!empty_witness_proof.has_victim_witness);
-        assert_eq!(empty_witness_proof.victim_witness_count, 0);
+        assert!(
+            !FrontendProofOfDoubleSpend::from(make_dummy_proof("ephemeral:11111111111111111111111111111111"))
+                .is_cryptographically_attributed
+        );
 
         // RFC3339 sort: "2026-06-01T12:00:00+02:00" == 10:00:00Z (earlier) despite lexical > "11:00:00Z"
         let mut rich_proof = make_dummy_proof(&valid_did);
@@ -326,12 +315,6 @@ mod tests {
                 ..Default::default()
             },
         ];
-        rich_proof.victim_witnesses = vec![VictimWitnessDisclosure {
-            fingerprint_index: 0,
-            sender_permanent_did: valid_did.clone(),
-            witness: TrapWitness::default(),
-        }];
-        rich_proof.suspected_identity = Some(valid_did.clone());
         rich_proof.resolutions = Some(vec![ResolutionEndorsement {
             endorsement_id: "e1".into(),
             proof_id: "p1".into(),
@@ -345,12 +328,7 @@ mod tests {
         assert_eq!(fe_rich.conflicting_transactions.len(), 2);
         assert_eq!(fe_rich.conflicting_transactions[0].t_id, "earlier");
         assert_eq!(fe_rich.conflicting_transactions[1].t_id, "later");
-        assert!(fe_rich.has_victim_witness);
-        assert_eq!(fe_rich.victim_witness_count, 1);
-        assert_eq!(
-            fe_rich.suspected_identity.as_deref(),
-            Some(valid_did.as_str())
-        );
+        assert!(fe_rich.is_cryptographically_attributed);
 
         let res = fe_rich.resolutions.unwrap();
         assert_eq!(res.len(), 1);

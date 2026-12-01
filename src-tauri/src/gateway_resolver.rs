@@ -172,7 +172,7 @@ pub async fn prewarm_lock_urls(client: &reqwest::Client, write_urls: &[String]) 
 /// Fans out pre-built per-server `SyncLockBatchRequest` payloads in parallel across a committee
 /// within a bounded per-server timeout.
 ///
-/// Collects all verified HTTP responses within `per_server_timeout`, keeps any competing 605-byte
+/// Collects all verified HTTP responses within `per_server_timeout`, keeps any competing 701-byte
 /// `LockEntry` returned with `ConflictSeen`, and lists timed-out / failed servers in `pending_retries`
 /// so callers can fire background catch-up completion without stalling healthy checkouts.
 pub async fn dispatch_lock_committee_batches(

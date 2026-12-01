@@ -197,7 +197,7 @@ export function VoucherBasicsForm({
                             <span>
                                 {t(
                                     'voucher.basics.l2AnchorOfflineOnlyWarning',
-                                    'No lock servers selected (N = 0). Protected offline via SST V4 signatures, without live double-spend locks.'
+                                    'No lock servers selected (N = 0). Protected offline via SST V5 signatures, without live double-spend locks.'
                                 )}
                             </span>
                         </Advanced>

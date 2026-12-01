@@ -378,6 +378,7 @@ pub struct FrontendTransaction {
     pub t_time: String,
     pub prev_hash: String,
     pub receiver_ephemeral_pub_hash: Option<String>,
+    pub receiver_commitment_hash: Option<String>,
     pub sender_id: Option<String>,
     pub sender_identity_signature: Option<String>,
     pub recipient_id: String,
@@ -385,6 +386,8 @@ pub struct FrontendTransaction {
     pub sender_remaining_amount: Option<String>,
     pub sender_ephemeral_pub: Option<String>,
     pub change_ephemeral_pub_hash: Option<String>,
+    pub change_commitment_hash: Option<String>,
+    pub genesis_blinding_scalar: Option<String>,
     pub privacy_guard: Option<String>,
     pub trap_data: Option<FrontendTrapData>,
     pub layer2_signature: Option<String>,
@@ -399,6 +402,7 @@ impl From<human_money_core::models::voucher::Transaction> for FrontendTransactio
             t_time: t.t_time,
             prev_hash: t.prev_hash,
             receiver_ephemeral_pub_hash: t.receiver_ephemeral_pub_hash,
+            receiver_commitment_hash: t.receiver_commitment_hash,
             sender_id: t.sender_id,
             sender_identity_signature: t.sender_identity_signature,
             recipient_id: t.recipient_id,
@@ -406,6 +410,8 @@ impl From<human_money_core::models::voucher::Transaction> for FrontendTransactio
             sender_remaining_amount: t.sender_remaining_amount,
             sender_ephemeral_pub: t.sender_ephemeral_pub,
             change_ephemeral_pub_hash: t.change_ephemeral_pub_hash,
+            change_commitment_hash: t.change_commitment_hash,
+            genesis_blinding_scalar: t.genesis_blinding_scalar,
             privacy_guard: t.privacy_guard,
             trap_data: t.trap_data.map(|td| td.into()),
             layer2_signature: t.layer2_signature,
@@ -418,16 +424,22 @@ impl From<human_money_core::models::voucher::Transaction> for FrontendTransactio
 #[serde(rename_all = "camelCase")]
 pub struct FrontendTrapData {
     pub ds_tag: String,
-    pub trap_r: String,
-    pub trap_s: String,
+    pub commitment_c: String,
+    pub trap_p: String,
+    pub sigma_c: String,
+    pub sigma_z_x: String,
+    pub sigma_z_h: String,
 }
 
 impl From<human_money_core::models::voucher::TrapData> for FrontendTrapData {
     fn from(td: human_money_core::models::voucher::TrapData) -> Self {
         Self {
             ds_tag: td.ds_tag,
-            trap_r: td.trap_r,
-            trap_s: td.trap_s,
+            commitment_c: td.commitment_c,
+            trap_p: td.trap_p,
+            sigma_c: td.sigma_c,
+            sigma_z_x: td.sigma_z_x,
+            sigma_z_h: td.sigma_z_h,
         }
     }
 }
@@ -557,8 +569,11 @@ impl From<FrontendTrapData> for human_money_core::models::voucher::TrapData {
     fn from(td: FrontendTrapData) -> Self {
         Self {
             ds_tag: td.ds_tag,
-            trap_r: td.trap_r,
-            trap_s: td.trap_s,
+            commitment_c: td.commitment_c,
+            trap_p: td.trap_p,
+            sigma_c: td.sigma_c,
+            sigma_z_x: td.sigma_z_x,
+            sigma_z_h: td.sigma_z_h,
         }
     }
 }
@@ -571,6 +586,7 @@ impl From<FrontendTransaction> for human_money_core::models::voucher::Transactio
             t_time: t.t_time,
             prev_hash: t.prev_hash,
             receiver_ephemeral_pub_hash: t.receiver_ephemeral_pub_hash,
+            receiver_commitment_hash: t.receiver_commitment_hash,
             sender_id: t.sender_id,
             sender_identity_signature: t.sender_identity_signature,
             recipient_id: t.recipient_id,
@@ -578,6 +594,8 @@ impl From<FrontendTransaction> for human_money_core::models::voucher::Transactio
             sender_remaining_amount: t.sender_remaining_amount,
             sender_ephemeral_pub: t.sender_ephemeral_pub,
             change_ephemeral_pub_hash: t.change_ephemeral_pub_hash,
+            change_commitment_hash: t.change_commitment_hash,
+            genesis_blinding_scalar: t.genesis_blinding_scalar,
             privacy_guard: t.privacy_guard,
             trap_data: t.trap_data.map(|td| td.into()),
             layer2_signature: t.layer2_signature,
@@ -1014,6 +1032,7 @@ mod tests {
                     t_time: "2026-01-01T00:00:00Z".into(),
                     prev_hash: "p0".into(),
                     receiver_ephemeral_pub_hash: Some("rh".into()),
+                    receiver_commitment_hash: Some("rc".into()),
                     sender_id: Some("did:key:zAlice".into()),
                     sender_identity_signature: Some("sig".into()),
                     recipient_id: "did:key:zBob".into(),
@@ -1021,11 +1040,16 @@ mod tests {
                     sender_remaining_amount: None,
                     sender_ephemeral_pub: None,
                     change_ephemeral_pub_hash: None,
+                    change_commitment_hash: None,
+                    genesis_blinding_scalar: Some("h0".into()),
                     privacy_guard: Some("pg".into()),
                     trap_data: Some(TrapData {
                         ds_tag: "ds".into(),
-                        trap_r: "r".into(),
-                        trap_s: "s".into(),
+                        commitment_c: "c".into(),
+                        trap_p: "p".into(),
+                        sigma_c: "sc".into(),
+                        sigma_z_x: "zx".into(),
+                        sigma_z_h: "zh".into(),
                     }),
                     layer2_signature: None,
                     deletable_at: None,

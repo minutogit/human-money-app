@@ -49,7 +49,7 @@ vi.mock('react-i18next', () => ({
         'transfer.checkout.fallbackQuorumDesc': 'Quorum unavailable.',
         'transfer.checkout.fallbackAcceptTrust': 'Accept on Trust Basis (L1 Verified)',
         'transfer.checkout.fallbackCancel': 'Cancel / Reject',
-        'transfer.checkout.fallbackNotice': 'Offline transfers protected by SST V4.',
+        'transfer.checkout.fallbackNotice': 'Offline transfers protected by SST V5.',
         'transfer.receiveTitle': 'Receive',
         'transfer.myCodeTitle': 'My Code',
         'transfer.myCodeDesc': 'Show QR code',

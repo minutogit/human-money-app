@@ -551,7 +551,7 @@ async fn test_fetch_static_lock_entry_404_and_200() {
         change_pubkey_hash: None,
         causal_sig: [5u8; 64],
         root_mig_sig: Some([6u8; 64]),
-        encrypted_payload: [7u8; 265],
+        encrypted_payload: [7u8; human_money_core::humoco_proto::causal::HOP_ENCRYPTED_PAYLOAD_LEN],
         pow_nonce: 1,
     };
     let wire = entry.to_wire_bytes().unwrap();
@@ -1170,20 +1170,20 @@ async fn test_s08_f1_bounded_http_body_and_sanitized_error_body() {
     let addr = listener.local_addr().unwrap();
 
     let server = tokio::spawn(async move {
-        // 1. Static lock with Content-Length: 606 (> 605)
+        // 1. Static lock with Content-Length: 702 (> 701)
         {
             let (mut stream, _) = listener.accept().await.unwrap();
             let req = read_request_non_empty(&mut stream).await;
             assert!(req.starts_with("GET "));
-            let resp = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 606\r\n\r\n";
+            let resp = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 702\r\n\r\n";
             stream.write_all(resp.as_bytes()).await.unwrap();
         }
-        // 2. Static lock with chunked streaming > 605 bytes (no Content-Length)
+        // 2. Static lock with chunked streaming > 701 bytes (no Content-Length)
         {
             let (mut stream, _) = listener.accept().await.unwrap();
             let req = read_request_non_empty(&mut stream).await;
             assert!(req.starts_with("GET "));
-            let chunk = vec![b'A'; 700];
+            let chunk = vec![b'A'; 800];
             let chunk_hdr = format!("{:x}\r\n", chunk.len());
             if write_allow_early_close(
                 &mut stream,
@@ -1232,7 +1232,7 @@ async fn test_s08_f1_bounded_http_body_and_sanitized_error_body() {
     let read_url = format!("http://127.0.0.1:{}/d-test", addr.port());
     let write_url = format!("http://127.0.0.1:{}/sync.php", addr.port());
 
-    // 1. Content-Length 606 rejected upfront
+    // 1. Content-Length 702 rejected upfront
     let err1 = fetch_static_lock_entry(&client, &read_url, "2027-Q4/aa/oversized.lock")
         .await
         .unwrap_err();
@@ -1245,11 +1245,11 @@ async fn test_s08_f1_bounded_http_body_and_sanitized_error_body() {
     ));
     assert!(
         err1.to_string().contains("exceeds maximum allowed size"),
-        "unexpected error for Content-Length 606: {}",
+        "unexpected error for Content-Length 702: {}",
         err1
     );
 
-    // 2. Chunked stream > 605 rejected
+    // 2. Chunked stream > 701 rejected
     let err2 = fetch_static_lock_entry(&client, &read_url, "2027-Q4/aa/chunked.lock")
         .await
         .unwrap_err();
@@ -1262,7 +1262,7 @@ async fn test_s08_f1_bounded_http_body_and_sanitized_error_body() {
     ));
     assert!(
         err2.to_string().contains("exceeds maximum allowed size"),
-        "unexpected error for chunked > 605: {}",
+        "unexpected error for chunked > 701: {}",
         err2
     );
 
@@ -1980,7 +1980,7 @@ async fn test_s08_f10_post_lock_batch_status_outcomes() {
         anchor_id: [0x22u8; 32],
         bucket: [0x11u8; 32],
         recipient_nonce: [0x33u8; 32],
-        entries: vec!["00".repeat(605)],
+        entries: vec!["00".repeat(LOCK_ENTRY_WIRE_LEN)],
         manifest: None,
         genesis_ticket: None,
         known_head_receipt: None,

@@ -2920,7 +2920,7 @@ fn test_s05_f1_byzantine_export_filtered_out() {
         change_pubkey_hash: None,
         causal_sig: [0x55u8; 64],
         root_mig_sig: Some([0x44u8; 64]),
-        encrypted_payload: [0x33u8; 265],
+        encrypted_payload: [0x33u8; humoco_proto::causal::HOP_ENCRYPTED_PAYLOAD_LEN],
         pow_nonce: 0,
     };
     let s3_pub = s3_sk.verifying_key().to_bytes();

@@ -492,29 +492,13 @@ export function ConflictDetailsView({ proofId, onBack }: ConflictDetailsViewProp
                                     <TechId value={proof.offenderId} kind="did" />
                                 </Advanced>
                             </div>
-                            {!proof.isCryptographicallyAttributed && proof.suspectedIdentity && (
+                            {!proof.isCryptographicallyAttributed && (
                                 <Advanced>
-                                    <div className="min-w-0" data-testid="conflict-suspected-identity">
-                                        <p className="text-xs font-semibold text-theme-light uppercase tracking-wider mb-1">
-                                            {t('conflict.suspectedIdentityLabel')}
-                                        </p>
-                                        <TechId value={proof.suspectedIdentity} kind="did" />
-                                    </div>
-                                </Advanced>
-                            )}
-                            <Advanced>
-                                {proof.isCryptographicallyAttributed ? (
-                                    proof.hasVictimWitness && (
-                                        <p className="text-xs font-medium text-emerald-700 bg-emerald-50/60 p-2.5 rounded-lg border border-emerald-100">
-                                            {t((proof.victimWitnessCount ?? 0) > 1 ? 'conflict.witnessDisclosedPlural' : 'conflict.witnessDisclosed', { count: proof.victimWitnessCount ?? 1 })}
-                                        </p>
-                                    )
-                                ) : (
                                     <p className="text-xs font-medium text-amber-700 bg-amber-50/60 p-2.5 rounded-lg border border-amber-100">
                                         {t('conflict.expert.unverifiedHintWarning')}
                                     </p>
-                                )}
-                            </Advanced>
+                                </Advanced>
+                            )}
                             <p className="text-sm text-theme-light leading-relaxed italic">
                                 {t('conflict.offenderDescription')}
                             </p>

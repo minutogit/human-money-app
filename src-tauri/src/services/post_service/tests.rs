@@ -382,11 +382,10 @@ fn dummy_known_offender_proof(
         proof: ProofOfDoubleSpend {
             proof_id: proof_id.to_string(),
             offender_id: offender_id.to_string(),
-            suspected_identity: None,
             fork_point_prev_hash: "00".repeat(32),
             conflicting_transactions: Vec::new(),
             fingerprints: Vec::new(),
-            victim_witnesses: Vec::new(),
+            relay_evidence: None,
             deletable_at: "2099-01-01T00:00:00Z".to_string(),
             reporter_id: reporter_id.to_string(),
             report_timestamp: "2026-01-01T00:00:00Z".to_string(),

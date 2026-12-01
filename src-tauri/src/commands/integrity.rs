@@ -178,8 +178,8 @@ mod tests {
         MAX_RESOLUTION_ENDORSEMENTS,
     };
     use human_money_core::services::crypto;
-    use human_money_core::services::trap_manager::generate_sst_trap;
-    use human_money_core::test_utils::{disclose_proof_receipt, sign_proof_fingerprints};
+    use human_money_core::services::trap_manager::generate_sst_v5_proof;
+    use human_money_core::test_utils::sign_proof_fingerprints;
     use human_money_core::UserIdentity;
 
     struct TempDirGuard(std::path::PathBuf);
@@ -229,17 +229,23 @@ mod tests {
             .with_wallet_and_identity(|_, id| id.clone())
             .unwrap();
         let seed = [seed_byte; 32];
-        let input_key = crypto::derive_owned_ephemeral_key(&offender.signing_key, &seed).unwrap();
+        let (x_eph, h_blind, e_pt, c_pt, _) =
+            crypto::derive_stealth_secret_and_commitment(&offender.signing_key, &seed).unwrap();
+        let input_key =
+            crypto::EphemeralKey::from_stealth_components(*x_eph, *h_blind, e_pt, c_pt, seed)
+                .unwrap();
         let eph = input_key.verifying_key().to_bytes();
         let eph_b58 = bs58::encode(eph).into_string();
         let fork = crypto::get_hash(format!("app-fork-{seed_byte}"));
         let ds_tag = crypto::get_ds_tag(&fork, &eph_b58).unwrap();
         let id1 = crypto::get_hash(format!("app-tx1-{seed_byte}"));
         let id2 = crypto::get_hash(format!("app-tx2-{seed_byte}"));
-        let (trap1, _) =
-            generate_sst_trap(&offender.signing_key, &ds_tag, &eph, &id1, "", &seed).unwrap();
-        let (trap2, _) =
-            generate_sst_trap(&offender.signing_key, &ds_tag, &eph, &id2, "", &seed).unwrap();
+        let trap1 =
+            generate_sst_v5_proof(&offender.signing_key, &h_blind, &e_pt, &c_pt, &ds_tag, &id1, "")
+                .unwrap();
+        let trap2 =
+            generate_sst_v5_proof(&offender.signing_key, &h_blind, &e_pt, &c_pt, &ds_tag, &id2, "")
+                .unwrap();
         let mut txs = vec![
             Transaction {
                 t_id: id1,
@@ -273,7 +279,6 @@ mod tests {
         )
         .unwrap();
         proof.fingerprints = fps;
-        disclose_proof_receipt(&mut proof, &offender, &seed, 0);
         proof
     }
 

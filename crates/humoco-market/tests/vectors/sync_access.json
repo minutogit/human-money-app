@@ -10,16 +10,16 @@
     {
       "member_seed_hex": "1111111111111111111111111111111111111111111111111111111111111111",
       "member_did": "did:key:z6MktULudTtAsAhRegYPiZ6631RV3viv12qd4GQF8z1xB22S",
-      "stealth_pubkey_hex": "135ac0024dcf147b30fa22616f9e50aaaeb827cc341b6c28a0ca728a86c5a3d1",
+      "stealth_pubkey_hex": "7278ae581ba7ed70580b7700bf3219a93b3fbf5c3063053b405218bde3b8483f",
       "test_message": "Humoco Stealth Protocol Test Message V1",
-      "stealth_signature_hex": "f23e4252fffdcbd21aac95522db5862f3350fef05468ef9b3ecceee85ea84f895da170bc2cd084d9d3d18531c2115de89538b68d8ecb8ddd60eec8befab40f0e"
+      "stealth_signature_hex": "a1e1124ae77e81ffbb2776d4bcae870abecb8138e7175cdd762cc7d22e6c9b5c32f72fdcf6e1ac99c96d79c4426e5884e17a93a4e0239d2ff53c4e06f974dc02"
     },
     {
       "member_seed_hex": "2222222222222222222222222222222222222222222222222222222222222222",
       "member_did": "did:key:z6MkqGC3nWZhYieEVTVDKW5v588CiGfsDSmRVG9ZwwWTvLSK",
-      "stealth_pubkey_hex": "79cf609e05e27a9f99f7290bf45f35b9525094bca4bf31f69658f3df61e6ad70",
+      "stealth_pubkey_hex": "f606d9c50086086c2600bf2c7129337cdf954eb7ca61cde4c5b355f80ab41a9c",
       "test_message": "Humoco Stealth Protocol Test Message V1",
-      "stealth_signature_hex": "e35e8a0b1483145c017f35a9e8d2c7c3ed0fe78aaf9ac110d2d8601c0c42a88c27f85210685946f6553625ebc11bacc8c00c46a07486b19cf1ce503782a8b109"
+      "stealth_signature_hex": "4f8ab785293dcc2d9d67ba77e18be48dbe51c763c3e9510aea4a5f12b3dc41b230f412763371cf5aeb4330df25f3848f1d6a25b5ca899d99d6c65e2d46e1ef0f"
     }
   ],
   "public_drops": [
