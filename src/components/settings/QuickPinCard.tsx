@@ -158,8 +158,8 @@ export const QuickPinCard: React.FC<QuickPinCardProps> = ({
         <Card
             header={
                 <div className="flex items-center justify-between gap-2 w-full">
-                    <div className="flex items-center gap-2">
-                        <KeyRound size={18} className="text-theme-primary" />
+                    <div className="flex items-center gap-2 min-w-0">
+                        <KeyRound size={18} className="text-theme-primary shrink-0" />
                         <span className="font-black text-xs uppercase tracking-widest">
                             {t(titleKey, 'App-Zugang & Sperre')}
                         </span>
@@ -167,7 +167,7 @@ export const QuickPinCard: React.FC<QuickPinCardProps> = ({
                     {!isLoading && (
                         <span
                             data-testid="quick-pin-status-badge"
-                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border whitespace-nowrap shrink-0 ${
                                 status?.enabled
                                     ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/30 dark:text-emerald-300 dark:border-emerald-800/50'
                                     : 'bg-gray-100 text-gray-600 border-gray-200 dark:bg-gray-800 dark:text-gray-300 dark:border-gray-700'

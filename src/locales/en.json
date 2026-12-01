@@ -1852,7 +1852,7 @@
   "profile.seedWordsIncorrect": "Error: One or more words are incorrect",
   "profile.selectProfile": "Select Profile",
   "profile.serviceOffer": "Service Offer (I can help with)",
-  "profile.simpleModeNotice": "You start in Simple view. You can switch to Advanced view anytime using the toggle in the header.",
+  "profile.simpleModeNotice": "You start in Simple view. You can switch to Advanced view anytime in the menu or settings.",
   "profile.startRecovery": "Start Recovery",
   "profile.step1Subtitle": "This unique word list is your physical backup. Store it offline.",
   "profile.step1Title": "Step 1: Your Secret Recovery Words",

@@ -92,7 +92,7 @@ export const SessionTimeoutControl: React.FC<SessionTimeoutControlProps> = ({
                     </p>
                 </div>
                 <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
-                    <div className="w-full sm:w-28 shrink-0">
+                    <div className="flex-1 min-w-0 sm:flex-none sm:w-28">
                         <Input
                             id={inputId}
                             type="number"
@@ -115,6 +115,7 @@ export const SessionTimeoutControl: React.FC<SessionTimeoutControlProps> = ({
                         data-testid="save-timeout-button"
                         onClick={() => void handleSave()}
                         disabled={!isDirty || isSaving || disabled}
+                        className="shrink-0"
                     >
                         {t('common.save')}
                     </Button>

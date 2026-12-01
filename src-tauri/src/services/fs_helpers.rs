@@ -31,6 +31,76 @@ pub(crate) fn create_dir_all_restricted(path: &Path) -> Result<(), std::io::Erro
     }
 }
 
+pub(crate) fn open_regular_lock_file(lock_path: &Path, label: &str) -> Result<fs::File, String> {
+    match fs::symlink_metadata(lock_path) {
+        Ok(meta) if !meta.file_type().is_file() => {
+            return Err(format!(
+                "Refusing non-regular {} file at {}",
+                label,
+                lock_path.display()
+            ));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("Failed to inspect {}: {}", label, e)),
+    }
+    let mut opts = OpenOptions::new();
+    opts.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    opts.open(lock_path)
+        .map_err(|e| format!("Failed to open {}: {}", label, e))
+}
+
+pub(crate) fn handle_advisory_lock_result(
+    is_android: bool,
+    res: Result<(), std::io::Error>,
+) -> Result<(), std::io::Error> {
+    match res {
+        Ok(()) => Ok(()),
+        Err(err) if is_android && err.kind() == std::io::ErrorKind::Unsupported => {
+            warn!(
+                "OS flock unavailable on Android ({}); relying on in-process mutex isolation",
+                err
+            );
+            Ok(())
+        }
+        Err(err) => Err(err),
+    }
+}
+
+pub(crate) fn handle_try_advisory_lock_result(
+    is_android: bool,
+    res: Result<(), std::fs::TryLockError>,
+) -> Result<bool, std::fs::TryLockError> {
+    match res {
+        Ok(()) => Ok(true),
+        Err(std::fs::TryLockError::Error(ref err))
+            if is_android && err.kind() == std::io::ErrorKind::Unsupported =>
+        {
+            warn!(
+                "OS flock unavailable on Android ({}); relying on in-process isolation",
+                err
+            );
+            Ok(false)
+        }
+        Err(err) => Err(err),
+    }
+}
+
+pub(crate) fn acquire_advisory_file_lock(lock_file: &fs::File) -> Result<(), std::io::Error> {
+    handle_advisory_lock_result(cfg!(target_os = "android"), lock_file.lock())
+}
+
+pub(crate) fn try_acquire_advisory_file_lock(
+    lock_file: &fs::File,
+) -> Result<bool, std::fs::TryLockError> {
+    handle_try_advisory_lock_result(cfg!(target_os = "android"), lock_file.try_lock())
+}
+
 fn with_profile_metadata_lock<T>(
     wallet_data_dir: &Path,
     f: impl FnOnce() -> Result<T, String>,
@@ -41,29 +111,8 @@ fn with_profile_metadata_lock<T>(
     create_dir_all_restricted(wallet_data_dir)
         .map_err(|e| format!("Failed to create metadata directory: {}", e))?;
     let lock_path = wallet_data_dir.join(PROFILE_METADATA_LOCK_FILE);
-    match fs::symlink_metadata(&lock_path) {
-        Ok(meta) if !meta.file_type().is_file() => {
-            return Err(format!(
-                "Refusing non-regular profile metadata lock file at {}",
-                lock_path.display()
-            ));
-        }
-        Ok(_) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(format!("Failed to inspect profile metadata lock: {}", e)),
-    }
-    let mut opts = OpenOptions::new();
-    opts.read(true).write(true).create(true).truncate(false);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let lock_file = opts
-        .open(&lock_path)
-        .map_err(|e| format!("Failed to open profile metadata lock: {}", e))?;
-    lock_file
-        .lock()
+    let lock_file = open_regular_lock_file(&lock_path, "profile metadata lock")?;
+    acquire_advisory_file_lock(&lock_file)
         .map_err(|e| format!("Failed to acquire profile metadata lock: {}", e))?;
     let res = f();
     drop(lock_file);
@@ -1056,5 +1105,55 @@ mod tests {
             .unwrap();
         assert_eq!(final_val, 8);
         assert!(nested.join("profile_metadata.lock").exists());
+    }
+
+    #[test]
+    fn test_handle_advisory_lock_result_and_try_lock_only_ignore_android_unsupported() {
+        use std::fs::TryLockError;
+        use std::io::{Error, ErrorKind};
+
+        // Blocking lock classification
+        assert!(handle_advisory_lock_result(true, Ok(())).is_ok());
+        assert!(
+            handle_advisory_lock_result(true, Err(Error::from(ErrorKind::Unsupported))).is_ok()
+        );
+        assert_eq!(
+            handle_advisory_lock_result(true, Err(Error::from(ErrorKind::PermissionDenied)))
+                .unwrap_err()
+                .kind(),
+            ErrorKind::PermissionDenied
+        );
+        assert_eq!(
+            handle_advisory_lock_result(false, Err(Error::from(ErrorKind::Unsupported)))
+                .unwrap_err()
+                .kind(),
+            ErrorKind::Unsupported
+        );
+
+        // Non-blocking try_lock classification
+        assert!(handle_try_advisory_lock_result(true, Ok(())).unwrap());
+        assert!(!handle_try_advisory_lock_result(
+            true,
+            Err(TryLockError::Error(Error::from(ErrorKind::Unsupported))),
+        )
+        .unwrap());
+        assert!(matches!(
+            handle_try_advisory_lock_result(true, Err(TryLockError::WouldBlock)),
+            Err(TryLockError::WouldBlock)
+        ));
+        assert!(matches!(
+            handle_try_advisory_lock_result(
+                true,
+                Err(TryLockError::Error(Error::from(ErrorKind::PermissionDenied))),
+            ),
+            Err(TryLockError::Error(ref e)) if e.kind() == ErrorKind::PermissionDenied
+        ));
+        assert!(matches!(
+            handle_try_advisory_lock_result(
+                false,
+                Err(TryLockError::Error(Error::from(ErrorKind::Unsupported))),
+            ),
+            Err(TryLockError::Error(ref e)) if e.kind() == ErrorKind::Unsupported
+        ));
     }
 }

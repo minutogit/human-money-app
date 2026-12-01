@@ -41,7 +41,7 @@ export function Card({
             {...rest}
         >
             {header && (
-                <div className={`px-6 py-4 border-b transition-colors ${
+                <div className={`px-4 py-3 sm:px-6 sm:py-4 border-b transition-colors ${
                     variant === 'danger' ? 'border-rose-200/50 bg-rose-100/30' : 
                     variant === 'warning' ? 'border-amber-200/50 bg-amber-100/30' : 
                     'border-theme-subtle/40 bg-slate-50/50'
@@ -50,7 +50,7 @@ export function Card({
                 </div>
             )}
             {header ? (
-                <div className="p-6">
+                <div className="p-4 sm:p-6">
                     {children}
                 </div>
             ) : (

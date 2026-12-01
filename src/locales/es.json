@@ -1852,7 +1852,7 @@
   "profile.seedWordsIncorrect": "Error: Una o más palabras son incorrectas",
   "profile.selectProfile": "Seleccionar Perfil",
   "profile.serviceOffer": "Oferta de Servicio (Puedo ayudar con)",
-  "profile.simpleModeNotice": "Comienzas en la vista simple. Puedes cambiar a la vista avanzada en cualquier momento desde el selector superior.",
+  "profile.simpleModeNotice": "Comienzas en la vista simple. Puedes cambiar a la vista avanzada en cualquier momento desde el menú o los ajustes.",
   "profile.startRecovery": "Iniciar recuperación",
   "profile.step1Subtitle": "Esta lista de palabras es tu copia física de seguridad. Guárdala sin conexión.",
   "profile.step1Title": "Paso 1: Tus palabras secretas de recuperación",

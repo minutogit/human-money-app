@@ -14,24 +14,26 @@ const PIN_KEYSTORE_FILE: &str = "pin_keystore.json";
 const PIN_KEYSTORE_LOCK_FILE: &str = "pin_keystore.lock";
 pub const MAX_PIN_ATTEMPTS: u8 = 5;
 
+static PIN_KEYSTORE_PROCESS_MUTEX: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn with_keystore_lock<T, E: From<String>>(
     keystore_dir: &Path,
     f: impl FnOnce() -> Result<T, E>,
 ) -> Result<T, E> {
-    fs::create_dir_all(keystore_dir)
+    let _proc_guard = PIN_KEYSTORE_PROCESS_MUTEX
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    crate::services::fs_helpers::create_dir_all_restricted(keystore_dir)
         .map_err(|e| E::from(format!("Failed to create PIN keystore directory: {}", e)))?;
     let lock_path = keystore_dir.join(PIN_KEYSTORE_LOCK_FILE);
-    let lock_file = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(&lock_path)
-        .map_err(|e| E::from(format!("Failed to open PIN keystore lock: {}", e)))?;
-    lock_file
-        .lock()
+    let lock_file =
+        crate::services::fs_helpers::open_regular_lock_file(&lock_path, "PIN keystore lock")
+            .map_err(E::from)?;
+    crate::services::fs_helpers::acquire_advisory_file_lock(&lock_file)
         .map_err(|e| E::from(format!("Failed to lock PIN keystore: {}", e)))?;
-    f()
+    let res = f();
+    drop(lock_file);
+    res
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -535,5 +537,40 @@ mod tests {
 
         restore_entry(&dir.0, folder, None).unwrap();
         assert!(get_entry(&dir.0, folder).unwrap().is_none());
+    }
+
+    #[test]
+    fn test_with_keystore_lock_rejects_non_regular_lock_path() {
+        // Positive baseline: clean directory succeeds.
+        let ok_dir = temp_keystore_dir("ok_lock");
+        assert_eq!(
+            with_keystore_lock::<_, String>(&ok_dir.0, || Ok(42)).unwrap(),
+            42
+        );
+
+        // Directory at lock path must fail closed.
+        let dir = temp_keystore_dir("non_reg_lock");
+        fs::create_dir_all(dir.0.join(PIN_KEYSTORE_LOCK_FILE)).unwrap();
+        let err = with_keystore_lock::<(), String>(&dir.0, || Ok(()))
+            .expect_err("directory lock path must be rejected");
+        assert!(
+            err.starts_with("Refusing non-regular PIN keystore lock file at "),
+            "unexpected error: {err}"
+        );
+
+        // Symlink at lock path must fail closed.
+        #[cfg(unix)]
+        {
+            let sym_dir = temp_keystore_dir("sym_lock");
+            let target = sym_dir.0.join("real_target.lock");
+            fs::write(&target, b"").unwrap();
+            std::os::unix::fs::symlink(&target, sym_dir.0.join(PIN_KEYSTORE_LOCK_FILE)).unwrap();
+            let sym_err = with_keystore_lock::<(), String>(&sym_dir.0, || Ok(()))
+                .expect_err("symlink lock path must be rejected");
+            assert!(
+                sym_err.starts_with("Refusing non-regular PIN keystore lock file at "),
+                "unexpected symlink error: {sym_err}"
+            );
+        }
     }
 }

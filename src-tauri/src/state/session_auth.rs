@@ -64,39 +64,22 @@ impl ProfileSessionLock {
             ))
         })?;
         let lock_path = lock_dir.join(format!("{folder_name}.lock"));
-        let file = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&lock_path)
-            .map_err(|e| {
-                crate::models::FrontendError::from(format!(
-                    "Failed to open profile session lock file: {}",
-                    e
-                ))
-            })?;
-        match file.try_lock() {
-            Ok(()) => Ok(Self {
+        let file =
+            crate::services::fs_helpers::open_regular_lock_file(&lock_path, "profile session lock")
+                .map_err(crate::models::FrontendError::from)?;
+        match crate::services::fs_helpers::try_acquire_advisory_file_lock(&file) {
+            Ok(true) => Ok(Self {
                 folder_name: folder_name.to_string(),
                 _file: Some(file),
+            }),
+            Ok(false) => Ok(Self {
+                folder_name: folder_name.to_string(),
+                _file: None,
             }),
             Err(std::fs::TryLockError::WouldBlock) => Err(crate::models::FrontendError::with_code(
                 "error.auth.profileAlreadyOpen",
                 "This profile is already open in another app instance.",
             )),
-            #[cfg(target_os = "android")]
-            Err(std::fs::TryLockError::Error(e)) => {
-                log::warn!(
-                    "OS flock unavailable for profile session lock on Android ({}); relying on Android single-process isolation",
-                    e
-                );
-                Ok(Self {
-                    folder_name: folder_name.to_string(),
-                    _file: None,
-                })
-            }
-            #[cfg(not(target_os = "android"))]
             Err(std::fs::TryLockError::Error(e)) => Err(crate::models::FrontendError::from(
                 format!("Failed to acquire profile session lock: {}", e),
             )),

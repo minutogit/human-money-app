@@ -16,10 +16,12 @@ class MainActivity : TauriActivity() {
     override fun handleOnBackPressed() {
       val webView = tauriWebView
       if (webView == null) {
-        isEnabled = false
-        onBackPressedDispatcher.onBackPressed()
-        if (!isFinishing) {
-          isEnabled = true
+        if (!moveTaskToBack(true)) {
+          isEnabled = false
+          onBackPressedDispatcher.onBackPressed()
+          if (!isFinishing) {
+            isEnabled = true
+          }
         }
         return
       }
@@ -27,11 +29,14 @@ class MainActivity : TauriActivity() {
       webView.evaluateJavascript(
         "(function(){ return Boolean(window.__humocoHandleBack && window.__humocoHandleBack()); })()"
       ) { result ->
+        if (isFinishing || isDestroyed) return@evaluateJavascript
         if (result != "true") {
-          isEnabled = false
-          onBackPressedDispatcher.onBackPressed()
-          if (!isFinishing) {
-            isEnabled = true
+          if (!moveTaskToBack(true)) {
+            isEnabled = false
+            onBackPressedDispatcher.onBackPressed()
+            if (!isFinishing) {
+              isEnabled = true
+            }
           }
         }
       }

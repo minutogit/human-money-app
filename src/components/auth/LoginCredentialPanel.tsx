@@ -35,11 +35,11 @@ export const LoginOnboardingCards: React.FC<LoginOnboardingCardsProps> = ({
     const { t } = useTranslation();
 
     return (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 pt-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-5 pt-1 sm:pt-2">
             <button
                 type="button"
                 onClick={onSwitchToCreate}
-                className="p-6 bg-slate-50 border border-slate-200 hover:border-theme-primary/40 hover:bg-theme-primary/5 rounded-[28px] text-center group transition-all flex flex-col items-center justify-center gap-3 cursor-pointer shadow-sm hover:shadow-md"
+                className="p-4 sm:p-6 bg-slate-50 border border-slate-200 hover:border-theme-primary/40 hover:bg-theme-primary/5 rounded-[28px] text-center group transition-all flex flex-col items-center justify-center gap-3 cursor-pointer shadow-sm hover:shadow-md"
             >
                 <div className="w-12 h-12 rounded-full bg-theme-primary/10 text-theme-primary flex items-center justify-center group-hover:scale-110 transition-transform">
                     <PlusCircle size={26} className="text-theme-primary" />
@@ -56,7 +56,7 @@ export const LoginOnboardingCards: React.FC<LoginOnboardingCardsProps> = ({
             <button
                 type="button"
                 onClick={onSwitchToRestoreBackup}
-                className="p-6 bg-slate-50 border border-slate-200 hover:border-theme-primary/40 hover:bg-theme-primary/5 rounded-[28px] text-center group transition-all flex flex-col items-center justify-center gap-3 cursor-pointer shadow-sm hover:shadow-md"
+                className="p-4 sm:p-6 bg-slate-50 border border-slate-200 hover:border-theme-primary/40 hover:bg-theme-primary/5 rounded-[28px] text-center group transition-all flex flex-col items-center justify-center gap-3 cursor-pointer shadow-sm hover:shadow-md"
             >
                 <div className="w-12 h-12 rounded-full bg-theme-primary/10 text-theme-primary flex items-center justify-center group-hover:scale-110 transition-transform">
                     <RefreshCw size={24} className="text-theme-primary" />
@@ -200,7 +200,7 @@ export const LoginCredentialPanel: React.FC<LoginCredentialPanelProps> = ({
                         placeholder={t('settings.pinInputPlaceholder')}
                         ref={pinInputRef}
                         data-testid="login-pin-input"
-                        className="py-5 px-6 text-lg font-bold tracking-widest"
+                        className="py-3.5 sm:py-5 px-4 sm:px-6 text-base sm:text-lg font-bold tracking-widest placeholder:tracking-normal"
                     />
                     <div className="flex items-center justify-between text-[11px] text-theme-light pt-0.5">
                         <span>
@@ -244,7 +244,7 @@ export const LoginCredentialPanel: React.FC<LoginCredentialPanelProps> = ({
                         onChange={(e) => onPasswordChange(e.target.value)}
                         placeholder={t('auth.enterAccessPassword')}
                         ref={passwordInputRef}
-                        className="py-5 px-6 text-lg font-bold tracking-widest"
+                        className="py-3.5 sm:py-5 px-4 sm:px-6 text-base sm:text-lg font-bold tracking-normal sm:tracking-widest placeholder:tracking-normal"
                     />
                 </div>
             )}

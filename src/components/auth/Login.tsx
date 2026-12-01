@@ -146,7 +146,7 @@ export function Login({
                             <h1 className="text-2xl sm:text-4xl font-black text-theme-primary tracking-tighter leading-none">
                                 HUMAN MONEY
                             </h1>
-                            <p className="text-[9px] sm:text-[10px] font-black uppercase tracking-[0.4em] text-theme-light">
+                            <p className="text-[9px] sm:text-[10px] font-black uppercase tracking-[0.2em] sm:tracking-[0.4em] text-theme-light">
                                 {flow.profiles.length > 0
                                     ? t('auth.loginToYourWallet')
                                     : t('dashboard.welcomeTitle')}
@@ -232,7 +232,7 @@ export function Login({
                             feedbackType={flow.feedbackType}
                         />
                     ) : (
-                        <div className="space-y-6 pt-6">
+                        <div className="space-y-4 sm:space-y-6 pt-2 sm:pt-6">
                             <LoginOnboardingCards
                                 onSwitchToCreate={onSwitchToCreate}
                                 onSwitchToRestoreBackup={onSwitchToRestoreBackup}
@@ -240,11 +240,11 @@ export function Login({
                         </div>
                     )}
 
-                    <div className="pt-4 border-t border-theme-subtle/40 flex flex-col items-center gap-1.5 text-center">
+                    <div className="pt-3 sm:pt-4 border-t border-theme-subtle/40 flex flex-col items-center gap-1.5 text-center">
                         <button
                             type="button"
                             onClick={() => navigate({ view: 'help_center' })}
-                            className="text-xs text-theme-primary hover:text-theme-primary/85 font-bold hover:underline focus:outline-none flex items-center gap-1.5 mt-4 cursor-pointer transition-colors"
+                            className="text-xs text-theme-primary hover:text-theme-primary/85 font-bold hover:underline focus:outline-none flex items-center gap-1.5 mt-1 sm:mt-4 cursor-pointer transition-colors"
                         >
                             <BookOpen size={14} /> {t('helpCenter.readConceptLink')}
                         </button>
@@ -258,7 +258,7 @@ export function Login({
                                     logger.error(`Failed to open URL: ${stringifyError(err)}`);
                                 }
                             }}
-                            className="text-xs text-theme-light hover:text-theme-secondary hover:underline focus:outline-none mt-2 font-medium cursor-pointer"
+                            className="text-xs text-theme-light hover:text-theme-secondary hover:underline focus:outline-none mt-1 sm:mt-2 font-medium cursor-pointer"
                         >
                             {t('auth.supportTeaserLink')}
                         </button>
