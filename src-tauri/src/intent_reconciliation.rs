@@ -630,21 +630,50 @@ pub async fn reconcile_due_intents(
     Ok(handled)
 }
 
+pub(crate) fn drain_pending_checkout_catchups_now(state: &AppState) -> usize {
+    let Ok(mut service) = state.lock_service() else {
+        return 0;
+    };
+    let Ok(session) = state.session_token_for_service(&service) else {
+        return 0;
+    };
+    state.drain_pending_checkout_catchups(&mut service, session.generation, None)
+}
+
+async fn run_reconciliation_tick_or_wake(
+    state: &AppState,
+    in_flight: &Arc<Mutex<HashSet<String>>>,
+    interval: &mut tokio::time::Interval,
+    wake: &tokio::sync::Notify,
+) -> usize {
+    tokio::select! {
+        _ = interval.tick() => {
+            match reconcile_due_intents(state, in_flight).await {
+                Ok(0) => {}
+                Ok(count) => log::info!("Reconciled {} unresolved L2 send intent(s)", count),
+                Err(error) => log::debug!("L2 intent reconciliation failed: {}", error.message),
+            }
+            crate::l2_lifecycle::maybe_run_background_lifecycle_tick(state).await;
+            0
+        }
+        _ = wake.notified() => {
+            drain_pending_checkout_catchups_now(state)
+        }
+    }
+}
+
 pub fn spawn_intent_reconciliation_worker(app: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
         let in_flight = Arc::new(Mutex::new(HashSet::new()));
         let mut interval =
             tokio::time::interval(std::time::Duration::from_secs(RECONCILIATION_INTERVAL_SECS));
         interval.tick().await;
+        let wake = Arc::clone(&app.state::<AppState>().intent_reconciliation_wake);
         loop {
-            interval.tick().await;
             let state = app.state::<AppState>();
-            match reconcile_due_intents(state.inner(), &in_flight).await {
-                Ok(0) => {}
-                Ok(count) => log::info!("Reconciled {} unresolved L2 send intent(s)", count),
-                Err(error) => log::debug!("L2 intent reconciliation failed: {}", error.message),
-            }
-            crate::l2_lifecycle::maybe_run_background_lifecycle_tick(state.inner()).await;
+            let _ =
+                run_reconciliation_tick_or_wake(state.inner(), &in_flight, &mut interval, &wake)
+                    .await;
         }
     });
 }
@@ -1406,5 +1435,140 @@ mod tests {
         }
 
         srv_410.abort();
+    }
+
+    #[tokio::test]
+    async fn checkout_catchup_wake_drains_immediately_and_merges_receipt_even_when_qc_cache_full() {
+        use human_money_core::humoco_proto::{
+            derive_bucket,
+            types::{LockReceipt, LockReceiptKind, QuorumCertificate},
+        };
+        use human_money_core::services::bundle_processor::MAX_QUORUM_CERTIFICATES_PER_VOUCHER;
+
+        let path = temp_guard();
+        let password = "catchup-wake-pw";
+        let (state, local_id) = unlocked_fixture(&path.0, password);
+
+        let sk1 = SigningKey::from_bytes(&[81u8; 32]);
+        let lp1 = sk1.verifying_key().to_bytes();
+        let (anchor_id, manifest, init_t_id, session_generation) = {
+            let mut service = state.service.lock().unwrap();
+            let session_gen = state
+                .session_token_for_service(&service)
+                .unwrap()
+                .generation;
+            let wallet = service.get_wallet_mut().unwrap();
+            let intent = wallet
+                .profile
+                .l2_send_intents
+                .get(&local_id)
+                .unwrap()
+                .clone();
+            let init_t_id = wallet
+                .voucher_store
+                .vouchers
+                .values()
+                .find(|v| v.voucher.layer2_anchor == Some(intent.anchor_id))
+                .and_then(|v| v.voucher.transactions.first())
+                .map(|t| t.t_id.clone())
+                .unwrap();
+
+            // Pre-fill QC storage to the exact 257 cap with old archived split slots.
+            let mut full_qcs = Vec::with_capacity(MAX_QUORUM_CERTIFICATES_PER_VOUCHER);
+            for i in 0u16..(MAX_QUORUM_CERTIFICATES_PER_VOUCHER as u16) {
+                let mut slot = [0u8; 32];
+                slot[0..2].copy_from_slice(&i.to_le_bytes());
+                slot[2] = 0x55;
+                let mut r = LockReceipt {
+                    kind: LockReceiptKind::FirstWrite,
+                    lock_pub: lp1,
+                    bucket: derive_bucket(&intent.anchor_id, &lp1),
+                    slot,
+                    child_lock: [0x10; 32],
+                    entry_hash: [0x20; 32],
+                    retain_until_quarter: intent.manifest.retain_until_quarter,
+                    manifest_revision: 1,
+                    write_seq: u64::from(i) + 1,
+                    bucket_head: [0x30; 32],
+                    recipient_nonce: [0x40; 32],
+                    sig: [0; 64],
+                };
+                r.sig = sk1.sign(&r.digest()).to_bytes();
+                full_qcs.push(QuorumCertificate {
+                    slot,
+                    child_lock: [0x10; 32],
+                    receipts: vec![r],
+                });
+            }
+            wallet
+                .profile
+                .l2_quorum_certificates
+                .insert(init_t_id.clone(), full_qcs);
+            (intent.anchor_id, intent.manifest, init_t_id, session_gen)
+        };
+
+        let new_slot = [0xCD; 32];
+        let new_child = [0xAB; 32];
+        let mut late_receipt = LockReceipt {
+            kind: LockReceiptKind::FirstWrite,
+            lock_pub: lp1,
+            bucket: derive_bucket(&anchor_id, &lp1),
+            slot: new_slot,
+            child_lock: new_child,
+            entry_hash: [0x42; 32],
+            retain_until_quarter: manifest.retain_until_quarter,
+            manifest_revision: 1,
+            write_seq: 999,
+            bucket_head: [0x33; 32],
+            recipient_nonce: [0x11; 32],
+            sig: [0; 64],
+        };
+        late_receipt.sig = sk1.sign(&late_receipt.digest()).to_bytes();
+
+        state.pending_checkout_catchups.lock().unwrap().push(
+            crate::state::PendingCheckoutCatchup {
+                session_generation,
+                anchor_id,
+                manifest,
+                init_t_id: Some(init_t_id.clone()),
+                probe_cache: std::collections::BTreeMap::new(),
+                dispatch: crate::gateway_resolver::CommitteeDispatchResult {
+                    receipts: vec![late_receipt],
+                    ..Default::default()
+                },
+            },
+        );
+        state.intent_reconciliation_wake.notify_one();
+
+        let in_flight = Arc::new(Mutex::new(HashSet::new()));
+        let mut long_interval = tokio::time::interval(std::time::Duration::from_secs(60));
+        long_interval.tick().await;
+        let processed = tokio::time::timeout(
+            std::time::Duration::from_millis(500),
+            run_reconciliation_tick_or_wake(
+                &state,
+                &in_flight,
+                &mut long_interval,
+                &state.intent_reconciliation_wake,
+            ),
+        )
+        .await
+        .expect("catchup wake must run immediately instead of waiting for 60s interval");
+        assert_eq!(processed, 1);
+        assert!(state.pending_checkout_catchups.lock().unwrap().is_empty());
+
+        let stored = state
+            .lock_service()
+            .unwrap()
+            .with_wallet(|w| w.profile.l2_quorum_certificates.get(&init_t_id).cloned())
+            .unwrap()
+            .unwrap_or_default();
+        assert!(stored.len() <= MAX_QUORUM_CERTIFICATES_PER_VOUCHER);
+        assert!(
+            stored
+                .iter()
+                .any(|qc| qc.slot == new_slot && qc.child_lock == new_child),
+            "late catchup receipt must merge via core pruning even when QC cache was full"
+        );
     }
 }

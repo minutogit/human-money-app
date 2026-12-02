@@ -968,7 +968,7 @@ fn commit_confirmed_checkout(
         let retry_client = client.clone();
         let retry_probe_cache = commit_ctx.active_lifecycle.l2_probe_cache;
         let catchup_queue = std::sync::Arc::clone(&state.pending_checkout_catchups);
-        let wake = std::sync::Arc::clone(&state.sync_coordinator_wake);
+        let wake = std::sync::Arc::clone(&state.intent_reconciliation_wake);
         let session_generation = session.generation;
         let bg_anchor_id = commit_ctx.context.anchor_id;
         let bg_manifest = commit_ctx.context.manifest;

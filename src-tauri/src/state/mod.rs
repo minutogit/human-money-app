@@ -152,6 +152,7 @@ pub struct AppState {
     pub startup_launch_items: Mutex<Vec<String>>,
     pub sync_control: Mutex<SyncCoordinatorControl>,
     pub sync_coordinator_wake: std::sync::Arc<tokio::sync::Notify>,
+    pub intent_reconciliation_wake: std::sync::Arc<tokio::sync::Notify>,
     pub pending_checkout_catchups: std::sync::Arc<Mutex<Vec<PendingCheckoutCatchup>>>,
     pub(in crate::state) session_lock_dir: Option<std::path::PathBuf>,
     pub(in crate::state) active_profile_lock: Mutex<Option<ProfileSessionLock>>,
@@ -180,6 +181,7 @@ impl AppState {
             startup_launch_items: Mutex::new(Vec::new()),
             sync_control: Mutex::new(SyncCoordinatorControl::default()),
             sync_coordinator_wake: std::sync::Arc::new(tokio::sync::Notify::new()),
+            intent_reconciliation_wake: std::sync::Arc::new(tokio::sync::Notify::new()),
             pending_checkout_catchups: std::sync::Arc::new(Mutex::new(Vec::new())),
             session_lock_dir: None,
             active_profile_lock: Mutex::new(None),
@@ -192,20 +194,23 @@ impl AppState {
         service: &mut AppService,
         expected_generation: u64,
         password: Option<&str>,
-    ) {
+    ) -> usize {
         let items: Vec<PendingCheckoutCatchup> = {
             let Ok(mut guard) = self.pending_checkout_catchups.lock() else {
-                return;
+                return 0;
             };
             std::mem::take(&mut *guard)
         };
         if items.is_empty() || !self.is_generation_current(expected_generation) {
-            return;
+            return 0;
         }
+        let mut processed_count = 0usize;
+        let mut wallet_changed = false;
         for item in items {
             if item.session_generation != expected_generation {
                 continue;
             }
+            processed_count += 1;
             if !item.dispatch.receipts.is_empty() {
                 let _ = record_known_head_receipts(
                     service,
@@ -217,35 +222,38 @@ impl AppState {
             if !item.dispatch.equivocation_proofs.is_empty() {
                 let now_secs = crate::sync_client::current_unix_timestamp().max(1);
                 for eq in &item.dispatch.equivocation_proofs {
-                    let _ = crate::l2_lifecycle::record_equivocation_and_refresh_cache(
+                    if crate::l2_lifecycle::record_equivocation_and_refresh_cache(
                         self,
                         service,
                         &item.probe_cache,
                         eq,
                         now_secs,
                         password,
-                    );
+                    )
+                    .is_ok()
+                    {
+                        wallet_changed = true;
+                    }
                 }
             }
             if let Some(ref init_key) = item.init_t_id {
-                let mut merged = service
-                    .with_wallet(|w| w.profile.l2_quorum_certificates.get(init_key).cloned())
-                    .ok()
-                    .flatten()
-                    .unwrap_or_default();
-                if human_money_core::services::l2_gateway::merge_quorum_certificates(
-                    &mut merged,
-                    &item.dispatch.receipts,
-                    &item.manifest,
-                    &item.anchor_id,
-                    None,
-                    human_money_core::services::bundle_processor::MAX_QUORUM_CERTIFICATES_PER_VOUCHER,
-                )
-                .unwrap_or(false)
-                {
-                    let _ = service.record_l2_quorum_certificates(init_key, merged, password);
+                if matches!(
+                    service.merge_l2_receipts_for_voucher(
+                        init_key,
+                        &item.anchor_id,
+                        &item.manifest,
+                        &item.dispatch.receipts,
+                        password,
+                    ),
+                    Ok(true)
+                ) {
+                    wallet_changed = true;
                 }
             }
         }
+        if wallet_changed {
+            self.notify_sync_coordinator();
+        }
+        processed_count
     }
 }
