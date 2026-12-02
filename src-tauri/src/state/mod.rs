@@ -222,16 +222,17 @@ impl AppState {
             if !item.dispatch.equivocation_proofs.is_empty() {
                 let now_secs = crate::sync_client::current_unix_timestamp().max(1);
                 for eq in &item.dispatch.equivocation_proofs {
-                    if crate::l2_lifecycle::record_equivocation_and_refresh_cache(
-                        self,
-                        service,
-                        &item.probe_cache,
-                        eq,
-                        now_secs,
-                        password,
-                    )
-                    .is_ok()
-                    {
+                    if matches!(
+                        crate::l2_lifecycle::record_equivocation_and_refresh_cache(
+                            self,
+                            service,
+                            &item.probe_cache,
+                            eq,
+                            now_secs,
+                            password,
+                        ),
+                        Ok(true)
+                    ) {
                         wallet_changed = true;
                     }
                 }
@@ -252,7 +253,10 @@ impl AppState {
             }
         }
         if wallet_changed {
-            self.notify_sync_coordinator();
+            self.wake_sync_coordinator(SyncWakeRequest {
+                seal: true,
+                ..Default::default()
+            });
         }
         processed_count
     }

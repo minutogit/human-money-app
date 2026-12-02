@@ -1451,7 +1451,7 @@ mod tests {
 
         let sk1 = SigningKey::from_bytes(&[81u8; 32]);
         let lp1 = sk1.verifying_key().to_bytes();
-        let (anchor_id, manifest, init_t_id, session_generation) = {
+        let (anchor_id, manifest, init_t_id, active_intent_slot, session_generation) = {
             let mut service = state.service.lock().unwrap();
             let session_gen = state
                 .session_token_for_service(&service)
@@ -1464,6 +1464,7 @@ mod tests {
                 .get(&local_id)
                 .unwrap()
                 .clone();
+            let active_intent_slot = intent.entries[0].slot;
             let init_t_id = wallet
                 .voucher_store
                 .vouchers
@@ -1473,12 +1474,17 @@ mod tests {
                 .map(|t| t.t_id.clone())
                 .unwrap();
 
-            // Pre-fill QC storage to the exact 257 cap with old archived split slots.
+            // Pre-fill QC storage to the exact 257 cap: 1 open intent frontier slot + 256 old archived slots.
             let mut full_qcs = Vec::with_capacity(MAX_QUORUM_CERTIFICATES_PER_VOUCHER);
             for i in 0u16..(MAX_QUORUM_CERTIFICATES_PER_VOUCHER as u16) {
-                let mut slot = [0u8; 32];
-                slot[0..2].copy_from_slice(&i.to_le_bytes());
-                slot[2] = 0x55;
+                let slot = if i == 0 {
+                    active_intent_slot
+                } else {
+                    let mut s = [0u8; 32];
+                    s[0..2].copy_from_slice(&i.to_le_bytes());
+                    s[2] = 0x55;
+                    s
+                };
                 let mut r = LockReceipt {
                     kind: LockReceiptKind::FirstWrite,
                     lock_pub: lp1,
@@ -1504,7 +1510,13 @@ mod tests {
                 .profile
                 .l2_quorum_certificates
                 .insert(init_t_id.clone(), full_qcs);
-            (intent.anchor_id, intent.manifest, init_t_id, session_gen)
+            (
+                intent.anchor_id,
+                intent.manifest,
+                init_t_id,
+                active_intent_slot,
+                session_gen,
+            )
         };
 
         let new_slot = [0xCD; 32];
@@ -1563,12 +1575,21 @@ mod tests {
             .with_wallet(|w| w.profile.l2_quorum_certificates.get(&init_t_id).cloned())
             .unwrap()
             .unwrap_or_default();
-        assert!(stored.len() <= MAX_QUORUM_CERTIFICATES_PER_VOUCHER);
+        assert_eq!(stored.len(), MAX_QUORUM_CERTIFICATES_PER_VOUCHER);
+        assert!(
+            stored.iter().any(|qc| qc.slot == active_intent_slot),
+            "open intent frontier QC must survive catchup pruning"
+        );
         assert!(
             stored
                 .iter()
                 .any(|qc| qc.slot == new_slot && qc.child_lock == new_child),
             "late catchup receipt must merge via core pruning even when QC cache was full"
+        );
+        let (_, pending_wake) = state.take_sync_coordinator_snapshot();
+        assert!(
+            pending_wake.seal,
+            "catchup wallet persistence must wake sync coordinator seal/backup check"
         );
     }
 }
