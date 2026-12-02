@@ -49,6 +49,7 @@ fn to_wot_receipt(r: &human_money_core::humoco_proto::types::LockReceipt) -> Wot
         child_lock: r.child_lock,
         entry_hash: r.entry_hash,
         retain_until_quarter: r.retain_until_quarter,
+        manifest_revision: r.manifest_revision,
         write_seq: r.write_seq,
         bucket_head: r.bucket_head,
         recipient_nonce: r.recipient_nonce,

@@ -473,7 +473,7 @@ export interface FrontendPendingTolerancePayment {
     senderDid: string;
     senderName?: string | null;
     createdAt: number;
-    zone: 'soft' | 'critical';
+    zone: 'soft' | 'critical' | 'past_l2_retention';
     errorMessage: string;
     hasConflict: boolean;
 }

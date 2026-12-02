@@ -476,6 +476,14 @@ fn trust_servers_in_bob_state(
 }
 
 async fn spawn_first_write_server(sk: SigningKey, retain_q: u16) -> MockServerHandle {
+    spawn_first_write_server_rev(sk, retain_q, 1).await
+}
+
+async fn spawn_first_write_server_rev(
+    sk: SigningKey,
+    retain_q: u16,
+    manifest_revision: u64,
+) -> MockServerHandle {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let handle = tokio::spawn(async move {
@@ -506,6 +514,7 @@ async fn spawn_first_write_server(sk: SigningKey, retain_q: u16) -> MockServerHa
                         child_lock: entry.child_lock,
                         entry_hash: entry.entry_hash().unwrap(),
                         retain_until_quarter: retain_q,
+                        manifest_revision,
                         write_seq: (i as u64) + 1,
                         bucket_head: [7u8; 32],
                         recipient_nonce: req.recipient_nonce,
@@ -567,6 +576,7 @@ async fn spawn_wrong_nonce_first_write_server(sk: SigningKey, retain_q: u16) -> 
                         child_lock: e.child_lock,
                         entry_hash: e.entry_hash().unwrap(),
                         retain_until_quarter: retain_q,
+                        manifest_revision: 1,
                         write_seq: (i as u64) + 1,
                         bucket_head: [8u8; 32],
                         recipient_nonce: [0xee; 32],
@@ -623,6 +633,7 @@ fn spawn_conflict_on_listener(
                 child_lock: comp_entry.child_lock,
                 entry_hash: comp_entry.entry_hash().unwrap(),
                 retain_until_quarter: retain_q,
+                manifest_revision: 1,
                 write_seq: 1,
                 bucket_head: [9u8; 32],
                 recipient_nonce: req.recipient_nonce,
@@ -750,6 +761,7 @@ async fn spawn_equivocating_first_write_server(sk: SigningKey, retain_q: u16) ->
                 child_lock: entry.child_lock,
                 entry_hash: entry.entry_hash().unwrap(),
                 retain_until_quarter: retain_q,
+                manifest_revision: 1,
                 write_seq: 1,
                 bucket_head: [1u8; 32],
                 recipient_nonce: req.recipient_nonce,
@@ -815,6 +827,7 @@ fn spawn_k1_mixed_on_listener(
                     child_lock: comp_entry.child_lock,
                     entry_hash: comp_entry.entry_hash().unwrap(),
                     retain_until_quarter: retain_q,
+                    manifest_revision: 1,
                     write_seq: 1,
                     bucket_head: [9u8; 32],
                     recipient_nonce: req.recipient_nonce,
@@ -849,6 +862,7 @@ fn spawn_k1_mixed_on_listener(
                     child_lock: e0.child_lock,
                     entry_hash: e0.entry_hash().unwrap(),
                     retain_until_quarter: retain_q,
+                    manifest_revision: 1,
                     write_seq: 1,
                     bucket_head: [8u8; 32],
                     recipient_nonce: req.recipient_nonce,
@@ -1287,7 +1301,7 @@ async fn h7_precommit_epoch_frozen_409_upgrades_manifest_and_retries() {
     let sk1 = SigningKey::from_bytes(&[81u8; 32]);
     let sk2 = SigningKey::from_bytes(&[82u8; 32]);
     let retain_q = encode_quarter(2035, 4).unwrap();
-    let srv2 = spawn_first_write_server(sk2.clone(), retain_q).await;
+    let srv2 = spawn_first_write_server_rev(sk2.clone(), retain_q, 2).await;
     let l1 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let p1 = l1.local_addr().unwrap().port();
 
@@ -2149,7 +2163,7 @@ async fn test_s04_f6_inline_less_409_epoch_frozen_triggers_discovery() {
     let sk1 = SigningKey::from_bytes(&[211u8; 32]);
     let sk2 = SigningKey::from_bytes(&[212u8; 32]);
     let retain_q = encode_quarter(2035, 4).unwrap();
-    let srv2 = spawn_first_write_server(sk2.clone(), retain_q).await;
+    let srv2 = spawn_first_write_server_rev(sk2.clone(), retain_q, 2).await;
     let l1 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let p1 = l1.local_addr().unwrap().port();
 
@@ -2288,4 +2302,242 @@ async fn test_s04_q2_checkout_bundle_degrades_to_yellow_when_manifest_missing_an
         })
         .unwrap();
     assert_eq!(active_count, 1);
+}
+
+#[tokio::test]
+async fn plan04_phase_b_410_creator_redeem_yields_yellow_without_discovery_and_breaks_post_loop() {
+    let mut env = TwoPartyEnv::new("plan04-phase-b-410");
+    let sk1 = SigningKey::from_bytes(&[141u8; 32]);
+    let g_mig_sk = SigningKey::from_bytes(&[142u8; 32]);
+    let retain_q = encode_quarter(2035, 4).unwrap();
+
+    // Creator (Alice) uses her own guarantor-nominated 1/1 committee pointing at a `410 retention_expired` server.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let _srv_410 = spawn_http_status_on_listener(
+        listener,
+        "HTTP/1.1 410 Gone",
+        r#"{"error":"retention_expired"}"#.to_string(),
+    );
+
+    let disc_hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let disc_hits_srv = std::sync::Arc::clone(&disc_hits);
+    let disc_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let disc_port = disc_listener.local_addr().unwrap().port();
+    let _disc_srv = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = disc_listener.accept().await {
+            disc_hits_srv.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let mut buf = [0u8; 4096];
+            let _ = stream.read(&mut buf).await;
+            let _ = stream
+                .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
+                .await;
+        }
+    });
+
+    let anchor_nonce = b"plan04-410-anchor";
+    let creator_mig_pub = env
+        .svc_alice
+        .with_wallet_and_identity(|_, id| {
+            l2_gateway::derive_anchor_mig_signing_key(id, anchor_nonce)
+        })
+        .unwrap()
+        .unwrap()
+        .verifying_key()
+        .to_bytes();
+    let manifest = AnchorManifest {
+        revision: 1,
+        threshold: 1,
+        servers: vec![test_utils::signed_server_entry(
+            format!("http://127.0.0.1:{port}/sync.php"),
+            format!("http://127.0.0.1:{port}/d"),
+            &sk1,
+            sk1.verifying_key().to_bytes(),
+            NominatedBy::Cosigner(0),
+        )],
+        successors: vec![],
+        authority: AnchorAuthority {
+            creator_mig_pub,
+            cosigner_mig_pubs: vec![g_mig_sk.verifying_key().to_bytes()],
+        },
+        migration_chain: vec![],
+        issued_at_ms: 1_760_000_000_000,
+        retain_until_quarter: retain_q,
+    };
+    let anchor_id = manifest.rev1_anchor_id().unwrap();
+    let mut ticket = GenesisTicket {
+        anchor_id,
+        retain_until_quarter: retain_q,
+        issued_at: 1_760_000_000,
+        lock_pub: sk1.verifying_key().to_bytes(),
+        bound_root_slot: None,
+        sig: [0; 64],
+    };
+    ticket.sig = sk1.sign(&ticket.digest()).to_bytes();
+    env.svc_alice
+        .register_l2_anchor_template_with_nonce(
+            manifest.clone(),
+            vec![ticket],
+            Some(anchor_nonce),
+            Some(env.pw),
+        )
+        .unwrap();
+
+    // Configure discovery server on Alice & register guarantor trust on Alice so LÜCKE-03 passes.
+    let mut policy = SecurityPolicy::default();
+    policy.public_syncs.push(crate::settings::StoredPublicSync {
+        write_url: format!("http://127.0.0.1:{disc_port}/sync.php"),
+        read_url: format!("http://127.0.0.1:{disc_port}/d"),
+        drop_pub: "aa".repeat(32),
+        register_url: None,
+        access_pubkey: "bb".repeat(32),
+        enabled: true,
+        authorized_channels: vec!["lock".into()],
+        status: "active".into(),
+        sunset_at: None,
+        revocation_reason: None,
+        replacement: None,
+    });
+    let mut lc = crate::settings::InternalLifecycleState::default();
+    let probe = make_signed_probe_for_test(
+        &sk1,
+        &sk1,
+        &format!("http://127.0.0.1:{port}/sync.php"),
+        &format!("http://127.0.0.1:{port}/d"),
+        retain_q,
+    );
+    lc.l2_probe_cache.insert(probe.lock_pub.clone(), probe);
+
+    let alice_recv_dir = TempDirGuard::new("plan04-alice-recv");
+    let state_alice = AppState::new({
+        let (svc, _) = test_utils::setup_service_with_profile(
+            alice_recv_dir.path(),
+            &ACTORS.alice,
+            "AliceRecv",
+            env.pw,
+        );
+        svc
+    });
+    let alice_session = crate::session::SessionToken {
+        generation: state_alice
+            .session_generation
+            .load(std::sync::atomic::Ordering::SeqCst),
+        owner_did: env.alice_id.clone(),
+    };
+    state_alice.set_cached_security_policy(Some(policy));
+    state_alice.set_cached_internal_lifecycle(Some(lc));
+    {
+        let mut s = state_alice.lock_service().unwrap();
+        s.unlock_session(env.pw, 600).unwrap();
+    }
+
+    // Mint anchored voucher under Alice, transfer -> Bob (offline/trust), Bob creates creator `redeem` back to Alice.
+    let (_, lid) = env.issue_voucher("60", Some(anchor_id));
+    let to_bob = env.send_sources_to(&env.bob_id.clone(), &[(&lid, "60")]);
+    {
+        let mut s = env.state_bob.service.lock().unwrap();
+        s.receive_bundle(&to_bob, &env.standards, None, Some(env.pw), true)
+            .unwrap();
+    }
+    let alice_id = env.alice_id.clone();
+    let (redeem_bytes, _redeem_v) = env
+        .state_bob
+        .service
+        .lock()
+        .unwrap()
+        .with_wallet_and_identity(|w, bob_id_ref| {
+            let v_bob = w.voucher_store.vouchers.values().next().unwrap().voucher.clone();
+            let bob_eph = w.rederive_secret_seed(&v_bob, bob_id_ref).unwrap();
+            let (redeemed_v, _) = v_bob
+                .create_redeem_transaction(
+                    &human_money_core::test_utils::REGULAR_TEST_STANDARD.0,
+                    &bob_id_ref.user_id,
+                    &bob_id_ref.signing_key,
+                    &bob_eph,
+                    &alice_id,
+                    "60",
+                    Some(false),
+                )
+                .unwrap();
+            let mut causal = std::collections::BTreeMap::new();
+            let tx = redeemed_v.transactions.last().unwrap();
+            causal.insert(
+                tx.t_id.clone(),
+                human_money_core::services::l2_causality::create_output_proof(&redeemed_v, &bob_eph)
+                    .unwrap(),
+            );
+            let opened_to_bob = human_money_core::services::bundle_processor::open_and_verify_bundle(
+                bob_id_ref, &to_bob,
+            )
+            .unwrap();
+            for (k, v) in opened_to_bob.causal_outputs {
+                causal.entry(k).or_insert(v);
+            }
+            let (bytes, _) =
+                human_money_core::services::bundle_processor::create_and_encrypt_bundle_with_sync_locks(
+                    bob_id_ref,
+                    vec![redeemed_v.clone()],
+                    &alice_id,
+                    None,
+                    vec![],
+                    vec![],
+                    None,
+                    causal,
+                    opened_to_bob.anchor_manifests,
+                    opened_to_bob.genesis_tickets,
+                    opened_to_bob.root_mig_sigs,
+                    opened_to_bob.quorum_certificates,
+                    None,
+                    None,
+                )
+                .unwrap();
+            (bytes, redeemed_v)
+        })
+        .unwrap();
+
+    // Seed manifest into state_alice so precommit & checkout know it cleanly
+    state_alice
+        .lock_service()
+        .unwrap()
+        .update_l2_anchor_manifest(manifest, Some(env.pw))
+        .unwrap();
+
+    // 1. Standard checkout against `410 retention_expired` MUST yield uncommitted Yellow + any_past_l2_retention = true + 0 discovery hits!
+    let comp = checkout_bundle(
+        &state_alice,
+        &alice_session,
+        "p-410-redeem",
+        &redeem_bytes,
+        &env.standards,
+        false,
+        Some(env.pw),
+    )
+    .await
+    .expect("410 clock-skew on creator redeem must degrade cleanly to Yellow");
+    assert!(!comp.newly_committed);
+    assert_eq!(
+        comp.verdict.outcome,
+        "Yellow:L2ServerRetentionExpiredNeedsManualApproval"
+    );
+    assert!(!comp.verdict.is_goods_release_authorized);
+    let payload = comp.receive_payload.expect("Yellow checkout returns payload");
+    assert!(
+        payload.any_past_l2_retention,
+        "410 retention_expired creator redeem must flag any_past_l2_retention"
+    );
+    assert_eq!(
+        disc_hits.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "410 retention_expired must NOT trigger manifest discovery cascade"
+    );
+
+    // 2. PoST precommit against `410 retention_expired` MUST return PastRetentionNeedsManualReview (never RetryLater or CleanQuorum!)
+    let pre = verify_bundle_l2_precommit(&state_alice, &alice_session, &redeem_bytes, Some(env.pw))
+        .await
+        .expect("PoST precommit on 410 creator redeem must succeed");
+    assert!(
+        matches!(pre, PrecommitL2Verification::PastRetentionNeedsManualReview { .. }),
+        "PoST precommit must break RetryLater loop via PastRetentionNeedsManualReview, got {:?}",
+        pre
+    );
 }

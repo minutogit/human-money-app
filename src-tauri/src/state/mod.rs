@@ -48,6 +48,17 @@ pub(in crate::state) fn app_state_err(message: String) -> AppFacadeError {
     AppFacadeError::App(human_money_core::error::AppError::StateConflict { message })
 }
 
+#[derive(Debug, Clone)]
+pub struct PendingCheckoutCatchup {
+    pub session_generation: u64,
+    pub anchor_id: [u8; 32],
+    pub manifest: human_money_core::humoco_proto::manifest::AnchorManifest,
+    pub init_t_id: Option<String>,
+    pub probe_cache:
+        std::collections::BTreeMap<String, crate::sync_client::FrontendLockServerProbeResult>,
+    pub dispatch: crate::gateway_resolver::CommitteeDispatchResult,
+}
+
 pub const MAX_APP_NOTICES: usize = 50;
 pub const BUNDLE_RETENTION_DAYS: i64 = 90;
 pub const ONE_SHOT_PIN_GRANT_PREFIX: &str = "hmc_grant_";
@@ -141,6 +152,7 @@ pub struct AppState {
     pub startup_launch_items: Mutex<Vec<String>>,
     pub sync_control: Mutex<SyncCoordinatorControl>,
     pub sync_coordinator_wake: std::sync::Arc<tokio::sync::Notify>,
+    pub pending_checkout_catchups: std::sync::Arc<Mutex<Vec<PendingCheckoutCatchup>>>,
     pub(in crate::state) session_lock_dir: Option<std::path::PathBuf>,
     pub(in crate::state) active_profile_lock: Mutex<Option<ProfileSessionLock>>,
     pub(in crate::state) one_shot_pin_grant: Mutex<Option<OneShotPinGrant>>,
@@ -168,9 +180,72 @@ impl AppState {
             startup_launch_items: Mutex::new(Vec::new()),
             sync_control: Mutex::new(SyncCoordinatorControl::default()),
             sync_coordinator_wake: std::sync::Arc::new(tokio::sync::Notify::new()),
+            pending_checkout_catchups: std::sync::Arc::new(Mutex::new(Vec::new())),
             session_lock_dir: None,
             active_profile_lock: Mutex::new(None),
             one_shot_pin_grant: Mutex::new(None),
+        }
+    }
+
+    pub fn drain_pending_checkout_catchups(
+        &self,
+        service: &mut AppService,
+        expected_generation: u64,
+        password: Option<&str>,
+    ) {
+        let items: Vec<PendingCheckoutCatchup> = {
+            let Ok(mut guard) = self.pending_checkout_catchups.lock() else {
+                return;
+            };
+            std::mem::take(&mut *guard)
+        };
+        if items.is_empty() || !self.is_generation_current(expected_generation) {
+            return;
+        }
+        for item in items {
+            if item.session_generation != expected_generation {
+                continue;
+            }
+            if !item.dispatch.receipts.is_empty() {
+                let _ = record_known_head_receipts(
+                    service,
+                    &item.anchor_id,
+                    &item.dispatch.receipts,
+                    password,
+                );
+            }
+            if !item.dispatch.equivocation_proofs.is_empty() {
+                let now_secs = crate::sync_client::current_unix_timestamp().max(1);
+                for eq in &item.dispatch.equivocation_proofs {
+                    let _ = crate::l2_lifecycle::record_equivocation_and_refresh_cache(
+                        self,
+                        service,
+                        &item.probe_cache,
+                        eq,
+                        now_secs,
+                        password,
+                    );
+                }
+            }
+            if let Some(ref init_key) = item.init_t_id {
+                let mut merged = service
+                    .with_wallet(|w| w.profile.l2_quorum_certificates.get(init_key).cloned())
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default();
+                if human_money_core::services::l2_gateway::merge_quorum_certificates(
+                    &mut merged,
+                    &item.dispatch.receipts,
+                    &item.manifest,
+                    &item.anchor_id,
+                    None,
+                    human_money_core::services::bundle_processor::MAX_QUORUM_CERTIFICATES_PER_VOUCHER,
+                )
+                .unwrap_or(false)
+                {
+                    let _ = service.record_l2_quorum_certificates(init_key, merged, password);
+                }
+            }
         }
     }
 }

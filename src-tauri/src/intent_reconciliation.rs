@@ -35,11 +35,11 @@ async fn reconcile_due_intent(
     let local_id = &intent.local_instance_id;
     let mut active_nonce = crate::checkout::random_non_zero_nonce();
 
-    let Some((requests, creator_id, guarantor_dids)) = state.with_session(session, |service| {
+    let Some((request_chunks, creator_id, guarantor_dids)) = state.with_session(session, |service| {
         let known_heads =
             crate::state::load_known_head_receipts_for_anchor(service, &intent.anchor_id, None)?;
         let reqs = service
-            .build_intent_committee_requests(local_id, &active_nonce, &known_heads, true)
+            .build_intent_committee_request_chunks(local_id, &active_nonce, &known_heads, true)
             .map_err(FrontendError::from)?;
         let (creator_id, guarantor_dids) = service
             .with_wallet(|w| {
@@ -64,41 +64,43 @@ async fn reconcile_due_intent(
         return Ok(());
     };
 
-    if requests.is_empty() {
+    if request_chunks.is_empty() {
         return Ok(());
     }
 
-    let pow_bits = crate::services::common::max_pow_base_bits_for_servers(
+    let mut pow_bits = crate::services::common::max_pow_base_bits_for_servers(
         lifecycle,
         intent.manifest.servers.iter().map(|s| s.lock_pub),
     );
     let client = sync_client::create_sync_http_client();
-    let mut dispatch = crate::gateway_resolver::dispatch_lock_committee_batches(
+    let mut dispatch = crate::gateway_resolver::dispatch_lock_committee_wave_chunks(
         &client,
-        &requests,
+        &request_chunks,
         INTENT_DISPATCH_TIMEOUT,
         &lifecycle.l2_probe_cache,
     )
     .await;
-    if dispatch
-        .rejected_errors
-        .iter()
-        .any(|(_, status, err)| crate::gateway_resolver::is_missing_parent_422(*status, err))
-    {
-        if let Ok(Some(Some(catchup))) = state.with_session(session, |service| {
-            Ok::<_, FrontendError>(crate::services::preflight::build_hop0_catchup_for_intent(
-                service, intent, pow_bits,
-            ))
-        }) {
-            crate::gateway_resolver::retry_422_missing_parent_from_hop0(
-                &client,
-                INTENT_DISPATCH_TIMEOUT,
-                &lifecycle.l2_probe_cache,
-                &requests,
-                &mut dispatch,
-                || Some(catchup),
-            )
-            .await;
+    if let Some(wave0) = request_chunks.first() {
+        if dispatch
+            .rejected_errors
+            .iter()
+            .any(|(_, status, err)| crate::gateway_resolver::is_missing_parent_422(*status, err))
+        {
+            if let Ok(Some(Some(catchup))) = state.with_session(session, |service| {
+                Ok::<_, FrontendError>(crate::services::preflight::build_hop0_catchup_for_intent(
+                    service, intent, pow_bits,
+                ))
+            }) {
+                crate::gateway_resolver::retry_422_missing_parent_from_hop0(
+                    &client,
+                    INTENT_DISPATCH_TIMEOUT,
+                    &lifecycle.l2_probe_cache,
+                    wave0,
+                    &mut dispatch,
+                    || Some(catchup),
+                )
+                .await;
+            }
         }
     }
     let mut all_competing_entries = dispatch.competing_entries.clone();
@@ -122,7 +124,8 @@ async fn reconcile_due_intent(
     .await?;
 
     if upgrade.upgraded_manifest.is_some() || upgrade.relocated {
-        if let Some((newer_manifest, _)) = upgrade.upgraded_manifest {
+        if let Some((newer_manifest, upgraded_pow_bits)) = upgrade.upgraded_manifest {
+            pow_bits = pow_bits.max(upgraded_pow_bits);
             let next_nonce = crate::checkout::random_non_zero_nonce();
             let upgraded_step = state.with_session(session, |service| {
                 let updated_reqs = if service
@@ -135,7 +138,12 @@ async fn reconcile_due_intent(
                         None,
                     )?;
                     service
-                        .build_intent_committee_requests(local_id, &next_nonce, &known_heads, true)
+                        .build_intent_committee_request_chunks(
+                            local_id,
+                            &next_nonce,
+                            &known_heads,
+                            true,
+                        )
                         .ok()
                 } else {
                     None
@@ -145,18 +153,44 @@ async fn reconcile_due_intent(
                     .map_err(FrontendError::from)?;
                 Ok((fresh_lc, updated_reqs))
             })?;
-            if let Some((fresh_lc, next_reqs_opt)) = upgraded_step {
+            if let Some((fresh_lc, next_chunks_opt)) = upgraded_step {
                 *lifecycle = fresh_lc;
-                if let Some(next_reqs) = next_reqs_opt {
+                if let Some(next_chunks) = next_chunks_opt {
                     active_nonce = next_nonce;
-                    if !next_reqs.is_empty() {
-                        let dispatch2 = crate::gateway_resolver::dispatch_lock_committee_batches(
-                            &client,
-                            &next_reqs,
-                            INTENT_DISPATCH_TIMEOUT,
-                            &lifecycle.l2_probe_cache,
-                        )
-                        .await;
+                    if !next_chunks.is_empty() {
+                        let mut dispatch2 =
+                            crate::gateway_resolver::dispatch_lock_committee_wave_chunks(
+                                &client,
+                                &next_chunks,
+                                INTENT_DISPATCH_TIMEOUT,
+                                &lifecycle.l2_probe_cache,
+                            )
+                            .await;
+                        if let Some(wave0) = next_chunks.first() {
+                            if dispatch2.rejected_errors.iter().any(|(_, status, err)| {
+                                crate::gateway_resolver::is_missing_parent_422(*status, err)
+                            }) {
+                                if let Ok(Some(Some(catchup))) =
+                                    state.with_session(session, |service| {
+                                        Ok::<_, FrontendError>(
+                                            crate::services::preflight::build_hop0_catchup_for_intent(
+                                                service, intent, pow_bits,
+                                            ),
+                                        )
+                                    })
+                                {
+                                    crate::gateway_resolver::retry_422_missing_parent_from_hop0(
+                                        &client,
+                                        INTENT_DISPATCH_TIMEOUT,
+                                        &lifecycle.l2_probe_cache,
+                                        wave0,
+                                        &mut dispatch2,
+                                        || Some(catchup),
+                                    )
+                                    .await;
+                                }
+                            }
+                        }
                         all_competing_entries.extend(dispatch2.competing_entries.iter().cloned());
                         all_receipts_for_equiv.extend(dispatch2.receipts.iter().cloned());
                         all_equiv_proofs.extend(dispatch2.equivocation_proofs.iter().cloned());
@@ -179,26 +213,61 @@ async fn reconcile_due_intent(
                 .iter()
                 .map(|(s, _)| s.lock_pub)
                 .collect();
-            let retry_reqs: Vec<_> = requests
+            let mut retried_pubs: HashSet<LockPubKey> = upgrade.relocated_lock_pubs.clone();
+            retried_pubs.extend(pending_retry_pubs);
+            let retry_chunks: Vec<Vec<_>> = request_chunks
                 .iter()
-                .filter(|(s, _)| {
-                    upgrade.relocated_lock_pubs.contains(&s.lock_pub)
-                        || pending_retry_pubs.contains(&s.lock_pub)
+                .map(|wave| {
+                    wave.iter()
+                        .filter(|(s, _)| retried_pubs.contains(&s.lock_pub))
+                        .cloned()
+                        .collect::<Vec<_>>()
                 })
-                .cloned()
+                .filter(|wave| !wave.is_empty())
                 .collect();
-            if !retry_reqs.is_empty() {
-                let dispatch2 = crate::gateway_resolver::dispatch_lock_committee_batches(
-                    &client,
-                    &retry_reqs,
-                    INTENT_DISPATCH_TIMEOUT,
-                    &lifecycle.l2_probe_cache,
-                )
-                .await;
+            if !retry_chunks.is_empty() {
+                let mut dispatch2 =
+                    crate::gateway_resolver::dispatch_lock_committee_wave_chunks(
+                        &client,
+                        &retry_chunks,
+                        INTENT_DISPATCH_TIMEOUT,
+                        &lifecycle.l2_probe_cache,
+                    )
+                    .await;
+                if let Some(wave0) = retry_chunks.first() {
+                    if dispatch2.rejected_errors.iter().any(|(_, status, err)| {
+                        crate::gateway_resolver::is_missing_parent_422(*status, err)
+                    }) {
+                        if let Ok(Some(Some(catchup))) =
+                            state.with_session(session, |service| {
+                                Ok::<_, FrontendError>(
+                                    crate::services::preflight::build_hop0_catchup_for_intent(
+                                        service, intent, pow_bits,
+                                    ),
+                                )
+                            })
+                        {
+                            crate::gateway_resolver::retry_422_missing_parent_from_hop0(
+                                &client,
+                                INTENT_DISPATCH_TIMEOUT,
+                                &lifecycle.l2_probe_cache,
+                                wave0,
+                                &mut dispatch2,
+                                || Some(catchup),
+                            )
+                            .await;
+                        }
+                    }
+                }
                 all_competing_entries.extend(dispatch2.competing_entries.iter().cloned());
                 all_receipts_for_equiv.extend(dispatch2.receipts.iter().cloned());
                 all_equiv_proofs.extend(dispatch2.equivocation_proofs.iter().cloned());
                 crate::checkout::merge_receipts_dedup(&mut dispatch.receipts, dispatch2.receipts);
+                crate::gateway_resolver::replace_retried_pending_retries(
+                    &mut dispatch,
+                    &retried_pubs,
+                    dispatch2.pending_retries,
+                );
             }
         }
     }
@@ -207,6 +276,22 @@ async fn reconcile_due_intent(
         .rejected_errors
         .iter()
         .any(|(_, s, e)| *s == 507 && e == "bucket_entry_limit_reached");
+    if dispatch.had_retention_expired
+        && all_competing_entries.is_empty()
+        && dispatch.receipts.is_empty()
+    {
+        let _ = state.with_session(session, |service| {
+            let expire_at = intent
+                .retention_deadline_ms()
+                .unwrap_or(intent.root_valid_until_ms)
+                .max(intent.root_valid_until_ms)
+                .max(now);
+            let _ = service.expire_intent_if_overdue(local_id, expire_at, None);
+            let _ = service.cleanup_terminal_intents(TERMINAL_RETENTION_MS, expire_at, None);
+            Ok(())
+        });
+        return Ok(());
+    }
     if dispatch.receipts.is_empty()
         && all_competing_entries.is_empty()
         && all_receipts_for_equiv.is_empty()
@@ -456,6 +541,7 @@ pub async fn reconcile_due_intents(
             Ok(session) => session,
             Err(_) => return Ok(0),
         };
+        state.drain_pending_checkout_catchups(&mut service, session.generation, None);
         if let Err(error) = service.cleanup_terminal_intents(TERMINAL_RETENTION_MS, now, None) {
             log::debug!("Failed to clean up terminal L2 send intents: {}", error);
         }
@@ -1149,6 +1235,7 @@ mod tests {
                     child_lock: comp.child_lock,
                     entry_hash: comp.entry_hash().unwrap(),
                     retain_until_quarter: retain_q,
+                    manifest_revision: 1,
                     write_seq: 1,
                     bucket_head: [7u8; 32],
                     recipient_nonce: req.recipient_nonce,

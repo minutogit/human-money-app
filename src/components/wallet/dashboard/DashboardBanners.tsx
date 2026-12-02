@@ -498,7 +498,12 @@ export function DashboardBanners({
                                                     <span className="uppercase font-bold text-rose-600">
                                                         {item.zone === 'critical'
                                                             ? t('transfer.importFile.criticalConflict')
-                                                            : t('transfer.importFile.syncFromBackup')}
+                                                            : item.zone === 'past_l2_retention'
+                                                              ? t(
+                                                                    'transfer.importFile.pastL2Retention',
+                                                                    'Kulanz-Rücknahme (nach L2-Frist)',
+                                                                )
+                                                              : t('transfer.importFile.syncFromBackup')}
                                                     </span>
                                                 </div>
                                                 <p className="text-[11px] text-theme-light line-clamp-2">

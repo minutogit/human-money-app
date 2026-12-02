@@ -19,6 +19,13 @@ pub(crate) enum PrecommitL2Verification {
             Vec<human_money_core::humoco_proto::types::QuorumCertificate>,
         )>,
     },
+    PastRetentionNeedsManualReview {
+        quorum_certificates: Vec<(
+            String,
+            Vec<human_money_core::humoco_proto::types::QuorumCertificate>,
+        )>,
+        reason: String,
+    },
     ConflictDetected {
         quorum_certificates: Vec<(
             String,
@@ -33,17 +40,20 @@ pub(crate) enum PrecommitL2Verification {
 
 enum VoucherPrecommitState {
     CleanQuorum,
+    PastRetentionNeedsManualReview(String),
     VerifiedConflict(Vec<(LockEntry, u32)>),
     Unsettled(String),
 }
 
+type PrecommitRequestChunk = Vec<(
+    human_money_core::humoco_proto::manifest::ServerEntry,
+    human_money_core::models::layer2_api::SyncLockBatchRequest,
+)>;
+
 type PrecommitBatchPayload = (
     Vec<human_money_core::humoco_proto::types::QuorumCertificate>,
     Vec<LockEntry>,
-    Vec<(
-        human_money_core::humoco_proto::manifest::ServerEntry,
-        human_money_core::models::layer2_api::SyncLockBatchRequest,
-    )>,
+    Vec<PrecommitRequestChunk>,
     [u8; 32],
 );
 
@@ -82,7 +92,7 @@ fn collect_prefix_qcs_and_build_precommit_batch(
         return Ok((voucher_qcs, Vec::new(), Vec::new(), [0u8; 32]));
     }
 
-    let (entries, requests, nonce) = state.with_session_required(
+    let (entries, request_chunks, nonce) = state.with_session_required(
         session,
         "Wallet session changed during pre-commit L2 verification",
         |service| {
@@ -104,7 +114,7 @@ fn collect_prefix_qcs_and_build_precommit_batch(
             )
             .map_err(FrontendError::from)?;
             let nonce = random_non_zero_nonce();
-            let requests = l2_gateway::build_committee_batch_requests(
+            let request_chunks = l2_gateway::build_chunked_committee_batch_requests(
                 anchor_id,
                 manifest,
                 &opened_bundle.genesis_tickets,
@@ -113,11 +123,11 @@ fn collect_prefix_qcs_and_build_precommit_batch(
                 &known_heads,
             )
             .map_err(FrontendError::from)?;
-            Ok((entries, requests, nonce))
+            Ok((entries, request_chunks, nonce))
         },
     )?;
 
-    Ok((voucher_qcs, entries, requests, nonce))
+    Ok((voucher_qcs, entries, request_chunks, nonce))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -187,19 +197,27 @@ async fn dispatch_voucher_precommit_with_retry(
     voucher_qcs: &mut Vec<human_money_core::humoco_proto::types::QuorumCertificate>,
     entries: &mut Vec<LockEntry>,
     expected_nonce: &mut [u8; 32],
-    mut requests: Vec<(
-        human_money_core::humoco_proto::ServerEntry,
-        human_money_core::models::layer2_api::SyncLockBatchRequest,
-    )>,
+    mut request_chunks: Vec<PrecommitRequestChunk>,
     password: Option<&str>,
 ) -> Result<PrecommitDispatchEvidence, FrontendError> {
-    let mut dispatch = crate::gateway_resolver::dispatch_lock_committee_batches(
+    let mut dispatch = crate::gateway_resolver::dispatch_lock_committee_wave_chunks(
         client,
-        &requests,
+        &request_chunks,
         CHECKOUT_BATCH_TIMEOUT,
         &active_lifecycle.l2_probe_cache,
     )
     .await;
+    if let Some(wave0) = request_chunks.first() {
+        crate::gateway_resolver::retry_422_missing_parent_from_hop0(
+            client,
+            CHECKOUT_BATCH_TIMEOUT,
+            &active_lifecycle.l2_probe_cache,
+            wave0,
+            &mut dispatch,
+            || super::execute::build_checkout_hop0_catchup(voucher, opened_bundle, *pow_base_bits),
+        )
+        .await;
+    }
     let mut all_competing_entries = dispatch.competing_entries.clone();
     let mut all_receipts_for_equiv = dispatch.receipts.clone();
     let mut all_equiv_proofs = dispatch.equivocation_proofs.clone();
@@ -253,16 +271,33 @@ async fn dispatch_voucher_precommit_with_retry(
             )?;
             *voucher_qcs = rebuilt.0;
             *entries = rebuilt.1;
-            requests = rebuilt.2;
+            request_chunks = rebuilt.2;
             *expected_nonce = rebuilt.3;
-            if !requests.is_empty() {
-                let dispatch2 = crate::gateway_resolver::dispatch_lock_committee_batches(
+            if !request_chunks.is_empty() {
+                let mut dispatch2 = crate::gateway_resolver::dispatch_lock_committee_wave_chunks(
                     client,
-                    &requests,
+                    &request_chunks,
                     CHECKOUT_BATCH_TIMEOUT,
                     &active_lifecycle.l2_probe_cache,
                 )
                 .await;
+                if let Some(wave0) = request_chunks.first() {
+                    crate::gateway_resolver::retry_422_missing_parent_from_hop0(
+                        client,
+                        CHECKOUT_BATCH_TIMEOUT,
+                        &active_lifecycle.l2_probe_cache,
+                        wave0,
+                        &mut dispatch2,
+                        || {
+                            super::execute::build_checkout_hop0_catchup(
+                                voucher,
+                                opened_bundle,
+                                *pow_base_bits,
+                            )
+                        },
+                    )
+                    .await;
+                }
                 all_competing_entries.extend(dispatch2.competing_entries.iter().cloned());
                 all_receipts_for_equiv.extend(dispatch2.receipts.iter().cloned());
                 all_equiv_proofs.extend(dispatch2.equivocation_proofs.iter().cloned());
@@ -274,26 +309,52 @@ async fn dispatch_voucher_precommit_with_retry(
                 .iter()
                 .map(|(s, _)| s.lock_pub)
                 .collect();
-            let retry_requests: Vec<_> = requests
+            let mut retried_pubs = upgrade.relocated_lock_pubs.clone();
+            retried_pubs.extend(pending_retry_pubs);
+            let retry_chunks: Vec<PrecommitRequestChunk> = request_chunks
                 .iter()
-                .filter(|(s, _)| {
-                    upgrade.relocated_lock_pubs.contains(&s.lock_pub)
-                        || pending_retry_pubs.contains(&s.lock_pub)
+                .map(|wave| {
+                    wave.iter()
+                        .filter(|(s, _)| retried_pubs.contains(&s.lock_pub))
+                        .cloned()
+                        .collect::<Vec<_>>()
                 })
-                .cloned()
+                .filter(|wave| !wave.is_empty())
                 .collect();
-            if !retry_requests.is_empty() {
-                let dispatch2 = crate::gateway_resolver::dispatch_lock_committee_batches(
+            if !retry_chunks.is_empty() {
+                let mut dispatch2 = crate::gateway_resolver::dispatch_lock_committee_wave_chunks(
                     client,
-                    &retry_requests,
+                    &retry_chunks,
                     CHECKOUT_BATCH_TIMEOUT,
                     &active_lifecycle.l2_probe_cache,
                 )
                 .await;
+                if let Some(wave0) = retry_chunks.first() {
+                    crate::gateway_resolver::retry_422_missing_parent_from_hop0(
+                        client,
+                        CHECKOUT_BATCH_TIMEOUT,
+                        &active_lifecycle.l2_probe_cache,
+                        wave0,
+                        &mut dispatch2,
+                        || {
+                            super::execute::build_checkout_hop0_catchup(
+                                voucher,
+                                opened_bundle,
+                                *pow_base_bits,
+                            )
+                        },
+                    )
+                    .await;
+                }
                 all_competing_entries.extend(dispatch2.competing_entries.iter().cloned());
                 all_receipts_for_equiv.extend(dispatch2.receipts.iter().cloned());
                 all_equiv_proofs.extend(dispatch2.equivocation_proofs.iter().cloned());
                 merge_receipts_dedup(&mut dispatch.receipts, dispatch2.receipts);
+                crate::gateway_resolver::replace_retried_pending_retries(
+                    &mut dispatch,
+                    &retried_pubs,
+                    dispatch2.pending_retries,
+                );
             }
         }
     }
@@ -424,6 +485,8 @@ fn verify_precommit_quorum_receipts(
                             &r.lock_pub,
                             admin_by_lock.get(&r.lock_pub),
                         )
+                        && r.retain_until_quarter == manifest.retain_until_quarter
+                        && r.manifest_revision == manifest.revision
                         && init_deletable_at_ms.is_none_or(|del_ms| {
                             human_money_core::humoco_proto::retention_covers(
                                 del_ms,
@@ -442,7 +505,12 @@ fn verify_precommit_quorum_receipts(
                     receipts: valid_receipts,
                 };
                 if qc
-                    .verify_with_anchor(&committee, anchor_id, manifest.retain_until_quarter)
+                    .verify_with_anchor_and_revision(
+                        &committee,
+                        anchor_id,
+                        manifest.retain_until_quarter,
+                        manifest.revision,
+                    )
                     .is_ok()
                 {
                     voucher_qcs.push(qc);
@@ -471,13 +539,14 @@ pub(crate) async fn verify_bundle_l2_precommit(
     bundle: &[u8],
     password: Option<&str>,
 ) -> Result<PrecommitL2Verification, FrontendError> {
-    let opened_bundle = state.with_session_required(
+    let (opened_bundle, own_user_id) = state.with_session_required(
         session,
         "Wallet session changed before pre-commit L2 verification",
         |service| {
             service
-                .with_wallet_and_identity(|_, identity| {
-                    bundle_processor::open_and_verify_bundle(identity, bundle)
+                .with_wallet_and_identity(|wallet, identity| {
+                    let b = bundle_processor::open_and_verify_bundle(identity, bundle)?;
+                    Ok::<_, human_money_core::Error>((b, wallet.get_user_id().to_string()))
                 })
                 .map_err(FrontendError::from)?
                 .map_err(FrontendError::from)
@@ -511,6 +580,7 @@ pub(crate) async fn verify_bundle_l2_precommit(
     )> = Vec::new();
     let mut competing_entries: Vec<(LockEntry, u32)> = Vec::new();
     let mut retry_reason: Option<String> = None;
+    let mut past_retention_reason: Option<String> = None;
 
     for voucher in &anchored_vouchers {
         let Some(anchor_id) = voucher.layer2_anchor else {
@@ -549,12 +619,29 @@ pub(crate) async fn verify_bundle_l2_precommit(
             continue;
         };
 
+        let is_creator_redeem =
+            l2_gateway::is_creator_redeem_for_recipient(voucher, &own_user_id);
+        let now_ms = super::now().unwrap_or(0);
+        if is_creator_redeem
+            && l2_gateway::is_past_l2_retention_ms(voucher, Some(&manifest), now_ms)
+                .unwrap_or(false)
+        {
+            let msg = format!(
+                "PoST L2 creator redeem {} is past bucket retention deadline; manual courtesy confirmation required",
+                voucher.voucher_id
+            );
+            if past_retention_reason.is_none() {
+                past_retention_reason = Some(msg);
+            }
+            continue;
+        }
+
         let mut pow_base_bits = crate::services::common::max_pow_base_bits_for_servers(
             &active_lifecycle,
             manifest.servers.iter().map(|s| s.lock_pub),
         );
 
-        let (mut voucher_qcs, mut entries, requests, mut expected_nonce) =
+        let (mut voucher_qcs, mut entries, request_chunks, mut expected_nonce) =
             collect_prefix_qcs_and_build_precommit_batch(
                 state,
                 session,
@@ -583,7 +670,7 @@ pub(crate) async fn verify_bundle_l2_precommit(
                 &mut voucher_qcs,
                 &mut entries,
                 &mut expected_nonce,
-                requests,
+                request_chunks,
                 password,
             )
             .await?;
@@ -639,6 +726,11 @@ pub(crate) async fn verify_bundle_l2_precommit(
 
                 if !verified_conflicts.is_empty() {
                     VoucherPrecommitState::VerifiedConflict(verified_conflicts)
+                } else if is_creator_redeem && evidence.dispatch.had_retention_expired {
+                    VoucherPrecommitState::PastRetentionNeedsManualReview(format!(
+                        "PoST L2 committee reported 410 retention_expired for creator redeem {}; manual courtesy confirmation required",
+                        voucher.voucher_id
+                    ))
                 } else if has_equivocation {
                     VoucherPrecommitState::Unsettled(format!(
                         "PoST L2 committee equivocation detected for voucher {}",
@@ -661,6 +753,11 @@ pub(crate) async fn verify_bundle_l2_precommit(
 
         match voucher_state {
             VoucherPrecommitState::CleanQuorum => {}
+            VoucherPrecommitState::PastRetentionNeedsManualReview(reason) => {
+                if past_retention_reason.is_none() {
+                    past_retention_reason = Some(reason);
+                }
+            }
             VoucherPrecommitState::VerifiedConflict(conflicts) => {
                 for entry_with_pow in conflicts {
                     if !competing_entries
@@ -692,6 +789,12 @@ pub(crate) async fn verify_bundle_l2_precommit(
         return Ok(PrecommitL2Verification::ConflictDetected {
             quorum_certificates,
             competing_entries,
+        });
+    }
+    if let Some(reason) = past_retention_reason {
+        return Ok(PrecommitL2Verification::PastRetentionNeedsManualReview {
+            quorum_certificates,
+            reason,
         });
     }
     Ok(PrecommitL2Verification::CleanQuorum {

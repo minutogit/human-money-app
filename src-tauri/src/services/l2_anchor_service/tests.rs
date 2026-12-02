@@ -962,6 +962,7 @@ fn test_h9_lock_protection_overview_excludes_revoked_offender_server() {
             child_lock: child,
             entry_hash: eh,
             retain_until_quarter: 8159,
+            manifest_revision: 1,
             write_seq: 1,
             bucket_head: [3u8; 32],
             recipient_nonce: [4u8; 32],

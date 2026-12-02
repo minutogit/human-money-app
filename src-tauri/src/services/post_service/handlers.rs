@@ -191,6 +191,61 @@ pub(crate) enum PostBundleCommitResult {
 /// Commits an incoming PoST transaction bundle together with its history and `market_post_state`
 /// companions and stored/precommit L2 evidence on an already-locked `AppService`.
 #[allow(clippy::too_many_arguments)]
+fn park_pending_manual_review_payment(
+    ctx: &PostEnvelopeContext<'_>,
+    post_state: &mut StoredPostState,
+    stats: &mut PostDispatchStats,
+    zone: &str,
+    error_message: String,
+    l2_evidence: Option<crate::state::StoredPrecommitL2Evidence>,
+) -> PostDispatchOutcome {
+    if post_state.pending_tolerance_payments.iter().any(|p| {
+        p.msg_id == ctx.envelope.msg_id && are_dids_equal(&p.sender_did, ctx.sender_did)
+    }) {
+        return PostDispatchOutcome::Handled;
+    }
+    use base64::Engine as _;
+    let container_b64 =
+        base64::engine::general_purpose::STANDARD.encode(&ctx.envelope.container_bytes);
+    let current_total_b64: usize = post_state
+        .pending_tolerance_payments
+        .iter()
+        .map(|p| p.container_b64.len())
+        .sum();
+    if post_state.pending_tolerance_payments.len() >= MAX_PENDING_TOLERANCE_PAYMENTS
+        || current_total_b64.saturating_add(container_b64.len())
+            > MAX_PENDING_TOLERANCE_TOTAL_B64_BYTES
+    {
+        stats.errors.push(
+            "Pending tolerance payment queue limit reached; confirm or dismiss pending payments first"
+                .to_string(),
+        );
+        return PostDispatchOutcome::RetryLater;
+    }
+    let (sender_name, _, _) = resolve_counterparty_info_for_session(
+        ctx.state,
+        ctx.session,
+        ctx.sender_did,
+        ctx.password,
+    );
+    post_state
+        .pending_tolerance_payments
+        .push(crate::state::StoredPendingTolerancePayment {
+            msg_id: ctx.envelope.msg_id.clone(),
+            sender_did: ctx.sender_did.to_string(),
+            sender_name,
+            created_at: super::clamp_post_ts(ctx.envelope.created_at, ctx.now_secs),
+            zone: zone.to_string(),
+            error_message,
+            tag16_hex: hex::encode(ctx.tag16),
+            container_b64,
+            l2_evidence,
+        });
+    stats.new_tolerance_payments += 1;
+    PostDispatchOutcome::Handled
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn commit_post_transaction_bundle(
     service: &mut human_money_core::app_service::AppService,
     state: &AppState,
@@ -355,6 +410,26 @@ async fn handle_transaction_bundle(
             competing_entries: Vec::new(),
             is_conflict: false,
         }),
+        crate::checkout::PrecommitL2Verification::PastRetentionNeedsManualReview {
+            quorum_certificates,
+            reason,
+        } => {
+            let ev = (!quorum_certificates.is_empty()).then_some(
+                crate::state::StoredPrecommitL2Evidence {
+                    quorum_certificates,
+                    competing_entries: Vec::new(),
+                    is_conflict: false,
+                },
+            );
+            return park_pending_manual_review_payment(
+                ctx,
+                post_state,
+                stats,
+                "past_l2_retention",
+                reason,
+                ev,
+            );
+        }
         crate::checkout::PrecommitL2Verification::ConflictDetected {
             quorum_certificates,
             competing_entries,
@@ -444,49 +519,14 @@ async fn handle_transaction_bundle(
                 _ => None,
             };
             if let Some(zone) = tolerance_zone {
-                if post_state.pending_tolerance_payments.iter().any(|p| {
-                    p.msg_id == ctx.envelope.msg_id && are_dids_equal(&p.sender_did, ctx.sender_did)
-                }) {
-                    return PostDispatchOutcome::Handled;
-                }
-                use base64::Engine as _;
-                let container_b64 =
-                    base64::engine::general_purpose::STANDARD.encode(&ctx.envelope.container_bytes);
-                let current_total_b64: usize = post_state
-                    .pending_tolerance_payments
-                    .iter()
-                    .map(|p| p.container_b64.len())
-                    .sum();
-                if post_state.pending_tolerance_payments.len() >= MAX_PENDING_TOLERANCE_PAYMENTS
-                    || current_total_b64.saturating_add(container_b64.len())
-                        > MAX_PENDING_TOLERANCE_TOTAL_B64_BYTES
-                {
-                    stats.errors.push(
-                        "Pending tolerance payment queue limit reached; confirm or dismiss pending payments first".to_string(),
-                    );
-                    return PostDispatchOutcome::RetryLater;
-                }
-                let (sender_name, _, _) = resolve_counterparty_info_for_session(
-                    ctx.state,
-                    ctx.session,
-                    ctx.sender_did,
-                    ctx.password,
+                return park_pending_manual_review_payment(
+                    ctx,
+                    post_state,
+                    stats,
+                    zone,
+                    e.to_string(),
+                    l2_evidence_owned,
                 );
-                post_state.pending_tolerance_payments.push(
-                    crate::state::StoredPendingTolerancePayment {
-                        msg_id: ctx.envelope.msg_id.clone(),
-                        sender_did: ctx.sender_did.to_string(),
-                        sender_name,
-                        created_at: super::clamp_post_ts(ctx.envelope.created_at, ctx.now_secs),
-                        zone: zone.to_string(),
-                        error_message: e.to_string(),
-                        tag16_hex: hex::encode(ctx.tag16),
-                        container_b64,
-                        l2_evidence: l2_evidence_owned,
-                    },
-                );
-                stats.new_tolerance_payments += 1;
-                return PostDispatchOutcome::Handled;
             }
             if matches!(e, human_money_core::Error::BundlePredatesCurrentEpoch) {
                 stats.errors.push(format!(

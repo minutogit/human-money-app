@@ -12,7 +12,7 @@ use human_money_core::humoco_proto::{
 use rand::RngCore;
 
 use crate::gateway_resolver::{
-    dispatch_lock_committee_batches, summarize_intent_dispatch, IntentDispatchObservation,
+    summarize_intent_dispatch, IntentDispatchObservation,
 };
 use crate::l2_lifecycle::{is_server_key_revoked, record_equivocation_and_refresh_cache};
 use crate::models::FrontendError;
@@ -126,6 +126,10 @@ pub(crate) fn build_hop0_catchup_for_intent(
     Vec<String>,
     Vec<human_money_core::humoco_proto::types::QuorumCertificate>,
 )> {
+    let target_child_b58 = intent
+        .entries
+        .last()
+        .map(|e| bs58::encode(e.child_lock).into_string());
     service
         .with_wallet(|w| {
             let mut voucher = intent
@@ -133,6 +137,16 @@ pub(crate) fn build_hop0_catchup_for_intent(
                 .as_deref()
                 .and_then(|cid| w.get_voucher_instance(cid))
                 .or_else(|| w.get_voucher_instance(&intent.local_instance_id))
+                .or_else(|| {
+                    target_child_b58.as_deref().and_then(|t| {
+                        w.voucher_store.vouchers.values().find(|inst| {
+                            inst.voucher
+                                .transactions
+                                .last()
+                                .is_some_and(|tx| tx.t_id == t)
+                        })
+                    })
+                })
                 .map(|inst| inst.voucher.clone())?;
             if let Ok(intent_tx) = serde_json::from_slice::<
                 human_money_core::models::voucher::Transaction,
@@ -241,7 +255,12 @@ pub async fn dispatch_l2_send_intents(
                         }
                     };
                     let reqs_res = service
-                        .build_intent_committee_requests(local_id, &nonce, &known_heads, true)
+                        .build_intent_committee_request_chunks(
+                            local_id,
+                            &nonce,
+                            &known_heads,
+                            true,
+                        )
                         .map_err(FrontendError::from);
                     let (creator_id, guarantor_dids) = service
                         .with_wallet(|w| {
@@ -264,7 +283,7 @@ pub async fn dispatch_l2_send_intents(
                 },
             )?;
 
-        let requests = match reqs_res {
+        let request_chunks = match reqs_res {
             Ok(reqs) => reqs,
             Err(err) => {
                 log::warn!(
@@ -281,34 +300,36 @@ pub async fn dispatch_l2_send_intents(
             }
         };
 
-        let mut dispatch = dispatch_lock_committee_batches(
+        let mut dispatch = crate::gateway_resolver::dispatch_lock_committee_wave_chunks(
             &client,
-            &requests,
+            &request_chunks,
             Duration::from_secs(4),
             &lifecycle.l2_probe_cache,
         )
         .await;
-        if dispatch
-            .rejected_errors
-            .iter()
-            .any(|(_, status, err)| crate::gateway_resolver::is_missing_parent_422(*status, err))
-        {
-            if let Ok(Some(Some(catchup))) = state.with_session(session, |service| {
-                Ok::<_, FrontendError>(build_hop0_catchup_for_intent(
-                    service,
-                    intent,
-                    pow_base_bits,
-                ))
-            }) {
-                crate::gateway_resolver::retry_422_missing_parent_from_hop0(
-                    &client,
-                    Duration::from_secs(4),
-                    &lifecycle.l2_probe_cache,
-                    &requests,
-                    &mut dispatch,
-                    || Some(catchup),
-                )
-                .await;
+        if let Some(wave0) = request_chunks.first() {
+            if dispatch
+                .rejected_errors
+                .iter()
+                .any(|(_, status, err)| crate::gateway_resolver::is_missing_parent_422(*status, err))
+            {
+                if let Ok(Some(Some(catchup))) = state.with_session(session, |service| {
+                    Ok::<_, FrontendError>(build_hop0_catchup_for_intent(
+                        service,
+                        intent,
+                        pow_base_bits,
+                    ))
+                }) {
+                    crate::gateway_resolver::retry_422_missing_parent_from_hop0(
+                        &client,
+                        Duration::from_secs(4),
+                        &lifecycle.l2_probe_cache,
+                        wave0,
+                        &mut dispatch,
+                        || Some(catchup),
+                    )
+                    .await;
+                }
             }
         }
         let mut all_competing_entries = dispatch.competing_entries.clone();
@@ -331,9 +352,11 @@ pub async fn dispatch_l2_send_intents(
         .await?;
 
         if upgrade.upgraded_manifest.is_some() || upgrade.relocated {
-            if let Some((newer_manifest, _)) = upgrade.upgraded_manifest {
+            if let Some((newer_manifest, upgraded_pow_bits)) = upgrade.upgraded_manifest {
+                let mut upgrade_pow_bits = pow_base_bits.max(upgraded_pow_bits);
+                let _ = &mut upgrade_pow_bits;
                 let next_nonce = random_non_zero_nonce();
-                let (fresh_lc, next_reqs_opt) = state.with_session_required(
+                let (fresh_lc, next_chunks_opt) = state.with_session_required(
                     session,
                     "Wallet session changed during L2 manifest upgrade retry",
                     |service| {
@@ -347,7 +370,7 @@ pub async fn dispatch_l2_send_intents(
                                         &intent.anchor_id,
                                         password,
                                     )?;
-                                match service.build_intent_committee_requests(
+                                match service.build_intent_committee_request_chunks(
                                     local_id,
                                     &next_nonce,
                                     &known_heads,
@@ -380,16 +403,42 @@ pub async fn dispatch_l2_send_intents(
                     },
                 )?;
                 lifecycle = fresh_lc;
-                if let Some(next_reqs) = next_reqs_opt {
+                if let Some(next_chunks) = next_chunks_opt {
                     active_nonce = next_nonce;
-                    if !next_reqs.is_empty() {
-                        let dispatch2 = dispatch_lock_committee_batches(
-                            &client,
-                            &next_reqs,
-                            Duration::from_secs(4),
-                            &lifecycle.l2_probe_cache,
-                        )
-                        .await;
+                    if !next_chunks.is_empty() {
+                        let mut dispatch2 =
+                            crate::gateway_resolver::dispatch_lock_committee_wave_chunks(
+                                &client,
+                                &next_chunks,
+                                Duration::from_secs(4),
+                                &lifecycle.l2_probe_cache,
+                            )
+                            .await;
+                        if let Some(wave0) = next_chunks.first() {
+                            if dispatch2.rejected_errors.iter().any(|(_, status, err)| {
+                                crate::gateway_resolver::is_missing_parent_422(*status, err)
+                            }) {
+                                if let Ok(Some(Some(catchup))) =
+                                    state.with_session(session, |service| {
+                                        Ok::<_, FrontendError>(build_hop0_catchup_for_intent(
+                                            service,
+                                            intent,
+                                            upgrade_pow_bits,
+                                        ))
+                                    })
+                                {
+                                    crate::gateway_resolver::retry_422_missing_parent_from_hop0(
+                                        &client,
+                                        Duration::from_secs(4),
+                                        &lifecycle.l2_probe_cache,
+                                        wave0,
+                                        &mut dispatch2,
+                                        || Some(catchup),
+                                    )
+                                    .await;
+                                }
+                            }
+                        }
                         all_competing_entries.extend(dispatch2.competing_entries.iter().cloned());
                         all_receipts_for_equiv.extend(dispatch2.receipts.iter().cloned());
                         all_equiv_proofs.extend(dispatch2.equivocation_proofs.iter().cloned());
@@ -413,28 +462,64 @@ pub async fn dispatch_l2_send_intents(
                     .iter()
                     .map(|(s, _)| s.lock_pub)
                     .collect();
-                let retry_reqs: Vec<_> = requests
+                let mut retried_pubs: HashSet<LockPubKey> =
+                    upgrade.relocated_lock_pubs.clone();
+                retried_pubs.extend(pending_retry_pubs);
+                let retry_chunks: Vec<Vec<_>> = request_chunks
                     .iter()
-                    .filter(|(s, _)| {
-                        upgrade.relocated_lock_pubs.contains(&s.lock_pub)
-                            || pending_retry_pubs.contains(&s.lock_pub)
+                    .map(|wave| {
+                        wave.iter()
+                            .filter(|(s, _)| retried_pubs.contains(&s.lock_pub))
+                            .cloned()
+                            .collect::<Vec<_>>()
                     })
-                    .cloned()
+                    .filter(|wave| !wave.is_empty())
                     .collect();
-                if !retry_reqs.is_empty() {
-                    let dispatch2 = dispatch_lock_committee_batches(
-                        &client,
-                        &retry_reqs,
-                        Duration::from_secs(4),
-                        &lifecycle.l2_probe_cache,
-                    )
-                    .await;
+                if !retry_chunks.is_empty() {
+                    let mut dispatch2 =
+                        crate::gateway_resolver::dispatch_lock_committee_wave_chunks(
+                            &client,
+                            &retry_chunks,
+                            Duration::from_secs(4),
+                            &lifecycle.l2_probe_cache,
+                        )
+                        .await;
+                    if let Some(wave0) = retry_chunks.first() {
+                        if dispatch2.rejected_errors.iter().any(|(_, status, err)| {
+                            crate::gateway_resolver::is_missing_parent_422(*status, err)
+                        }) {
+                            if let Ok(Some(Some(catchup))) =
+                                state.with_session(session, |service| {
+                                    Ok::<_, FrontendError>(build_hop0_catchup_for_intent(
+                                        service,
+                                        intent,
+                                        pow_base_bits,
+                                    ))
+                                })
+                            {
+                                crate::gateway_resolver::retry_422_missing_parent_from_hop0(
+                                    &client,
+                                    Duration::from_secs(4),
+                                    &lifecycle.l2_probe_cache,
+                                    wave0,
+                                    &mut dispatch2,
+                                    || Some(catchup),
+                                )
+                                .await;
+                            }
+                        }
+                    }
                     all_competing_entries.extend(dispatch2.competing_entries.iter().cloned());
                     all_receipts_for_equiv.extend(dispatch2.receipts.iter().cloned());
                     all_equiv_proofs.extend(dispatch2.equivocation_proofs.iter().cloned());
                     crate::checkout::merge_receipts_dedup(
                         &mut dispatch.receipts,
                         dispatch2.receipts,
+                    );
+                    crate::gateway_resolver::replace_retried_pending_retries(
+                        &mut dispatch,
+                        &retried_pubs,
+                        dispatch2.pending_retries,
                     );
                 }
             }
@@ -1024,6 +1109,7 @@ mod tests {
             write_seq: 0,
             bucket_head: [0u8; 32],
             retain_until_quarter: retain_q,
+            manifest_revision: 1,
             sig: [0u8; 64],
         };
         let s2_hits = Arc::new(AtomicUsize::new(0));
@@ -1314,5 +1400,165 @@ mod tests {
         )
         .expect_err("1 healthy / threshold 2 must return anchorQuorumUnhealthy");
         assert_eq!(unhealthy_err.code, "error.l2.anchorQuorumUnhealthy");
+    }
+
+    #[test]
+    fn plan04_hop0_catchup_finds_voucher_via_target_child_fallback_on_non_split() {
+        let dir_guard =
+            TempDirGuard(crate::test_support::temp_test_dir("preflight_catchup_fallback"));
+        let bob_guard = TempDirGuard(crate::test_support::temp_test_dir(
+            "preflight_catchup_fallback_bob",
+        ));
+        let pw = "pw-catchup-fallback";
+        let (mut alice, _) =
+            test_utils::setup_service_with_profile(&dir_guard.0, &ACTORS.alice, "Alice", pw);
+        let (bob, _) = test_utils::setup_service_with_profile(&bob_guard.0, &ACTORS.bob, "Bob", pw);
+        alice.unlock_session(pw, 600).unwrap();
+
+        let s1_sk = SigningKey::from_bytes(&[71u8; 32]);
+        let s2_sk = SigningKey::from_bytes(&[72u8; 32]);
+        let s3_sk = SigningKey::from_bytes(&[73u8; 32]);
+        let mut manifest = make_three_server_manifest(&s1_sk, &s2_sk, &s3_sk, 2);
+        let retain_q = human_money_core::humoco_proto::encode_quarter(2035, 4).unwrap();
+        manifest.retain_until_quarter = retain_q;
+        let anchor_nonce = [9u8; 32];
+        let creator_mig_sk = alice
+            .with_wallet_and_identity(|_, id| {
+                human_money_core::services::l2_gateway::derive_anchor_mig_signing_key(
+                    id,
+                    &anchor_nonce,
+                )
+            })
+            .unwrap()
+            .unwrap();
+        manifest.authority.creator_mig_pub = creator_mig_sk.verifying_key().to_bytes();
+        let aid = manifest.rev1_anchor_id().unwrap();
+        let tickets: Vec<human_money_core::humoco_proto::GenesisTicket> = [&s1_sk, &s2_sk, &s3_sk]
+            .iter()
+            .map(|sk| {
+                let mut t = human_money_core::humoco_proto::GenesisTicket {
+                    anchor_id: aid,
+                    retain_until_quarter: retain_q,
+                    issued_at: 1_760_000_000,
+                    lock_pub: sk.verifying_key().to_bytes(),
+                    bound_root_slot: None,
+                    sig: [0u8; 64],
+                };
+                t.sig = sk.sign(&t.digest()).to_bytes();
+                t
+            })
+            .collect();
+        alice
+            .register_l2_anchor_template_with_nonce(
+                manifest.clone(),
+                tickets,
+                Some(&anchor_nonce),
+                Some(pw),
+            )
+            .unwrap();
+
+        let toml = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
+        let mut stds = HashMap::new();
+        stds.insert(
+            human_money_core::test_utils::REGULAR_TEST_STANDARD
+                .0
+                .immutable
+                .identity
+                .uuid
+                .clone(),
+            toml.clone(),
+        );
+        let alice_id = alice.with_wallet(|w| w.get_user_id().to_string()).unwrap();
+        let bob_id = bob.with_wallet(|w| w.get_user_id().to_string()).unwrap();
+        let v = alice
+            .create_new_voucher(
+                &toml,
+                human_money_core::models::voucher::NewVoucherData {
+                    creator_profile: human_money_core::models::profile::PublicProfile {
+                        id: Some(alice_id),
+                        ..Default::default()
+                    },
+                    nominal_value: human_money_core::models::voucher::ValueDefinition {
+                        amount: "50".into(),
+                        ..Default::default()
+                    },
+                    validity_duration: Some("P2Y".into()),
+                    layer2_anchor: Some(aid),
+                    ..Default::default()
+                },
+                Some(pw),
+            )
+            .unwrap();
+        let init = &v.transactions[0];
+        let ds_tag =
+            human_money_core::services::l2_gateway::derive_challenge_tag_bytes(init).unwrap();
+        let root_slot = human_money_core::humoco_proto::derive_slot(&aid, &ds_tag);
+        let gen_pub = human_money_core::crypto::decode_bs58_fixed::<32>(
+            init.sender_ephemeral_pub.as_deref().unwrap(),
+            "gen_pub",
+        )
+        .unwrap();
+        let root_mig_sig = human_money_core::services::l2_gateway::sign_root_mig_auth(
+            &creator_mig_sk,
+            &aid,
+            &root_slot,
+            &gen_pub,
+        );
+        alice
+            .register_l2_root_mig_sig(&init.t_id, root_mig_sig, Some(pw))
+            .unwrap();
+        let orig_lid = alice
+            .with_wallet(|w| {
+                w.voucher_store
+                    .vouchers
+                    .iter()
+                    .find(|(_, inst)| inst.voucher.voucher_id == v.voucher_id)
+                    .map(|(k, _)| k.clone())
+                    .unwrap()
+            })
+            .unwrap();
+        alice
+            .create_transfer_bundle_with_l2_intents(
+                human_money_core::wallet::types::MultiTransferRequest {
+                    recipient_id: bob_id,
+                    sources: vec![human_money_core::wallet::types::SourceTransfer {
+                        local_instance_id: orig_lid.clone(),
+                        amount_to_send: "20".into(),
+                    }],
+                    notes: None,
+                    sender_profile_name: None,
+                    use_privacy_mode: Some(false),
+                    wot_sync_json: None,
+                    contact_card_json: None,
+                },
+                &stds,
+                None,
+                Some(pw),
+                0,
+            )
+            .unwrap();
+
+        let mut intent = alice.pending_l2_send_intent(&orig_lid).unwrap();
+        // Force both primary lookups (`created_change_local_id` and `local_instance_id`) to miss,
+        // verifying the 3rd fallback resolves the active change instance by `last.t_id == target_child_b58`.
+        intent.created_change_local_id = Some("non-existent-change-id".into());
+        intent.local_instance_id = "non-existent-orig-id".into();
+        let target_b58 = bs58::encode(intent.entries.last().unwrap().child_lock).into_string();
+        assert!(
+            alice
+                .with_wallet(|w| {
+                    w.voucher_store.vouchers.values().any(|inst| {
+                        inst.voucher
+                            .transactions
+                            .last()
+                            .is_some_and(|tx| tx.t_id == target_b58)
+                    })
+                })
+                .unwrap(),
+            "baseline positive: change instance must exist with last.t_id == target_child_b58"
+        );
+        let (entries, _) = build_hop0_catchup_for_intent(&alice, &intent, 0)
+            .expect("3rd fallback must resolve voucher for hop-0 catchup");
+        assert!(entries.len() >= 2);
     }
 }

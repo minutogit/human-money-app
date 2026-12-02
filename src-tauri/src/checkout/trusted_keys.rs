@@ -349,6 +349,7 @@ pub(super) fn build_receive_payload_and_record(
     is_replay: bool,
     verdict: crate::models::FrontendCheckoutReleaseVerdict,
     l2_quorum: Option<crate::models::FrontendL2QuorumDto>,
+    force_past_l2_retention: bool,
     password: Option<&str>,
 ) -> Result<
     (
@@ -498,10 +499,11 @@ pub(super) fn build_receive_payload_and_record(
     };
 
     let now_utc = chrono::Utc::now();
+    let now_ms = now_utc.timestamp_millis().max(0) as u64;
     let now_rfc3339 = now_utc.to_rfc3339();
     let mut has_expired_redeem = false;
     let mut max_expired_days = 0u64;
-    let mut any_past_l2_retention = false;
+    let mut any_past_l2_retention = force_past_l2_retention;
     for v in &opened_bundle.vouchers {
         if v.transactions.last().is_some_and(|t| t.t_type == "redeem")
             && v.is_expired(Some(&now_rfc3339))
@@ -511,11 +513,21 @@ pub(super) fn build_receive_payload_and_record(
                 let d = (now_utc - dt.with_timezone(&chrono::Utc)).num_days().max(0) as u64;
                 max_expired_days = max_expired_days.max(d);
             }
-            if v.transactions
-                .first()
-                .and_then(|init| init.deletable_at.as_deref())
-                .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-                .is_some_and(|dt| now_utc > dt.with_timezone(&chrono::Utc))
+            let manifest_opt = v.layer2_anchor.and_then(|aid| {
+                opened_bundle.anchor_manifest_for(&aid).cloned().or_else(|| {
+                    let ahex = hex::encode(aid);
+                    service
+                        .with_wallet(|w| w.profile.l2_anchor_manifests.get(&ahex).cloned())
+                        .ok()
+                        .flatten()
+                })
+            });
+            if human_money_core::services::l2_gateway::is_past_l2_retention_ms(
+                v,
+                manifest_opt.as_ref(),
+                now_ms,
+            )
+                .unwrap_or(false)
             {
                 any_past_l2_retention = true;
             }

@@ -695,6 +695,7 @@ pub(crate) fn build_receive_success_payload_from_result(
     });
 
     let now_utc = chrono::Utc::now();
+    let now_ms = now_utc.timestamp_millis().max(0) as u64;
     let now_rfc3339 = now_utc.to_rfc3339();
     let mut has_expired_redeem = false;
     let mut max_expired_days = 0u64;
@@ -708,11 +709,19 @@ pub(crate) fn build_receive_success_payload_from_result(
                 let d = (now_utc - dt.with_timezone(&chrono::Utc)).num_days().max(0) as u64;
                 max_expired_days = max_expired_days.max(d);
             }
-            if v.transactions
-                .first()
-                .and_then(|init| init.deletable_at.as_deref())
-                .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-                .is_some_and(|dt| now_utc > dt.with_timezone(&chrono::Utc))
+            let manifest_opt = v.layer2_anchor.and_then(|aid| {
+                let ahex = hex::encode(aid);
+                service
+                    .with_wallet(|w| w.profile.l2_anchor_manifests.get(&ahex).cloned())
+                    .ok()
+                    .flatten()
+            });
+            if human_money_core::services::l2_gateway::is_past_l2_retention_ms(
+                v,
+                manifest_opt.as_ref(),
+                now_ms,
+            )
+            .unwrap_or(false)
             {
                 any_past_l2_retention = true;
             }
@@ -1306,6 +1315,7 @@ mod offline_and_degraded_transfer_tests {
                             child_lock: entry.child_lock,
                             entry_hash: entry.entry_hash().unwrap(),
                             retain_until_quarter: retain_q,
+                            manifest_revision: 1,
                             write_seq: (i as u64) + 1,
                             bucket_head: [head_fill; 32],
                             recipient_nonce: req.recipient_nonce,
