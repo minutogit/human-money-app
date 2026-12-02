@@ -2522,7 +2522,9 @@ async fn plan04_phase_b_410_creator_redeem_yields_yellow_without_discovery_and_b
         "Yellow:L2ServerRetentionExpiredNeedsManualApproval"
     );
     assert!(!comp.verdict.is_goods_release_authorized);
-    let payload = comp.receive_payload.expect("Yellow checkout returns payload");
+    let payload = comp
+        .receive_payload
+        .expect("Yellow checkout returns payload");
     assert!(
         payload.any_past_l2_retention,
         "410 retention_expired creator redeem must flag any_past_l2_retention"
@@ -2538,8 +2540,290 @@ async fn plan04_phase_b_410_creator_redeem_yields_yellow_without_discovery_and_b
         .await
         .expect("PoST precommit on 410 creator redeem must succeed");
     assert!(
-        matches!(pre, PrecommitL2Verification::PastRetentionNeedsManualReview { .. }),
+        matches!(
+            pre,
+            PrecommitL2Verification::PastRetentionNeedsManualReview { .. }
+        ),
         "PoST precommit must break RetryLater loop via PastRetentionNeedsManualReview, got {:?}",
         pre
     );
+}
+
+async fn setup_phase_b_2of3_quorum_with_single_410() -> (
+    TwoPartyEnv,
+    TempDirGuard,
+    AppState,
+    crate::session::SessionToken,
+    Vec<u8>,
+    MockServerHandle,
+    MockServerHandle,
+    MockServerHandle,
+) {
+    let mut env = TwoPartyEnv::new("plan04-phase-b-2of3-410");
+    let sk1 = SigningKey::from_bytes(&[143u8; 32]);
+    let sk2 = SigningKey::from_bytes(&[144u8; 32]);
+    let sk3 = SigningKey::from_bytes(&[146u8; 32]);
+    let g1_mig_sk = SigningKey::from_bytes(&[145u8; 32]);
+    let g2_mig_sk = SigningKey::from_bytes(&[147u8; 32]);
+    let retain_q = encode_quarter(2035, 4).unwrap();
+
+    let srv1_ok = spawn_first_write_server(sk1.clone(), retain_q).await;
+    let srv2_ok = spawn_first_write_server(sk2.clone(), retain_q).await;
+    let listener3 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port3 = listener3.local_addr().unwrap().port();
+    let srv3_410 = spawn_http_status_on_listener(
+        listener3,
+        "HTTP/1.1 410 Gone",
+        r#"{"error":"retention_expired"}"#.to_string(),
+    );
+
+    let anchor_nonce = b"plan04-2of3-410";
+    let creator_mig_pub = env
+        .svc_alice
+        .with_wallet_and_identity(|_, id| {
+            l2_gateway::derive_anchor_mig_signing_key(id, anchor_nonce)
+        })
+        .unwrap()
+        .unwrap()
+        .verifying_key()
+        .to_bytes();
+    let manifest = AnchorManifest {
+        revision: 1,
+        threshold: 2,
+        servers: vec![
+            test_utils::signed_server_entry(
+                format!("http://127.0.0.1:{}/sync.php", srv1_ok.port),
+                format!("http://127.0.0.1:{}/d", srv1_ok.port),
+                &sk1,
+                sk1.verifying_key().to_bytes(),
+                NominatedBy::Cosigner(0),
+            ),
+            test_utils::signed_server_entry(
+                format!("http://127.0.0.1:{}/sync.php", srv2_ok.port),
+                format!("http://127.0.0.1:{}/d", srv2_ok.port),
+                &sk2,
+                sk2.verifying_key().to_bytes(),
+                NominatedBy::Cosigner(1),
+            ),
+            test_utils::signed_server_entry(
+                format!("http://127.0.0.1:{port3}/sync.php"),
+                format!("http://127.0.0.1:{port3}/d"),
+                &sk3,
+                sk3.verifying_key().to_bytes(),
+                NominatedBy::Creator,
+            ),
+        ],
+        successors: vec![],
+        authority: AnchorAuthority {
+            creator_mig_pub,
+            cosigner_mig_pubs: vec![
+                g1_mig_sk.verifying_key().to_bytes(),
+                g2_mig_sk.verifying_key().to_bytes(),
+            ],
+        },
+        migration_chain: vec![],
+        issued_at_ms: 1_760_000_000_000,
+        retain_until_quarter: retain_q,
+    };
+    let anchor_id = manifest.rev1_anchor_id().unwrap();
+    let tickets: Vec<GenesisTicket> = [&sk1, &sk2, &sk3]
+        .into_iter()
+        .map(|sk| {
+            let mut t = GenesisTicket {
+                anchor_id,
+                retain_until_quarter: retain_q,
+                issued_at: 1_760_000_000,
+                lock_pub: sk.verifying_key().to_bytes(),
+                bound_root_slot: None,
+                sig: [0; 64],
+            };
+            t.sig = sk.sign(&t.digest()).to_bytes();
+            t
+        })
+        .collect();
+    env.svc_alice
+        .register_l2_anchor_template_with_nonce(
+            manifest.clone(),
+            tickets,
+            Some(anchor_nonce),
+            Some(env.pw),
+        )
+        .unwrap();
+
+    let mut policy = SecurityPolicy::default();
+    let mut lc = crate::settings::InternalLifecycleState::default();
+    for (sk, port) in [(&sk1, srv1_ok.port), (&sk2, srv2_ok.port), (&sk3, port3)] {
+        let probe = make_signed_probe_for_test(
+            sk,
+            sk,
+            &format!("http://127.0.0.1:{port}/sync.php"),
+            &format!("http://127.0.0.1:{port}/d"),
+            retain_q,
+        );
+        lc.l2_probe_cache.insert(probe.lock_pub.clone(), probe);
+        policy.public_syncs.push(crate::settings::StoredPublicSync {
+            write_url: format!("http://127.0.0.1:{port}/sync.php"),
+            read_url: format!("http://127.0.0.1:{port}/d"),
+            drop_pub: hex::encode(sk.verifying_key().as_bytes()),
+            register_url: None,
+            access_pubkey: "bb".repeat(32),
+            enabled: true,
+            authorized_channels: vec!["lock".into()],
+            status: "active".into(),
+            sunset_at: None,
+            revocation_reason: None,
+            replacement: None,
+        });
+    }
+
+    let alice_recv_dir = TempDirGuard::new("plan04-alice-recv-2of3-410");
+    let state_alice = AppState::new({
+        let (svc, _) = test_utils::setup_service_with_profile(
+            alice_recv_dir.path(),
+            &ACTORS.alice,
+            "AliceRecv",
+            env.pw,
+        );
+        svc
+    });
+    let alice_session = crate::session::SessionToken {
+        generation: state_alice
+            .session_generation
+            .load(std::sync::atomic::Ordering::SeqCst),
+        owner_did: env.alice_id.clone(),
+    };
+    state_alice.set_cached_security_policy(Some(policy));
+    state_alice.set_cached_internal_lifecycle(Some(lc));
+    {
+        let mut s = state_alice.lock_service().unwrap();
+        s.unlock_session(env.pw, 600).unwrap();
+        s.update_l2_anchor_manifest(manifest, Some(env.pw)).unwrap();
+    }
+
+    let (_, lid) = env.issue_voucher("60", Some(anchor_id));
+    let to_bob = env.send_sources_to(&env.bob_id.clone(), &[(&lid, "60")]);
+    {
+        let mut s = env.state_bob.service.lock().unwrap();
+        s.receive_bundle(&to_bob, &env.standards, None, Some(env.pw), true)
+            .unwrap();
+    }
+    let alice_id = env.alice_id.clone();
+    let (redeem_bytes, _) = env
+        .state_bob
+        .service
+        .lock()
+        .unwrap()
+        .with_wallet_and_identity(|w, bob_id_ref| {
+            let v_bob = w
+                .voucher_store
+                .vouchers
+                .values()
+                .next()
+                .unwrap()
+                .voucher
+                .clone();
+            let bob_eph = w.rederive_secret_seed(&v_bob, bob_id_ref).unwrap();
+            let (redeemed_v, _) = v_bob
+                .create_redeem_transaction(
+                    &human_money_core::test_utils::REGULAR_TEST_STANDARD.0,
+                    &bob_id_ref.user_id,
+                    &bob_id_ref.signing_key,
+                    &bob_eph,
+                    &alice_id,
+                    "60",
+                    Some(false),
+                )
+                .unwrap();
+            let mut causal = std::collections::BTreeMap::new();
+            let tx = redeemed_v.transactions.last().unwrap();
+            causal.insert(
+                tx.t_id.clone(),
+                human_money_core::services::l2_causality::create_output_proof(
+                    &redeemed_v,
+                    &bob_eph,
+                )
+                .unwrap(),
+            );
+            let opened_to_bob =
+                human_money_core::services::bundle_processor::open_and_verify_bundle(
+                    bob_id_ref, &to_bob,
+                )
+                .unwrap();
+            for (k, v) in opened_to_bob.causal_outputs {
+                causal.entry(k).or_insert(v);
+            }
+            human_money_core::services::bundle_processor::create_and_encrypt_bundle_with_sync_locks(
+                bob_id_ref,
+                vec![redeemed_v],
+                &alice_id,
+                None,
+                vec![],
+                vec![],
+                None,
+                causal,
+                opened_to_bob.anchor_manifests,
+                opened_to_bob.genesis_tickets,
+                opened_to_bob.root_mig_sigs,
+                opened_to_bob.quorum_certificates,
+                None,
+                None,
+            )
+            .unwrap()
+        })
+        .unwrap();
+
+    (
+        env,
+        alice_recv_dir,
+        state_alice,
+        alice_session,
+        redeem_bytes,
+        srv1_ok,
+        srv2_ok,
+        srv3_410,
+    )
+}
+
+#[tokio::test]
+async fn plan04_phase_b_2of3_quorum_beats_single_410_and_remains_confirmed() {
+    let (
+        env,
+        _alice_recv_dir,
+        state_alice,
+        alice_session,
+        redeem_bytes,
+        srv1_ok,
+        srv2_ok,
+        srv3_410,
+    ) = setup_phase_b_2of3_quorum_with_single_410().await;
+
+    // Precommit MUST stay CleanQuorum (not PastRetentionNeedsManualReview) because threshold 2 is met by srv1+srv2!
+    let pre = verify_bundle_l2_precommit(&state_alice, &alice_session, &redeem_bytes, Some(env.pw))
+        .await
+        .expect("2-of-3 precommit with 2 OK + 1 410 must succeed");
+    assert!(
+        matches!(pre, PrecommitL2Verification::CleanQuorum { .. }),
+        "valid 2-of-3 quorum must stay CleanQuorum despite third server returning 410, got {:?}",
+        pre
+    );
+
+    // Checkout MUST commit Green Confirmed (not downgraded to Yellow by the single 410)!
+    let comp = checkout_bundle(
+        &state_alice,
+        &alice_session,
+        "p-2of3-410",
+        &redeem_bytes,
+        &env.standards,
+        false,
+        Some(env.pw),
+    )
+    .await
+    .expect("2-of-3 checkout with valid FirstWrite + single 410 must succeed");
+    assert!(
+        comp.newly_committed,
+        "valid Green quorum must commit even if another server returns 410"
+    );
+    assert_eq!(comp.verdict.outcome, "Confirmed");
+    assert!(comp.verdict.is_goods_release_authorized);
+    drop((srv1_ok, srv2_ok, srv3_410));
 }

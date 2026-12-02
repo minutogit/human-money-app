@@ -412,6 +412,35 @@ pub fn replace_retried_pending_retries(
     dispatch.pending_retries.extend(new_retries);
 }
 
+fn update_active_locks_after_wave(
+    active_locks: &mut HashSet<LockPubKey>,
+    step_res: &CommitteeDispatchResult,
+) {
+    for (lp, _, _) in &step_res.rejected_errors {
+        active_locks.remove(lp);
+    }
+    for (lp, _) in &step_res.transport_errors {
+        active_locks.remove(lp);
+    }
+    for (srv, _) in &step_res.pending_retries {
+        active_locks.remove(&srv.lock_pub);
+    }
+    for ce in &step_res.competing_entries {
+        for r in step_res.receipts.iter().filter(|r| {
+            r.slot == ce.slot
+                && matches!(
+                    r.kind,
+                    human_money_core::humoco_proto::types::LockReceiptKind::ConflictSeen
+                )
+        }) {
+            active_locks.remove(&r.lock_pub);
+        }
+    }
+    if step_res.had_epoch_frozen {
+        active_locks.clear();
+    }
+}
+
 /// Dispatches ordered `<= 64`-entry wave chunks sequentially per committee server.
 /// Earlier waves establish causal parents before later waves execute.
 pub async fn dispatch_lock_committee_wave_chunks(
@@ -431,10 +460,8 @@ pub async fn dispatch_lock_committee_wave_chunks(
     }
 
     let mut aggregate = CommitteeDispatchResult::default();
-    let mut active_locks: HashSet<LockPubKey> = waves[0]
-        .iter()
-        .map(|(srv, _)| srv.lock_pub)
-        .collect();
+    let mut active_locks: HashSet<LockPubKey> =
+        waves[0].iter().map(|(srv, _)| srv.lock_pub).collect();
 
     for wave in waves {
         if active_locks.is_empty() {
@@ -450,25 +477,7 @@ pub async fn dispatch_lock_committee_wave_chunks(
         }
         let step_res =
             dispatch_lock_committee_batches(client, &step_reqs, timeout, probe_cache).await;
-        for (lp, _, _) in &step_res.rejected_errors {
-            active_locks.remove(lp);
-        }
-        for (lp, _) in &step_res.transport_errors {
-            active_locks.remove(lp);
-        }
-        for ce in &step_res.competing_entries {
-            if let Some(lp) = step_res
-                .receipts
-                .iter()
-                .find(|r| r.slot == ce.slot)
-                .map(|r| r.lock_pub)
-            {
-                active_locks.remove(&lp);
-            }
-        }
-        if step_res.had_epoch_frozen || step_res.had_retention_expired {
-            active_locks.clear();
-        }
+        update_active_locks_after_wave(&mut active_locks, &step_res);
         merge_dispatch_results(&mut aggregate, step_res);
     }
 
@@ -567,25 +576,7 @@ pub async fn retry_422_missing_parent_from_hop0(
 
         let retry_res =
             dispatch_lock_committee_batches(client, &wave_reqs, timeout, probe_cache).await;
-        for (lp, _, _) in &retry_res.rejected_errors {
-            active_locks.remove(lp);
-        }
-        for (lp, _) in &retry_res.transport_errors {
-            active_locks.remove(lp);
-        }
-        for ce in &retry_res.competing_entries {
-            if let Some(lp) = retry_res
-                .receipts
-                .iter()
-                .find(|r| r.slot == ce.slot)
-                .map(|r| r.lock_pub)
-            {
-                active_locks.remove(&lp);
-            }
-        }
-        if retry_res.had_epoch_frozen || retry_res.had_retention_expired {
-            active_locks.clear();
-        }
+        update_active_locks_after_wave(&mut active_locks, &retry_res);
         merge_dispatch_results(dispatch, retry_res);
     }
 }
@@ -1362,6 +1353,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_retry_422_missing_parent_chunks_hop0_over_64_entries() {
+        use ed25519_dalek::Signer;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
 
@@ -1383,20 +1375,55 @@ mod tests {
         let bucket = human_money_core::humoco_proto::derive_bucket(&anchor_id, &lock_pub);
         let retain_q = human_money_core::humoco_proto::encode_quarter(2035, 4).unwrap();
 
+        let srv_sk = lock_sk.clone();
         let server = tokio::spawn(async move {
             for wave_idx in 0..2 {
                 let (mut stream, _) = listener.accept().await.unwrap();
                 let raw = read_http_request(&mut stream).await;
                 let sep = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
                 let val: serde_json::Value = serde_json::from_slice(&raw[sep + 4..]).unwrap();
-                let count = val["entries"].as_array().unwrap().len();
+                let req: SyncLockBatchRequest = serde_json::from_value(val.clone()).unwrap();
+                let count = req.entries.len();
                 captured_ref.lock().unwrap().push(val);
+
+                let receipts: Vec<LockReceipt> = req
+                    .entries
+                    .iter()
+                    .enumerate()
+                    .map(|(i, hex_str)| {
+                        let wire = human_money_core::humoco_proto::decode_hex_fixed::<
+                            { human_money_core::humoco_proto::causal::LOCK_ENTRY_WIRE_LEN },
+                        >(hex_str)
+                        .unwrap();
+                        let entry =
+                            human_money_core::humoco_proto::causal::LockEntry::from_wire_bytes(
+                                &wire,
+                            )
+                            .unwrap();
+                        let mut r = LockReceipt {
+                            kind: LockReceiptKind::FirstWrite,
+                            lock_pub,
+                            bucket,
+                            slot: entry.slot,
+                            child_lock: entry.child_lock,
+                            entry_hash: entry.entry_hash().unwrap(),
+                            retain_until_quarter: retain_q,
+                            manifest_revision: 1,
+                            write_seq: (wave_idx as u64) * 64 + (i as u64) + 1,
+                            bucket_head: [0x33u8; 32],
+                            recipient_nonce: req.recipient_nonce,
+                            sig: [0u8; 64],
+                        };
+                        r.sig = srv_sk.sign(&r.digest()).to_bytes();
+                        r
+                    })
+                    .collect();
 
                 let resp = serde_json::json!({
                     "status": "ok",
                     "bucket": hex::encode(bucket),
                     "retain_until_quarter": retain_q,
-                    "receipts": [],
+                    "receipts": receipts,
                     "conflict": serde_json::Value::Null,
                     "wave_idx": wave_idx,
                     "seen": count,
@@ -1471,9 +1498,15 @@ mod tests {
             "canonical missing_parent 422 must be cleared after successful hop-0 catch-up"
         );
         let batches = captured_batches.lock().unwrap();
-        assert_eq!(batches.len(), 2, "66 entries MUST chunk into 2 waves (64 + 2)");
+        assert_eq!(
+            batches.len(),
+            2,
+            "66 entries MUST chunk into 2 waves (64 + 2)"
+        );
         assert_eq!(batches[0]["entries"].as_array().unwrap().len(), 64);
         assert_eq!(batches[1]["entries"].as_array().unwrap().len(), 2);
+        assert_eq!(dispatch.receipts.len(), 66);
+        assert!(dispatch.pending_retries.is_empty());
     }
 
     #[tokio::test]
@@ -1565,7 +1598,11 @@ mod tests {
                 receiver_pubkey_hash: [0x66u8; 32],
                 change_pubkey_hash: None,
                 causal_sig: [0u8; 64],
-                root_mig_sig: if slot_fill == 1 { Some([0u8; 64]) } else { None },
+                root_mig_sig: if slot_fill == 1 {
+                    Some([0u8; 64])
+                } else {
+                    None
+                },
                 encrypted_payload: [0x77u8; 361],
                 pow_nonce: 0,
             };
@@ -1587,9 +1624,13 @@ mod tests {
         ];
         let client = sync_client::create_sync_http_client();
         let empty_cache = std::collections::BTreeMap::new();
-        let mut res =
-            dispatch_lock_committee_wave_chunks(&client, &waves, Duration::from_secs(2), &empty_cache)
-                .await;
+        let mut res = dispatch_lock_committee_wave_chunks(
+            &client,
+            &waves,
+            Duration::from_secs(2),
+            &empty_cache,
+        )
+        .await;
         server.await.unwrap();
         assert_eq!(*seen_slots.lock().unwrap(), vec![[1u8; 32], [2u8; 32]]);
         assert_eq!(res.receipts.len(), 2);
@@ -1601,5 +1642,110 @@ mod tests {
         replace_retried_pending_retries(&mut res, &retried, Vec::new());
         assert_eq!(res.pending_retries.len(), 1);
         assert_eq!(res.pending_retries[0].0.lock_pub, srv2.lock_pub);
+    }
+
+    #[test]
+    fn update_active_locks_after_wave_evicts_only_conflict_signer_and_keeps_honest_servers_on_410()
+    {
+        use ed25519_dalek::Signer;
+        let sk_honest = SigningKey::from_bytes(&[51u8; 32]);
+        let sk_conflict = SigningKey::from_bytes(&[52u8; 32]);
+        let sk_pending = SigningKey::from_bytes(&[53u8; 32]);
+        let lp_honest = sk_honest.verifying_key().to_bytes();
+        let lp_conflict = sk_conflict.verifying_key().to_bytes();
+        let lp_pending = sk_pending.verifying_key().to_bytes();
+
+        let slot = [0x99u8; 32];
+        let child_lock = [0x88u8; 32];
+        let retain_q = human_money_core::humoco_proto::encode_quarter(2035, 4).unwrap();
+        let competing = human_money_core::humoco_proto::causal::LockEntry {
+            slot,
+            parent_slot: [0u8; 32],
+            output_branch: 0,
+            depth: 0,
+            child_lock,
+            sender_pubkey: [0x11u8; 32],
+            receiver_pubkey_hash: [0x22u8; 32],
+            change_pubkey_hash: None,
+            causal_sig: [0u8; 64],
+            root_mig_sig: Some([0u8; 64]),
+            encrypted_payload: [0x33u8; 361],
+            pow_nonce: 0,
+        };
+        let mk_receipt = |sk: &SigningKey, kind: LockReceiptKind| {
+            let mut r = LockReceipt {
+                kind,
+                lock_pub: sk.verifying_key().to_bytes(),
+                bucket: [0x10u8; 32],
+                slot,
+                child_lock,
+                entry_hash: competing.entry_hash().unwrap(),
+                retain_until_quarter: retain_q,
+                manifest_revision: 1,
+                write_seq: 1,
+                bucket_head: [0x44u8; 32],
+                recipient_nonce: [0x55u8; 32],
+                sig: [0u8; 64],
+            };
+            r.sig = sk.sign(&r.digest()).to_bytes();
+            r
+        };
+
+        let pending_srv = crate::sync_client::signed_server_entry_for_test(
+            "http://127.0.0.1:9/sync.php",
+            "http://127.0.0.1:9/d",
+            &sk_pending,
+            lp_pending,
+            NominatedBy::Creator,
+        );
+        let dummy_req = SyncLockBatchRequest {
+            anchor_id: [0x77u8; 32],
+            bucket: [0x10u8; 32],
+            recipient_nonce: [0x55u8; 32],
+            entries: vec![],
+            manifest: None,
+            genesis_ticket: None,
+            known_head_receipt: None,
+            quorum_certificates: vec![],
+        };
+
+        // FirstWrite receipt appears BEFORE ConflictSeen for the same slot, plus 410 retention_expired.
+        let step_res = CommitteeDispatchResult {
+            receipts: vec![
+                mk_receipt(&sk_honest, LockReceiptKind::FirstWrite),
+                mk_receipt(&sk_conflict, LockReceiptKind::ConflictSeen),
+            ],
+            competing_entries: vec![competing],
+            pending_retries: vec![(pending_srv, dummy_req)],
+            had_retention_expired: true,
+            had_epoch_frozen: false,
+            ..Default::default()
+        };
+
+        let mut active_locks = HashSet::from([lp_honest, lp_conflict, lp_pending]);
+        update_active_locks_after_wave(&mut active_locks, &step_res);
+
+        assert!(
+            active_locks.contains(&lp_honest),
+            "honest FirstWrite server must stay active despite another server returning ConflictSeen and 410"
+        );
+        assert!(
+            !active_locks.contains(&lp_conflict),
+            "server that returned ConflictSeen must be evicted from subsequent waves"
+        );
+        assert!(
+            !active_locks.contains(&lp_pending),
+            "server with incomplete pending_retries must be evicted from subsequent waves"
+        );
+
+        let frozen_res = CommitteeDispatchResult {
+            had_epoch_frozen: true,
+            ..Default::default()
+        };
+        update_active_locks_after_wave(&mut active_locks, &frozen_res);
+        assert!(
+            active_locks.is_empty(),
+            "had_epoch_frozen must clear remaining active_locks"
+        );
     }
 }

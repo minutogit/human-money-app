@@ -7,6 +7,7 @@ use human_money_core::humoco_proto::{
 };
 use human_money_core::models::layer2_api::LockEntry;
 use human_money_core::services::{bundle_processor, l2_gateway};
+use human_money_core::Voucher;
 
 use crate::{models::FrontendError, sync_client, AppState};
 
@@ -38,6 +39,7 @@ pub(crate) enum PrecommitL2Verification {
     },
 }
 
+#[derive(Debug)]
 enum VoucherPrecommitState {
     CleanQuorum,
     PastRetentionNeedsManualReview(String),
@@ -619,8 +621,7 @@ pub(crate) async fn verify_bundle_l2_precommit(
             continue;
         };
 
-        let is_creator_redeem =
-            l2_gateway::is_creator_redeem_for_recipient(voucher, &own_user_id);
+        let is_creator_redeem = l2_gateway::is_creator_redeem_for_recipient(voucher, &own_user_id);
         let now_ms = super::now().unwrap_or(0);
         if is_creator_redeem
             && l2_gateway::is_past_l2_retention_ms(voucher, Some(&manifest), now_ms)
@@ -724,30 +725,20 @@ pub(crate) async fn verify_bundle_l2_precommit(
                     &evidence.all_competing_entries,
                 );
 
-                if !verified_conflicts.is_empty() {
-                    VoucherPrecommitState::VerifiedConflict(verified_conflicts)
-                } else if is_creator_redeem && evidence.dispatch.had_retention_expired {
-                    VoucherPrecommitState::PastRetentionNeedsManualReview(format!(
-                        "PoST L2 committee reported 410 retention_expired for creator redeem {}; manual courtesy confirmation required",
-                        voucher.voucher_id
-                    ))
-                } else if has_equivocation {
-                    VoucherPrecommitState::Unsettled(format!(
-                        "PoST L2 committee equivocation detected for voucher {}",
-                        voucher.voucher_id
-                    ))
-                } else {
-                    verify_precommit_quorum_receipts(
-                        voucher,
-                        &anchor_id,
-                        &manifest,
-                        &offenders,
-                        &entries,
-                        &expected_nonce,
-                        &evidence.dispatch.receipts,
-                        &mut voucher_qcs,
-                    )
-                }
+                classify_precommit_voucher_state(
+                    voucher,
+                    &anchor_id,
+                    &manifest,
+                    &offenders,
+                    &entries,
+                    &expected_nonce,
+                    verified_conflicts,
+                    has_equivocation,
+                    is_creator_redeem,
+                    evidence.dispatch.had_retention_expired,
+                    &evidence.dispatch.receipts,
+                    &mut voucher_qcs,
+                )
             }
         };
 
@@ -800,4 +791,108 @@ pub(crate) async fn verify_bundle_l2_precommit(
     Ok(PrecommitL2Verification::CleanQuorum {
         quorum_certificates,
     })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn classify_precommit_voucher_state(
+    voucher: &Voucher,
+    anchor_id: &[u8; 32],
+    manifest: &AnchorManifest,
+    offenders: &humoco_wot::ServerOffenderList,
+    entries: &[LockEntry],
+    expected_nonce: &[u8; 32],
+    verified_conflicts: Vec<(LockEntry, u32)>,
+    has_equivocation: bool,
+    is_creator_redeem: bool,
+    had_retention_expired: bool,
+    receipts: &[human_money_core::humoco_proto::types::LockReceipt],
+    voucher_qcs: &mut Vec<human_money_core::humoco_proto::types::QuorumCertificate>,
+) -> VoucherPrecommitState {
+    if !verified_conflicts.is_empty() {
+        return VoucherPrecommitState::VerifiedConflict(verified_conflicts);
+    }
+    if has_equivocation {
+        return VoucherPrecommitState::Unsettled(format!(
+            "PoST L2 committee equivocation detected for voucher {}",
+            voucher.voucher_id
+        ));
+    }
+    let quorum_state = verify_precommit_quorum_receipts(
+        voucher,
+        anchor_id,
+        manifest,
+        offenders,
+        entries,
+        expected_nonce,
+        receipts,
+        voucher_qcs,
+    );
+    if matches!(quorum_state, VoucherPrecommitState::Unsettled(_))
+        && is_creator_redeem
+        && had_retention_expired
+    {
+        VoucherPrecommitState::PastRetentionNeedsManualReview(format!(
+            "PoST L2 committee reported 410 retention_expired for creator redeem {}; manual courtesy confirmation required",
+            voucher.voucher_id
+        ))
+    } else {
+        quorum_state
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ed25519_dalek::SigningKey;
+    use human_money_core::humoco_proto::{
+        encode_quarter,
+        manifest::{AnchorAuthority, NominatedBy},
+    };
+
+    #[test]
+    fn equivocation_takes_precedence_over_410_retention_expired_for_creator_redeem() {
+        let sk = SigningKey::from_bytes(&[71u8; 32]);
+        let retain_q = encode_quarter(2035, 4).unwrap();
+        let manifest = AnchorManifest {
+            revision: 1,
+            threshold: 1,
+            servers: vec![crate::sync_client::signed_server_entry_for_test(
+                "https://s1.example/sync.php",
+                "https://s1.example/d",
+                &sk,
+                sk.verifying_key().to_bytes(),
+                NominatedBy::Creator,
+            )],
+            successors: vec![],
+            authority: AnchorAuthority {
+                creator_mig_pub: [1u8; 32],
+                cosigner_mig_pubs: vec![],
+            },
+            migration_chain: vec![],
+            issued_at_ms: 1_760_000_000_000,
+            retain_until_quarter: retain_q,
+        };
+        let anchor_id = manifest.rev1_anchor_id().unwrap();
+        let voucher = Voucher::default();
+        let mut qcs = Vec::new();
+        let state = classify_precommit_voucher_state(
+            &voucher,
+            &anchor_id,
+            &manifest,
+            &humoco_wot::ServerOffenderList::default(),
+            &[],
+            &[9u8; 32],
+            Vec::new(),
+            true,
+            true,
+            true,
+            &[],
+            &mut qcs,
+        );
+        assert!(
+            matches!(state, VoucherPrecommitState::Unsettled(ref msg) if msg.contains("equivocation")),
+            "equivocation must block PastRetentionNeedsManualReview and stay Unsettled, got {:?}",
+            state
+        );
+    }
 }

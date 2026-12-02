@@ -392,26 +392,27 @@ pub(crate) fn build_enriched_voucher_details(
     } else {
         0
     };
-    let past_l2_retention = raw_details
+    let manifest_opt = raw_details
         .voucher
-        .transactions
-        .first()
-        .and_then(|init| init.deletable_at.as_deref())
-        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-        .is_some_and(|dt| now_utc > dt.with_timezone(&chrono::Utc));
+        .layer2_anchor
+        .and_then(|anchor_id| w.profile.l2_anchor_manifests.get(&hex::encode(anchor_id)));
+    let now_ms = now_utc.timestamp_millis().max(0) as u64;
+    let past_l2_retention = human_money_core::services::l2_gateway::is_past_l2_retention_ms(
+        &raw_details.voucher,
+        manifest_opt,
+        now_ms,
+    )
+    .unwrap_or(false);
 
     frontend_details.is_expired = is_expired;
     frontend_details.expired_days = expired_days;
     frontend_details.past_l2_retention = past_l2_retention;
     frontend_details.trust =
         state.evaluate_voucher_trust(w, creator_id, &raw_details.voucher.signatures);
-    if let Some(anchor_id) = raw_details.voucher.layer2_anchor {
-        let anchor_hex = hex::encode(anchor_id);
-        if let Some(manifest) = w.profile.l2_anchor_manifests.get(&anchor_hex) {
-            frontend_details.reduced_guarantor_protection =
-                manifest.has_reduced_cosigner_protection().unwrap_or(false);
-            frontend_details.manifest_revision = Some(manifest.revision);
-        }
+    if let Some(manifest) = manifest_opt {
+        frontend_details.reduced_guarantor_protection =
+            manifest.has_reduced_cosigner_protection().unwrap_or(false);
+        frontend_details.manifest_revision = Some(manifest.revision);
     }
     Ok(frontend_details)
 }
@@ -1496,5 +1497,167 @@ mod tests {
         let err = get_voucher_summaries_impl(None, &state)
             .expect_err("Locked wallet must be rejected by get_voucher_summaries_impl");
         assert_eq!(err.code, "error.wallet.locked");
+    }
+
+    #[test]
+    fn past_l2_retention_uses_manifest_quarter_instead_of_init_deletable_at() {
+        use ed25519_dalek::{Signer, SigningKey};
+        use human_money_core::humoco_proto::{
+            encode_quarter,
+            manifest::{AnchorAuthority, AnchorManifest, GenesisTicket, NominatedBy},
+        };
+        use human_money_core::models::profile::PublicProfile;
+        use human_money_core::models::voucher::ValueDefinition;
+        use human_money_core::NewVoucherData;
+
+        let dir = TempDirGuard(crate::test_support::temp_test_dir("balance_past_l2_ret"));
+        let pw = "pw-l2-retention";
+        let (mut svc, _) = test_utils::setup_service_with_profile(
+            &dir.0.join("alice"),
+            &ACTORS.alice,
+            "Alice",
+            pw,
+        );
+        svc.unlock_session(pw, 600).unwrap();
+        let user_id = svc.with_wallet(|w| w.get_user_id().to_string()).unwrap();
+
+        let register_anchor =
+            |service: &mut human_money_core::app_service::AppService, seed: u8, year: u16| {
+                let sk = SigningKey::from_bytes(&[seed; 32]);
+                let nonce = [seed; 32];
+                let creator_mig_pub = service
+                    .with_wallet_and_identity(|_, id| {
+                        human_money_core::services::l2_gateway::derive_anchor_mig_signing_key(
+                            id, &nonce,
+                        )
+                        .map(|k| k.verifying_key().to_bytes())
+                    })
+                    .unwrap()
+                    .unwrap();
+                let retain_q = encode_quarter(year, 1).unwrap();
+                let manifest = AnchorManifest {
+                    revision: 1,
+                    threshold: 1,
+                    servers: vec![crate::sync_client::signed_server_entry_for_test(
+                        "https://s1.example/sync.php",
+                        "https://s1.example/d",
+                        &sk,
+                        sk.verifying_key().to_bytes(),
+                        NominatedBy::Creator,
+                    )],
+                    successors: vec![],
+                    authority: AnchorAuthority {
+                        creator_mig_pub,
+                        cosigner_mig_pubs: vec![],
+                    },
+                    migration_chain: vec![],
+                    issued_at_ms: 1_760_000_000_000,
+                    retain_until_quarter: retain_q,
+                };
+                let anchor_id = manifest.rev1_anchor_id().unwrap();
+                let mut ticket = GenesisTicket {
+                    anchor_id,
+                    retain_until_quarter: retain_q,
+                    issued_at: 1_760_000_000,
+                    lock_pub: sk.verifying_key().to_bytes(),
+                    sig: [0u8; 64],
+                    bound_root_slot: None,
+                };
+                ticket.sig = sk.sign(&ticket.digest()).to_bytes();
+                service
+                    .register_l2_anchor_template_with_nonce(
+                        manifest,
+                        vec![ticket],
+                        Some(&nonce),
+                        Some(pw),
+                    )
+                    .unwrap();
+                anchor_id
+            };
+
+        let anchor_future = register_anchor(&mut svc, 91, 2090);
+        let anchor_past = register_anchor(&mut svc, 92, 2020);
+        let ft_toml = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
+
+        let v_future = svc
+            .create_new_voucher(
+                &ft_toml,
+                NewVoucherData {
+                    creator_profile: PublicProfile {
+                        id: Some(user_id.clone()),
+                        ..Default::default()
+                    },
+                    nominal_value: ValueDefinition {
+                        amount: "25".into(),
+                        unit: "Taler".into(),
+                        ..Default::default()
+                    },
+                    layer2_anchor: Some(anchor_future),
+                    ..Default::default()
+                },
+                Some(pw),
+            )
+            .unwrap();
+        let lid_future =
+            human_money_core::wallet::Wallet::calculate_local_instance_id(&v_future, &user_id)
+                .unwrap();
+
+        let v_past = svc
+            .create_new_voucher(
+                &ft_toml,
+                NewVoucherData {
+                    creator_profile: PublicProfile {
+                        id: Some(user_id.clone()),
+                        ..Default::default()
+                    },
+                    nominal_value: ValueDefinition {
+                        amount: "25".into(),
+                        unit: "Taler".into(),
+                        ..Default::default()
+                    },
+                    layer2_anchor: Some(anchor_past),
+                    ..Default::default()
+                },
+                Some(pw),
+            )
+            .unwrap();
+        let lid_past =
+            human_money_core::wallet::Wallet::calculate_local_instance_id(&v_past, &user_id)
+                .unwrap();
+
+        // Poison init.deletable_at in both directions to prove manifest retain_until_quarter wins.
+        {
+            let wallet = svc.get_wallet_mut().unwrap();
+            wallet
+                .voucher_store
+                .vouchers
+                .get_mut(&lid_future)
+                .unwrap()
+                .voucher
+                .transactions[0]
+                .deletable_at = Some("2020-01-01T00:00:00Z".into());
+            wallet
+                .voucher_store
+                .vouchers
+                .get_mut(&lid_past)
+                .unwrap()
+                .voucher
+                .transactions[0]
+                .deletable_at = Some("2090-01-01T00:00:00Z".into());
+        }
+
+        let state = AppState::new(svc);
+        assert!(
+            !get_voucher_details_impl(lid_future, &state)
+                .unwrap()
+                .past_l2_retention,
+            "future manifest retain_until_quarter must report past_l2_retention=false even when init.deletable_at is in the past"
+        );
+        assert!(
+            get_voucher_details_impl(lid_past, &state)
+                .unwrap()
+                .past_l2_retention,
+            "expired manifest retain_until_quarter+30d must report past_l2_retention=true even when init.deletable_at is in the future"
+        );
     }
 }

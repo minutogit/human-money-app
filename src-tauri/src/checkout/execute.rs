@@ -424,19 +424,19 @@ async fn prepare_checkout_bundle_requests(
             let stored_manifest = service
                 .with_wallet(|w| w.profile.l2_anchor_manifests.get(&anchor_hex).cloned())
                 .map_err(FrontendError::from)?;
-            let manifest_opt = match (opened_bundle.anchor_manifest_for(&anchor_id), stored_manifest) {
+            let manifest_opt = match (
+                opened_bundle.anchor_manifest_for(&anchor_id),
+                stored_manifest,
+            ) {
                 (Some(b), Some(s)) if s.revision > b.revision => Some(s),
                 (Some(b), _) => Some(b.clone()),
                 (None, s) => s,
             };
-            let is_creator_redeem = l2_gateway::is_creator_redeem_for_recipient(&voucher, &merchant_id);
+            let is_creator_redeem =
+                l2_gateway::is_creator_redeem_for_recipient(&voucher, &merchant_id);
             let past = is_creator_redeem
-                && l2_gateway::is_past_l2_retention_ms(
-                    &voucher,
-                    manifest_opt.as_ref(),
-                    now()?,
-                )
-                .unwrap_or(false);
+                && l2_gateway::is_past_l2_retention_ms(&voucher, manifest_opt.as_ref(), now()?)
+                    .unwrap_or(false);
             if !past {
                 return Ok(None);
             }
@@ -462,7 +462,9 @@ async fn prepare_checkout_bundle_requests(
         },
     )?;
     if let Some(early_completion) = past_retention_creator_redeem {
-        return Ok(PreDispatchCheckoutOutcome::Early(Box::new(early_completion)));
+        return Ok(PreDispatchCheckoutOutcome::Early(Box::new(
+            early_completion,
+        )));
     }
 
     // Prepare durable challenge context + per-server multi-wave SyncLockBatchRequests (running Discovery if local manifest missing).
@@ -847,6 +849,7 @@ fn commit_confirmed_checkout(
     bundle: &[u8],
     standards: &HashMap<String, String>,
     force_accept_tolerance_bundle: bool,
+    outgoing_slot_states: &[(String, human_money_core::ObservedSlotState<'_>)],
     client: &reqwest::Client,
     commit_ctx: CommitteeCheckoutDispatch,
     quorum_certificates: &[human_money_core::humoco_proto::types::QuorumCertificate],
@@ -880,6 +883,7 @@ fn commit_confirmed_checkout(
             standards,
             now()?,
             force_accept_tolerance_bundle,
+            outgoing_slot_states,
             password,
             |res, wallet| {
                 let involved_vouchers_ids: Vec<String> = res
@@ -1077,13 +1081,29 @@ pub(crate) async fn checkout_bundle(
     if commit_ctx.dispatch.had_retention_expired
         && commit_ctx.all_competing_entries.is_empty()
         && l2_gateway::is_creator_redeem_for_recipient(&voucher, &merchant_id)
-        && !matches!(outcome, L2ProcessingOutcome::Quarantined { .. })
+        && matches!(outcome, L2ProcessingOutcome::Yellow { .. })
     {
         outcome = L2ProcessingOutcome::Yellow {
             reason: "L2ServerRetentionExpiredNeedsManualApproval".to_string(),
         };
         force_past_l2_retention = true;
     }
+
+    let owned_outgoing_states = if force_accept_tolerance_bundle
+        && matches!(outcome, L2ProcessingOutcome::Confirmed { .. })
+    {
+        crate::services::l2_anchor_service::probe_incoming_bundle_outgoing_slots(
+            state, session, bundle, password,
+        )
+        .await?
+    } else {
+        Vec::new()
+    };
+    let borrowed_outgoing_states: Vec<(String, human_money_core::ObservedSlotState<'_>)> =
+        owned_outgoing_states
+            .iter()
+            .map(|(vid, obs)| (vid.clone(), obs.as_observed()))
+            .collect();
 
     let reduced_guarantor_protection = commit_ctx
         .context
@@ -1128,6 +1148,7 @@ pub(crate) async fn checkout_bundle(
             bundle,
             standards,
             force_accept_tolerance_bundle,
+            &borrowed_outgoing_states,
             &client,
             commit_ctx,
             quorum_certificates,

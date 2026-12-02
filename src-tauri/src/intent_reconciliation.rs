@@ -35,31 +35,35 @@ async fn reconcile_due_intent(
     let local_id = &intent.local_instance_id;
     let mut active_nonce = crate::checkout::random_non_zero_nonce();
 
-    let Some((request_chunks, creator_id, guarantor_dids)) = state.with_session(session, |service| {
-        let known_heads =
-            crate::state::load_known_head_receipts_for_anchor(service, &intent.anchor_id, None)?;
-        let reqs = service
-            .build_intent_committee_request_chunks(local_id, &active_nonce, &known_heads, true)
-            .map_err(FrontendError::from)?;
-        let (creator_id, guarantor_dids) = service
-            .with_wallet(|w| {
-                w.get_voucher_instance(local_id)
-                    .map(|inst| {
-                        let creator = inst.voucher.creator_profile.id.clone();
-                        let guarantors = inst
-                            .voucher
-                            .signatures
-                            .iter()
-                            .filter(|s| s.role.eq_ignore_ascii_case("guarantor"))
-                            .map(|s| s.signer_id.clone())
-                            .collect::<Vec<_>>();
-                        (creator, guarantors)
-                    })
-                    .unwrap_or((None, Vec::new()))
-            })
-            .map_err(FrontendError::from)?;
-        Ok((reqs, creator_id, guarantor_dids))
-    })?
+    let Some((request_chunks, creator_id, guarantor_dids)) =
+        state.with_session(session, |service| {
+            let known_heads = crate::state::load_known_head_receipts_for_anchor(
+                service,
+                &intent.anchor_id,
+                None,
+            )?;
+            let reqs = service
+                .build_intent_committee_request_chunks(local_id, &active_nonce, &known_heads, true)
+                .map_err(FrontendError::from)?;
+            let (creator_id, guarantor_dids) = service
+                .with_wallet(|w| {
+                    w.get_voucher_instance(local_id)
+                        .map(|inst| {
+                            let creator = inst.voucher.creator_profile.id.clone();
+                            let guarantors = inst
+                                .voucher
+                                .signatures
+                                .iter()
+                                .filter(|s| s.role.eq_ignore_ascii_case("guarantor"))
+                                .map(|s| s.signer_id.clone())
+                                .collect::<Vec<_>>();
+                            (creator, guarantors)
+                        })
+                        .unwrap_or((None, Vec::new()))
+                })
+                .map_err(FrontendError::from)?;
+            Ok((reqs, creator_id, guarantor_dids))
+        })?
     else {
         return Ok(());
     };
@@ -226,27 +230,24 @@ async fn reconcile_due_intent(
                 .filter(|wave| !wave.is_empty())
                 .collect();
             if !retry_chunks.is_empty() {
-                let mut dispatch2 =
-                    crate::gateway_resolver::dispatch_lock_committee_wave_chunks(
-                        &client,
-                        &retry_chunks,
-                        INTENT_DISPATCH_TIMEOUT,
-                        &lifecycle.l2_probe_cache,
-                    )
-                    .await;
+                let mut dispatch2 = crate::gateway_resolver::dispatch_lock_committee_wave_chunks(
+                    &client,
+                    &retry_chunks,
+                    INTENT_DISPATCH_TIMEOUT,
+                    &lifecycle.l2_probe_cache,
+                )
+                .await;
                 if let Some(wave0) = retry_chunks.first() {
                     if dispatch2.rejected_errors.iter().any(|(_, status, err)| {
                         crate::gateway_resolver::is_missing_parent_422(*status, err)
                     }) {
-                        if let Ok(Some(Some(catchup))) =
-                            state.with_session(session, |service| {
-                                Ok::<_, FrontendError>(
-                                    crate::services::preflight::build_hop0_catchup_for_intent(
-                                        service, intent, pow_bits,
-                                    ),
-                                )
-                            })
-                        {
+                        if let Ok(Some(Some(catchup))) = state.with_session(session, |service| {
+                            Ok::<_, FrontendError>(
+                                crate::services::preflight::build_hop0_catchup_for_intent(
+                                    service, intent, pow_bits,
+                                ),
+                            )
+                        }) {
                             crate::gateway_resolver::retry_422_missing_parent_from_hop0(
                                 &client,
                                 INTENT_DISPATCH_TIMEOUT,
@@ -281,13 +282,8 @@ async fn reconcile_due_intent(
         && dispatch.receipts.is_empty()
     {
         let _ = state.with_session(session, |service| {
-            let expire_at = intent
-                .retention_deadline_ms()
-                .unwrap_or(intent.root_valid_until_ms)
-                .max(intent.root_valid_until_ms)
-                .max(now);
-            let _ = service.expire_intent_if_overdue(local_id, expire_at, None);
-            let _ = service.cleanup_terminal_intents(TERMINAL_RETENTION_MS, expire_at, None);
+            let _ = service.expire_intent_if_overdue(local_id, now, None);
+            let _ = service.cleanup_terminal_intents(TERMINAL_RETENTION_MS, now, None);
             Ok(())
         });
         return Ok(());
@@ -1325,5 +1321,90 @@ mod tests {
 
         h1.abort();
         h2.abort();
+    }
+
+    #[tokio::test]
+    async fn retention_expired_410_does_not_prematurely_expire_unexpired_intent() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let path = temp_guard();
+        let password = "intent-410-real-now";
+        let (state, local_id) = unlocked_fixture(&path.0, password);
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let srv_410 = tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let mut buf = [0u8; 4096];
+                if stream.read(&mut buf).await.is_err() {
+                    break;
+                }
+                let body = r#"{"error":"retention_expired"}"#;
+                let resp = format!(
+                    "HTTP/1.1 410 Gone\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                if stream.write_all(resp.as_bytes()).await.is_err() {
+                    break;
+                }
+            }
+        });
+
+        let future_ms = now_ms().unwrap().saturating_add(600_000);
+        {
+            let mut service = state.service.lock().unwrap();
+            let wallet = service.get_wallet_mut().unwrap();
+            let intent = wallet.profile.l2_send_intents.get_mut(&local_id).unwrap();
+            intent.root_valid_until_ms = future_ms;
+            intent.manifest.retain_until_quarter = encode_quarter(2090, 1).unwrap();
+            let sk = SigningKey::from_bytes(&[81u8; 32]);
+            let lp = sk.verifying_key().to_bytes();
+            intent.manifest.servers = vec![crate::sync_client::signed_server_entry_for_test(
+                format!("http://127.0.0.1:{port}/sync.php"),
+                format!("http://127.0.0.1:{port}/d"),
+                &sk,
+                lp,
+                NominatedBy::Creator,
+            )];
+        }
+        state.set_cached_internal_lifecycle(Some(InternalLifecycleState::default()));
+
+        let in_flight = Arc::new(Mutex::new(HashSet::new()));
+        let handled_unexpired = reconcile_due_intents(&state, &in_flight).await.unwrap();
+        assert_eq!(handled_unexpired, 0);
+        {
+            let service = state.service.lock().unwrap();
+            let intent = service.pending_l2_send_intent(&local_id).unwrap();
+            assert!(
+                intent.terminal_resolution.is_none(),
+                "unauthenticated 410 must NOT expire intent whose real deadline ({future_ms}) is still in the future; got {:?}",
+                intent.terminal_resolution
+            );
+        }
+
+        // Now advance past genuine expiry: real now > root_valid_until_ms expires cleanly.
+        {
+            let mut service = state.service.lock().unwrap();
+            let wallet = service.get_wallet_mut().unwrap();
+            let intent = wallet.profile.l2_send_intents.get_mut(&local_id).unwrap();
+            intent.root_valid_until_ms = now_ms().unwrap().saturating_sub(1_000);
+            intent.manifest.retain_until_quarter = encode_quarter(2020, 1).unwrap();
+        }
+        let handled_expired = reconcile_due_intents(&state, &in_flight).await.unwrap();
+        assert_eq!(handled_expired, 1);
+        {
+            let service = state.service.lock().unwrap();
+            let intent = service.pending_l2_send_intent(&local_id).unwrap();
+            assert!(
+                matches!(
+                    intent.terminal_resolution,
+                    Some(IntentTerminalResolution::Expired { .. })
+                ),
+                "genuinely overdue intent must still transition to Expired on 410"
+            );
+        }
+
+        srv_410.abort();
     }
 }

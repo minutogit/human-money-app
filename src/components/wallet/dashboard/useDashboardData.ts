@@ -22,7 +22,7 @@ import { useNavigation } from '../../../context/NavigationContext';
 import { useSession } from '../../../context/SessionContext';
 import { protectCommandOptions } from '../../../services/commandPolicy';
 import { logger } from '../../../utils/log';
-import { stringifyError, translateError } from '../../../utils/errorHelper';
+import { isBackendError, stringifyError, translateError } from '../../../utils/errorHelper';
 import type {
     AggregatedBalance,
     AppConfigDto,
@@ -326,6 +326,15 @@ export function useDashboardData() {
                 return true;
             } catch (e) {
                 if (!mountedRef.current) return false;
+                if (
+                    isBackendError(e) &&
+                    (e.code === 'error.transfer.bundleAlreadySpentOnL2' ||
+                        e.code === 'error.transfer.bundleTooOld' ||
+                        e.code === 'error.transfer.bundleAlreadyProcessed')
+                ) {
+                    setPendingTolerancePayments((prev) => prev.filter((p) => p.msgId !== msgId));
+                    void fetchData();
+                }
                 logger.error(`Failed to confirm pending tolerance payment: ${stringifyError(e)}`);
                 setFeedbackMsg(translateError(e, t));
                 return false;

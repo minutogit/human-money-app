@@ -53,20 +53,23 @@ pub(crate) async fn probe_incoming_bundle_outgoing_slots(
     bundle_data: &[u8],
     password: Option<&str>,
 ) -> Result<Vec<(String, OwnedOutgoingSlotObservation)>, FrontendError> {
-    let Some((mut probe_cache, offenders, targets)) =
-        state.with_session(session, |service| {
-            let targets = service
-                .inspect_incoming_bundle_outgoing_targets(bundle_data)
-                .map_err(FrontendError::from)?;
-            if targets.is_empty() {
-                return Ok((BTreeMap::new(), humoco_wot::ServerOffenderList::default(), Vec::new()));
-            }
-            let lifecycle = state
-                .get_or_load_internal_lifecycle(service, password)
-                .map_err(FrontendError::from)?;
-            let offenders = state.get_or_load_server_offender_list(service, password)?;
-            Ok((lifecycle.l2_probe_cache, offenders, targets))
-        })?
+    let Some((mut probe_cache, offenders, targets)) = state.with_session(session, |service| {
+        let targets = service
+            .inspect_incoming_bundle_outgoing_targets(bundle_data)
+            .map_err(FrontendError::from)?;
+        if targets.is_empty() {
+            return Ok((
+                BTreeMap::new(),
+                humoco_wot::ServerOffenderList::default(),
+                Vec::new(),
+            ));
+        }
+        let lifecycle = state
+            .get_or_load_internal_lifecycle(service, password)
+            .map_err(FrontendError::from)?;
+        let offenders = state.get_or_load_server_offender_list(service, password)?;
+        Ok((lifecycle.l2_probe_cache, offenders, targets))
+    })?
     else {
         return Err(FrontendError::from(
             "Wallet session changed before outgoing slot probe started".to_string(),
@@ -80,7 +83,7 @@ pub(crate) async fn probe_incoming_bundle_outgoing_slots(
     let client = sync_client::create_sync_probe_client();
     let mut learned_probes = Vec::new();
     let mut raw_results = Vec::with_capacity(targets.len());
-    for (voucher_id, target) in targets {
+    for (local_id, target) in targets {
         let probe = probe_voucher_static_lock(
             &client,
             &target,
@@ -89,7 +92,87 @@ pub(crate) async fn probe_incoming_bundle_outgoing_slots(
             &mut learned_probes,
         )
         .await;
-        raw_results.push((voucher_id, probe));
+        raw_results.push((local_id, target, probe, false));
+    }
+
+    if !learned_probes.is_empty() {
+        let _ = state.mutate_internal_lifecycle_for_session(session, password, |lc| {
+            let mut changed = false;
+            for probe in std::mem::take(&mut learned_probes) {
+                if upsert_verified_locator_only(&mut lc.l2_probe_cache, probe) {
+                    changed = true;
+                }
+            }
+            changed
+        });
+    }
+
+    let mut discovered_by_anchor: BTreeMap<
+        [u8; 32],
+        Option<human_money_core::humoco_proto::manifest::AnchorManifest>,
+    > = BTreeMap::new();
+    for (local_id, target, probe, rotation_incomplete) in &mut raw_results {
+        if !probe.candidate_entries.is_empty() {
+            continue;
+        }
+        let discovered_opt = if let Some(cached) = discovered_by_anchor.get(&target.anchor_id) {
+            cached.clone()
+        } else {
+            let fetched = crate::l2_lifecycle::discover_anchor_manifest(
+                state,
+                session,
+                &client,
+                &target.anchor_id,
+                None,
+                &[],
+                password,
+            )
+            .await
+            .unwrap_or(None);
+            discovered_by_anchor.insert(target.anchor_id, fetched.clone());
+            fetched
+        };
+
+        let Some(discovered) = discovered_opt else {
+            continue;
+        };
+        let committee_changed = u16::from(discovered.threshold) != target.threshold
+            || discovered.servers.len() != target.server_paths.len()
+            || discovered
+                .servers
+                .iter()
+                .zip(target.server_paths.iter())
+                .any(|(a, (b, _))| a != b);
+        if !committee_changed {
+            continue;
+        }
+
+        let refreshed_target = state.with_session_required(
+            session,
+            "Wallet session changed during rotated outgoing slot target lookup",
+            |service| {
+                let updated_targets = service
+                    .inspect_incoming_bundle_outgoing_targets(bundle_data)
+                    .map_err(FrontendError::from)?;
+                Ok(updated_targets
+                    .into_iter()
+                    .find(|(id, _)| id == local_id)
+                    .map(|(_, t)| t))
+            },
+        )?;
+        if let Some(new_target) = refreshed_target {
+            *probe = probe_voucher_static_lock(
+                &client,
+                &new_target,
+                &mut probe_cache,
+                &offenders,
+                &mut learned_probes,
+            )
+            .await;
+            *target = new_target;
+        } else {
+            *rotation_incomplete = true;
+        }
     }
 
     if !learned_probes.is_empty() {
@@ -109,7 +192,7 @@ pub(crate) async fn probe_incoming_bundle_outgoing_slots(
         "Wallet session changed during outgoing slot probe verification",
         |service| {
             let mut observations = Vec::new();
-            for (voucher_id, probe) in raw_results {
+            for (voucher_id, _target, probe, rotation_incomplete) in raw_results {
                 let verified_entry = probe.candidate_entries.into_iter().find(|entry| {
                     service
                         .verify_incoming_bundle_outgoing_entry(bundle_data, &voucher_id, entry)
@@ -120,7 +203,7 @@ pub(crate) async fn probe_incoming_bundle_outgoing_slots(
                         voucher_id,
                         OwnedOutgoingSlotObservation::Entry(Box::new(entry)),
                     ));
-                } else if probe.any_server_answered {
+                } else if !rotation_incomplete && probe.any_server_answered {
                     observations.push((
                         voucher_id,
                         OwnedOutgoingSlotObservation::ConfirmedEmpty {
