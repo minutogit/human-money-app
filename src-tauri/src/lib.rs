@@ -629,6 +629,7 @@ pub fn run() {
             get_voucher_details,
             get_active_asset_classes,
             create_new_voucher,
+            confirm_restored_voucher_unspent,
             create_transfer_bundle,
             receive_bundle,
             get_transaction_history,

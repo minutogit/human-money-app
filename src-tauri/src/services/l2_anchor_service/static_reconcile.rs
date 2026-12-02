@@ -25,6 +25,7 @@ pub(crate) struct StaticReconcileSummary {
     pub reconciled_spent_count: usize,
     pub all_resolved: bool,
     pub status: String, // "no_servers" | "no_anchored_vouchers" | "offline" | "partial" | "reconciled"
+    pub unspent_safe_proofs: Vec<(String, usize, usize, u16)>,
 }
 
 pub(super) struct StaticSlotProbeResult {
@@ -210,11 +211,30 @@ pub(super) fn reconcile_static_probe_on_service(
         }
     }
 
-    match ObservedSlotState::verify_quorum_404_coverage(
-        probe.responded_404,
-        probe.total_servers,
-        probe.threshold,
-    ) {
+    let is_pending_reconciliation = service
+        .with_wallet(|wallet| {
+            wallet.get_voucher_instance(local_id).is_some_and(|inst| {
+                matches!(
+                    inst.status,
+                    human_money_core::wallet::instance::VoucherStatus::PendingReconciliation { .. }
+                )
+            })
+        })
+        .unwrap_or(true);
+    let coverage_res = if is_pending_reconciliation {
+        ObservedSlotState::verify_full_committee_404_coverage(
+            probe.responded_404,
+            probe.total_servers,
+            probe.threshold,
+        )
+    } else {
+        ObservedSlotState::verify_quorum_404_coverage(
+            probe.responded_404,
+            probe.total_servers,
+            probe.threshold,
+        )
+    };
+    match coverage_res {
         Ok(()) => {
             let observed = ObservedSlotState::ConfirmedEmpty {
                 responded_404: probe.responded_404,
@@ -386,9 +406,11 @@ pub(crate) async fn reconcile_vouchers_via_static_locks(
                     let mut list = Vec::new();
                     let mut total_active = 0usize;
                     for (id, instance) in &wallet.voucher_store.vouchers {
-                        if instance.status
-                            != human_money_core::wallet::instance::VoucherStatus::Active
-                        {
+                        if !matches!(
+                            instance.status,
+                            human_money_core::wallet::instance::VoucherStatus::Active
+                                | human_money_core::wallet::instance::VoucherStatus::PendingReconciliation { .. }
+                        ) {
                             continue;
                         }
                         total_active += 1;
@@ -454,6 +476,7 @@ pub(crate) async fn reconcile_vouchers_via_static_locks(
             reconciled_spent_count: 0,
             all_resolved: true,
             status: "no_anchored_vouchers".to_string(),
+            unspent_safe_proofs: Vec::new(),
         });
     }
 
@@ -463,6 +486,7 @@ pub(crate) async fn reconcile_vouchers_via_static_locks(
     let mut inconclusive_count = 0usize;
     let mut any_committee_reachable = false;
     let mut learned_probes = Vec::new();
+    let mut unspent_safe_proofs = Vec::new();
 
     for desc in descriptors {
         let local_id = desc.local_id.clone();
@@ -505,7 +529,14 @@ pub(crate) async fn reconcile_vouchers_via_static_locks(
                 | VoucherReconciliationResult::ConflictDetected { .. } => {
                     reconciled_spent_count += 1;
                 }
-                VoucherReconciliationResult::UnspentSafe => {}
+                VoucherReconciliationResult::UnspentSafe => {
+                    unspent_safe_proofs.push((
+                        local_id.clone(),
+                        probe.responded_404,
+                        probe.total_servers,
+                        probe.threshold,
+                    ));
+                }
                 VoucherReconciliationResult::Inconclusive { reason } => {
                     log::debug!(
                         "Static lock reconciliation inconclusive for {}: {}",
@@ -563,13 +594,14 @@ pub(crate) async fn reconcile_vouchers_via_static_locks(
         reconciled_spent_count,
         all_resolved,
         status,
+        unspent_safe_proofs,
     })
 }
 
 pub(crate) fn clear_fork_lock_for_service(
     service: &mut human_money_core::app_service::AppService,
     password: Option<&str>,
-) -> Result<(), FrontendError> {
+) -> Result<bool, FrontendError> {
     if matches!(
         service
             .get_seal_lock_reason(password)
@@ -579,8 +611,9 @@ pub(crate) fn clear_fork_lock_for_service(
         service
             .reconcile_rollback_with_diagnostics(&[], None, password)
             .map_err(FrontendError::from)?;
+        return Ok(true);
     }
-    Ok(())
+    Ok(false)
 }
 
 pub(crate) fn has_fork_or_stale_alert_and_offline_vouchers(
@@ -600,8 +633,11 @@ pub(crate) fn has_fork_or_stale_alert_and_offline_vouchers(
     let has_active_offline_vouchers = service
         .with_wallet(|wallet| {
             wallet.voucher_store.vouchers.values().any(|inst| {
-                inst.status == human_money_core::wallet::instance::VoucherStatus::Active
-                    && inst.voucher.layer2_anchor.is_none()
+                matches!(
+                    inst.status,
+                    human_money_core::wallet::instance::VoucherStatus::Active
+                        | human_money_core::wallet::instance::VoucherStatus::PendingReconciliation { .. }
+                ) && inst.voucher.layer2_anchor.is_none()
             })
         })
         .unwrap_or(true);

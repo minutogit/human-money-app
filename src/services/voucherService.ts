@@ -120,6 +120,15 @@ export const voucherService = {
         return await invoke<string>("get_user_id");
     },
 
+    confirmRestoredVoucherUnspent: async (localInstanceId: string, password?: string | null) => {
+        const result = await invoke<string>("confirm_restored_voucher_unspent", {
+            localInstanceId,
+            password: password ?? null,
+        });
+        afterWalletMutation(password);
+        return result;
+    },
+
     createGuarantorClaimBundle: async (args: {
         localInstanceId: string;
         guarantorId: string;

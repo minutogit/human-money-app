@@ -246,12 +246,14 @@ fn make_rev1_manifest_and_tickets(
 
     let servers = server_specs
         .iter()
-        .map(|(adm_sk, lock_sk, port, nominated_by)| ServerEntry {
-            write_url: format!("http://127.0.0.1:{}/sync.php", port),
-            read_url: format!("http://127.0.0.1:{}/d", port),
-            admin_pub: adm_sk.verifying_key().to_bytes(),
-            lock_pub: lock_sk.verifying_key().to_bytes(),
-            nominated_by: *nominated_by,
+        .map(|(adm_sk, lock_sk, port, nominated_by)| {
+            sync_client::signed_server_entry_for_test(
+                format!("http://127.0.0.1:{}/sync.php", port),
+                format!("http://127.0.0.1:{}/d", port),
+                adm_sk,
+                lock_sk.verifying_key().to_bytes(),
+                *nominated_by,
+            )
         })
         .collect();
 
@@ -301,20 +303,20 @@ fn make_rev1_to_rev2_migration(
         })
         .unwrap()
         .unwrap();
-    let srv1 = ServerEntry {
-        write_url: format!("http://127.0.0.1:{}/sync.php", old_port),
-        read_url: format!("http://127.0.0.1:{}/d", old_port),
-        admin_pub: old_sk.verifying_key().to_bytes(),
-        lock_pub: old_sk.verifying_key().to_bytes(),
-        nominated_by: NominatedBy::Creator,
-    };
-    let srv2 = ServerEntry {
-        write_url: format!("http://127.0.0.1:{}/sync.php", new_port),
-        read_url: format!("http://127.0.0.1:{}/d", new_port),
-        admin_pub: new_sk.verifying_key().to_bytes(),
-        lock_pub: new_sk.verifying_key().to_bytes(),
-        nominated_by: NominatedBy::Creator,
-    };
+    let srv1 = sync_client::signed_server_entry_for_test(
+        format!("http://127.0.0.1:{}/sync.php", old_port),
+        format!("http://127.0.0.1:{}/d", old_port),
+        old_sk,
+        old_sk.verifying_key().to_bytes(),
+        NominatedBy::Creator,
+    );
+    let srv2 = sync_client::signed_server_entry_for_test(
+        format!("http://127.0.0.1:{}/sync.php", new_port),
+        format!("http://127.0.0.1:{}/d", new_port),
+        new_sk,
+        new_sk.verifying_key().to_bytes(),
+        NominatedBy::Creator,
+    );
     let rev1 = AnchorManifest {
         revision: 1,
         threshold: 1,
@@ -1532,13 +1534,13 @@ async fn test_s04_f3_unsigned_cached_probe_excluded_while_signed_probe_trusted()
 
     let manifest = make_manifest_from_entries(
         retain_q,
-        vec![ServerEntry {
-            write_url: wurl.to_string(),
-            read_url: rurl.to_string(),
-            admin_pub: pk_srv,
-            lock_pub: pk_srv,
-            nominated_by: NominatedBy::Creator,
-        }],
+        vec![sync_client::signed_server_entry_for_test(
+            wurl,
+            rurl,
+            &sk_srv,
+            pk_srv,
+            NominatedBy::Creator,
+        )],
     );
 
     let mut policy = SecurityPolicy::default();
@@ -1611,20 +1613,20 @@ async fn test_s04_f9_hop1_contact_sync_in_base_trusted_not_independently_pinned(
     let manifest = make_manifest_from_entries(
         retain_q,
         vec![
-            ServerEntry {
-                write_url: url_pinned.to_string(),
-                read_url: "https://own-pinned.example/d".to_string(),
-                admin_pub: pk_pinned,
-                lock_pub: pk_pinned,
-                nominated_by: NominatedBy::Creator,
-            },
-            ServerEntry {
-                write_url: url_contact.to_string(),
-                read_url: "https://hop1-contact.example/d".to_string(),
-                admin_pub: pk_contact,
-                lock_pub: pk_contact,
-                nominated_by: NominatedBy::Creator,
-            },
+            sync_client::signed_server_entry_for_test(
+                url_pinned,
+                "https://own-pinned.example/d",
+                &sk_pinned,
+                pk_pinned,
+                NominatedBy::Creator,
+            ),
+            sync_client::signed_server_entry_for_test(
+                url_contact,
+                "https://hop1-contact.example/d",
+                &sk_contact,
+                pk_contact,
+                NominatedBy::Creator,
+            ),
         ],
     );
 
@@ -1725,13 +1727,13 @@ async fn test_s04_f8_hop2_contact_trusted_until_bridge_marked_known_offender() {
 
     let manifest = make_manifest_from_entries(
         retain_q,
-        vec![ServerEntry {
-            write_url: url_bridge.to_string(),
-            read_url: read_bridge.to_string(),
-            admin_pub: pk_bridge,
-            lock_pub: pk_bridge,
-            nominated_by: NominatedBy::Guarantor(0),
-        }],
+        vec![sync_client::signed_server_entry_for_test(
+            url_bridge,
+            read_bridge,
+            &sk_bridge,
+            pk_bridge,
+            NominatedBy::Guarantor(0),
+        )],
     );
 
     let mut lc = InternalLifecycleState::default();

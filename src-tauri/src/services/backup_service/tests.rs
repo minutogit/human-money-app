@@ -444,7 +444,7 @@ async fn test_restore_anchored_voucher_offline_sets_pending_l2_reconciliation_an
     use ed25519_dalek::{Signer, SigningKey};
     use human_money_core::humoco_proto::{
         encode_quarter,
-        manifest::{AnchorAuthority, AnchorManifest, GenesisTicket, NominatedBy, ServerEntry},
+        manifest::{AnchorAuthority, AnchorManifest, GenesisTicket, NominatedBy},
     };
     use human_money_core::models::profile::PublicProfile;
     use human_money_core::models::voucher::{NewVoucherData, ValueDefinition};
@@ -518,13 +518,13 @@ async fn test_restore_anchored_voucher_offline_sets_pending_l2_reconciliation_an
     let manifest = AnchorManifest {
         revision: 1,
         threshold: 1,
-        servers: vec![ServerEntry {
-            write_url: format!("http://127.0.0.1:{}/sync.php", dead_port),
-            read_url: format!("http://127.0.0.1:{}/d", dead_port),
-            admin_pub: sk.verifying_key().to_bytes(),
-            lock_pub: sk.verifying_key().to_bytes(),
-            nominated_by: NominatedBy::Creator,
-        }],
+        servers: vec![crate::sync_client::signed_server_entry_for_test(
+            format!("http://127.0.0.1:{}/sync.php", dead_port),
+            format!("http://127.0.0.1:{}/d", dead_port),
+            &sk,
+            sk.verifying_key().to_bytes(),
+            NominatedBy::Creator,
+        )],
         successors: vec![],
         authority: AnchorAuthority {
             creator_mig_pub,
@@ -2631,7 +2631,7 @@ async fn s07_f1_reconcile_restored_wallet_blocks_clear_when_fork_alert_with_offl
 ) {
     use crate::test_support::{create_test_state, setup_test_app, ALICE_PHRASE};
     use human_money_core::humoco_proto::manifest::{
-        AnchorAuthority, AnchorManifest, NominatedBy, ServerEntry,
+        AnchorAuthority, AnchorManifest, NominatedBy,
     };
     use human_money_core::models::voucher::{NewVoucherData, ValueDefinition};
 
@@ -2641,7 +2641,7 @@ async fn s07_f1_reconcile_restored_wallet_blocks_clear_when_fork_alert_with_offl
     let state = create_test_state(svc);
 
     // Start a mock server acting as a healthy L2 static lock server for the anchored voucher
-    let (_admin_sk, admin_vk, _) = humoco_market::derive_drop_admin_keypair(&[0x55u8; 32], 0);
+    let (admin_sk, admin_vk, _) = humoco_market::derive_drop_admin_keypair(&[0x55u8; 32], 0);
     let drop_pub = hex::encode(admin_vk.to_bytes());
     let server = crate::test_support::MockSyncServer::start("f1_l2".to_string(), drop_pub).await;
     let lock_pub_bytes =
@@ -2650,13 +2650,13 @@ async fn s07_f1_reconcile_restored_wallet_blocks_clear_when_fork_alert_with_offl
     let manifest = AnchorManifest {
         revision: 1,
         threshold: 1,
-        servers: vec![ServerEntry {
-            lock_pub: lock_pub_bytes,
-            admin_pub: admin_vk.to_bytes(),
-            write_url: format!("{}/sync.php", server.base_url),
-            read_url: format!("{}/f1_l2", server.base_url),
-            nominated_by: NominatedBy::Creator,
-        }],
+        servers: vec![crate::sync_client::signed_server_entry_for_test(
+            format!("{}/sync.php", server.base_url),
+            format!("{}/f1_l2", server.base_url),
+            &admin_sk,
+            lock_pub_bytes,
+            NominatedBy::Creator,
+        )],
         successors: vec![],
         authority: AnchorAuthority {
             creator_mig_pub: [0x22u8; 32],
@@ -3211,4 +3211,66 @@ fn mark_wallet_backup_exported_requires_full_access_and_clears_dirty_flag() {
         lc_after.last_backup_at.is_some(),
         "mark_wallet_backup_exported_impl must set last_backup_at after Full elevation"
     );
+}
+
+#[tokio::test]
+async fn restore_n0_voucher_locks_pending_reconciliation_and_confirm_command_unlocks_active() {
+    use human_money_core::models::profile::PublicProfile;
+    use human_money_core::models::voucher::{NewVoucherData, ValueDefinition};
+    use human_money_core::wallet::instance::VoucherStatus;
+
+    let base_dir = temp_test_dir("restore_confirm_n0_unspent");
+    let password = "TestPassword123!";
+    let std_toml = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
+
+    let mut svc = setup_test_app(&base_dir.join("src"), "Alice N0", password);
+    let uid = svc.with_wallet(|w| w.get_user_id().to_string()).unwrap();
+    let voucher = svc
+        .create_new_voucher(
+            &std_toml,
+            NewVoucherData {
+                creator_profile: PublicProfile {
+                    id: Some(uid.clone()),
+                    ..Default::default()
+                },
+                nominal_value: ValueDefinition {
+                    amount: "25".into(),
+                    ..Default::default()
+                },
+                layer2_anchor: None,
+                ..Default::default()
+            },
+            Some(password),
+        )
+        .unwrap();
+    let local_id = human_money_core::Wallet::calculate_local_instance_id(&voucher, &uid).unwrap();
+
+    let (_outcome, restored_state) =
+        export_and_finalize_restore_for_test(&base_dir, "restored", &mut svc, password).await;
+
+    let status_before = restored_state
+        .lock_service()
+        .unwrap()
+        .with_wallet(|w| w.get_voucher_instance(&local_id).unwrap().status.clone())
+        .unwrap();
+    assert_eq!(
+        status_before,
+        VoucherStatus::PendingReconciliation {
+            has_l2_anchor: false
+        }
+    );
+
+    let next_status = {
+        let mut s = restored_state.lock_service().unwrap();
+        s.confirm_restored_voucher_unspent(&local_id, Some(password))
+            .unwrap()
+    };
+    assert_eq!(next_status, VoucherStatus::Active);
+
+    let status_after = restored_state
+        .lock_service()
+        .unwrap()
+        .with_wallet(|w| w.get_voucher_instance(&local_id).unwrap().status.clone())
+        .unwrap();
+    assert_eq!(status_after, VoucherStatus::Active);
 }

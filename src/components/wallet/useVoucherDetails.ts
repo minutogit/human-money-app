@@ -63,6 +63,8 @@ export function useVoucherDetails(voucherId: string) {
         type: 'success' | 'error';
         msg: string;
     } | null>(null);
+    const [isConfirmingUnspent, setIsConfirmingUnspent] = useState(false);
+    const [confirmUnspentError, setConfirmUnspentError] = useState<string | null>(null);
 
     const mountedRef = useRef(true);
     const detailsSeqRef = useRef(0);
@@ -238,6 +240,32 @@ export function useVoucherDetails(voucherId: string) {
         return matchingStd?.content || '';
     };
 
+    const handleConfirmRestoredUnspent = async () => {
+        if (!details || isConfirmingUnspent) return;
+        setIsConfirmingUnspent(true);
+        setConfirmUnspentError(null);
+        try {
+            const confirmedStatus = await protectAction(
+                async (walletPassword) => {
+                    return await voucherService.confirmRestoredVoucherUnspent(
+                        details.localInstanceId,
+                        walletPassword || undefined,
+                    );
+                },
+                { requireFullAccess: true },
+            );
+            if (!confirmedStatus || !mountedRef.current) return;
+            await refreshDetails();
+        } catch (e) {
+            if (!mountedRef.current) return;
+            setConfirmUnspentError(translateError(e, t));
+        } finally {
+            if (mountedRef.current) {
+                setIsConfirmingUnspent(false);
+            }
+        }
+    };
+
     const executeSignatureAttachment = async (
         fileBytes: Uint8Array,
         containerPwd?: string,
@@ -378,6 +406,9 @@ export function useVoucherDetails(voucherId: string) {
         isCheckingL2,
         l2Status,
         l2Error,
+        isConfirmingUnspent,
+        confirmUnspentError,
+        setConfirmUnspentError,
         claimPanelOpen,
         setClaimPanelOpen,
         claimFeedback,
@@ -385,6 +416,7 @@ export function useVoucherDetails(voucherId: string) {
         isQuarantined,
         refreshDetails,
         handleCheckL2Status,
+        handleConfirmRestoredUnspent,
         findMatchingStandardToml,
         executeSignatureAttachment,
         handleImportSignatureFile,

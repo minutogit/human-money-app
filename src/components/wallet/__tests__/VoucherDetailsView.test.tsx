@@ -46,6 +46,7 @@ vi.mock('../../../services/voucherService', () => ({
         checkReputation: vi.fn(),
         getProofId: vi.fn(),
         createGuarantorClaimBundle: vi.fn(),
+        confirmRestoredVoucherUnspent: vi.fn(),
     },
 }));
 
@@ -946,5 +947,42 @@ describe('VoucherDetailsView L2 unreachable holder guidance (S04-Q2)', () => {
             expect(voucherService.getDetails).toHaveBeenCalledTimes(3);
             expect(screen.getByTestId('view-conflict-proof-btn')).toBeInTheDocument();
         });
+    });
+
+    it('renders pending reconciliation banner, hides redeem CTA even when expired, and invokes confirmRestoredVoucherUnspent', async () => {
+        vi.mocked(voucherService.getDetails)
+            .mockResolvedValueOnce({
+                ...mockAnchoredDetails,
+                status: 'pending_reconciliation',
+                isExpired: true,
+            })
+            .mockResolvedValueOnce({
+                ...mockAnchoredDetails,
+                status: 'active',
+                isExpired: true,
+            });
+        vi.mocked(voucherService.confirmRestoredVoucherUnspent).mockResolvedValueOnce('active');
+
+        render(
+            <UiModeProvider initialMode="simple">
+                <VoucherDetailsView />
+            </UiModeProvider>,
+        );
+
+        const banner = await screen.findByTestId('voucher-pending-reconciliation-banner');
+        expect(banner).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Redeem at Issuer|Beim Aussteller einlösen/i })).not.toBeInTheDocument();
+
+        const btn = screen.getByTestId('confirm-restored-unspent-btn');
+        fireEvent.click(btn);
+
+        await waitFor(() => {
+            expect(voucherService.confirmRestoredVoucherUnspent).toHaveBeenCalledWith(
+                mockAnchoredDetails.localInstanceId,
+                'pw',
+            );
+            expect(screen.getByText(/^Active$/i)).toBeInTheDocument();
+        });
+        expect(screen.getByRole('button', { name: /Redeem at Issuer|Beim Aussteller einlösen/i })).toBeInTheDocument();
     });
 });

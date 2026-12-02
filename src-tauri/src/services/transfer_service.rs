@@ -1163,7 +1163,7 @@ mod offline_and_degraded_transfer_tests {
     use ed25519_dalek::{Signer, SigningKey};
     use human_money_core::humoco_proto::{
         decode_hex_fixed, encode_quarter,
-        manifest::{AnchorAuthority, AnchorManifest, GenesisTicket, NominatedBy, ServerEntry},
+        manifest::{AnchorAuthority, AnchorManifest, GenesisTicket, NominatedBy},
         types::{LockReceipt, LockReceiptKind},
     };
     use human_money_core::models::profile::PublicProfile;
@@ -1349,13 +1349,13 @@ mod offline_and_degraded_transfer_tests {
         let manifest = AnchorManifest {
             revision: 1,
             threshold: 1,
-            servers: vec![ServerEntry {
-                write_url: format!("http://127.0.0.1:{}/sync.php", port),
-                read_url: format!("http://127.0.0.1:{}/d", port),
-                admin_pub: sk.verifying_key().to_bytes(),
-                lock_pub: sk.verifying_key().to_bytes(),
-                nominated_by: NominatedBy::Creator,
-            }],
+            servers: vec![crate::sync_client::signed_server_entry_for_test(
+                format!("http://127.0.0.1:{}/sync.php", port),
+                format!("http://127.0.0.1:{}/d", port),
+                sk,
+                sk.verifying_key().to_bytes(),
+                NominatedBy::Creator,
+            )],
             successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub: mig_pub,
@@ -1503,13 +1503,13 @@ mod offline_and_degraded_transfer_tests {
         let manifest_rev1 = AnchorManifest {
             revision: 1,
             threshold: 1,
-            servers: vec![ServerEntry {
-                write_url: "https://s1.example/sync.php".into(),
-                read_url: "https://s1.example/d".into(),
-                admin_pub: sk1.verifying_key().to_bytes(),
-                lock_pub: sk1.verifying_key().to_bytes(),
-                nominated_by: NominatedBy::Creator,
-            }],
+            servers: vec![crate::sync_client::signed_server_entry_for_test(
+                "https://s1.example/sync.php",
+                "https://s1.example/d",
+                sk1,
+                sk1.verifying_key().to_bytes(),
+                NominatedBy::Creator,
+            )],
             successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub: mig_sk.verifying_key().to_bytes(),
@@ -1522,13 +1522,13 @@ mod offline_and_degraded_transfer_tests {
         let anchor_id = manifest_rev1.rev1_anchor_id().unwrap();
         let new_servers = vec![
             manifest_rev1.servers[0].clone(),
-            ServerEntry {
-                write_url: "https://s2.example/sync.php".into(),
-                read_url: "https://s2.example/d".into(),
-                admin_pub: sk2.verifying_key().to_bytes(),
-                lock_pub: sk2.verifying_key().to_bytes(),
-                nominated_by: NominatedBy::Creator,
-            },
+            crate::sync_client::signed_server_entry_for_test(
+                "https://s2.example/sync.php",
+                "https://s2.example/d",
+                sk2,
+                sk2.verifying_key().to_bytes(),
+                NominatedBy::Creator,
+            ),
         ];
         let prop = human_money_core::services::l2_rotation::build_creator_rotation_proposal(
             anchor_id,

@@ -67,6 +67,8 @@ export function VoucherFilterBar({
                 return t('voucher.statusIncomplete');
             case 'quarantined':
                 return t('voucher.statusQuarantined');
+            case 'pending_reconciliation':
+                return t('voucher.statusPendingReconciliation');
             default:
                 return t('voucher.statusUnknown');
         }

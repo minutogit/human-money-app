@@ -161,6 +161,7 @@ impl From<human_money_core::wallet::types::VoucherSummary> for FrontendVoucherSu
             VoucherStatus::Quarantined { .. } => "quarantined",
             VoucherStatus::Endorsed { .. } => "endorsed",
             VoucherStatus::Expired => "expired",
+            VoucherStatus::PendingReconciliation { .. } => "pending_reconciliation",
         };
 
         Self {
@@ -246,6 +247,7 @@ impl From<human_money_core::wallet::types::VoucherDetails> for FrontendVoucherDe
             VoucherStatus::Quarantined { .. } => "quarantined",
             VoucherStatus::Endorsed { .. } => "endorsed",
             VoucherStatus::Expired => "expired",
+            VoucherStatus::PendingReconciliation { .. } => "pending_reconciliation",
         };
         let current_amount = d.voucher.nominal_value.amount.clone();
 
@@ -1106,5 +1108,37 @@ mod tests {
         assert_eq!(impact.fatal_conflicts, vec!["f1"]);
         assert_eq!(impact.resolved_rules, vec!["r1"]);
         assert_eq!(impact.gentle_hints, vec!["g1"]);
+    }
+
+    #[test]
+    fn test_pending_reconciliation_status_conversion() {
+        use human_money_core::wallet::instance::VoucherStatus;
+        use human_money_core::wallet::types::VoucherSummary;
+
+        let summary = VoucherSummary {
+            local_instance_id: "inst-pending".into(),
+            status: VoucherStatus::PendingReconciliation {
+                has_l2_anchor: true,
+            },
+            creator_id: "did:key:zAlice".into(),
+            valid_until: "2027-01-01T00:00:00Z".into(),
+            current_amount: "10.00".into(),
+            unit: "FT".into(),
+            raw_standard_name: "FreeTaler".into(),
+            voucher_standard_uuid: "uuid-ft".into(),
+            transaction_count: 1,
+            signatures_count: 1,
+            has_collateral: false,
+            creator_first_name: "Alice".into(),
+            creator_last_name: "Smith".into(),
+            creator_geo: vec![],
+            is_test_voucher: false,
+            display_currency: "FT".into(),
+            display_standard_name: "FreeTaler".into(),
+        };
+        assert_eq!(
+            FrontendVoucherSummary::from(summary).status,
+            "pending_reconciliation"
+        );
     }
 }

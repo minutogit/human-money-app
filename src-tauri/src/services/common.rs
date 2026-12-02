@@ -698,7 +698,7 @@ mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
     use human_money_core::humoco_proto::crypto::MAX_LOCK_POW_BITS;
-    use human_money_core::humoco_proto::manifest::{AnchorManifest, NominatedBy, ServerEntry};
+    use human_money_core::humoco_proto::manifest::{AnchorManifest, NominatedBy};
 
     fn make_signed_delegation(
         admin_sk: &SigningKey,
@@ -845,13 +845,13 @@ mod tests {
         let manifest = AnchorManifest {
             revision: 0,
             threshold: 1,
-            servers: vec![ServerEntry {
-                lock_pub: lock_bytes,
-                admin_pub: admin_sk.verifying_key().to_bytes(),
-                write_url: write_url.to_string(),
-                read_url: read_url.to_string(),
-                nominated_by: NominatedBy::Creator,
-            }],
+            servers: vec![crate::sync_client::signed_server_entry_for_test(
+                write_url,
+                read_url,
+                &admin_sk,
+                lock_bytes,
+                NominatedBy::Creator,
+            )],
             successors: vec![],
             authority: human_money_core::humoco_proto::manifest::AnchorAuthority {
                 creator_mig_pub: [0x11u8; 32],
@@ -1065,13 +1065,13 @@ mod tests {
         let r_url = "https://sync.example.org/data";
 
         let valid_del = make_signed_delegation(&admin_sk, &lock_hex, w_url, r_url, 200);
-        let manifest_entry = ServerEntry {
-            lock_pub: lock_bytes,
-            admin_pub: admin_sk.verifying_key().to_bytes(),
-            write_url: "https://fallback.example/sync.php".to_string(),
-            read_url: "https://fallback.example/data".to_string(),
-            nominated_by: NominatedBy::Creator,
-        };
+        let manifest_entry = crate::sync_client::signed_server_entry_for_test(
+            "https://fallback.example/sync.php",
+            "https://fallback.example/data",
+            &admin_sk,
+            lock_bytes,
+            NominatedBy::Creator,
+        );
         let manifest = AnchorManifest {
             revision: 0,
             threshold: 1,

@@ -51,3 +51,5 @@ pub use types::{
     SyncLockSelftestReportDto, SyncReplacementTarget, SyncRevocationNotice, SyncServerAdminStatus,
     SyncServerInfo,
 };
+#[cfg(test)]
+pub use types::{signed_lock_delegation_dto_for_test, signed_server_entry_for_test};

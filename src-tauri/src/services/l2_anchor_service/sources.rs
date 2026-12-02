@@ -416,18 +416,16 @@ pub(super) fn select_expected_candidates_from_lifecycle(
                     .copied()
             })
             .unwrap_or(3);
+        let Some(srv) = probe.to_server_entry(NominatedBy::Creator) else {
+            continue;
+        };
+        let lock_pub = srv.lock_pub;
+        let admin_pub = srv.admin_pub;
         let cand = SybilServerCandidate {
-            write_url: probe.write_url.clone(),
+            write_url: srv.write_url.clone(),
             lock_pub,
             admin_pub: Some(admin_pub),
             asn: None,
-        };
-        let srv = ServerEntry {
-            write_url: probe.write_url.clone(),
-            read_url: probe.read_url.clone(),
-            admin_pub,
-            lock_pub,
-            nominated_by: NominatedBy::Creator,
         };
         entries.push((prio, probe.latency_ms, cand, srv, probe.clone()));
     }

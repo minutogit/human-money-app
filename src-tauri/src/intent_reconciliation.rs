@@ -524,7 +524,7 @@ mod tests {
         humoco_proto::{
             crypto::DEFAULT_LOCK_POW_BASE_BITS,
             encode_quarter,
-            manifest::{AnchorAuthority, AnchorManifest, GenesisTicket, NominatedBy, ServerEntry},
+            manifest::{AnchorAuthority, AnchorManifest, GenesisTicket, NominatedBy},
         },
         models::{
             l2_intent::IntentTerminalResolution, profile::PublicProfile, voucher::ValueDefinition,
@@ -577,13 +577,13 @@ mod tests {
         let manifest = AnchorManifest {
             revision: 1,
             threshold: 1,
-            servers: vec![ServerEntry {
-                write_url: "https://s1.example/sync.php".into(),
-                read_url: "https://s1.example/d".into(),
-                admin_pub: sk1.verifying_key().to_bytes(),
-                lock_pub: sk1.verifying_key().to_bytes(),
-                nominated_by: NominatedBy::Creator,
-            }],
+            servers: vec![crate::sync_client::signed_server_entry_for_test(
+                "https://s1.example/sync.php",
+                "https://s1.example/d",
+                &sk1,
+                sk1.verifying_key().to_bytes(),
+                NominatedBy::Creator,
+            )],
             successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub,
@@ -872,12 +872,14 @@ mod tests {
             threshold: 2,
             servers: [(&sk1, p1), (&sk2, p2)]
                 .into_iter()
-                .map(|(sk, port)| ServerEntry {
-                    write_url: format!("http://127.0.0.1:{}/sync.php", port),
-                    read_url: format!("http://127.0.0.1:{}/d", port),
-                    admin_pub: sk.verifying_key().to_bytes(),
-                    lock_pub: sk.verifying_key().to_bytes(),
-                    nominated_by: NominatedBy::Creator,
+                .map(|(sk, port)| {
+                    crate::sync_client::signed_server_entry_for_test(
+                        format!("http://127.0.0.1:{}/sync.php", port),
+                        format!("http://127.0.0.1:{}/d", port),
+                        sk,
+                        sk.verifying_key().to_bytes(),
+                        NominatedBy::Creator,
+                    )
                 })
                 .collect(),
             successors: vec![],

@@ -445,7 +445,7 @@ fn build_test_anchor_manifest_and_probe_cache() -> (
 ) {
     use ed25519_dalek::{Signer, SigningKey};
     use human_money_core::humoco_proto::{
-        encode_quarter, AnchorAuthority, AnchorManifest, NominatedBy, ServerEntry,
+        encode_quarter, AnchorAuthority, AnchorManifest, NominatedBy,
     };
 
     let s1_sk = SigningKey::from_bytes(&[61u8; 32]);
@@ -456,20 +456,20 @@ fn build_test_anchor_manifest_and_probe_cache() -> (
         revision: 1,
         threshold: 2,
         servers: vec![
-            ServerEntry {
-                write_url: "https://post-lock-1.example/sync.php".into(),
-                read_url: "https://post-lock-1.example/d".into(),
-                admin_pub: s1_sk.verifying_key().to_bytes(),
-                lock_pub: s1_sk.verifying_key().to_bytes(),
-                nominated_by: NominatedBy::Creator,
-            },
-            ServerEntry {
-                write_url: "https://post-lock-2.example/sync.php".into(),
-                read_url: "https://post-lock-2.example/d".into(),
-                admin_pub: s2_sk.verifying_key().to_bytes(),
-                lock_pub: s2_sk.verifying_key().to_bytes(),
-                nominated_by: NominatedBy::Guarantor(0),
-            },
+            crate::sync_client::signed_server_entry_for_test(
+                "https://post-lock-1.example/sync.php",
+                "https://post-lock-1.example/d",
+                &s1_sk,
+                s1_sk.verifying_key().to_bytes(),
+                NominatedBy::Creator,
+            ),
+            crate::sync_client::signed_server_entry_for_test(
+                "https://post-lock-2.example/sync.php",
+                "https://post-lock-2.example/d",
+                &s2_sk,
+                s2_sk.verifying_key().to_bytes(),
+                NominatedBy::Guarantor(0),
+            ),
         ],
         successors: vec![],
         authority: AnchorAuthority {

@@ -384,6 +384,7 @@ pub fn summarize_intent_dispatch(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ed25519_dalek::SigningKey;
     use human_money_core::humoco_proto::manifest::NominatedBy;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -581,13 +582,14 @@ mod tests {
             "conflicted"
         );
 
-        let srv = ServerEntry {
-            write_url: "https://sync.example/sync.php".into(),
-            read_url: "https://sync.example/d".into(),
-            admin_pub: [8u8; 32],
-            lock_pub: [9u8; 32],
-            nominated_by: NominatedBy::Creator,
-        };
+        let adm_sk = SigningKey::from_bytes(&[8u8; 32]);
+        let srv = crate::sync_client::signed_server_entry_for_test(
+            "https://sync.example/sync.php",
+            "https://sync.example/d",
+            &adm_sk,
+            [9u8; 32],
+            NominatedBy::Creator,
+        );
         let req = SyncLockBatchRequest {
             anchor_id: [1u8; 32],
             bucket: [2u8; 32],
@@ -697,20 +699,22 @@ mod tests {
         let dead_port = dead_listener.local_addr().unwrap().port();
         drop(dead_listener);
 
-        let srv1 = ServerEntry {
-            write_url: format!("http://127.0.0.1:{}/sync.php", addr.port()),
-            read_url: format!("http://127.0.0.1:{}/d", addr.port()),
-            admin_pub: [8u8; 32],
+        let adm1_sk = SigningKey::from_bytes(&[8u8; 32]);
+        let adm2_sk = SigningKey::from_bytes(&[9u8; 32]);
+        let srv1 = crate::sync_client::signed_server_entry_for_test(
+            format!("http://127.0.0.1:{}/sync.php", addr.port()),
+            format!("http://127.0.0.1:{}/d", addr.port()),
+            &adm1_sk,
             lock_pub,
-            nominated_by: NominatedBy::Creator,
-        };
-        let srv2 = ServerEntry {
-            write_url: format!("http://127.0.0.1:{}/sync.php", dead_port),
-            read_url: format!("http://127.0.0.1:{}/d", dead_port),
-            admin_pub: [9u8; 32],
-            lock_pub: [10u8; 32],
-            nominated_by: NominatedBy::Creator,
-        };
+            NominatedBy::Creator,
+        );
+        let srv2 = crate::sync_client::signed_server_entry_for_test(
+            format!("http://127.0.0.1:{}/sync.php", dead_port),
+            format!("http://127.0.0.1:{}/d", dead_port),
+            &adm2_sk,
+            [10u8; 32],
+            NominatedBy::Creator,
+        );
 
         let req1 = SyncLockBatchRequest {
             anchor_id,
@@ -821,13 +825,14 @@ mod tests {
                 stream.write_all(http.as_bytes()).await.unwrap();
             });
 
-            let srv = ServerEntry {
-                write_url: format!("http://127.0.0.1:{}/sync.php", addr.port()),
-                read_url: format!("http://127.0.0.1:{}/d", addr.port()),
-                admin_pub: [8u8; 32],
+            let adm_sk = SigningKey::from_bytes(&[8u8; 32]);
+            let srv = crate::sync_client::signed_server_entry_for_test(
+                format!("http://127.0.0.1:{}/sync.php", addr.port()),
+                format!("http://127.0.0.1:{}/d", addr.port()),
+                &adm_sk,
                 lock_pub,
-                nominated_by: NominatedBy::Creator,
-            };
+                NominatedBy::Creator,
+            );
             let req = SyncLockBatchRequest {
                 anchor_id,
                 bucket,
@@ -1008,13 +1013,14 @@ mod tests {
             stream.write_all(http.as_bytes()).await.unwrap();
         });
 
-        let srv = ServerEntry {
-            write_url: format!("http://127.0.0.1:{}/sync.php", addr.port()),
-            read_url: format!("http://127.0.0.1:{}/d", addr.port()),
-            admin_pub: [8u8; 32],
+        let adm_sk = SigningKey::from_bytes(&[8u8; 32]);
+        let srv = crate::sync_client::signed_server_entry_for_test(
+            format!("http://127.0.0.1:{}/sync.php", addr.port()),
+            format!("http://127.0.0.1:{}/d", addr.port()),
+            &adm_sk,
             lock_pub,
-            nominated_by: NominatedBy::Creator,
-        };
+            NominatedBy::Creator,
+        );
         let req = SyncLockBatchRequest {
             anchor_id,
             bucket,

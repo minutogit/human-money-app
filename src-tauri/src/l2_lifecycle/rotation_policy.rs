@@ -143,8 +143,11 @@ pub(crate) fn select_rotation_proposal(
                 {
                     continue;
                 }
+                let Some(rep_srv) = probe.to_server_entry(srv.nominated_by) else {
+                    continue;
+                };
                 let cand = SybilServerCandidate {
-                    write_url: probe.write_url.clone(),
+                    write_url: rep_srv.write_url.clone(),
                     lock_pub,
                     admin_pub: Some(admin_pub),
                     asn: None,
@@ -154,13 +157,7 @@ pub(crate) fn select_rotation_proposal(
                 if sybil_fold_committee(&trial).len() == trial.len() {
                     used_lock_pubs.insert(lock_pub);
                     sybil_existing.push(cand);
-                    picked = Some(ServerEntry {
-                        write_url: probe.write_url.clone(),
-                        read_url: probe.read_url.clone(),
-                        admin_pub,
-                        lock_pub,
-                        nominated_by: srv.nominated_by,
-                    });
+                    picked = Some(rep_srv);
                     break;
                 }
             }
@@ -313,8 +310,11 @@ pub(crate) fn select_auto_growth_proposal(
 
     let mut available_extra: Vec<ServerEntry> = Vec::new();
     for (_, _, probe, lock_pub, admin_pub) in ranked_probes {
+        let Some(extra_srv) = probe.to_server_entry(NominatedBy::Creator) else {
+            continue;
+        };
         let cand = SybilServerCandidate {
-            write_url: probe.write_url.clone(),
+            write_url: extra_srv.write_url.clone(),
             lock_pub,
             admin_pub: Some(admin_pub),
             asn: None,
@@ -324,13 +324,7 @@ pub(crate) fn select_auto_growth_proposal(
         if sybil_fold_committee(&trial).len() == trial.len() {
             used_lock_pubs.insert(lock_pub);
             sybil_existing.push(cand);
-            available_extra.push(ServerEntry {
-                write_url: probe.write_url.clone(),
-                read_url: probe.read_url.clone(),
-                admin_pub,
-                lock_pub,
-                nominated_by: NominatedBy::Creator,
-            });
+            available_extra.push(extra_srv);
         }
     }
 

@@ -270,6 +270,11 @@ impl From<human_money_core::app_service::AppFacadeError> for FrontendError {
                     human_money_core::wallet::instance::VoucherStatus::Quarantined { .. }
                 ) {
                     "error.conflict.voucherQuarantined".to_string()
+                } else if matches!(
+                    status,
+                    human_money_core::wallet::instance::VoucherStatus::PendingReconciliation { .. }
+                ) {
+                    "error.validation.voucherPendingReconciliation".to_string()
                 } else {
                     "error.validation.voucherNotActive".to_string()
                 }
@@ -885,6 +890,15 @@ mod tests {
             ))
             .code,
             "error.conflict.voucherQuarantined"
+        );
+        assert_eq!(
+            FrontendError::from(AppFacadeError::VoucherNotActive(
+                VoucherStatus::PendingReconciliation {
+                    has_l2_anchor: true,
+                }
+            ))
+            .code,
+            "error.validation.voucherPendingReconciliation"
         );
         assert_eq!(
             FrontendError::from(AppFacadeError::VoucherNotActive(VoucherStatus::Active)).code,

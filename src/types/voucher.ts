@@ -11,6 +11,7 @@ export type VoucherStatus =
     | "quarantined"
     | "endorsed"
     | "expired"
+    | "pending_reconciliation"
     | { [key: string]: unknown };
 
 export interface ValidationFailureReason {

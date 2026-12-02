@@ -452,6 +452,7 @@ pub fn compute_creator_balances(
             VoucherStatus::Archived
                 | VoucherStatus::Quarantined { .. }
                 | VoucherStatus::Incomplete { .. }
+                | VoucherStatus::PendingReconciliation { .. }
         ) {
             continue;
         }

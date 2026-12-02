@@ -324,6 +324,36 @@ pub async fn create_new_voucher(
     create_new_voucher_impl(standard_toml_content, data, password, &state).await
 }
 
+#[tauri::command]
+pub fn confirm_restored_voucher_unspent(
+    local_instance_id: String,
+    password: Option<String>,
+    state: tauri::State<AppState>,
+) -> Result<String, FrontendError> {
+    let (mut service, resolved_pw) = state
+        .authorize_and_lock_secret(crate::state::RequiredAccess::Full, password.as_deref())?;
+    let pw = resolved_pw.as_deref().map(String::as_str);
+    let next_status = service
+        .confirm_restored_voucher_unspent(&local_instance_id, pw)
+        .map_err(FrontendError::from)?;
+    if let Err(e) = state.refresh_events_cache(&mut service, pw) {
+        log::warn!(
+            "Failed to refresh events cache after confirm_restored_voucher_unspent: {}",
+            e
+        );
+    }
+    let status_str = match next_status {
+        human_money_core::wallet::instance::VoucherStatus::Active => "active",
+        human_money_core::wallet::instance::VoucherStatus::Expired => "expired",
+        other => {
+            return Err(FrontendError::from(format!(
+                "Unexpected voucher status after confirm_restored_voucher_unspent: {other:?}"
+            )));
+        }
+    };
+    Ok(status_str.to_string())
+}
+
 pub(crate) fn create_signing_request_bundle_impl(
     local_instance_id: &str,
     config: ContainerConfig,
@@ -1061,13 +1091,13 @@ mod tests {
     ) -> (ServerEntry, SigningKey) {
         let sk = SigningKey::from_bytes(&[seed; 32]);
         let pub_bytes = sk.verifying_key().to_bytes();
-        let entry = ServerEntry {
-            write_url: format!("{}/sync.php", url),
-            read_url: format!("{}/d", url),
-            admin_pub: pub_bytes,
-            lock_pub: pub_bytes,
+        let entry = crate::sync_client::signed_server_entry_for_test(
+            format!("{}/sync.php", url),
+            format!("{}/d", url),
+            &sk,
+            pub_bytes,
             nominated_by,
-        };
+        );
         (entry, sk)
     }
 

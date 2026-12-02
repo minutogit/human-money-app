@@ -52,6 +52,8 @@ function getVoucherStatus(status: VoucherStatus | string): { name: string; color
             return { name: 'expired', color: 'text-orange-600', bgColor: 'bg-orange-50', icon: Clock };
         case 'incomplete':
             return { name: 'incomplete', color: 'text-amber-600', bgColor: 'bg-amber-50', icon: Clock };
+        case 'pending_reconciliation':
+            return { name: 'pending_reconciliation', color: 'text-amber-700', bgColor: 'bg-amber-50', icon: Clock };
         default:
             return { name: statusName, color: 'text-gray-600', bgColor: 'bg-gray-100', icon: Clock };
     }
@@ -88,6 +90,8 @@ export const VoucherCard = React.memo(({
                 return t('voucher.statusIncomplete');
             case 'quarantined':
                 return t('voucher.statusQuarantined');
+            case 'pending_reconciliation':
+                return t('voucher.statusPendingReconciliation');
             default:
                 return t('voucher.statusUnknown');
         }

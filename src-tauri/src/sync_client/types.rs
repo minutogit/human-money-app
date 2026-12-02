@@ -4,7 +4,7 @@ use super::*;
 use ed25519_dalek::SigningKey;
 use human_money_core::humoco_proto::{
     crypto::verify_ed25519_strict, decode_hex_fixed, AnchorManifest, GenesisTicket,
-    MigrationProposal, SnapshotExport,
+    MigrationProposal, NominatedBy, ServerEntry, SnapshotExport,
 };
 use human_money_core::models::layer2_api::SyncLockBatchResponse;
 use serde::{Deserialize, Serialize};
@@ -325,6 +325,105 @@ pub struct FrontendLockServerProbeResult {
     pub error: Option<String>,
 }
 
+impl FrontendLockServerProbeResult {
+    pub fn to_server_entry(&self, nominated_by: NominatedBy) -> Option<ServerEntry> {
+        if !self.delegation_valid {
+            return None;
+        }
+        let del = self.delegation.as_ref()?;
+        let write_url = del.write_url.trim().to_string();
+        let read_url = del.read_url.trim().to_string();
+        if !del.admin_pub.eq_ignore_ascii_case(&self.admin_pub)
+            || !del.lock_pub.eq_ignore_ascii_case(&self.lock_pub)
+            || crate::services::common::normalize_sync_url(&write_url)
+                != crate::services::common::normalize_sync_url(&self.write_url)
+            || crate::services::common::normalize_sync_url(&read_url)
+                != crate::services::common::normalize_sync_url(&self.read_url)
+        {
+            return None;
+        }
+        let admin_pub = decode_hex_fixed::<32>(del.admin_pub.trim()).ok()?;
+        let lock_pub = decode_hex_fixed::<32>(del.lock_pub.trim()).ok()?;
+        let locator_sig = decode_hex_fixed::<64>(del.sig.trim()).ok()?;
+        let entry = ServerEntry {
+            write_url,
+            read_url,
+            admin_pub,
+            lock_pub,
+            locator_issued_at: del.issued_at,
+            locator_sig,
+            nominated_by,
+        };
+        let min_guarantor_count = match nominated_by {
+            NominatedBy::Creator => 0,
+            NominatedBy::Guarantor(idx) => usize::from(idx) + 1,
+        };
+        entry.validate(min_guarantor_count).ok()?;
+        Some(entry)
+    }
+}
+
+#[cfg(test)]
+pub fn signed_lock_delegation_dto_for_test(
+    admin_sk: &SigningKey,
+    lock_pub: [u8; 32],
+    write_url: impl Into<String>,
+    read_url: impl Into<String>,
+    issued_at: u64,
+) -> SyncLockDelegationDto {
+    let write_url = write_url.into();
+    let read_url = read_url.into();
+    let admin_hex = hex::encode(admin_sk.verifying_key().as_bytes());
+    let lock_hex = hex::encode(lock_pub);
+    let msg = human_money_core::humoco_proto::format_lock_delegate_hex_message(
+        &admin_hex,
+        &lock_hex,
+        &write_url,
+        &read_url,
+        issued_at,
+    );
+    let sig = hex::encode(ed25519_dalek::Signer::sign(admin_sk, msg.as_bytes()).to_bytes());
+    SyncLockDelegationDto {
+        admin_pub: admin_hex,
+        lock_pub: lock_hex,
+        write_url,
+        read_url,
+        issued_at,
+        sig,
+    }
+}
+
+#[cfg(test)]
+pub fn signed_server_entry_for_test(
+    write_url: impl Into<String>,
+    read_url: impl Into<String>,
+    admin_sk: &SigningKey,
+    lock_pub: [u8; 32],
+    nominated_by: NominatedBy,
+) -> ServerEntry {
+    let write_url = write_url.into();
+    let read_url = read_url.into();
+    let admin_pub = admin_sk.verifying_key().to_bytes();
+    let locator_issued_at = 1_760_000_000u64;
+    let msg = human_money_core::humoco_proto::format_lock_delegate_message(
+        &admin_pub,
+        &lock_pub,
+        &write_url,
+        &read_url,
+        locator_issued_at,
+    );
+    let locator_sig = ed25519_dalek::Signer::sign(admin_sk, msg.as_bytes()).to_bytes();
+    ServerEntry {
+        write_url,
+        read_url,
+        admin_pub,
+        lock_pub,
+        locator_issued_at,
+        locator_sig,
+        nominated_by,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SyncCapabilityResult {
     pub authorized: bool,
@@ -483,4 +582,89 @@ pub enum LockTicketAuth {
     Pow {
         pow_bits: u32,
     },
+}
+
+#[cfg(test)]
+mod to_server_entry_tests {
+    use super::*;
+
+    #[test]
+    fn to_server_entry_rejects_missing_tampered_or_cleartext_delegation() {
+        let admin_sk = SigningKey::from_bytes(&[0x41u8; 32]);
+        let lock_sk = SigningKey::from_bytes(&[0x42u8; 32]);
+        let lock_pub = lock_sk.verifying_key().to_bytes();
+        let wu = "https://sync.example/sync.php".to_string();
+        let ru = "https://sync.example/d".to_string();
+        let del = signed_lock_delegation_dto_for_test(
+            &admin_sk,
+            lock_pub,
+            &wu,
+            &ru,
+            1_760_000_000,
+        );
+        let base_probe = FrontendLockServerProbeResult {
+            write_url: wu.clone(),
+            read_url: ru.clone(),
+            drop_pub: del.admin_pub.clone(),
+            admin_pub: del.admin_pub.clone(),
+            lock_pub: del.lock_pub.clone(),
+            delegation_valid: true,
+            waf_probe_passed: true,
+            selftest_passed: true,
+            key_leak_safe: true,
+            passed: true,
+            latency_ms: 5,
+            max_retention_quarter: 8159,
+            pow_base_bits: 8,
+            allow_pow_tickets: true,
+            ticket_pow_bits: 16,
+            inode_warning: false,
+            used_inodes: 0,
+            max_inodes: 50_000,
+            probed_at_secs: 1_760_000_000,
+            delegation: Some(del.clone()),
+            error: None,
+        };
+
+        // Positive baseline
+        let ok = base_probe
+            .to_server_entry(NominatedBy::Creator)
+            .expect("valid signed probe must build ServerEntry");
+        assert_eq!(ok.write_url, wu);
+        assert_eq!(ok.read_url, ru);
+        assert!(ok.validate(0).is_ok());
+
+        // 1. delegation: None -> None
+        let no_del = FrontendLockServerProbeResult {
+            delegation: None,
+            ..base_probe.clone()
+        };
+        assert!(no_del.to_server_entry(NominatedBy::Creator).is_none());
+
+        // 2. Mismatched write_url vs delegation.write_url -> None
+        let mut mismatch = base_probe.clone();
+        mismatch.write_url = "https://other.example/sync.php".into();
+        assert!(mismatch.to_server_entry(NominatedBy::Creator).is_none());
+
+        // 3. Forged delegation.sig -> None
+        let mut forged = base_probe.clone();
+        forged.delegation.as_mut().unwrap().sig = "00".repeat(64);
+        assert!(forged.to_server_entry(NominatedBy::Creator).is_none());
+
+        // 4. Non-loopback http:// URL even if signed -> None
+        let http_del = signed_lock_delegation_dto_for_test(
+            &admin_sk,
+            lock_pub,
+            "http://evil.example/sync.php",
+            "https://evil.example/d",
+            1_760_000_001,
+        );
+        let http_probe = FrontendLockServerProbeResult {
+            write_url: "http://evil.example/sync.php".into(),
+            read_url: "https://evil.example/d".into(),
+            delegation: Some(http_del),
+            ..base_probe
+        };
+        assert!(http_probe.to_server_entry(NominatedBy::Creator).is_none());
+    }
 }

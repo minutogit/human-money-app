@@ -53,6 +53,8 @@ function getStatusInfo(status: VoucherStatus, t: (key: string) => string): Vouch
             return { id: 'endorsed', label: t('voucher.statusEndorsed'), color: 'text-indigo-600', bgColor: 'bg-indigo-50', icon: FileSignature };
         case 'expired':
             return { id: 'expired', label: t('voucher.statusExpired'), color: 'text-orange-600', bgColor: 'bg-orange-50', icon: Clock };
+        case 'pending_reconciliation':
+            return { id: 'pending_reconciliation', label: t('voucher.statusPendingReconciliation'), color: 'text-amber-700', bgColor: 'bg-amber-50', icon: Clock };
         default:
             return { id: 'unknown', label: t('voucher.statusUnknown'), color: 'text-gray-600', bgColor: 'bg-gray-50', icon: Info };
     }
@@ -166,6 +168,7 @@ export function VoucherDetailsView() {
     const isEndorsed = statusInfo.id === 'endorsed';
     const isExpired = statusInfo.id === 'expired' || Boolean(details.isExpired);
     const canRedeemAtIssuer =
+        statusInfo.id !== 'pending_reconciliation' &&
         (statusInfo.id === 'active' || isExpired) &&
         !isOwnVoucher &&
         !isEndorsed &&
@@ -226,6 +229,33 @@ export function VoucherDetailsView() {
                     onOpenExportModal={() => state.setShowExportModal(true)}
                     onImportSignatureFile={state.handleImportSignatureFile}
                 />
+
+                {statusInfo.id === 'pending_reconciliation' && (
+                    <AlertBanner
+                        variant="warning"
+                        data-testid="voucher-pending-reconciliation-banner"
+                        icon={<Clock size={18} className="text-amber-600" />}
+                        title={t('voucher.pendingReconciliationTitle')}
+                    >
+                        <div className="space-y-3 text-xs leading-relaxed">
+                            <p>{t('voucher.pendingReconciliationDesc')}</p>
+                            {state.confirmUnspentError && (
+                                <p className="text-rose-700 font-semibold">{state.confirmUnspentError}</p>
+                            )}
+                            <div>
+                                <button
+                                    type="button"
+                                    data-testid="confirm-restored-unspent-btn"
+                                    disabled={state.isConfirmingUnspent}
+                                    onClick={state.handleConfirmRestoredUnspent}
+                                    className="px-3 py-1.5 rounded-xl bg-amber-600 text-white font-bold hover:bg-amber-700 disabled:opacity-60 transition-colors cursor-pointer"
+                                >
+                                    {t('voucher.confirmUnspentBtn')}
+                                </button>
+                            </div>
+                        </div>
+                    </AlertBanner>
+                )}
 
                 {isEndorsed && (
                     <AlertBanner

@@ -78,13 +78,13 @@ async fn write_http_response(stream: &mut tokio::net::TcpStream, payload: &[u8])
 }
 
 fn make_server_entry(sk: &SigningKey, base_url: &str, nominated_by: NominatedBy) -> ServerEntry {
-    ServerEntry {
-        write_url: format!("{base_url}/sync.php"),
-        read_url: format!("{base_url}/d"),
-        admin_pub: sk.verifying_key().to_bytes(),
-        lock_pub: sk.verifying_key().to_bytes(),
+    sync_client::signed_server_entry_for_test(
+        format!("{base_url}/sync.php"),
+        format!("{base_url}/d"),
+        sk,
+        sk.verifying_key().to_bytes(),
         nominated_by,
-    }
+    )
 }
 
 fn make_test_manifest(
@@ -1492,13 +1492,13 @@ fn test_server_probe_classification_and_5d_hysteresis_state_machine() {
 
     // 3. Immediate revocation bypasses 5-day hysteresis via apply_revocation_notices_to_health
     let mut rev_health = StoredAnchorHealth::new("bb".repeat(32));
-    let expected_servers = vec![ServerEntry {
-        write_url: "https://s1.example/sync.php".into(),
-        read_url: "https://s1.example/d".into(),
-        admin_pub: s1_sk.verifying_key().to_bytes(),
-        lock_pub: s1_sk.verifying_key().to_bytes(),
-        nominated_by: NominatedBy::Creator,
-    }];
+    let expected_servers = vec![sync_client::signed_server_entry_for_test(
+        "https://s1.example/sync.php",
+        "https://s1.example/d",
+        &s1_sk,
+        s1_sk.verifying_key().to_bytes(),
+        NominatedBy::Creator,
+    )];
     let s2_wrong_notice =
         sync_client::sign_revocation_notice(&s2_sk, now0, now0, None, None).unwrap();
     apply_revocation_notices_to_health(
@@ -1929,13 +1929,13 @@ fn test_conflict_veto_checks_and_deduplication() {
     let creator_mig_sk = SigningKey::from_bytes(&[85u8; 32]);
     let g_mig_sk = SigningKey::from_bytes(&[86u8; 32]);
 
-    let s3_standby_g0 = ServerEntry {
-        write_url: "https://gstandby.gamma.example/sync.php".into(),
-        read_url: "https://gstandby.gamma.example/d".into(),
-        admin_pub: s3_sk.verifying_key().to_bytes(),
-        lock_pub: s3_sk.verifying_key().to_bytes(),
-        nominated_by: NominatedBy::Guarantor(0),
-    };
+    let s3_standby_g0 = sync_client::signed_server_entry_for_test(
+        "https://gstandby.gamma.example/sync.php",
+        "https://gstandby.gamma.example/d",
+        &s3_sk,
+        s3_sk.verifying_key().to_bytes(),
+        NominatedBy::Guarantor(0),
+    );
     let manifest = make_test_manifest(
         &s1_sk,
         &s2_sk,
@@ -1968,13 +1968,13 @@ fn test_conflict_veto_checks_and_deduplication() {
         new_threshold: 2,
         new_servers: vec![
             manifest.servers[0].clone(),
-            ServerEntry {
-                write_url: "https://evil.example/sync.php".into(),
-                read_url: "https://evil.example/d".into(),
-                admin_pub: s_evil_sk.verifying_key().to_bytes(),
-                lock_pub: s_evil_sk.verifying_key().to_bytes(),
-                nominated_by: NominatedBy::Creator,
-            },
+            sync_client::signed_server_entry_for_test(
+                "https://evil.example/sync.php",
+                "https://evil.example/d",
+                &s_evil_sk,
+                s_evil_sk.verifying_key().to_bytes(),
+                NominatedBy::Creator,
+            ),
         ],
         new_successors: vec![],
         retain_until_quarter: manifest.retain_until_quarter,
@@ -2048,13 +2048,13 @@ fn test_relocation_by_delegation_and_revocation_notice() {
     let admin_sk = SigningKey::from_bytes(&[71u8; 32]);
     let lock_sk = SigningKey::from_bytes(&[72u8; 32]);
     let retain_q = encode_quarter(2035, 4).unwrap();
-    let entry = ServerEntry {
-        write_url: "https://old.host.example/sync.php".into(),
-        read_url: "https://old.host.example/d".into(),
-        admin_pub: admin_sk.verifying_key().to_bytes(),
-        lock_pub: lock_sk.verifying_key().to_bytes(),
-        nominated_by: NominatedBy::Creator,
-    };
+    let entry = sync_client::signed_server_entry_for_test(
+        "https://old.host.example/sync.php",
+        "https://old.host.example/d",
+        &admin_sk,
+        lock_sk.verifying_key().to_bytes(),
+        NominatedBy::Creator,
+    );
     let lock_hex = hex::encode(entry.lock_pub);
     let mut cache = BTreeMap::new();
 
@@ -2662,20 +2662,20 @@ fn test_s05_f6_standby_and_probe_filtering_preserves_unsigned_successors() {
     let creator_mig_sk = SigningKey::from_bytes(&[117u8; 32]);
     let g_mig_sk = SigningKey::from_bytes(&[118u8; 32]);
 
-    let s3_standby = ServerEntry {
-        write_url: "https://standby.gamma.example/sync.php".into(),
-        read_url: "https://standby.gamma.example/d".into(),
-        admin_pub: s3_standby_sk.verifying_key().to_bytes(),
-        lock_pub: s3_standby_sk.verifying_key().to_bytes(),
-        nominated_by: NominatedBy::Creator,
-    };
-    let g_succ = ServerEntry {
-        write_url: "https://gsucc.epsilon.example/sync.php".into(),
-        read_url: "https://gsucc.epsilon.example/d".into(),
-        admin_pub: g_succ_sk.verifying_key().to_bytes(),
-        lock_pub: g_succ_sk.verifying_key().to_bytes(),
-        nominated_by: NominatedBy::Guarantor(0),
-    };
+    let s3_standby = sync_client::signed_server_entry_for_test(
+        "https://standby.gamma.example/sync.php",
+        "https://standby.gamma.example/d",
+        &s3_standby_sk,
+        s3_standby_sk.verifying_key().to_bytes(),
+        NominatedBy::Creator,
+    );
+    let g_succ = sync_client::signed_server_entry_for_test(
+        "https://gsucc.epsilon.example/sync.php",
+        "https://gsucc.epsilon.example/d",
+        &g_succ_sk,
+        g_succ_sk.verifying_key().to_bytes(),
+        NominatedBy::Guarantor(0),
+    );
     let mut manifest = make_test_manifest(
         &s1_sk,
         &s2_sk,
@@ -2729,6 +2729,13 @@ fn test_s05_f6_standby_and_probe_filtering_preserves_unsigned_successors() {
             error: None,
         },
     );
+    let good_del = sync_client::signed_lock_delegation_dto_for_test(
+        &good_probe_sk,
+        good_probe_sk.verifying_key().to_bytes(),
+        "https://goodprobe.eta.example/sync.php",
+        "https://goodprobe.eta.example/d",
+        now0,
+    );
     lc.l2_probe_cache.insert(
         good_hex.clone(),
         sync_client::FrontendLockServerProbeResult {
@@ -2751,7 +2758,7 @@ fn test_s05_f6_standby_and_probe_filtering_preserves_unsigned_successors() {
             used_inodes: 0,
             max_inodes: 1000,
             probed_at_secs: now0,
-            delegation: None,
+            delegation: Some(good_del),
             error: None,
         },
     );
@@ -2791,13 +2798,13 @@ fn test_s05_f13_rogue_server_cannot_shorten_proposal_timelock() {
     let s3_sk = SigningKey::from_bytes(&[123u8; 32]);
     let creator_mig_sk = SigningKey::from_bytes(&[124u8; 32]);
     let g_mig_sk = SigningKey::from_bytes(&[125u8; 32]);
-    let s3_standby = ServerEntry {
-        write_url: "https://s3.gamma.example/sync.php".into(),
-        read_url: "https://s3.gamma.example/d".into(),
-        admin_pub: s3_sk.verifying_key().to_bytes(),
-        lock_pub: s3_sk.verifying_key().to_bytes(),
-        nominated_by: NominatedBy::Creator,
-    };
+    let s3_standby = sync_client::signed_server_entry_for_test(
+        "https://s3.gamma.example/sync.php",
+        "https://s3.gamma.example/d",
+        &s3_sk,
+        s3_sk.verifying_key().to_bytes(),
+        NominatedBy::Creator,
+    );
     let manifest = make_test_manifest(
         &s1_sk,
         &s2_sk,
@@ -3280,13 +3287,13 @@ fn test_s05_f9_in_place_delegation_refresh_validation() {
     let admin_sk = SigningKey::from_bytes(&[151u8; 32]);
     let lock_sk = SigningKey::from_bytes(&[152u8; 32]);
     let other_sk = SigningKey::from_bytes(&[153u8; 32]);
-    let srv = ServerEntry {
-        write_url: "https://old.example/sync.php".into(),
-        read_url: "https://old.example/d".into(),
-        admin_pub: admin_sk.verifying_key().to_bytes(),
-        lock_pub: lock_sk.verifying_key().to_bytes(),
-        nominated_by: NominatedBy::Creator,
-    };
+    let srv = sync_client::signed_server_entry_for_test(
+        "https://old.example/sync.php",
+        "https://old.example/d",
+        &admin_sk,
+        lock_sk.verifying_key().to_bytes(),
+        NominatedBy::Creator,
+    );
     let valid_probe = make_signed_probe_result(
         &admin_sk,
         &lock_sk,

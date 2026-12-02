@@ -11,7 +11,7 @@ use ed25519_dalek::{Signer, SigningKey};
 use human_money_core::humoco_proto::{
     crypto::DEFAULT_LOCK_POW_BASE_BITS,
     decode_hex_fixed, encode_quarter,
-    manifest::{AnchorAuthority, AnchorManifest, GenesisTicket, NominatedBy, ServerEntry},
+    manifest::{AnchorAuthority, AnchorManifest, GenesisTicket, NominatedBy},
 };
 use human_money_core::models::layer2_api::{LockEntry, VoucherReconciliationResult};
 use human_money_core::models::profile::PublicProfile;
@@ -200,12 +200,14 @@ fn make_rev1_manifest_and_tickets(
         .unwrap();
     let servers = server_specs
         .iter()
-        .map(|(sk, write_url, read_url, nominated_by)| ServerEntry {
-            write_url: write_url.clone(),
-            read_url: read_url.clone(),
-            admin_pub: sk.verifying_key().to_bytes(),
-            lock_pub: sk.verifying_key().to_bytes(),
-            nominated_by: *nominated_by,
+        .map(|(sk, write_url, read_url, nominated_by)| {
+            crate::sync_client::signed_server_entry_for_test(
+                write_url.clone(),
+                read_url.clone(),
+                sk,
+                sk.verifying_key().to_bytes(),
+                *nominated_by,
+            )
         })
         .collect();
     let manifest = AnchorManifest {
@@ -767,13 +769,13 @@ async fn test_k1_unverified_404_never_populates_verified_locator() {
 
     let read_url = format!("http://127.0.0.1:{}/d", port);
     let write_url = format!("http://127.0.0.1:{}/sync.php", port);
-    let srv_entry = ServerEntry {
-        admin_pub: admin_sk.verifying_key().to_bytes(),
-        lock_pub: lock_sk.verifying_key().to_bytes(),
-        write_url: write_url.clone(),
-        read_url: read_url.clone(),
-        nominated_by: NominatedBy::Creator,
-    };
+    let srv_entry = crate::sync_client::signed_server_entry_for_test(
+        write_url.clone(),
+        read_url.clone(),
+        &admin_sk,
+        lock_sk.verifying_key().to_bytes(),
+        NominatedBy::Creator,
+    );
 
     let mut cache = BTreeMap::new();
     let mut learned = Vec::new();
@@ -1323,13 +1325,13 @@ async fn test_s05_f5_check_voucher_l2_status_discovers_missing_manifest() {
     let manifest = AnchorManifest {
         revision: 1,
         threshold: 1,
-        servers: vec![ServerEntry {
-            write_url: write_url.clone(),
-            read_url: read_url.clone(),
-            admin_pub,
+        servers: vec![crate::sync_client::signed_server_entry_for_test(
+            write_url.clone(),
+            read_url.clone(),
+            &admin_sk,
             lock_pub,
-            nominated_by: NominatedBy::Creator,
-        }],
+            NominatedBy::Creator,
+        )],
         successors: vec![],
         authority: AnchorAuthority {
             creator_mig_pub,

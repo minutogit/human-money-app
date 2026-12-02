@@ -619,13 +619,13 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     fn make_creator_server_entry(addr: std::net::SocketAddr, sk: &SigningKey) -> ServerEntry {
-        ServerEntry {
-            write_url: format!("http://{addr}/sync.php"),
-            read_url: format!("http://{addr}/d"),
-            admin_pub: sk.verifying_key().to_bytes(),
-            lock_pub: sk.verifying_key().to_bytes(),
-            nominated_by: NominatedBy::Creator,
-        }
+        crate::sync_client::signed_server_entry_for_test(
+            format!("http://{addr}/sync.php"),
+            format!("http://{addr}/d"),
+            sk,
+            sk.verifying_key().to_bytes(),
+            NominatedBy::Creator,
+        )
     }
 
     fn register_anchored_voucher(
@@ -965,12 +965,14 @@ mod tests {
         s3_sk: &SigningKey,
         threshold: u8,
     ) -> AnchorManifest {
-        let mk = |n: u8, sk: &SigningKey| ServerEntry {
-            write_url: format!("https://s{n}.example/sync.php"),
-            read_url: format!("https://s{n}.example/d"),
-            admin_pub: sk.verifying_key().to_bytes(),
-            lock_pub: sk.verifying_key().to_bytes(),
-            nominated_by: NominatedBy::Creator,
+        let mk = |n: u8, sk: &SigningKey| {
+            crate::sync_client::signed_server_entry_for_test(
+                format!("https://s{n}.example/sync.php"),
+                format!("https://s{n}.example/d"),
+                sk,
+                sk.verifying_key().to_bytes(),
+                NominatedBy::Creator,
+            )
         };
         AnchorManifest {
             revision: 1,
