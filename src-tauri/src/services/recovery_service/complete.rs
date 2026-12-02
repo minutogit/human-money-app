@@ -683,6 +683,7 @@ async fn create_seed_only_recovered_profile(
                 lang,
                 local_instance_id,
                 true,
+                human_money_core::ProfileCreationOrigin::SeedOnlyRecovery,
             )
             .map_err(FrontendError::from)?;
 

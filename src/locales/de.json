@@ -1007,6 +1007,7 @@
   "error.sync.unauthorized": "Sync-Dienst hat die Übertragung abgelehnt (nicht freigeschaltet).",
   "error.sync.unreachable": "Sync-Dienst ist derzeit nicht erreichbar.",
   "error.sync.uploadFailed": "Hinterlegen beim Sync-Dienst fehlgeschlagen.",
+  "error.transfer.bundleAlreadySpentOnL2": "Transaktion abgelehnt: Dieser Gutschein wurde vor der Wiederherstellung bereits online (Layer-2) ausgegeben.",
   "error.transfer.bundleRecoveryZone": "KRITISCHE WARNUNG: Diese Transaktion stammt aus dem Kulanz-/Wiederherstellungsfenster nach Ablauf. Hohes Risiko einer Doppelausgabe.",
   "error.transfer.bundleToleranceZone": "Warnung: Diese Transaktion fand kurz vor der letzten Profil-Wiederherstellung statt.",
   "error.transfer.bundleTooOld": "Transaktion abgelehnt: Diese Transaktion ist zu alt im Verhältnis zur letzten Profil-Wiederherstellung.",

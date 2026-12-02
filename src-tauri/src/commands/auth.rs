@@ -84,6 +84,7 @@ pub async fn create_profile(
     local_instance_id: String,
     language: MnemonicLanguage,
     retain_mnemonic: Option<bool>,
+    is_seed_recovery: Option<bool>,
     initial_reach_preset: Option<String>,
     initial_sync_targets: Option<Vec<crate::models::ResolvedSyncTargetDto>>,
     state: tauri::State<'_, AppState>,
@@ -98,6 +99,11 @@ pub async fn create_profile(
             .unwrap_or_default();
         let core_language = language.into();
         let retain = retain_mnemonic.unwrap_or(true);
+        let creation_origin = if is_seed_recovery.unwrap_or(false) {
+            human_money_core::ProfileCreationOrigin::SeedOnlyRecovery
+        } else {
+            human_money_core::ProfileCreationOrigin::Fresh
+        };
         let cleaned_prefix = user_prefix
             .as_deref()
             .map(str::trim)
@@ -111,6 +117,7 @@ pub async fn create_profile(
             core_language,
             local_instance_id,
             retain,
+            creation_origin,
         ) {
             Ok(()) => {
                 info!("Profile created successfully!");
@@ -1279,6 +1286,7 @@ mod tests {
                 MnemonicLanguage::English,
                 device_id.to_string(),
                 retain_mnemonic,
+                human_money_core::ProfileCreationOrigin::Fresh,
             )
             .unwrap();
         let folder = service.list_profiles().unwrap()[0].folder_name.clone();
@@ -1953,6 +1961,7 @@ mod tests {
                 MnemonicLanguage::English,
                 "dev-a".into(),
                 true,
+                human_money_core::ProfileCreationOrigin::Fresh,
             )
             .unwrap();
         let folder = svc_a.list_profiles().unwrap()[0].folder_name.clone();
@@ -2156,6 +2165,7 @@ mod tests {
                 MnemonicLanguage::English,
                 "dev-s03".into(),
                 true,
+                human_money_core::ProfileCreationOrigin::Fresh,
             )
             .unwrap();
             svc.list_profiles()
@@ -2302,6 +2312,7 @@ mod tests {
             human_money_core::MnemonicLanguage::English,
             "dev-rename-1".to_string(),
             true,
+            human_money_core::ProfileCreationOrigin::Fresh,
         )
         .unwrap();
         let alice_uid = svc.with_wallet(|w| w.get_user_id().to_string()).unwrap();
@@ -2363,6 +2374,7 @@ mod tests {
             human_money_core::MnemonicLanguage::English,
             "dev-archive-corrupt".to_string(),
             true,
+            human_money_core::ProfileCreationOrigin::Fresh,
         )
         .unwrap();
         let alice_uid = svc.with_wallet(|w| w.get_user_id().to_string()).unwrap();
@@ -2411,6 +2423,7 @@ mod tests {
             human_money_core::MnemonicLanguage::English,
             "dev-archive-nodir".to_string(),
             true,
+            human_money_core::ProfileCreationOrigin::Fresh,
         )
         .unwrap();
         let alice_uid = svc.with_wallet(|w| w.get_user_id().to_string()).unwrap();

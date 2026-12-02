@@ -150,6 +150,7 @@ describe('RestoreBackupView', () => {
                 expect.objectContaining({
                     profileName: 'Alice Ohne Backup',
                     mnemonic: VALID_12,
+                    isSeedRecovery: true,
                     initialReachPreset: 'medium',
                     initialSyncTargets: undefined,
                 })
@@ -224,6 +225,7 @@ describe('RestoreBackupView', () => {
                 expect.objectContaining({
                     profileName: 'Alice Mobil',
                     userPrefix: 'mobil',
+                    isSeedRecovery: true,
                     initialSyncTargets: [
                         expect.objectContaining({ writeUrl: 'https://sync.humoco.org/sync.php' }),
                     ],

@@ -1007,6 +1007,7 @@
   "error.sync.unauthorized": "Sync service rejected the transfer (not authorized).",
   "error.sync.unreachable": "Sync service is currently unreachable.",
   "error.sync.uploadFailed": "Failed to deposit message on sync service.",
+  "error.transfer.bundleAlreadySpentOnL2": "Transaction rejected: This voucher was already spent online (Layer-2) before this recovery.",
   "error.transfer.bundleRecoveryZone": "CRITICAL WARNING: This transaction is from the recovery tolerance zone. High double-spend risk.",
   "error.transfer.bundleToleranceZone": "Warning: This transaction occurred shortly before the recent profile recovery.",
   "error.transfer.bundleTooOld": "Transaction rejected: This transaction is too old relative to the last profile recovery.",

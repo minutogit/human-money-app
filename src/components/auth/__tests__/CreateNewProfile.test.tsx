@@ -603,6 +603,7 @@ describe('CreateNewProfile Component', () => {
           localInstanceId: 'test-instance-id',
           language: 'english',
           retainMnemonic: true,
+          isSeedRecovery: false,
           initialReachPreset: 'medium',
           initialSyncTargets: null,
         });

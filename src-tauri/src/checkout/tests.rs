@@ -1167,6 +1167,7 @@ async fn k2_precommit_detects_conflict_and_atomically_quarantines_voucher() {
     let evidence = human_money_core::ReceiveL2Evidence {
         quorum_certificates: &qcs,
         competing_entries: &comp_entries,
+        outgoing_slot_states: &[],
     };
     let mut s = env.state_bob.service.lock().unwrap();
     s.receive_bundle_with_companions(

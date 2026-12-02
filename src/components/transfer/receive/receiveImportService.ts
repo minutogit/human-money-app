@@ -60,7 +60,10 @@ export async function commitPendingReceiveBundle(params: {
             purchaseId: params.purchaseId,
         });
     const payload = params.protectAction
-        ? await params.protectAction(runCommit)
+        ? await params.protectAction(
+              runCommit,
+              params.forceAcceptToleranceBundle ? { requireFullAccess: true } : undefined,
+          )
         : await runCommit(null);
     if (!payload) return null;
     emitConflictsUpdatedIfPresent(payload);

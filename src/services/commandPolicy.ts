@@ -159,7 +159,7 @@ export const COMMAND_ACCESS_POLICY = {
     mark_message_thread_read: "dailyPay",
     dismiss_message_thread: "dailyPay",
     dismiss_pending_post_item: "dailyPay",
-    confirm_pending_post_payment: "dailyPay",
+    confirm_pending_post_payment: "full",
     verify_recovery_rehearsal: "dailyPay",
     snooze_recovery_rehearsal: "dailyPay",
 

@@ -115,7 +115,7 @@ pub async fn confirm_pending_post_payment_impl(
     state: &AppState,
 ) -> Result<crate::models::ReceiveSuccessPayload, FrontendError> {
     let (session, resolved_pw) = state.authorize_and_begin_session_secret(
-        crate::state::RequiredAccess::DailyPay,
+        crate::state::RequiredAccess::Full,
         password.as_deref(),
     )?;
     let pw = resolved_pw.as_deref().map(String::as_str);
@@ -123,6 +123,44 @@ pub async fn confirm_pending_post_payment_impl(
 
     let _post_guard = state.post_op_lock.lock().await;
     let now_secs = sync_client::current_unix_timestamp();
+
+    let probe_container_bytes = state.with_session_required(
+        &session,
+        "Active wallet session changed before probing pending tolerance payment",
+        |service| {
+            let post_state = super::load_post_state_with_service(service, pw)?;
+            let item = post_state
+                .pending_tolerance_payments
+                .iter()
+                .find(|p| p.msg_id == msg_id)
+                .ok_or_else(|| {
+                    FrontendError::from("Pending tolerance payment not found".to_string())
+                })?;
+            use base64::Engine as _;
+            base64::engine::general_purpose::STANDARD
+                .decode(&item.container_b64)
+                .map_err(|e| {
+                    FrontendError::from(format!(
+                        "Corrupt stored pending tolerance payment bytes: {}",
+                        e
+                    ))
+                })
+        },
+    )?;
+
+    let owned_outgoing_states =
+        crate::services::l2_anchor_service::probe_incoming_bundle_outgoing_slots(
+            state,
+            &session,
+            &probe_container_bytes,
+            pw,
+        )
+        .await?;
+    let borrowed_outgoing_states: Vec<(String, human_money_core::ObservedSlotState<'_>)> =
+        owned_outgoing_states
+            .iter()
+            .map(|(vid, obs)| (vid.clone(), obs.as_observed()))
+            .collect();
 
     enum ConfirmCommitOutcome {
         Committed {
@@ -214,6 +252,7 @@ pub async fn confirm_pending_post_payment_impl(
                 &container_bytes,
                 &all_standards,
                 item.l2_evidence.as_ref(),
+                &borrowed_outgoing_states,
                 true,
                 pw,
                 &baseline,
@@ -250,9 +289,11 @@ pub async fn confirm_pending_post_payment_impl(
                 super::handlers::PostBundleCommitResult::CoreError(e) => {
                     let is_duplicate =
                         matches!(e, human_money_core::Error::BundleAlreadyProcessed { .. });
-                    let is_stale =
-                        matches!(e, human_money_core::Error::BundlePredatesCurrentEpoch)
-                            || is_duplicate;
+                    let is_stale = matches!(
+                        e,
+                        human_money_core::Error::BundlePredatesCurrentEpoch
+                            | human_money_core::Error::BundleAlreadySpentOnL2 { .. }
+                    ) || is_duplicate;
                     if is_stale {
                         post_state.pending_tolerance_payments.retain(|p| {
                             p.msg_id != item.msg_id

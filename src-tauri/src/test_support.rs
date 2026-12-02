@@ -52,6 +52,7 @@ pub(crate) fn setup_test_app(
             human_money_core::MnemonicLanguage::English,
             "device-drops-test".into(),
             true,
+            human_money_core::ProfileCreationOrigin::Fresh,
         )
         .unwrap();
     service

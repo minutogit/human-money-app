@@ -117,6 +117,7 @@ fn create_custom_wallet_state(
         human_money_core::MnemonicLanguage::English,
         format!("inst-{}", dir_name),
         true,
+        human_money_core::ProfileCreationOrigin::Fresh,
     )
     .unwrap();
     svc.unlock_session(pass, 300).unwrap();

@@ -3441,6 +3441,7 @@ pub(crate) mod tests {
                     human_money_core::MnemonicLanguage::English,
                     "device-k1-test".into(),
                     true,
+                    human_money_core::ProfileCreationOrigin::Fresh,
                 )
                 .unwrap();
             shared_svc.logout();

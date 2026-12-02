@@ -1007,6 +1007,7 @@
   "error.sync.unauthorized": "El servicio Sync rechazó la transferencia (no autorizado).",
   "error.sync.unreachable": "El servicio Sync no está accesible en este momento.",
   "error.sync.uploadFailed": "Error al depositar el mensaje en el servicio Sync.",
+  "error.transfer.bundleAlreadySpentOnL2": "Transacción rechazada: Este vale ya se gastó en línea (Layer-2) antes de esta recuperación.",
   "error.transfer.bundleRecoveryZone": "ADVERTENCIA CRÍTICA: Esta transacción proviene de la zona de tolerancia de recuperación. Alto riesgo de doble gasto.",
   "error.transfer.bundleToleranceZone": "Advertencia: Esta transacción ocurrió poco antes de la recuperación reciente del perfil.",
   "error.transfer.bundleTooOld": "Transacción rechazada: Esta transacción es demasiado antigua respecto a la última recuperación del perfil.",

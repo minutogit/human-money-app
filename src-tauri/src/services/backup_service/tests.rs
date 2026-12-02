@@ -60,6 +60,7 @@ fn setup_test_app(dir: &Path, profile_name: &str, password: &str) -> AppService 
             human_money_core::MnemonicLanguage::English,
             "device-test-1".into(),
             true,
+            human_money_core::ProfileCreationOrigin::Fresh,
         )
         .unwrap();
     service
@@ -1695,6 +1696,7 @@ fn test_preview_mnemonic_identity_collision_and_subaccount() {
             human_money_core::MnemonicLanguage::English,
             "inst-1".to_string(),
             true,
+            human_money_core::ProfileCreationOrigin::Fresh,
         )
         .unwrap();
 
@@ -2211,6 +2213,7 @@ async fn s07_f3_reset_password_via_backup_preserves_fork_lock_reason() {
             human_money_core::MnemonicLanguage::English,
             "device-f3".into(),
             false,
+            human_money_core::ProfileCreationOrigin::Fresh,
         )
         .unwrap();
     let folder_name = service.list_profiles().unwrap()[0].folder_name.clone();
@@ -2292,6 +2295,7 @@ async fn s07_f3_reset_password_via_backup_preserves_fork_lock_with_retained_mnem
             human_money_core::MnemonicLanguage::English,
             "device-f3-mnemonic".into(),
             true,
+            human_money_core::ProfileCreationOrigin::Fresh,
         )
         .unwrap();
     let folder_name = service.list_profiles().unwrap()[0].folder_name.clone();
@@ -2401,6 +2405,7 @@ async fn s07_f7_f8_restore_rejects_metadata_spoof_replace_and_preserves_unrelate
             human_money_core::MnemonicLanguage::English,
             "inst-bob".into(),
             true,
+            human_money_core::ProfileCreationOrigin::Fresh,
         )
         .unwrap();
     let bob_folder = service.list_profiles().unwrap()[0].folder_name.clone();

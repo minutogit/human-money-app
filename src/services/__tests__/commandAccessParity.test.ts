@@ -385,7 +385,7 @@ describe("Tauri command access policy parity (F3)", () => {
     it("matches backend RequiredAccess tiers for every command and enforces export_wallet_backup_file as full", () => {
         expect(COMMAND_ACCESS_POLICY.export_wallet_backup_file).toBe("full");
         expect(COMMAND_ACCESS_POLICY.revoke_own_sync_server).toBe("full");
-        expect(COMMAND_ACCESS_POLICY.confirm_pending_post_payment).toBe("dailyPay");
+        expect(COMMAND_ACCESS_POLICY.confirm_pending_post_payment).toBe("full");
 
         const rustTiers = extractRustCommandTierMap();
         const mismatches: string[] = [];
@@ -416,7 +416,9 @@ describe("Tauri command access policy parity (F3)", () => {
         });
         expect(protectCommandOptions("resolve_card_recipient")).toEqual({});
         expect(protectCommandOptions("create_transfer_bundle")).toEqual({});
-        expect(protectCommandOptions("confirm_pending_post_payment")).toEqual({});
+        expect(protectCommandOptions("confirm_pending_post_payment")).toEqual({
+            requireFullAccess: true,
+        });
         expect(protectCommandOptions("dismiss_wallet_sync_alert")).toEqual({});
         expect(protectCommandOptions("get_app_config")).toEqual({});
         expect(protectCommandOptions("list_profiles")).toEqual({});

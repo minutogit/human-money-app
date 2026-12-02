@@ -784,6 +784,7 @@ mod tests {
                 human_money_core::MnemonicLanguage::English,
                 "device-wot-test".into(),
                 true,
+                human_money_core::ProfileCreationOrigin::Fresh,
             )
             .unwrap();
         service

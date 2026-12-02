@@ -227,6 +227,7 @@ export function CreateNewProfile({
                     localInstanceId,
                     language: selectedLanguage,
                     retainMnemonic: isExpertMode ? retainMnemonic : true,
+                    isSeedRecovery: false,
                     initialReachPreset: 'medium',
                 });
                 const listed = await authService.listProfiles().catch(() => []);

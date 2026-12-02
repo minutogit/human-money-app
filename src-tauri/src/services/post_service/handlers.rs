@@ -253,6 +253,7 @@ pub(crate) fn commit_post_transaction_bundle(
     container_bytes: &[u8],
     all_standards: &HashMap<String, String>,
     l2_evidence: Option<&crate::state::StoredPrecommitL2Evidence>,
+    outgoing_slot_states: &[(String, human_money_core::ObservedSlotState<'_>)],
     force_accept_tolerance_bundle: bool,
     password: Option<&str>,
     baseline_post_state: &StoredPostState,
@@ -273,9 +274,16 @@ pub(crate) fn commit_post_transaction_bundle(
         &mut candidate_post_state,
         password,
     )?;
-    let core_l2_evidence = l2_evidence.map(|ev| human_money_core::ReceiveL2Evidence {
-        quorum_certificates: ev.quorum_certificates.as_slice(),
-        competing_entries: ev.competing_entries.as_slice(),
+    let core_l2_evidence = (l2_evidence.is_some() || !outgoing_slot_states.is_empty()).then(|| {
+        human_money_core::ReceiveL2Evidence {
+            quorum_certificates: l2_evidence
+                .map(|ev| ev.quorum_certificates.as_slice())
+                .unwrap_or(&[]),
+            competing_entries: l2_evidence
+                .map(|ev| ev.competing_entries.as_slice())
+                .unwrap_or(&[]),
+            outgoing_slot_states,
+        }
     });
     let next_history_cell = std::cell::RefCell::new(None::<Vec<TransactionRecord>>);
     let post_state_cell = std::cell::RefCell::new(Some(candidate_post_state));
@@ -456,6 +464,7 @@ async fn handle_transaction_bundle(
                 &ctx.envelope.container_bytes,
                 &all_standards,
                 l2_evidence_owned.as_ref(),
+                &[],
                 false,
                 ctx.password,
                 baseline_post_state,
@@ -528,9 +537,13 @@ async fn handle_transaction_bundle(
                     l2_evidence_owned,
                 );
             }
-            if matches!(e, human_money_core::Error::BundlePredatesCurrentEpoch) {
+            if matches!(
+                e,
+                human_money_core::Error::BundlePredatesCurrentEpoch
+                    | human_money_core::Error::BundleAlreadySpentOnL2 { .. }
+            ) {
                 stats.errors.push(format!(
-                    "Receive payment bundle rejected (predates current recovery epoch): {}",
+                    "Receive payment bundle rejected (stale or already spent): {}",
                     e
                 ));
                 return PostDispatchOutcome::Handled;

@@ -313,6 +313,7 @@ mod tests {
                 human_money_core::MnemonicLanguage::English,
                 "inst-sub-1".to_string(),
                 true,
+                human_money_core::ProfileCreationOrigin::Fresh,
             )
             .unwrap();
         service.unlock_session(password, 3600).unwrap();
@@ -347,6 +348,7 @@ mod tests {
                 human_money_core::MnemonicLanguage::English,
                 "inst-root-1".to_string(),
                 true,
+                human_money_core::ProfileCreationOrigin::Fresh,
             )
             .unwrap();
         root_service.unlock_session(password, 3600).unwrap();
@@ -377,6 +379,7 @@ mod tests {
                 human_money_core::MnemonicLanguage::English,
                 "inst-q-1".to_string(),
                 true,
+                human_money_core::ProfileCreationOrigin::Fresh,
             )
             .unwrap();
         service.unlock_session(pw, 3600).unwrap();
@@ -586,6 +589,7 @@ mod tests {
                 human_money_core::MnemonicLanguage::English,
                 "inst-fb-1".to_string(),
                 true,
+                human_money_core::ProfileCreationOrigin::Fresh,
             )
             .unwrap();
         root_service.unlock_session(password, 3600).unwrap();

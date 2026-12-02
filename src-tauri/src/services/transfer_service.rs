@@ -772,6 +772,13 @@ pub(crate) fn build_receive_success_payload_from_result(
     })
 }
 
+fn authorize_tolerance_force_accept(
+    state: &AppState,
+    password: Option<&str>,
+) -> Result<(crate::session::SessionToken, Option<zeroize::Zeroizing<String>>), FrontendError> {
+    state.authorize_and_begin_session_secret(crate::state::RequiredAccess::Full, password)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn receive_bundle_impl(
     app: Option<&tauri::AppHandle>,
@@ -784,10 +791,14 @@ pub async fn receive_bundle_impl(
     state: &AppState,
 ) -> Result<ReceiveSuccessPayload, FrontendError> {
     info!("Attempting to receive and process a transfer bundle...");
-    let (session, resolved_pw) = state.authorize_and_begin_session_secret(
-        crate::state::RequiredAccess::DailyPay,
-        password.as_deref(),
-    )?;
+    let (session, resolved_pw) = if force_accept_tolerance_bundle {
+        authorize_tolerance_force_accept(state, password.as_deref())?
+    } else {
+        state.authorize_and_begin_session_secret(
+            crate::state::RequiredAccess::DailyPay,
+            password.as_deref(),
+        )?
+    };
     let pw = resolved_pw.as_deref().map(String::as_str);
 
     let effective_purchase_id = purchase_id
@@ -817,6 +828,29 @@ pub async fn receive_bundle_impl(
         });
     }
 
+    let owned_outgoing_states = if force_accept_tolerance_bundle {
+        crate::services::l2_anchor_service::probe_incoming_bundle_outgoing_slots(
+            state,
+            &session,
+            &bundle_data,
+            pw,
+        )
+        .await?
+    } else {
+        Vec::new()
+    };
+    let borrowed_outgoing_states: Vec<(String, human_money_core::ObservedSlotState<'_>)> =
+        owned_outgoing_states
+            .iter()
+            .map(|(vid, obs)| (vid.clone(), obs.as_observed()))
+            .collect();
+    let core_l2_evidence =
+        (!borrowed_outgoing_states.is_empty()).then_some(human_money_core::ReceiveL2Evidence {
+            quorum_certificates: &[],
+            competing_entries: &[],
+            outgoing_slot_states: &borrowed_outgoing_states,
+        });
+
     let mut service = state.lock_service()?;
     if !state.is_session_current(&session, &service) {
         return Err(FrontendError::from(
@@ -835,7 +869,7 @@ pub async fn receive_bundle_impl(
         archive.as_ref(),
         pw,
         force_accept_tolerance_bundle,
-        None,
+        core_l2_evidence.as_ref(),
         |result, wallet| {
             let transfer_summary = &result.transfer_summary;
             let involved_vouchers_ids: Vec<String> = result

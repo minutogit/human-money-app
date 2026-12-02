@@ -19,6 +19,124 @@ use crate::{
 };
 
 #[derive(Debug, Clone)]
+pub(crate) enum OwnedOutgoingSlotObservation {
+    Entry(Box<LockEntry>),
+    ConfirmedEmpty {
+        responded_404: usize,
+        total_servers: usize,
+        threshold: u16,
+    },
+}
+
+impl OwnedOutgoingSlotObservation {
+    pub(crate) fn as_observed(&self) -> ObservedSlotState<'_> {
+        match self {
+            Self::Entry(entry) => ObservedSlotState::Entry(entry.as_ref()),
+            Self::ConfirmedEmpty {
+                responded_404,
+                total_servers,
+                threshold,
+            } => ObservedSlotState::ConfirmedEmpty {
+                responded_404: *responded_404,
+                total_servers: *total_servers,
+                threshold: *threshold,
+            },
+        }
+    }
+}
+
+/// Probes static `N` committee servers read-only for outgoing slot `k+1` of every anchored voucher
+/// in an incoming bundle prior to committing a recovery tolerance import (`force_accept = true`).
+pub(crate) async fn probe_incoming_bundle_outgoing_slots(
+    state: &AppState,
+    session: &crate::session::SessionToken,
+    bundle_data: &[u8],
+    password: Option<&str>,
+) -> Result<Vec<(String, OwnedOutgoingSlotObservation)>, FrontendError> {
+    let Some((mut probe_cache, offenders, targets)) =
+        state.with_session(session, |service| {
+            let targets = service
+                .inspect_incoming_bundle_outgoing_targets(bundle_data)
+                .map_err(FrontendError::from)?;
+            if targets.is_empty() {
+                return Ok((BTreeMap::new(), humoco_wot::ServerOffenderList::default(), Vec::new()));
+            }
+            let lifecycle = state
+                .get_or_load_internal_lifecycle(service, password)
+                .map_err(FrontendError::from)?;
+            let offenders = state.get_or_load_server_offender_list(service, password)?;
+            Ok((lifecycle.l2_probe_cache, offenders, targets))
+        })?
+    else {
+        return Err(FrontendError::from(
+            "Wallet session changed before outgoing slot probe started".to_string(),
+        ));
+    };
+
+    if targets.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let client = sync_client::create_sync_probe_client();
+    let mut learned_probes = Vec::new();
+    let mut raw_results = Vec::with_capacity(targets.len());
+    for (voucher_id, target) in targets {
+        let probe = probe_voucher_static_lock(
+            &client,
+            &target,
+            &mut probe_cache,
+            &offenders,
+            &mut learned_probes,
+        )
+        .await;
+        raw_results.push((voucher_id, probe));
+    }
+
+    if !learned_probes.is_empty() {
+        let _ = state.mutate_internal_lifecycle_for_session(session, password, |lc| {
+            let mut changed = false;
+            for probe in learned_probes {
+                if upsert_verified_locator_only(&mut lc.l2_probe_cache, probe) {
+                    changed = true;
+                }
+            }
+            changed
+        });
+    }
+
+    state.with_session_required(
+        session,
+        "Wallet session changed during outgoing slot probe verification",
+        |service| {
+            let mut observations = Vec::new();
+            for (voucher_id, probe) in raw_results {
+                let verified_entry = probe.candidate_entries.into_iter().find(|entry| {
+                    service
+                        .verify_incoming_bundle_outgoing_entry(bundle_data, &voucher_id, entry)
+                        .is_ok()
+                });
+                if let Some(entry) = verified_entry {
+                    observations.push((
+                        voucher_id,
+                        OwnedOutgoingSlotObservation::Entry(Box::new(entry)),
+                    ));
+                } else if probe.any_server_answered {
+                    observations.push((
+                        voucher_id,
+                        OwnedOutgoingSlotObservation::ConfirmedEmpty {
+                            responded_404: probe.responded_404,
+                            total_servers: probe.total_servers,
+                            threshold: probe.threshold,
+                        },
+                    ));
+                }
+            }
+            Ok(observations)
+        },
+    )
+}
+
+#[derive(Debug, Clone)]
 pub(crate) struct StaticReconcileSummary {
     pub active_anchored_count: usize,
     pub total_active_vouchers_count: usize,

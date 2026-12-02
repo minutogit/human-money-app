@@ -1234,6 +1234,7 @@ async fn test_own_subaccount_post_compartment_and_sibling_isolation() {
             human_money_core::MnemonicLanguage::English,
             format!("inst-{}", name),
             true,
+            human_money_core::ProfileCreationOrigin::Fresh,
         )
         .unwrap();
         svc.unlock_session(password, 3600).unwrap();
@@ -1914,6 +1915,7 @@ async fn test_post_prefix_routing_reply_drops_and_ack_isolation() {
             human_money_core::MnemonicLanguage::English,
             "device-privat".into(),
             true,
+            human_money_core::ProfileCreationOrigin::Fresh,
         )
         .unwrap();
     let alice_privat_state = create_test_state(alice_privat_svc);
@@ -5520,6 +5522,49 @@ async fn sync_post_channels_no_sync_targets_keeps_poll_cache_last_poll_at_none()
     assert_eq!(notices.last_sync_at, None);
 }
 
+#[test]
+fn plan06_seed_recovery_initializes_epoch_one_vs_fresh_epoch_zero() {
+    let dir_guard = TempDirGuard(temp_test_dir("plan06_epoch_origin"));
+    let pw = "MasterPass123!";
+
+    let mut fresh = human_money_core::app_service::AppService::new(&dir_guard.0.join("fresh"))
+        .unwrap();
+    fresh
+        .create_profile(
+            "Bob Fresh",
+            BOB_PHRASE,
+            None,
+            None,
+            pw,
+            human_money_core::MnemonicLanguage::English,
+            "dev-fresh".into(),
+            true,
+            human_money_core::ProfileCreationOrigin::Fresh,
+        )
+        .unwrap();
+    assert_eq!(fresh.get_current_seal().unwrap().unwrap().payload.epoch, 0);
+
+    let mut recovered =
+        human_money_core::app_service::AppService::new(&dir_guard.0.join("rec")).unwrap();
+    recovered
+        .create_profile(
+            "Bob Rec",
+            BOB_PHRASE,
+            None,
+            None,
+            pw,
+            human_money_core::MnemonicLanguage::English,
+            "dev-rec".into(),
+            true,
+            human_money_core::ProfileCreationOrigin::SeedOnlyRecovery,
+        )
+        .unwrap();
+    assert_eq!(
+        recovered.get_current_seal().unwrap().unwrap().payload.epoch,
+        1
+    );
+}
+
 #[tokio::test]
 async fn sync_post_channels_unreachable_target_does_not_advance_last_poll_or_notices_last_sync_at()
 {
@@ -5574,3 +5619,56 @@ async fn sync_post_channels_unreachable_target_does_not_advance_last_poll_or_not
     .unwrap();
     assert_eq!(notices.last_sync_at, None);
 }
+
+#[tokio::test]
+async fn plan06_force_accept_tolerance_requires_full_mode_in_post_and_transfer() {
+    let dir_guard = TempDirGuard(temp_test_dir("plan06_app_full_mode"));
+    let master_pw = "MasterPass123!";
+    let pin = "654321";
+
+    let mut svc = setup_test_app(&dir_guard.0.join("bob"), "Bob", BOB_PHRASE, master_pw);
+    svc.enable_secondary_auth(
+        master_pw,
+        pin,
+        human_money_core::SecondaryScope::DailyPay,
+    )
+    .unwrap();
+    let folder = svc.list_profiles().unwrap()[0].folder_name.clone();
+    svc.logout();
+    svc.login_with_secondary(&folder, pin, false, "device-drops-test".into())
+        .unwrap();
+
+    let state = create_test_state(svc);
+    // 1. receive_bundle_impl with force_accept = true MUST reject DailyPay session with insufficientAccessMode
+    let recv_err = crate::services::transfer_service::receive_bundle_impl(
+        None,
+        vec![1, 2, 3],
+        HashMap::new(),
+        Some(pin.to_string()),
+        true,
+        Some(crate::models::ReceiveCommitMode::ForceTrustOffline),
+        None,
+        &state,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        recv_err.code, "error.auth.insufficientAccessMode",
+        "receive_bundle(force_accept=true) under DailyPay must fail closed: {recv_err:?}"
+    );
+
+    // 2. confirm_pending_post_payment_impl MUST reject DailyPay session with insufficientAccessMode
+    let post_err = super::inbox_poller::confirm_pending_post_payment_impl(
+        None,
+        "msg-nonexistent".to_string(),
+        Some(pin.to_string()),
+        &state,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        post_err.code, "error.auth.insufficientAccessMode",
+        "confirm_pending_post_payment under DailyPay must fail closed: {post_err:?}"
+    );
+}
+

@@ -100,6 +100,7 @@ fn setup_test_app(dir: &Path, profile_name: &str, phrase: &str, password: &str) 
             human_money_core::MnemonicLanguage::English,
             "device-market-test".into(),
             true,
+            human_money_core::ProfileCreationOrigin::Fresh,
         )
         .unwrap();
     service
@@ -1784,6 +1785,7 @@ fn h5_resolve_card_recipient_preserves_subaccount_and_rejects_tamper() {
             MnemonicLanguage::English,
             "dev-h5".into(),
             true,
+            human_money_core::ProfileCreationOrigin::Fresh,
         )
         .unwrap();
     let (expected_uid, alice_pk) = service

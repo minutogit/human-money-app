@@ -334,6 +334,7 @@ export function useRestoreBackupFlow({
                     localInstanceId,
                     language: seedState.language,
                     retainMnemonic: true,
+                    isSeedRecovery: true,
                     initialReachPreset: 'medium',
                     initialSyncTargets:
                         resolvedSyncTargets.length > 0 ? resolvedSyncTargets : undefined,

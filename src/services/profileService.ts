@@ -11,6 +11,7 @@ export interface CreateProfileArgs {
     localInstanceId: string;
     language: string;
     retainMnemonic?: boolean;
+    isSeedRecovery?: boolean;
     initialReachPreset?: ReachPresetId;
     initialSyncTargets?: ResolvedSyncTargetDto[];
 }
@@ -71,6 +72,7 @@ export const profileService = {
             localInstanceId: args.localInstanceId,
             language: args.language,
             retainMnemonic: args.retainMnemonic ?? true,
+            isSeedRecovery: Boolean(args.isSeedRecovery),
             initialReachPreset: args.initialReachPreset,
             initialSyncTargets: args.initialSyncTargets ?? null,
         });

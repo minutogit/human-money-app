@@ -5056,6 +5056,16 @@
       "en": "ai-translated"
     }
   },
+  "error.transfer.bundleAlreadySpentOnL2": {
+    "source_text": "Transaction rejected: This voucher was already spent online (Layer-2) before this recovery.",
+    "status": {
+      "en": "ai-translated",
+      "de": "ai-translated",
+      "fr": "ai-translated",
+      "es": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
   "error.transfer.bundleRecoveryZone": {
     "source_text": "CRITICAL WARNING: This transaction is from the recovery tolerance zone. High double-spend risk.",
     "status": {

@@ -20,6 +20,7 @@ import { deriveHasVoucher, hasRatedContacts } from '../../../utils/setupChecklis
 import { isVoucherExpiringSoon } from '../../../utils/walletEvents';
 import { useNavigation } from '../../../context/NavigationContext';
 import { useSession } from '../../../context/SessionContext';
+import { protectCommandOptions } from '../../../services/commandPolicy';
 import { logger } from '../../../utils/log';
 import { stringifyError, translateError } from '../../../utils/errorHelper';
 import type {
@@ -318,7 +319,7 @@ export function useDashboardData() {
             try {
                 const payload = await protectAction(async (pwd) => {
                     return await postService.confirmPendingPostPayment(msgId, pwd || undefined);
-                });
+                }, protectCommandOptions('confirm_pending_post_payment'));
                 if (!payload || !mountedRef.current) return false;
                 setPendingTolerancePayments((prev) => prev.filter((p) => p.msgId !== msgId));
                 await fetchData();

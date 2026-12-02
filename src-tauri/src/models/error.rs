@@ -214,6 +214,14 @@ impl From<human_money_core::app_service::AppFacadeError> for FrontendError {
             human_money_core::app_service::AppFacadeError::WalletConcurrentCloneDetected => {
                 "error.security.concurrentCloneDetected".to_string()
             }
+            human_money_core::app_service::AppFacadeError::BundleAlreadySpentOnL2 {
+                voucher_id,
+                successor_t_id,
+            } => {
+                details.insert("voucherId".to_string(), voucher_id.clone());
+                details.insert("successorTId".to_string(), successor_t_id.clone());
+                "error.transfer.bundleAlreadySpentOnL2".to_string()
+            }
             human_money_core::app_service::AppFacadeError::App(
                 human_money_core::error::AppError::InsufficientAccessMode { required, current },
             ) => {
@@ -458,6 +466,9 @@ fn classify_error(msg: &str) -> (String, HashMap<String, String>) {
     }
     if let Some(hit) = classify_crypto_or_auth_message(msg) {
         return hit;
+    }
+    if msg.contains("was already spent on Layer-2") {
+        return ("error.transfer.bundleAlreadySpentOnL2".into(), details);
     }
     if msg.starts_with("Transaction Rejected:") {
         return ("error.transfer.bundleTooOld".into(), details);
@@ -1259,5 +1270,26 @@ mod tests {
         // Ordering guard: "Wallet is locked" must still resolve to error.wallet.locked, not walletInUse.
         let locked = FrontendError::from("Wallet is locked".to_string());
         assert_eq!(locked.code, "error.wallet.locked");
+    }
+
+    #[test]
+    fn test_bundle_already_spent_on_l2_error_mapping() {
+        let facade_err = AppFacadeError::BundleAlreadySpentOnL2 {
+            voucher_id: "v-123".to_string(),
+            successor_t_id: "tx-succ-456".to_string(),
+        };
+        let mapped = FrontendError::from(facade_err);
+        assert_eq!(mapped.code, "error.transfer.bundleAlreadySpentOnL2");
+        assert_eq!(mapped.details.get("voucherId").map(String::as_str), Some("v-123"));
+        assert_eq!(
+            mapped.details.get("successorTId").map(String::as_str),
+            Some("tx-succ-456")
+        );
+
+        let fallback = FrontendError::from(
+            "Bundle rejected: Voucher 'v-999' was already spent on Layer-2 (successor lock: tx-1)."
+                .to_string(),
+        );
+        assert_eq!(fallback.code, "error.transfer.bundleAlreadySpentOnL2");
     }
 }
