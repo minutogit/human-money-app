@@ -122,6 +122,7 @@ pub struct CardPayloadInput {
     pub ad_count: u8,
     pub allow_inquiries: bool,
     pub drops: Vec<DropDescriptor>,
+    pub cosigner_veto_pub: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

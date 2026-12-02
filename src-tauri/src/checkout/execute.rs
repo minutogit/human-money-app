@@ -105,7 +105,7 @@ fn try_replay_completed_purchase(
             let _ = service.with_wallet(|w| {
                 if let Some(m) = w.profile.l2_anchor_manifests.get(&ahex) {
                     verdict_fe.reduced_guarantor_protection =
-                        m.has_reduced_guarantor_protection().unwrap_or(false);
+                        m.has_reduced_cosigner_protection().unwrap_or(false);
                     verdict_fe.manifest_revision = Some(m.revision);
                 }
             });
@@ -487,7 +487,7 @@ async fn dispatch_checkout_with_upgrade_and_equivocation(
         client,
         mut pow_base_bits,
         mut context,
-        mut requests,
+        requests,
         ..
     } = prep;
 
@@ -504,11 +504,51 @@ async fn dispatch_checkout_with_upgrade_and_equivocation(
     )
     .await?;
 
+    let mut requests = requests;
+    for (_, req) in &mut requests {
+        for qc in &opened_bundle.quorum_certificates {
+            if !req
+                .quorum_certificates
+                .iter()
+                .any(|e| e.slot == qc.slot && e.child_lock == qc.child_lock)
+            {
+                req.quorum_certificates.push(qc.clone());
+            }
+        }
+    }
+
     let mut dispatch = crate::gateway_resolver::dispatch_lock_committee_batches(
         &client,
         &requests,
         CHECKOUT_BATCH_TIMEOUT,
         &active_lifecycle.l2_probe_cache,
+    )
+    .await;
+    crate::gateway_resolver::retry_422_missing_parent_from_hop0(
+        &client,
+        CHECKOUT_BATCH_TIMEOUT,
+        &active_lifecycle.l2_probe_cache,
+        &requests,
+        &mut dispatch,
+        || {
+            let init_mig_sig = voucher
+                .transactions
+                .first()
+                .and_then(|init| opened_bundle.root_mig_sig_for(&init.t_id));
+            let entries = human_money_core::services::l2_gateway::build_voucher_lock_batch(
+                &voucher,
+                0,
+                &opened_bundle.causal_outputs,
+                init_mig_sig,
+                pow_base_bits,
+            )
+            .ok()?;
+            let mut entries_hex = Vec::with_capacity(entries.len());
+            for e in entries {
+                entries_hex.push(hex::encode(e.to_wire_bytes().ok()?));
+            }
+            Some((entries_hex, opened_bundle.quorum_certificates.clone()))
+        },
     )
     .await;
     let mut all_competing_entries = dispatch.competing_entries.clone();
@@ -890,7 +930,7 @@ pub(crate) async fn checkout_bundle(
     let reduced_guarantor_protection = commit_ctx
         .context
         .manifest
-        .has_reduced_guarantor_protection()
+        .has_reduced_cosigner_protection()
         .unwrap_or(false);
     let manifest_revision = Some(commit_ctx.context.manifest.revision);
 

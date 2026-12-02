@@ -51,7 +51,34 @@ pub struct CardPayload {
     pub allow_inquiries: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub drops: Vec<DropDescriptor>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cosigner_veto_pub: Option<String>,
     pub _sd: Vec<Digest128>,
+}
+
+fn validate_optional_cosigner_veto_pub(pub_hex: Option<&str>) -> Result<(), MarketError> {
+    let Some(hex_str) = pub_hex else {
+        return Ok(());
+    };
+    if hex_str.len() != 64 || !hex_str.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        return Err(MarketError::Validation(
+            "cosigner_veto_pub must be 64 lowercase hex characters".to_string(),
+        ));
+    }
+    let decoded = hex::decode(hex_str)
+        .map_err(|e| MarketError::Validation(format!("Invalid cosigner_veto_pub hex: {e}")))?;
+    let bytes: [u8; 32] = decoded
+        .try_into()
+        .map_err(|_| MarketError::Validation("cosigner_veto_pub must decode to 32 bytes".into()))?;
+    if bytes == [0u8; 32] {
+        return Err(MarketError::Validation(
+            "cosigner_veto_pub must not be all-zero".to_string(),
+        ));
+    }
+    ed25519_dalek::VerifyingKey::from_bytes(&bytes).map_err(|e| {
+        MarketError::Validation(format!("cosigner_veto_pub is not a valid Ed25519 key: {e}"))
+    })?;
+    Ok(())
 }
 
 impl CardPayload {
@@ -872,6 +899,7 @@ pub fn sign_sd_card(
             payload_base.max_hops
         )));
     }
+    validate_optional_cosigner_veto_pub(payload_base.cosigner_veto_pub.as_deref())?;
 
     if items.len() > CARD_SD_PADDED_LEN {
         return Err(MarketError::Validation(format!(
@@ -935,6 +963,7 @@ pub fn sign_sd_card(
         ad_count: payload_base.ad_count,
         allow_inquiries: payload_base.allow_inquiries,
         drops: payload_base.drops,
+        cosigner_veto_pub: payload_base.cosigner_veto_pub,
         _sd: sd_digests,
     };
 
@@ -1056,6 +1085,7 @@ pub fn verify_sd_card(wire: &str) -> Result<SdCard, MarketError> {
 
     let payload: CardPayload = serde_json::from_slice(&payload_bytes)
         .map_err(|e| MarketError::Serialization(format!("Failed to parse CardPayload: {}", e)))?;
+    validate_optional_cosigner_veto_pub(payload.cosigner_veto_pub.as_deref())?;
 
     let pk = get_pubkey_from_user_id(&payload.did)
         .map_err(|e| MarketError::Identity(format!("Invalid card DID: {}", e)))?;

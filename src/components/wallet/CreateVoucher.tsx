@@ -51,6 +51,8 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
         nonRedeemable,
         allowOfflineOnly,
         requiredSignatures,
+        cosignerDids,
+        contacts,
         identity,
         isLoading,
         errors,
@@ -62,6 +64,7 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
         setNonRedeemable,
         setAllowOfflineOnly,
         setRequiredSignatures,
+        setCosignerDids,
         setIdentity,
         handleStandardChange,
         handleLoadProfile,
@@ -298,6 +301,9 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
                         lockOverview={lockOverview}
                         requiredSignatures={requiredSignatures}
                         onRequiredSignaturesChange={setRequiredSignatures}
+                        contacts={contacts}
+                        cosignerDids={cosignerDids}
+                        onCosignerDidsChange={setCosignerDids}
                     />
 
                     <CreatorIdentityForm 

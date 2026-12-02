@@ -149,6 +149,11 @@ impl AppState {
             .get(&contact.did)
             .map(|c| c.profile.clone());
 
+        let mut existing_cosigner_veto_pub: Option<String> = address_book
+            .contacts
+            .get(&contact.did)
+            .and_then(|c| c.cosigner_veto_pub.clone());
+
         if let Some(old) = address_book.contacts.get(&contact.did) {
             if contact.added_at.is_empty() {
                 contact.added_at = old.added_at.clone();
@@ -175,6 +180,9 @@ impl AppState {
                 }
                 if existing_profile.is_none() {
                     existing_profile = Some(old.profile);
+                }
+                if existing_cosigner_veto_pub.is_none() {
+                    existing_cosigner_veto_pub = old.cosigner_veto_pub;
                 }
             }
         }
@@ -221,27 +229,39 @@ impl AppState {
             }
         }
 
-        // Authoritative sync endpoints:
+        // Authoritative sync endpoints & preserved internal keys:
         // For existing contacts, contact.syncs passed from caller/UI is authoritative.
         // We do NOT revive old sync endpoints.
-        // For new contacts, if contact.syncs is empty, populate from CardStore if a card exists.
+        // Preserve internal cryptographic cosigner_veto_pub unless explicitly supplied.
+        // For new contacts, if contact.syncs / cosigner_veto_pub is empty, populate from CardStore if a card exists.
         if is_existing {
             contact.syncs = merge_contact_syncs(&[], &contact.syncs);
             contact.syncs.truncate(humoco_market::MAX_CARD_DROPS);
+            if contact.cosigner_veto_pub.is_none() {
+                contact.cosigner_veto_pub = existing_cosigner_veto_pub;
+            }
         } else {
-            let card_syncs: Vec<crate::models::FrontendSyncDescriptor> =
+            let (card_syncs, card_veto_pub): (Vec<crate::models::FrontendSyncDescriptor>, Option<String>) =
                 match self.load_card_store_or_cached(service, password) {
                     Ok(store) => find_card_in_store(&store, &contact.did)
                         .map(|sc| {
-                            sanitize_untrusted_sync_descriptors(
-                                &sc.card.payload.drops,
-                                humoco_market::MAX_CARD_DROPS,
+                            let veto_pub = if sc.card.disclosures.is_empty() {
+                                None
+                            } else {
+                                sc.card.payload.cosigner_veto_pub.clone()
+                            };
+                            (
+                                sanitize_untrusted_sync_descriptors(
+                                    &sc.card.payload.drops,
+                                    humoco_market::MAX_CARD_DROPS,
+                                ),
+                                veto_pub,
                             )
                         })
                         .unwrap_or_default(),
                     Err(e) => {
                         log::warn!("Failed to load CardStore during save_contact: {}", e);
-                        Vec::new()
+                        (Vec::new(), None)
                     }
                 };
 
@@ -250,6 +270,9 @@ impl AppState {
             all_syncs.extend(card_syncs);
             contact.syncs = merge_contact_syncs(&[], &all_syncs);
             contact.syncs.truncate(humoco_market::MAX_CARD_DROPS);
+            if contact.cosigner_veto_pub.is_none() {
+                contact.cosigner_veto_pub = card_veto_pub;
+            }
         }
 
         // Synchronize TrustRegister if wallet is unlocked (skip for own subaccounts: self-trust is forbidden)
@@ -564,6 +587,7 @@ impl AppState {
                         );
                         let card_profile = humoco_market::extract_public_profile(&stored.card);
                         let card_coords = humoco_market::extract_card_coordinates(&stored.card);
+                        let card_veto_pub = stored.card.payload.cosigner_veto_pub.clone();
                         let mut changed = self
                             .update_contact_from_card(
                                 service,
@@ -580,13 +604,19 @@ impl AppState {
                                 );
                                 false
                             });
-                        if let Some(ref c) = card_coords {
+                        if card_coords.is_some() || card_veto_pub.is_some() {
                             if let Ok(mut book) = load_store_or_default::<FrontendAddressBook>(
                                 service,
                                 STORE_ADDRESS_BOOK,
                                 password,
                             ) {
-                                if apply_card_coordinates_to_contact(&mut book, &did, Some(c)) {
+                                let coords_changed = card_coords.as_deref().is_some_and(|c| {
+                                    apply_card_coordinates_to_contact(&mut book, &did, Some(c))
+                                });
+                                let veto_changed = card_veto_pub.as_deref().is_some_and(|v| {
+                                    apply_card_cosigner_veto_pub_to_contact(&mut book, &did, Some(v))
+                                });
+                                if coords_changed || veto_changed {
                                     if save_store(service, STORE_ADDRESS_BOOK, &book, password)
                                         .is_ok()
                                     {
@@ -1044,6 +1074,39 @@ pub fn apply_card_profile_to_contact(
     changed
 }
 
+fn apply_to_matching_contacts(
+    address_book: &mut FrontendAddressBook,
+    card_did: &str,
+    mut apply_fn: impl FnMut(&mut FrontendContact) -> bool,
+) -> bool {
+    let trimmed_card_did = card_did.trim();
+    if trimmed_card_did.is_empty() {
+        return false;
+    }
+    let mut updated = false;
+    let mut exact_matched = false;
+    for (k, contact) in address_book.contacts.iter_mut() {
+        if k.trim() == trimmed_card_did {
+            exact_matched = true;
+            if apply_fn(contact) {
+                updated = true;
+            }
+        }
+    }
+    if !exact_matched {
+        if let Ok(can_card) = canonicalize_did(trimmed_card_did) {
+            for contact in address_book.contacts.values_mut() {
+                if canonicalize_did(&contact.did).ok().as_ref() == Some(&can_card)
+                    && apply_fn(contact)
+                {
+                    updated = true;
+                }
+            }
+        }
+    }
+    updated
+}
+
 /// Applies ~1 km comfort coordinates extracted from an SdCard onto a contact if non-empty.
 pub(crate) fn apply_card_coordinates_to_contact(
     address_book: &mut FrontendAddressBook,
@@ -1053,31 +1116,33 @@ pub(crate) fn apply_card_coordinates_to_contact(
     let Some(trimmed) = coords.map(str::trim).filter(|s| !s.is_empty()) else {
         return false;
     };
-    let trimmed_card_did = card_did.trim();
-    let mut updated = false;
-    let apply = |contact: &mut FrontendContact, updated: &mut bool| {
+    apply_to_matching_contacts(address_book, card_did, |contact| {
         if contact.profile.coordinates.as_deref() != Some(trimmed) {
             contact.profile.coordinates = Some(trimmed.to_string());
-            *updated = true;
+            true
+        } else {
+            false
         }
+    })
+}
+
+/// Applies the pseudonymous co-signer veto public key extracted from an SdCard onto a contact.
+pub(crate) fn apply_card_cosigner_veto_pub_to_contact(
+    address_book: &mut FrontendAddressBook,
+    card_did: &str,
+    cosigner_veto_pub: Option<&str>,
+) -> bool {
+    let Some(trimmed) = cosigner_veto_pub.map(str::trim).filter(|s| !s.is_empty()) else {
+        return false;
     };
-    let mut exact_matched = false;
-    for (k, contact) in address_book.contacts.iter_mut() {
-        if k.trim() == trimmed_card_did {
-            exact_matched = true;
-            apply(contact, &mut updated);
+    apply_to_matching_contacts(address_book, card_did, |contact| {
+        if contact.cosigner_veto_pub.as_deref() != Some(trimmed) {
+            contact.cosigner_veto_pub = Some(trimmed.to_string());
+            true
+        } else {
+            false
         }
-    }
-    if !exact_matched {
-        if let Ok(can_card) = canonicalize_did(trimmed_card_did) {
-            for contact in address_book.contacts.values_mut() {
-                if canonicalize_did(&contact.did).ok().as_ref() == Some(&can_card) {
-                    apply(contact, &mut updated);
-                }
-            }
-        }
-    }
-    updated
+    })
 }
 
 pub(crate) fn apply_contact_update_from_card(
@@ -1086,14 +1151,13 @@ pub(crate) fn apply_contact_update_from_card(
     card_syncs: &[crate::models::FrontendSyncDescriptor],
     card_profile: Option<&human_money_core::models::profile::PublicProfile>,
 ) -> bool {
-    let trimmed_card_did = card_did.trim();
     let sanitized_syncs =
         sanitize_untrusted_frontend_sync_descriptors(card_syncs, humoco_market::MAX_CARD_DROPS);
-    if (sanitized_syncs.is_empty() && card_profile.is_none()) || trimmed_card_did.is_empty() {
+    if sanitized_syncs.is_empty() && card_profile.is_none() {
         return false;
     }
-    let mut updated = false;
-    let mut apply_to_contact = |contact: &mut FrontendContact| {
+    apply_to_matching_contacts(address_book, card_did, |contact| {
+        let mut updated = false;
         if !sanitized_syncs.is_empty() {
             let merged = merge_contact_syncs(&contact.syncs, &sanitized_syncs);
             if contact.syncs != merged {
@@ -1106,25 +1170,8 @@ pub(crate) fn apply_contact_update_from_card(
                 updated = true;
             }
         }
-    };
-
-    let mut exact_matched = false;
-    for (k, contact) in address_book.contacts.iter_mut() {
-        if k.trim() == trimmed_card_did {
-            exact_matched = true;
-            apply_to_contact(contact);
-        }
-    }
-    if !exact_matched {
-        if let Ok(can_card) = canonicalize_did(trimmed_card_did) {
-            for contact in address_book.contacts.values_mut() {
-                if canonicalize_did(&contact.did).ok().as_ref() == Some(&can_card) {
-                    apply_to_contact(contact);
-                }
-            }
-        }
-    }
-    updated
+        updated
+    })
 }
 
 pub(crate) fn apply_contact_sync_health_batch(

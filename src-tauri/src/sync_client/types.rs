@@ -279,6 +279,10 @@ pub struct SyncLockInfoDto {
     pub allow_pow_tickets: bool,
     pub ticket_pow_bits: u32,
     #[serde(default)]
+    pub max_entries_per_bucket: Option<u32>,
+    #[serde(default)]
+    pub max_entries_per_bound_bucket: Option<u32>,
+    #[serde(default)]
     pub selftest: Option<SyncLockSelftestReportDto>,
 }
 
@@ -319,6 +323,10 @@ pub struct FrontendLockServerProbeResult {
     pub inode_warning: bool,
     pub used_inodes: u64,
     pub max_inodes: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_entries_per_bucket: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_entries_per_bound_bucket: Option<u32>,
     pub probed_at_secs: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delegation: Option<SyncLockDelegationDto>,
@@ -356,7 +364,7 @@ impl FrontendLockServerProbeResult {
         };
         let min_guarantor_count = match nominated_by {
             NominatedBy::Creator => 0,
-            NominatedBy::Guarantor(idx) => usize::from(idx) + 1,
+            NominatedBy::Cosigner(idx) => usize::from(idx) + 1,
         };
         entry.validate(min_guarantor_count).ok()?;
         Some(entry)
@@ -555,6 +563,10 @@ pub enum SyncLockBatchOutcome {
         status_code: u16,
         notice: Option<Box<SyncRevocationNotice>>,
     },
+    RetentionExpired {
+        status_code: u16,
+        error: String,
+    },
     Rejected {
         status_code: u16,
         error: String,
@@ -624,6 +636,8 @@ mod to_server_entry_tests {
             probed_at_secs: 1_760_000_000,
             delegation: Some(del.clone()),
             error: None,
+            max_entries_per_bucket: None,
+            max_entries_per_bound_bucket: None,
         };
 
         // Positive baseline

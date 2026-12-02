@@ -442,25 +442,167 @@ pub(super) fn select_expected_candidates_from_lifecycle(
         .into_iter()
         .filter(|(_, _, c, _, _)| allowed_keys.contains(&c.lock_pub))
         .map(|(_, _, _, srv, probe)| (srv, probe))
-        .take(3)
+        .take(7)
         .collect();
     Ok(selected)
 }
 
-pub(super) fn find_reusable_offline_anchor(
-    service: &human_money_core::app_service::AppService,
+/// Tiered Sync-Lock committee sizing (PLAN-03):
+/// 5+ candidates -> 4-of-5, 4 -> 3-of-4, 3 -> 2-of-3, 2 -> 2-of-2, 1 -> 1-of-1.
+pub(crate) fn tiered_committee_size_and_threshold(candidate_count: usize) -> Option<(usize, u8)> {
+    match candidate_count {
+        0 => None,
+        1 => Some((1, 1)),
+        2 => Some((2, 2)),
+        3 => Some((3, 2)),
+        4 => Some((4, 3)),
+        _ => Some((5, 4)),
+    }
+}
+
+/// Splits Sybil-independent ordered candidates into active committee (`servers`, capped at 5)
+/// plus up to 2 standby `successors` with distinct `admin_pub` and `lock_pub`.
+pub(crate) fn split_active_and_successors<T>(
+    mut candidates: Vec<T>,
+    get_keys: impl Fn(&T) -> ([u8; 32], [u8; 32]),
+) -> Option<(Vec<T>, Vec<T>, u8)> {
+    let (active_n, threshold) = tiered_committee_size_and_threshold(candidates.len())?;
+    let rest = candidates.split_off(active_n);
+    let mut used_admins: HashSet<[u8; 32]> = HashSet::with_capacity(active_n);
+    let mut used_locks: HashSet<[u8; 32]> = HashSet::with_capacity(active_n);
+    for c in &candidates {
+        let (adm, lp) = get_keys(c);
+        used_admins.insert(adm);
+        used_locks.insert(lp);
+    }
+    let mut successors = Vec::with_capacity(2);
+    for cand in rest {
+        if successors.len() >= 2 {
+            break;
+        }
+        let (adm, lp) = get_keys(&cand);
+        if used_admins.insert(adm) && used_locks.insert(lp) {
+            successors.push(cand);
+        }
+    }
+    Some((candidates, successors, threshold))
+}
+
+pub(crate) const SERIES_BUCKET_REUSE_THRESHOLD_PCT: u32 = 80;
+pub(crate) const DEFAULT_SERIES_BUCKET_ENTRY_CAP: u32 = 1024;
+
+/// Searches for a healthy, live-verified rev1 creator-owned series anchor eligible for
+/// Online-Reuse-First (<80% entry cap, not marked 507 full, all active servers healthy & trusted,
+/// and at least `min_active_servers` active servers so stronger committees trigger fresh minting).
+pub(super) fn find_reusable_online_series_anchor(
+    service: &mut human_money_core::app_service::AppService,
     policy: &SecurityPolicy,
+    lifecycle: &InternalLifecycleState,
     offenders: &humoco_wot::ServerOffenderList,
     deletable_ms: u64,
+    min_active_servers: usize,
+    password: Option<&str>,
 ) -> Option<([u8; 32], AnchorManifest)> {
+    let l2_lc = crate::l2_lifecycle::load_lifecycle_state(service, password).unwrap_or_default();
     service
         .with_wallet(|w| {
             let mut best: Option<(u64, [u8; 32], AnchorManifest)> = None;
             for (aid_hex, manifest) in &w.profile.l2_anchor_manifests {
                 if manifest.revision != 1
-                    || !manifest.authority.guarantor_mig_pubs.is_empty()
+                    || !manifest.authority.cosigner_mig_pubs.is_empty()
                     || !w.profile.l2_anchor_nonces.contains_key(aid_hex)
                     || !retention_covers(deletable_ms, manifest.retain_until_quarter)
+                    || l2_lc.full_series_anchors.contains(aid_hex)
+                    || manifest.servers.len() < min_active_servers
+                {
+                    continue;
+                }
+                let Ok(aid) = decode_hex_fixed::<32>(aid_hex) else {
+                    continue;
+                };
+                if manifest.verify_anchor_id(&aid).is_err() {
+                    continue;
+                }
+                let has_all_tickets = w
+                    .profile
+                    .l2_genesis_tickets
+                    .get(aid_hex)
+                    .is_some_and(|tickets| {
+                        manifest
+                            .servers
+                            .iter()
+                            .all(|s| tickets.iter().any(|t| t.lock_pub == s.lock_pub))
+                    });
+                if !has_all_tickets {
+                    continue;
+                }
+                let mut min_cap = DEFAULT_SERIES_BUCKET_ENTRY_CAP;
+                let all_servers_healthy = manifest.servers.iter().all(|s| {
+                    let admin_hex = hex::encode(s.admin_pub);
+                    let lock_hex = hex::encode(s.lock_pub);
+                    if !is_lock_admin_trusted(policy, &admin_hex)
+                        || crate::l2_lifecycle::is_server_key_revoked(
+                            offenders,
+                            &s.lock_pub,
+                            Some(&s.admin_pub),
+                        )
+                    {
+                        return false;
+                    }
+                    let Some(probe) = lifecycle.l2_probe_cache.get(&lock_hex) else {
+                        return false;
+                    };
+                    if let Some(cap) = probe.max_entries_per_bucket {
+                        if cap > 0 {
+                            min_cap = min_cap.min(cap);
+                        }
+                    }
+                    probe.passed
+                        && probe.delegation_valid
+                        && probe.max_retention_quarter >= manifest.retain_until_quarter
+                });
+                if !all_servers_healthy {
+                    continue;
+                }
+                let used = l2_lc
+                    .series_anchor_entries_used
+                    .get(aid_hex)
+                    .copied()
+                    .unwrap_or(0);
+                let reuse_limit = (min_cap.saturating_mul(SERIES_BUCKET_REUSE_THRESHOLD_PCT)) / 100;
+                if used >= reuse_limit {
+                    continue;
+                }
+                if best
+                    .as_ref()
+                    .is_none_or(|(ts, _, _)| manifest.issued_at_ms > *ts)
+                {
+                    best = Some((manifest.issued_at_ms, aid, manifest.clone()));
+                }
+            }
+            best.map(|(_, aid, m)| (aid, m))
+        })
+        .ok()
+        .flatten()
+}
+
+pub(super) fn find_reusable_offline_anchor(
+    service: &mut human_money_core::app_service::AppService,
+    policy: &SecurityPolicy,
+    offenders: &humoco_wot::ServerOffenderList,
+    deletable_ms: u64,
+    password: Option<&str>,
+) -> Option<([u8; 32], AnchorManifest)> {
+    let l2_lc = crate::l2_lifecycle::load_lifecycle_state(service, password).unwrap_or_default();
+    service
+        .with_wallet(|w| {
+            let mut best: Option<(u64, [u8; 32], AnchorManifest)> = None;
+            for (aid_hex, manifest) in &w.profile.l2_anchor_manifests {
+                if manifest.revision != 1
+                    || !manifest.authority.cosigner_mig_pubs.is_empty()
+                    || !w.profile.l2_anchor_nonces.contains_key(aid_hex)
+                    || !retention_covers(deletable_ms, manifest.retain_until_quarter)
+                    || l2_lc.full_series_anchors.contains(aid_hex)
                 {
                     continue;
                 }

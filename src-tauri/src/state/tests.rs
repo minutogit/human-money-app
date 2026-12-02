@@ -75,6 +75,7 @@ fn test_save_contact_authoritative_syncs_deletion() {
         has_peer_list: false,
         peer_list_updated_at: None,
         syncs: vec![sync1.clone(), sync2.clone()],
+        cosigner_veto_pub: None,
     };
 
     state
@@ -101,6 +102,7 @@ fn test_save_contact_authoritative_syncs_deletion() {
         has_peer_list: false,
         peer_list_updated_at: None,
         syncs: vec![sync1.clone()], // sync2 removed!
+        cosigner_veto_pub: None,
     };
 
     state
@@ -129,6 +131,7 @@ fn test_save_contact_authoritative_syncs_deletion() {
         has_peer_list: false,
         peer_list_updated_at: None,
         syncs: vec![], // All removed!
+        cosigner_veto_pub: None,
     };
 
     state
@@ -175,6 +178,7 @@ fn test_save_contact_allows_clearing_last_tag() {
         has_peer_list: false,
         peer_list_updated_at: None,
         syncs: vec![],
+        cosigner_veto_pub: None,
     };
     state
         .save_contact(&mut service, with_tags, Some(password))
@@ -194,6 +198,7 @@ fn test_save_contact_allows_clearing_last_tag() {
         has_peer_list: false,
         peer_list_updated_at: None,
         syncs: vec![],
+        cosigner_veto_pub: None,
     };
     state
         .save_contact(&mut service, cleared_tags, Some(password))
@@ -256,6 +261,7 @@ fn setup_alice_bob_contact_with_sync(
             has_peer_list: false,
             peer_list_updated_at: None,
             syncs: vec![sync_desc],
+            cosigner_veto_pub: None,
         };
         state
             .save_contact(&mut service, contact, Some(password))
@@ -446,6 +452,7 @@ fn test_prune_orphaned_market_selected_syncs() {
         has_peer_list: false,
         peer_list_updated_at: None,
         syncs: vec![bob_sync.clone()],
+        cosigner_veto_pub: None,
     };
     state
         .save_contact(&mut service, contact.clone(), Some(password))
@@ -597,6 +604,7 @@ fn test_apply_revocation_notice_to_address_book_grace_and_inplace_replace() {
                 status: "active".to_string(),
                 ..Default::default()
             }],
+            cosigner_veto_pub: None,
         },
     );
     contacts.insert(
@@ -637,6 +645,7 @@ fn test_apply_revocation_notice_to_address_book_grace_and_inplace_replace() {
                     ..Default::default()
                 },
             ],
+            cosigner_veto_pub: None,
         },
     );
 
@@ -776,6 +785,7 @@ fn test_record_contact_sync_health_preserves_deprecating_and_revoked() {
         has_peer_list: false,
         peer_list_updated_at: None,
         syncs: vec![dep_ep.clone(), rev_ep.clone()],
+        cosigner_veto_pub: None,
     };
     state
         .save_contact(&mut service, contact, Some(password))
@@ -880,6 +890,7 @@ fn test_save_and_delete_own_subaccounts_and_reject_self_profile_and_self_trust()
         has_peer_list: false,
         peer_list_updated_at: None,
         syncs: vec![],
+        cosigner_veto_pub: None,
     };
     let self_err = state
         .save_contact(&mut service, self_contact, Some(password))
@@ -902,6 +913,7 @@ fn test_save_and_delete_own_subaccounts_and_reject_self_profile_and_self_trust()
         has_peer_list: false,
         peer_list_updated_at: None,
         syncs: vec![],
+        cosigner_veto_pub: None,
     };
     let trust_err = state
         .save_contact(&mut service, rated_sub, Some(password))
@@ -924,6 +936,7 @@ fn test_save_and_delete_own_subaccounts_and_reject_self_profile_and_self_trust()
         has_peer_list: false,
         peer_list_updated_at: None,
         syncs: vec![],
+        cosigner_veto_pub: None,
     };
     let privat_contact = FrontendContact {
         did: privat_uid.clone(),
@@ -940,6 +953,7 @@ fn test_save_and_delete_own_subaccounts_and_reject_self_profile_and_self_trust()
         has_peer_list: false,
         peer_list_updated_at: None,
         syncs: vec![],
+        cosigner_veto_pub: None,
     };
     state
         .save_contact(&mut service, laden_contact, Some(password))
@@ -1315,6 +1329,7 @@ fn setup_bob_sibling_prefixes_fixture(label: &str, password: &str) -> BobSibling
                     slot_id: None,
                     drop_pub: crate::test_support::test_ed25519_pub_hex(0x0a),
                 }],
+                cosigner_veto_pub: None,
             },
             vec![(
                 humoco_market::CardItem::Name {
@@ -1388,6 +1403,7 @@ fn mk_sibling_contact(
         has_peer_list: false,
         peer_list_updated_at: None,
         syncs: vec![mk_sibling_sync(sync_url)],
+        cosigner_veto_pub: None,
     }
 }
 
@@ -1842,6 +1858,7 @@ fn h1_save_contact_preserve_manual_card_keeps_card_on_trust_reset() {
             has_peer_list: false,
             peer_list_updated_at: None,
             syncs: vec![],
+            cosigner_veto_pub: None,
         };
         bob_state
             .save_contact_with_options(&mut s, trusted, Some(pw), true)
@@ -1861,6 +1878,7 @@ fn h1_save_contact_preserve_manual_card_keeps_card_on_trust_reset() {
             has_peer_list: false,
             peer_list_updated_at: None,
             syncs: vec![],
+            cosigner_veto_pub: None,
         };
         bob_state
             .save_contact_with_options(&mut s, reset, Some(pw), true)
@@ -2057,6 +2075,7 @@ fn s03_delete_contact_is_atomic_on_corrupt_wot_and_bumps_own_card_version() {
         has_peer_list: false,
         peer_list_updated_at: None,
         syncs: vec![],
+        cosigner_veto_pub: None,
     };
     state
         .save_contact(&mut service, bob_contact, Some(pw))
@@ -2152,6 +2171,7 @@ fn s09_x4_stale_generation_caches_are_isolated_and_rejected() {
             has_peer_list: false,
             peer_list_updated_at: None,
             syncs: vec![],
+            cosigner_veto_pub: None,
         },
     );
     let wot_reg = humoco_wot::TrustRegister::new(
@@ -2286,6 +2306,7 @@ fn seed_initial_batch_commit(
             has_peer_list: false,
             peer_list_updated_at: None,
             syncs: vec![],
+            cosigner_veto_pub: None,
         },
     );
     let mut init_batch = super::ProfileBatchCommit::new();
@@ -2469,6 +2490,7 @@ fn s11_x3_save_contact_rejects_invalid_sync_descriptors_and_allows_unprobed_qr()
         has_peer_list: false,
         peer_list_updated_at: None,
         syncs,
+        cosigner_veto_pub: None,
     };
 
     let valid_pub = crate::test_support::test_ed25519_pub_hex(0x41);
@@ -2626,6 +2648,7 @@ fn s11_x3_card_sync_update_sanitizes_bad_and_revoked_drops_without_aborting_vali
                 has_peer_list: false,
                 peer_list_updated_at: None,
                 syncs: vec![],
+                cosigner_veto_pub: None,
             },
             Some(password),
         )
@@ -2978,6 +3001,7 @@ fn wave4_prefix_canonical_card_update_display_resolution_and_wot_bridge_from_car
             has_peer_list: false,
             peer_list_updated_at: None,
             syncs: vec![],
+            cosigner_veto_pub: None,
         },
     );
 
@@ -2991,6 +3015,7 @@ fn wave4_prefix_canonical_card_update_display_resolution_and_wot_bridge_from_car
             ad_count: 0,
             allow_inquiries: true,
             drops: vec![],
+            cosigner_veto_pub: None,
         },
         vec![(
             humoco_market::CardItem::Name {
@@ -3102,6 +3127,7 @@ fn wave5_wot_bridge_name_resolved_from_cached_card_store() {
             ad_count: 0,
             allow_inquiries: false,
             drops: vec![],
+            cosigner_veto_pub: None,
         },
         vec![(
             humoco_market::CardItem::Name {
@@ -3186,6 +3212,7 @@ fn wave5_revocation_replacement_appends_to_third_sync_slot() {
             has_peer_list: false,
             peer_list_updated_at: None,
             syncs: vec![s1, s2],
+            cosigner_veto_pub: None,
         },
     );
     let rev_notice = crate::sync_client::SyncRevocationNotice {
@@ -3739,6 +3766,7 @@ fn load_contacts_uses_memory_cache_and_stays_coherent_across_mutations() {
         has_peer_list: false,
         peer_list_updated_at: None,
         syncs: vec![],
+        cosigner_veto_pub: None,
     };
     state.save_contact(&mut s, bob_contact, Some(pw)).unwrap();
     let after_save = state.load_contacts(&mut s, Some(pw)).unwrap();
@@ -3764,6 +3792,7 @@ fn apply_card_profile_to_contact_sets_and_clears_picture_url() {
         has_peer_list: false,
         peer_list_updated_at: None,
         syncs: vec![],
+        cosigner_veto_pub: None,
     };
 
     let with_pic = human_money_core::models::profile::PublicProfile {

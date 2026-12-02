@@ -130,6 +130,7 @@ pub(crate) fn sign_unpublish_tombstone_card(
         ad_count: 0,
         allow_inquiries: false,
         drops: Vec::new(),
+        cosigner_veto_pub: None,
     };
     let tombstone = humoco_market::sign_sd_card(payload_input, Vec::new(), &my_signing_key)
         .map_err(|e| FrontendError::from(format!("Failed to sign tombstone SD card: {}", e)))?;
@@ -498,6 +499,50 @@ pub(crate) fn rebuild_and_sign_own_card_with_drops_and_profile_and_coords(
             .unwrap_or_default()
     });
 
+    let cosigner_veto_pub = match crate::l2_lifecycle::load_lifecycle_state(service, None) {
+        Ok(mut lc_state) => {
+            let (_veto_sk, veto_pub_hex, veto_created) =
+                crate::l2_lifecycle::ensure_active_cosigner_veto_keypair(
+                    &mut lc_state,
+                    &my_identity,
+                )?;
+            if veto_created {
+                if let Err(err) =
+                    crate::l2_lifecycle::save_lifecycle_state(service, &lc_state, None)
+                {
+                    if matches!(
+                        err.code.as_str(),
+                        "error.auth.sessionNotActive"
+                            | "error.auth.sessionTimeout"
+                            | "error.auth.accessDenied"
+                    ) {
+                        log::debug!(
+                            "Skipping cosigner veto key persistence while session cannot seal: {}",
+                            err.message
+                        );
+                    } else {
+                        return Err(err);
+                    }
+                }
+            }
+            Some(veto_pub_hex)
+        }
+        Err(err)
+            if matches!(
+                err.code.as_str(),
+                "error.auth.sessionNotActive"
+                    | "error.auth.sessionTimeout"
+                    | "error.auth.accessDenied"
+            ) =>
+        {
+            stored
+                .last_card
+                .as_ref()
+                .and_then(|c| c.payload.cosigner_veto_pub.clone())
+        }
+        Err(err) => return Err(err),
+    };
+
     let payload_input = humoco_market::CardPayloadInput {
         did: my_account_id,
         v,
@@ -506,6 +551,7 @@ pub(crate) fn rebuild_and_sign_own_card_with_drops_and_profile_and_coords(
         ad_count: active_ad_count,
         allow_inquiries: stored.allow_inquiries,
         drops,
+        cosigner_veto_pub,
     };
 
     let signed_card = humoco_market::sign_sd_card(payload_input, items, &my_signing_key)

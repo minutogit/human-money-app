@@ -938,6 +938,7 @@ async fn test_request_genesis_ticket_direct_and_stealth_vs_pow_rejected() {
                     issued_at: 1_760_000_000,
                     lock_pub,
                     sig: [0u8; 64],
+                    bound_root_slot: None,
                 };
                 ticket.sig = lock_sk.sign(&ticket.digest()).to_bytes();
                 (
@@ -1984,6 +1985,7 @@ async fn test_s08_f10_post_lock_batch_status_outcomes() {
         manifest: None,
         genesis_ticket: None,
         known_head_receipt: None,
+        quorum_certificates: Vec::new(),
     };
 
     assert!(matches!(
@@ -2173,6 +2175,7 @@ async fn test_s08_f6_pow_start_nonce_and_genesis_ticket_pow_within_i64() {
             issued_at: 1_760_000_000,
             lock_pub,
             sig: [0u8; 64],
+            bound_root_slot: None,
         };
         ticket.sig = lock_sk.sign(&ticket.digest()).to_bytes();
         let resp_body = serde_json::json!({ "ticket": ticket }).to_string();

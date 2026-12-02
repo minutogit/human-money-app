@@ -325,6 +325,8 @@ pub struct CreateBundleResult {
     pub post_deposit: Option<crate::models::FrontendPostDepositResult>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub post_deposit_error: Option<String>,
+    #[serde(default)]
+    pub skipped_l2_past_retention: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

@@ -418,6 +418,7 @@ pub async fn create_transfer_bundle_impl(
         l2_dispatch,
         post_deposit,
         post_deposit_error,
+        skipped_l2_past_retention: result.skipped_l2_past_retention,
     })
 }
 
@@ -602,7 +603,7 @@ pub(crate) fn build_receive_success_payload_from_result(
                             let anchor_hex = hex::encode(anchor_id);
                             if let Some(manifest) = w.profile.l2_anchor_manifests.get(&anchor_hex) {
                                 reduced |=
-                                    manifest.has_reduced_guarantor_protection().unwrap_or(false);
+                                    manifest.has_reduced_cosigner_protection().unwrap_or(false);
                                 rev =
                                     Some(rev.map_or(manifest.revision, |prev| {
                                         prev.max(manifest.revision)
@@ -634,7 +635,7 @@ pub(crate) fn build_receive_success_payload_from_result(
                             let anchor_hex = hex::encode(anchor_id);
                             if let Some(manifest) = w.profile.l2_anchor_manifests.get(&anchor_hex) {
                                 reduced |=
-                                    manifest.has_reduced_guarantor_protection().unwrap_or(false);
+                                    manifest.has_reduced_cosigner_protection().unwrap_or(false);
                                 rev =
                                     Some(rev.map_or(manifest.revision, |prev| {
                                         prev.max(manifest.revision)
@@ -1369,7 +1370,7 @@ mod offline_and_degraded_transfer_tests {
             successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub: mig_pub,
-                guarantor_mig_pubs: vec![],
+                cosigner_mig_pubs: vec![],
             },
             migration_chain: vec![],
             issued_at_ms: 1_760_000_000_000,
@@ -1382,6 +1383,7 @@ mod offline_and_degraded_transfer_tests {
             issued_at: 1_760_000_000,
             lock_pub: sk.verifying_key().to_bytes(),
             sig: [0u8; 64],
+            bound_root_slot: None,
         };
         ticket.sig = sk.sign(&ticket.digest()).to_bytes();
         s.register_l2_anchor_template_with_nonce(
@@ -1484,6 +1486,8 @@ mod offline_and_degraded_transfer_tests {
                     sig: del_sig,
                 }),
                 error: None,
+                max_entries_per_bucket: None,
+                max_entries_per_bound_bucket: None,
             },
         );
         state
@@ -1523,7 +1527,7 @@ mod offline_and_degraded_transfer_tests {
             successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub: mig_sk.verifying_key().to_bytes(),
-                guarantor_mig_pubs: vec![],
+                cosigner_mig_pubs: vec![],
             },
             migration_chain: vec![],
             issued_at_ms: 1_760_000_000_000,
@@ -1553,6 +1557,7 @@ mod offline_and_degraded_transfer_tests {
         let state_hash = human_money_core::humoco_proto::compute_import_union_state_hash(
             &anchor_id,
             2,
+            None,
             &std::collections::BTreeMap::new(),
         )
         .unwrap();
@@ -2672,6 +2677,7 @@ mod offline_and_degraded_transfer_tests {
         let bundle_res = human_money_core::wallet::CreateBundleResult {
             bundle_bytes: vec![1, 2, 3],
             bundle_id: "bundle-rec-1".to_string(),
+            skipped_l2_past_retention: false,
             involved_sources_details: vec![
                 human_money_core::wallet::types::InvolvedVoucherInfo {
                     local_instance_id: "loc-1".into(),

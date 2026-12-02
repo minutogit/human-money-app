@@ -68,6 +68,7 @@ fn make_test_contact(did: &str, first_name: &str, trust_level: Option<u8>) -> Fr
         has_peer_list: false,
         peer_list_updated_at: None,
         syncs: vec![],
+        cosigner_veto_pub: None,
     }
 }
 

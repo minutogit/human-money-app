@@ -4,7 +4,7 @@ use super::discovery::{
 use super::rotation_policy::{
     apply_rotation_step_outcome, compute_proposal_phase, compute_quorum_creator_activity_secs,
     evaluate_imported_commit_transition, evaluate_polled_proposals_for_veto,
-    evaluate_proposed_phase_transition, is_proposal_timelock_elapsed, record_guarantor_veto_sent,
+    evaluate_proposed_phase_transition, is_proposal_timelock_elapsed, record_cosigner_veto_sent,
     select_auto_growth_proposal, select_rotation_proposal, validate_in_place_delegation_refresh,
     verify_collected_import_acks, verify_single_import_ack, CommitPhaseDecision,
     ProposedPhaseDecision, RotationStepOutcome, VetoDecision,
@@ -31,41 +31,120 @@ use crate::settings::{InternalLifecycleState, SecurityPolicy};
 use crate::state::AppState;
 use crate::sync_client::{self, FrontendLockServerProbeResult};
 
-type GuarantorRoleEntry = (String, AnchorManifest, u8, Vec<u8>);
-type GuarantorVetoScanData = (
-    Vec<GuarantorRoleEntry>,
-    BTreeMap<String, FrontendLockServerProbeResult>,
-);
+#[allow(clippy::too_many_arguments)]
+async fn dispatch_signed_veto_to_committee(
+    state: &AppState,
+    session: &crate::session::SessionToken,
+    client: &reqwest::Client,
+    manifest: &AnchorManifest,
+    probe_cache: &BTreeMap<String, FrontendLockServerProbeResult>,
+    veto: human_money_core::humoco_proto::MigrationVeto,
+    reason: &str,
+    password: Option<&str>,
+) -> Result<(), FrontendError> {
+    let body = serde_json::json!({
+        "action": "veto",
+        "veto": veto,
+    });
+    let mut sent_any = false;
+    for srv in &manifest.servers {
+        let (write_url, _) = resolve_server_locator(srv, probe_cache);
+        if sync_client::post_lock_freeze_action(client, &write_url, &body)
+            .await
+            .is_ok()
+        {
+            sent_any = true;
+        }
+    }
+    if sent_any {
+        state.with_session_required(
+            session,
+            "Wallet session changed after dispatching veto",
+            |service| {
+                let mut lc = load_lifecycle_state(service, password)?;
+                record_cosigner_veto_sent(&mut lc, reason);
+                save_lifecycle_state(service, &lc, password)
+            },
+        )?;
+    }
+    Ok(())
+}
 
-async fn check_guarantor_vetoes(
+pub(super) async fn check_cosigner_vetoes(
     state: &AppState,
     session: &crate::session::SessionToken,
     client: &reqwest::Client,
     now_secs: u64,
     password: Option<&str>,
 ) -> Result<(), FrontendError> {
-    let (roles_and_manifests, probe_cache): GuarantorVetoScanData = state.with_session_required(
+    type CosignerVetoEntry = (String, AnchorManifest, u8, Vec<u8>);
+    let (roles_and_manifests, probe_cache): (
+        Vec<CosignerVetoEntry>,
+        BTreeMap<String, FrontendLockServerProbeResult>,
+    ) = state.with_session_required(
         session,
-        "Wallet session changed during guarantor veto scan",
+        "Wallet session changed during cosigner veto scan",
         |service| {
             let lc = load_lifecycle_state(service, password)?;
             let probe_cache = state
                 .get_or_load_internal_lifecycle(service, password)
                 .map(|ilc| ilc.l2_probe_cache)
                 .unwrap_or_default();
-            let roles = service
+            let mut entries: Vec<(String, AnchorManifest, u8, Vec<u8>)> = Vec::new();
+            let mut seen_pairs: BTreeSet<(String, u8)> = BTreeSet::new();
+
+            // Build pubkey -> context_nonce map across active + non-expired archived veto keys
+            let mut nonce_by_pub_hex: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+            if let (Some(ref pub_h), Some(ref nonce_h)) = (
+                &lc.active_cosigner_veto_pub_hex,
+                &lc.active_cosigner_veto_key_nonce,
+            ) {
+                if let Ok(nb) = hex::decode(nonce_h.trim()) {
+                    nonce_by_pub_hex.insert(pub_h.clone(), nb);
+                }
+            }
+            for archived in &lc.archived_cosigner_veto_key_nonces {
+                if archived.expires_at_secs.is_some_and(|exp| now_secs > exp) {
+                    continue;
+                }
+                if let Ok(nb) = hex::decode(archived.context_nonce_hex.trim()) {
+                    nonce_by_pub_hex
+                        .entry(archived.pub_hex.clone())
+                        .or_insert(nb);
+                }
+            }
+
+            service
                 .with_wallet(|w| {
-                    lc.guarantor_roles
-                        .values()
-                        .filter_map(|r| {
-                            let m = w.profile.l2_anchor_manifests.get(&r.anchor_id)?.clone();
-                            let nonce = hex::decode(&r.context_nonce_hex).ok()?;
-                            Some((r.anchor_id.clone(), m, r.guarantor_index, nonce))
-                        })
-                        .collect::<Vec<_>>()
+                    // 1. Explicit StoredCosignerRole entries
+                    for r in lc.cosigner_roles.values() {
+                        let Some(m) = w.profile.l2_anchor_manifests.get(&r.anchor_id) else {
+                            continue;
+                        };
+                        let Ok(nonce) = hex::decode(&r.context_nonce_hex) else {
+                            continue;
+                        };
+                        if seen_pairs.insert((r.anchor_id.clone(), r.cosigner_index)) {
+                            entries.push((r.anchor_id.clone(), m.clone(), r.cosigner_index, nonce));
+                        }
+                    }
+                    // 2. Scan all tracked manifests matching any active or archived veto pubkey
+                    if !nonce_by_pub_hex.is_empty() {
+                        for (aid_hex, m) in &w.profile.l2_anchor_manifests {
+                            for (idx, pk) in m.authority.cosigner_mig_pubs.iter().enumerate() {
+                                let pk_hex = hex::encode(pk);
+                                if let Some(nb) = nonce_by_pub_hex.get(&pk_hex) {
+                                    let c_idx = u8::try_from(idx).unwrap_or(0);
+                                    if seen_pairs.insert((aid_hex.clone(), c_idx)) {
+                                        entries.push((aid_hex.clone(), m.clone(), c_idx, nb.clone()));
+                                    }
+                                }
+                            }
+                        }
+                    }
                 })
                 .map_err(FrontendError::from)?;
-            Ok((roles, probe_cache))
+            Ok((entries, probe_cache))
         },
     )?;
 
@@ -93,7 +172,7 @@ async fn check_guarantor_vetoes(
         {
             let veto_res = state.with_session_required(
                 session,
-                "Wallet session changed while signing guarantor veto",
+                "Wallet session changed while signing cosigner veto",
                 |service| {
                     service
                         .with_authorized_identity(
@@ -101,7 +180,7 @@ async fn check_guarantor_vetoes(
                             password,
                             |_, id| {
                                 let g_sk =
-                                    l2_rotation::derive_guarantor_mig_signing_key(id, &ctx_nonce)?;
+                                    l2_rotation::derive_cosigner_mig_signing_key(id, &ctx_nonce)?;
                                 l2_rotation::sign_migration_veto(
                                     &g_sk,
                                     anchor_id,
@@ -115,33 +194,175 @@ async fn check_guarantor_vetoes(
                 },
             )?;
 
-            let Ok(veto) = veto_res else {
-                continue;
-            };
-            let body = serde_json::json!({
-                "action": "veto",
-                "veto": veto,
-            });
-            let mut sent_any = false;
-            for srv in &manifest.servers {
-                let (write_url, _) = resolve_server_locator(srv, &probe_cache);
-                if sync_client::post_lock_freeze_action(client, &write_url, &body)
-                    .await
-                    .is_ok()
-                {
-                    sent_any = true;
+            if let Ok(veto) = veto_res {
+                dispatch_signed_veto_to_committee(
+                    state,
+                    session,
+                    client,
+                    &manifest,
+                    &probe_cache,
+                    veto,
+                    reason,
+                    password,
+                )
+                .await?;
+            }
+        }
+    }
+
+    Ok(())
+}
+
+/// Automatically vetoes unwarranted `HolderStandby` rotation proposals against creator-owned
+/// anchors when ALL servers being removed are actually healthy and non-revoked.
+pub(super) async fn check_creator_standby_vetoes(
+    state: &AppState,
+    session: &crate::session::SessionToken,
+    client: &reqwest::Client,
+    now_secs: u64,
+    password: Option<&str>,
+) -> Result<(), FrontendError> {
+    type CreatorStandbyEntry = (String, AnchorManifest, Vec<u8>);
+    let (creator_anchors, probe_cache, offenders): (
+        Vec<CreatorStandbyEntry>,
+        BTreeMap<String, FrontendLockServerProbeResult>,
+        ServerOffenderList,
+    ) = state.with_session_required(
+        session,
+        "Wallet session changed during creator standby veto scan",
+        |service| {
+            let probe_cache = state
+                .get_or_load_internal_lifecycle(service, password)
+                .map(|ilc| ilc.l2_probe_cache)
+                .unwrap_or_default();
+            let offenders = state.get_or_load_server_offender_list(service, password)?;
+            let anchors = service
+                .with_wallet(|w| {
+                    w.profile
+                        .l2_anchor_nonces
+                        .iter()
+                        .filter_map(|(aid_hex, nonce_hex)| {
+                            let m = w.profile.l2_anchor_manifests.get(aid_hex)?;
+                            let nb = hex::decode(nonce_hex.trim()).ok()?;
+                            Some((aid_hex.clone(), m.clone(), nb))
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .map_err(FrontendError::from)?;
+            Ok((anchors, probe_cache, offenders))
+        },
+    )?;
+
+    for (anchor_hex, manifest, creator_nonce) in creator_anchors {
+        let Ok(anchor_id) = decode_hex_fixed::<32>(&anchor_hex) else {
+            continue;
+        };
+
+        let mut seen_hashes: HashSet<[u8; 32]> = HashSet::new();
+        let mut standby_props: Vec<(MigrationProposal, [u8; 32])> = Vec::new();
+        for srv in &manifest.servers {
+            let (write_url, _) = resolve_server_locator(srv, &probe_cache);
+            if let Ok(Some(status)) =
+                sync_client::get_lock_freeze_status(client, &write_url, &anchor_hex).await
+            {
+                if let Some(prop) = status.voted_proposal {
+                    if matches!(
+                        prop.initiator,
+                        human_money_core::humoco_proto::ProposalInitiator::HolderStandby
+                    ) {
+                        if let Ok(ph) = prop.core_digest() {
+                            if seen_hashes.insert(ph) {
+                                standby_props.push((prop, ph));
+                            }
+                        }
+                    }
                 }
             }
-            if sent_any {
-                state.with_session_required(
+        }
+
+        for (prop, prop_hash) in standby_props {
+            let new_lock_pubs: HashSet<LockPubKey> =
+                prop.new_servers.iter().map(|s| s.lock_pub).collect();
+            let removed_servers: Vec<&human_money_core::humoco_proto::ServerEntry> = manifest
+                .servers
+                .iter()
+                .filter(|s| !new_lock_pubs.contains(&s.lock_pub))
+                .collect();
+            if removed_servers.is_empty() {
+                continue;
+            }
+
+            let mut all_removed_healthy = true;
+            for rem in removed_servers {
+                if crate::l2_lifecycle::is_server_key_revoked(
+                    &offenders,
+                    &rem.lock_pub,
+                    Some(&rem.admin_pub),
+                ) {
+                    all_removed_healthy = false;
+                    break;
+                }
+                let (write_url, _) = resolve_server_locator(rem, &probe_cache);
+                let lock_hex = hex::encode(rem.lock_pub);
+                let admin_hex = hex::encode(rem.admin_pub);
+                match sync_client::fetch_sync_info(client, &write_url).await {
+                    Ok(info) => {
+                        if classify_server_probe_info(&info, &lock_hex, &admin_hex, now_secs)
+                            != ServerProbeOutcome::Healthy
+                        {
+                            all_removed_healthy = false;
+                            break;
+                        }
+                    }
+                    Err(_) => {
+                        all_removed_healthy = false;
+                        break;
+                    }
+                }
+            }
+
+            if !all_removed_healthy {
+                continue;
+            }
+
+            let veto_res = state.with_session_required(
+                session,
+                "Wallet session changed while signing creator standby veto",
+                |service| {
+                    service
+                        .with_authorized_identity(
+                            human_money_core::AccessMode::DailyPay,
+                            password,
+                            |_, id| {
+                                let c_sk = l2_gateway::derive_anchor_mig_signing_key(
+                                    id,
+                                    &creator_nonce,
+                                )?;
+                                l2_rotation::sign_migration_veto(
+                                    &c_sk,
+                                    anchor_id,
+                                    manifest.revision,
+                                    prop_hash,
+                                    now_secs.max(1),
+                                )
+                            },
+                        )
+                        .map_err(FrontendError::from)
+                },
+            )?;
+
+            if let Ok(veto) = veto_res {
+                dispatch_signed_veto_to_committee(
+                    state,
                     session,
-                    "Wallet session changed after dispatching guarantor veto",
-                    |service| {
-                        let mut lc = load_lifecycle_state(service, password)?;
-                        record_guarantor_veto_sent(&mut lc, reason);
-                        save_lifecycle_state(service, &lc, password)
-                    },
-                )?;
+                    client,
+                    &manifest,
+                    &probe_cache,
+                    veto,
+                    "unwarranted_holder_standby_against_healthy_server",
+                    password,
+                )
+                .await?;
             }
         }
     }
@@ -747,7 +968,7 @@ async fn initiate_rotation_proposal(
 }
 
 struct TickScanContext {
-    anchors_to_check: Vec<(String, AnchorManifest, Option<StoredGuarantorRole>, bool)>,
+    anchors_to_check: Vec<(String, AnchorManifest, Option<StoredCosignerRole>, bool)>,
     offenders: ServerOffenderList,
     known_source_prio_by_url: BTreeMap<String, u8>,
     own_write_url_norm: Option<String>,
@@ -791,14 +1012,14 @@ fn collect_lifecycle_tick_anchors(
                 .save_internal_lifecycle(service, internal_lc, password)
                 .map_err(FrontendError::from)?;
             let lc = load_lifecycle_state(service, password)?;
-            let anchors: Vec<(String, AnchorManifest, Option<StoredGuarantorRole>, bool)> = service
+            let anchors: Vec<(String, AnchorManifest, Option<StoredCosignerRole>, bool)> = service
                 .with_wallet(|w| {
                     w.profile
                         .l2_anchor_manifests
                         .iter()
                         .map(|(aid, m)| {
                             let has_creator = w.profile.l2_anchor_nonces.contains_key(aid);
-                            let g_role = lc.guarantor_roles.get(aid).cloned();
+                            let g_role = lc.cosigner_roles.get(aid).cloned();
                             (aid.clone(), m.clone(), g_role, has_creator)
                         })
                         .collect()
@@ -1060,7 +1281,7 @@ fn derive_anchor_authority_keys(
     session: &crate::session::SessionToken,
     anchor_hex: &str,
     has_creator: bool,
-    g_role_opt: Option<&StoredGuarantorRole>,
+    g_role_opt: Option<&StoredCosignerRole>,
     password: Option<&str>,
 ) -> Result<AnchorAuthorityKeys, FrontendError> {
     state.with_session_required(
@@ -1085,8 +1306,8 @@ fn derive_anchor_authority_keys(
                         };
                         let g_sk = g_role_opt.and_then(|r| {
                             let nb = hex::decode(&r.context_nonce_hex).ok()?;
-                            let sk = l2_rotation::derive_guarantor_mig_signing_key(id, &nb).ok()?;
-                            Some((r.guarantor_index, sk))
+                            let sk = l2_rotation::derive_cosigner_mig_signing_key(id, &nb).ok()?;
+                            Some((r.cosigner_index, sk))
                         });
                         (c_sk, g_sk)
                     },
@@ -1109,7 +1330,7 @@ async fn evaluate_and_initiate_anchor_rotation(
     ctx: &TickScanContext,
 ) -> Result<(), FrontendError> {
     if failed_lock_pubs.is_empty() {
-        if manifest.authority.guarantor_mig_pubs.is_empty() && manifest.servers.len() < 3 {
+        if manifest.authority.cosigner_mig_pubs.is_empty() && manifest.servers.len() < 3 {
             if let Some(ref c_sk) = creator_sk_opt {
                 if let Some(growth_prop) = select_auto_growth_proposal(
                     anchor_id,
@@ -1175,8 +1396,9 @@ pub(crate) async fn run_lifecycle_tick_core(
         },
     )?;
 
-    // 1. Online Guarantor Automatic Veto check (§5.4)
-    check_guarantor_vetoes(state, session, client, now_secs, password).await?;
+    // 1. Online Co-Signer & Creator Automatic Veto checks (§5.4 / PLAN-03)
+    check_cosigner_vetoes(state, session, client, now_secs, password).await?;
+    check_creator_standby_vetoes(state, session, client, now_secs, password).await?;
 
     // 2. Collect tracked anchors
     let Some(ctx) = collect_lifecycle_tick_anchors(
@@ -1373,7 +1595,7 @@ pub(crate) fn build_status_dto(
                         anchor_id: aid.clone(),
                         revision: m.revision,
                         reduced_guarantor_protection: m
-                            .has_reduced_guarantor_protection()
+                            .has_reduced_cosigner_protection()
                             .unwrap_or(false),
                         unhealthy_servers: health
                             .map(|h| h.unhealthy_since_by_lock_pub.keys().cloned().collect())
@@ -1398,7 +1620,7 @@ pub(crate) fn build_status_dto(
     Ok(FrontendL2LifecycleStatusDto {
         last_tick_secs: internal_lc.l2_last_tick_secs,
         tracked_anchors_count: anchors.len(),
-        guarantor_roles_count: lc.guarantor_roles.len(),
+        guarantor_roles_count: lc.cosigner_roles.len(),
         server_offenders_count: offenders.records.len(),
         auto_vetoes_sent: lc.auto_vetoes_sent,
         last_veto_reason: lc.last_veto_reason.clone(),

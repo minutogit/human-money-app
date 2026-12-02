@@ -776,6 +776,7 @@ pub(crate) mod tests {
             has_peer_list: false,
             peer_list_updated_at: None,
             syncs,
+            cosigner_veto_pub: None,
         }
     }
 
@@ -1385,6 +1386,7 @@ pub(crate) mod tests {
             has_peer_list: false,
             peer_list_updated_at: None,
             syncs: vec![placeholder_sync],
+            cosigner_veto_pub: None,
         };
         {
             let mut s = bob_state.service.lock().unwrap();
@@ -1521,6 +1523,7 @@ pub(crate) mod tests {
             has_peer_list: false,
             peer_list_updated_at: None,
             syncs: vec![pending_sync],
+            cosigner_veto_pub: None,
         };
         let charlie_contact = FrontendContact {
             did: charlie_did.to_string(),
@@ -1533,6 +1536,7 @@ pub(crate) mod tests {
             has_peer_list: false,
             peer_list_updated_at: None,
             syncs: vec![unverified_sync],
+            cosigner_veto_pub: None,
         };
         {
             let mut s = bob_state.service.lock().unwrap();
@@ -1646,6 +1650,7 @@ pub(crate) mod tests {
                 has_peer_list: false,
                 peer_list_updated_at: None,
                 syncs: vec![],
+                cosigner_veto_pub: None,
             };
             alice_state
                 .save_contact(&mut s, bob_contact, Some(password))
@@ -1980,6 +1985,7 @@ pub(crate) mod tests {
             has_peer_list: false,
             peer_list_updated_at: None,
             syncs: vec![],
+            cosigner_veto_pub: None,
         };
 
         {
@@ -2085,6 +2091,7 @@ pub(crate) mod tests {
                 ad_count: 0,
                 allow_inquiries: true,
                 drops: vec![],
+                cosigner_veto_pub: None,
             },
             items,
             &sk,
@@ -2380,6 +2387,7 @@ pub(crate) mod tests {
                         has_peer_list: false,
                         peer_list_updated_at: None,
                         syncs: vec![],
+                        cosigner_veto_pub: None,
                     },
                     Some(password),
                 )
@@ -2532,6 +2540,7 @@ pub(crate) mod tests {
                         has_peer_list: false,
                         peer_list_updated_at: None,
                         syncs: vec![],
+                        cosigner_veto_pub: None,
                     },
                     Some(password),
                 )
@@ -2833,6 +2842,7 @@ pub(crate) mod tests {
                     last_probed_at: Some(500),
                     ..Default::default()
                 }],
+                cosigner_veto_pub: None,
             };
             bob_state
                 .save_contact(&mut s, contact, Some(password))
@@ -3369,6 +3379,7 @@ pub(crate) mod tests {
                 ad_count: 0,
                 allow_inquiries: true,
                 drops: vec![],
+                cosigner_veto_pub: None,
             },
             vec![(
                 humoco_market::CardItem::Name {
@@ -3871,6 +3882,7 @@ pub(crate) mod tests {
                 sunset_at: Some(12345),
                 ..Default::default()
             }],
+            cosigner_veto_pub: None,
         };
         {
             let mut s = alice_state.service.lock().unwrap();
@@ -4250,6 +4262,7 @@ pub(crate) mod tests {
                 ad_count: 0,
                 allow_inquiries: false,
                 drops: vec![],
+                cosigner_veto_pub: None,
             },
             vec![(
                 humoco_market::CardItem::Name {
@@ -4840,6 +4853,7 @@ pub(crate) mod tests {
                     ad_count: 0,
                     allow_inquiries: false,
                     drops: Vec::new(),
+                    cosigner_veto_pub: None,
                 },
                 vec![
                     (
@@ -5120,6 +5134,7 @@ pub(crate) mod tests {
                         has_peer_list: false,
                         peer_list_updated_at: None,
                         syncs: vec![pending_sync],
+                        cosigner_veto_pub: None,
                     },
                     Some(password),
                 )
@@ -5233,6 +5248,7 @@ pub(crate) mod tests {
                     has_peer_list: false,
                     peer_list_updated_at: None,
                     syncs: vec![sync],
+                    cosigner_veto_pub: None,
                 };
                 c.syncs[0].status = "active".to_string();
                 alice_state.save_contact(&mut s, c, Some(password)).unwrap();
@@ -5554,6 +5570,7 @@ pub(crate) mod tests {
                         has_peer_list: false,
                         peer_list_updated_at: None,
                         syncs: vec![pending_desc],
+                        cosigner_veto_pub: None,
                     },
                     Some(password),
                 )
@@ -5611,6 +5628,7 @@ pub(crate) mod tests {
                             has_peer_list: false,
                             peer_list_updated_at: None,
                             syncs: vec![d.clone()],
+                            cosigner_veto_pub: None,
                         },
                         Some(password),
                     )
@@ -5772,6 +5790,7 @@ pub(crate) mod tests {
                     slot_id: None,
                     drop_pub: sb_pub.clone(),
                 }],
+                cosigner_veto_pub: None,
             },
             Vec::new(),
             &bob_sk,
@@ -5858,6 +5877,7 @@ pub(crate) mod tests {
                                 status: "unverified".to_string(),
                                 ..Default::default()
                             }],
+                            cosigner_veto_pub: None,
                         },
                         Some(pw),
                     )
@@ -5956,6 +5976,7 @@ pub(crate) mod tests {
                             status: "unverified".to_string(),
                             ..Default::default()
                         }],
+                        cosigner_veto_pub: None,
                     },
                     Some(pw),
                 )

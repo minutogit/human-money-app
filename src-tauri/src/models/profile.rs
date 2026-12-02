@@ -145,6 +145,8 @@ pub struct FrontendContact {
     pub peer_list_updated_at: Option<u64>,
     #[serde(default)]
     pub syncs: Vec<crate::models::FrontendSyncDescriptor>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cosigner_veto_pub: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]

@@ -2192,6 +2192,7 @@ mod tests {
             has_peer_list: false,
             peer_list_updated_at: None,
             syncs,
+            cosigner_veto_pub: None,
         }
     }
 

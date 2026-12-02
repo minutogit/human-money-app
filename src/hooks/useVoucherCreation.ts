@@ -4,6 +4,7 @@ import { standardsService } from "../services/standardsService";
 import { profileService } from "../services/profileService";
 import { marketService } from "../services/marketService";
 import { settingsService } from "../services/settingsService";
+import { contactService } from "../services/contactService";
 import { logger } from "../utils/log";
 import { stringifyError } from "../utils/errorHelper";
 import { 
@@ -13,7 +14,8 @@ import {
     CollateralData, 
     NewVoucherData,
     ExpectedL2Committee,
-    LockProtectionOverviewDto
+    LockProtectionOverviewDto,
+    Contact
 } from "../types";
 import { normalizeGeoList } from "../utils/geoUtils";
 import {
@@ -87,6 +89,8 @@ export function useVoucherCreation() {
     const [nonRedeemable, setNonRedeemable] = useState(true);
     const [allowOfflineOnly, setAllowOfflineOnly] = useState(false);
     const [requiredSignatures, setRequiredSignatures] = useState<Record<string, number>>({});
+    const [cosignerDids, setCosignerDids] = useState<string[]>([]);
+    const [contacts, setContacts] = useState<Contact[]>([]);
 
     const [identity, setIdentity] = useState<CreatorData>(() => createEmptyIdentity());
 
@@ -130,6 +134,17 @@ export function useVoucherCreation() {
         void refreshLockOverview();
     }, [refreshLockOverview]);
 
+    useEffect(() => {
+        if (typeof contactService?.getContacts !== 'function') return;
+        void Promise.resolve(contactService.getContacts())
+            .then((list) => {
+                if (isMountedRef.current && Array.isArray(list)) {
+                    setContacts(list);
+                }
+            })
+            .catch(() => {});
+    }, []);
+
     const refreshStandards = useCallback(async () => {
         try {
             const fetchedStandards = await standardsService.getStandards();
@@ -156,6 +171,7 @@ export function useVoucherCreation() {
         setSelectedStandardId(newId);
         setParsedStandard(null);
         setRequiredSignatures({});
+        setCosignerDids([]);
         setErrors(prev => ({ ...prev, standard: false, requiredSignatures: false }));
 
         const selectedStd = standards.find(s => s.id === newId);
@@ -338,11 +354,31 @@ export function useVoucherCreation() {
         const normalizedAmount = amount.trim().replace(',', '.');
         const normalizedCollateral = collateral.amount.trim().replace(',', '.');
         const effectiveOfflineOnly = allowOfflineOnlyOverride ?? allowOfflineOnly;
+        const sigRange = parsedStandard?.immutable?.issuance?.additionalSignaturesRange;
+        const minSigs = sigRange?.[0] ?? 0;
+        const allowedRoles = parsedStandard?.immutable?.issuance?.allowedSignatureRoles ?? [];
+        const cleanedRequiredSignatures: Record<string, number> = {};
+        for (const [role, count] of Object.entries(requiredSignatures)) {
+            if (allowedRoles.includes(role) && Number.isInteger(count) && count > 0) {
+                cleanedRequiredSignatures[role] = count;
+            }
+        }
+        const cleanedEntries = Object.entries(cleanedRequiredSignatures);
+        const shouldSendRequiredSignatures =
+            cleanedEntries.length > 0 &&
+            !(
+                allowedRoles.length === 1 &&
+                cleanedEntries.length === 1 &&
+                cleanedEntries[0][1] <= minSigs
+            );
+        const requiresCosignatures =
+            !effectiveNonRedeemable &&
+            (cosignerDids.length > 0 || minSigs > 0 || cleanedEntries.length > 0);
         const readyTrustedServers = (lockOverview?.servers ?? []).filter(
             (s) => s.trusted && s.status === 'ok' && Boolean(s.lockPub?.trim())
         );
         const derivedExpectedCommittee: ExpectedL2Committee | null =
-            !effectiveNonRedeemable && !effectiveOfflineOnly
+            !effectiveNonRedeemable && !effectiveOfflineOnly && !requiresCosignatures
                 ? lockOverview?.expectedLockPubs &&
                   lockOverview.expectedLockPubs.length > 0 &&
                   (lockOverview.expectedThreshold ?? 0) > 0 &&
@@ -364,24 +400,6 @@ export function useVoucherCreation() {
             options?.expectedCommitteeOverride !== undefined
                 ? options.expectedCommitteeOverride
                 : derivedExpectedCommittee;
-
-        const sigRange = parsedStandard?.immutable?.issuance?.additionalSignaturesRange;
-        const minSigs = sigRange?.[0] ?? 0;
-        const allowedRoles = parsedStandard?.immutable?.issuance?.allowedSignatureRoles ?? [];
-        const cleanedRequiredSignatures: Record<string, number> = {};
-        for (const [role, count] of Object.entries(requiredSignatures)) {
-            if (allowedRoles.includes(role) && Number.isInteger(count) && count > 0) {
-                cleanedRequiredSignatures[role] = count;
-            }
-        }
-        const cleanedEntries = Object.entries(cleanedRequiredSignatures);
-        const shouldSendRequiredSignatures =
-            cleanedEntries.length > 0 &&
-            !(
-                allowedRoles.length === 1 &&
-                cleanedEntries.length === 1 &&
-                cleanedEntries[0][1] <= minSigs
-            );
 
         return {
             validityDuration,
@@ -411,8 +429,9 @@ export function useVoucherCreation() {
             ...(shouldSendRequiredSignatures
                 ? { requiredSignatures: cleanedRequiredSignatures }
                 : {}),
+            ...(cosignerDids.length > 0 ? { cosignerDids } : {}),
         };
-    }, [identity, collateral, amount, effectiveNonRedeemable, parsedStandard, validityValue, validityUnit, allowOfflineOnly, lockOverview, requiredSignatures]);
+    }, [identity, collateral, amount, effectiveNonRedeemable, parsedStandard, validityValue, validityUnit, allowOfflineOnly, lockOverview, requiredSignatures, cosignerDids]);
 
     return {
         standards,
@@ -427,6 +446,8 @@ export function useVoucherCreation() {
         allowOfflineOnly,
         requiresOfflineOnlyConfirm,
         requiredSignatures,
+        cosignerDids,
+        contacts,
         identity,
         collateral,
         isLoading,
@@ -439,6 +460,7 @@ export function useVoucherCreation() {
         setNonRedeemable,
         setAllowOfflineOnly,
         setRequiredSignatures,
+        setCosignerDids,
         setIdentity,
         setCollateral,
         setErrors,

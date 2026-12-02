@@ -199,6 +199,7 @@ export interface NewVoucherData {
     forceReprobe?: boolean;
     explicitOfflineOnly?: boolean;
     requiredSignatures?: Record<string, number>;
+    cosignerDids?: string[];
 }
 
 export interface TransactionHistoryEntry {

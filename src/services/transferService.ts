@@ -40,6 +40,7 @@ export interface CreateBundleResult {
     l2Dispatch?: IntentDispatchObservation[];
     postDeposit?: FrontendPostDepositResult;
     postDepositError?: string;
+    skippedL2PastRetention?: boolean;
 }
 
 export interface ScoreBreakdown {

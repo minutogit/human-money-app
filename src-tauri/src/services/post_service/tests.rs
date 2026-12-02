@@ -89,6 +89,7 @@ fn save_test_contact(
         has_peer_list: false,
         peer_list_updated_at: None,
         syncs,
+        cosigner_veto_pub: None,
     };
     state.save_contact(&mut s, contact, Some(password)).unwrap();
 }
@@ -468,13 +469,13 @@ fn build_test_anchor_manifest_and_probe_cache() -> (
                 "https://post-lock-2.example/d",
                 &s2_sk,
                 s2_sk.verifying_key().to_bytes(),
-                NominatedBy::Guarantor(0),
+                NominatedBy::Cosigner(0),
             ),
         ],
         successors: vec![],
         authority: AnchorAuthority {
             creator_mig_pub: creator_mig_sk.verifying_key().to_bytes(),
-            guarantor_mig_pubs: vec![guar_mig_sk.verifying_key().to_bytes()],
+            cosigner_mig_pubs: vec![guar_mig_sk.verifying_key().to_bytes()],
         },
         migration_chain: vec![],
         issued_at_ms: 1_760_000_000_000,
@@ -524,6 +525,8 @@ fn build_test_anchor_manifest_and_probe_cache() -> (
                     sig,
                 }),
                 error: None,
+                max_entries_per_bucket: None,
+                max_entries_per_bound_bucket: None,
             },
         );
     }
@@ -3464,6 +3467,7 @@ async fn s10_f8_accept_wot_handshake_preserves_existing_contact_metadata() {
                     has_peer_list: false,
                     peer_list_updated_at: None,
                     syncs: vec![existing_sync.clone()],
+                    cosigner_veto_pub: None,
                 },
                 Some(password),
             )
@@ -4282,6 +4286,7 @@ fn wave4_counterparty_resolver_cache_and_dynamic_inbox_enrichment() {
             ad_count: 0,
             allow_inquiries: true,
             drops: vec![],
+            cosigner_veto_pub: None,
         },
         vec![(
             humoco_market::CardItem::Name {

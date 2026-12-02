@@ -115,6 +115,8 @@ pub(super) async fn verify_and_cache_static_read_locator(
         probed_at_secs: sync_client::current_unix_timestamp(),
         delegation: Some(del),
         error: None,
+        max_entries_per_bucket: None,
+        max_entries_per_bound_bucket: None,
     };
     upsert_verified_locator_only(probe_cache, probe.clone());
     learned_probes.push(probe);
@@ -327,7 +329,7 @@ pub(super) async fn probe_voucher_static_lock_with_discovery(
         {
             manifest_rev = Some(discovered.revision);
             reduced_protection = discovered
-                .has_reduced_guarantor_protection()
+                .has_reduced_cosigner_protection()
                 .unwrap_or(false);
             desc.target = rebuild_reconcile_read_target(state, session, &desc.local_id).await;
         }
@@ -360,7 +362,7 @@ pub(super) async fn probe_voucher_static_lock_with_discovery(
             if discovered.revision > current_rev {
                 manifest_rev = Some(discovered.revision);
                 reduced_protection = discovered
-                    .has_reduced_guarantor_protection()
+                    .has_reduced_cosigner_protection()
                     .unwrap_or(false);
                 if let Some(new_target) =
                     rebuild_reconcile_read_target(state, session, &desc.local_id).await
@@ -436,7 +438,7 @@ pub(crate) async fn reconcile_vouchers_via_static_locks(
                             .get(&hex::encode(anchor_id))
                             .map(|m| {
                                 (
-                                    m.has_reduced_guarantor_protection().unwrap_or(false),
+                                    m.has_reduced_cosigner_protection().unwrap_or(false),
                                     Some(m.revision),
                                 )
                             })
@@ -721,7 +723,7 @@ fn extract_voucher_static_probe_descriptor(
                 .get(&anchor_hex)
                 .map(|m| {
                     (
-                        m.has_reduced_guarantor_protection().unwrap_or(false),
+                        m.has_reduced_cosigner_protection().unwrap_or(false),
                         Some(m.revision),
                     )
                 })

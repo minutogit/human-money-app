@@ -38,6 +38,7 @@ fn valid_payload_input(sk: &SigningKey) -> CardPayloadInput {
         ad_count: 1,
         allow_inquiries: true,
         drops: vec![],
+        cosigner_veto_pub: None,
     }
 }
 
@@ -1411,6 +1412,7 @@ fn test_per_pubkey_card_cap_expiry_and_tombstone_first_eviction() {
                 ad_count: 0,
                 allow_inquiries: false,
                 drops: vec![],
+                cosigner_veto_pub: None,
             },
             vec![(
                 CardItem::Name {
@@ -1597,4 +1599,59 @@ fn test_card_deletion_tombstone_prevents_sync_resurrection_but_allows_newer_or_m
     );
     assert!(store.cards.contains_key(&key));
     assert!(!store.deleted_card_versions.contains_key(&key));
+}
+
+#[test]
+fn card_payload_cosigner_veto_pub_roundtrips_and_rejects_tamper_or_malformed() {
+    use base64::Engine;
+    use rand_core::OsRng;
+    let mut rng = OsRng;
+    let sk = SigningKey::generate(&mut rng);
+    let veto_sk = SigningKey::generate(&mut rng);
+    let veto_hex = hex::encode(veto_sk.verifying_key().to_bytes());
+
+    let mut input = valid_payload_input(&sk);
+    input.cosigner_veto_pub = Some(veto_hex.clone());
+    let card = sign_sd_card(input, sample_items(), &sk).unwrap();
+    let wire = render_wire(&card, 1, WireFilter::Full).unwrap();
+    let verified = verify_sd_card(&wire).unwrap();
+    assert_eq!(
+        verified.payload.cosigner_veto_pub.as_deref(),
+        Some(veto_hex.as_str())
+    );
+
+    // Reject uppercase / invalid hex / all-zero veto pub at sign time
+    for bad in [
+        veto_hex.to_uppercase(),
+        "00".repeat(32),
+        "abcd".to_string(),
+    ] {
+        let mut bad_input = valid_payload_input(&sk);
+        bad_input.cosigner_veto_pub = Some(bad);
+        assert!(matches!(
+            sign_sd_card(bad_input, sample_items(), &sk).unwrap_err(),
+            MarketError::Validation(_)
+        ));
+    }
+
+    // Tampering payload JSON without re-signing breaks JWS signature
+    let other_veto_hex = hex::encode(SigningKey::generate(&mut rng).verifying_key().to_bytes());
+    let parts: Vec<&str> = wire.split('~').collect();
+    let jws_parts: Vec<&str> = parts[0].split('.').collect();
+    let raw_payload = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(jws_parts[1])
+        .unwrap();
+    let payload_str = String::from_utf8(raw_payload)
+        .unwrap()
+        .replace(&veto_hex, &other_veto_hex);
+    let tampered_b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(payload_str);
+    let mut tampered_wire = format!("{}.{}.{}", jws_parts[0], tampered_b64, jws_parts[2]);
+    for d in &parts[1..] {
+        tampered_wire.push('~');
+        tampered_wire.push_str(d);
+    }
+    assert!(matches!(
+        verify_sd_card(&tampered_wire).unwrap_err(),
+        MarketError::Crypto(_)
+    ));
 }

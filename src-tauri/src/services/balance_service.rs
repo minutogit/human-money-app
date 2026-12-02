@@ -409,7 +409,7 @@ pub(crate) fn build_enriched_voucher_details(
         let anchor_hex = hex::encode(anchor_id);
         if let Some(manifest) = w.profile.l2_anchor_manifests.get(&anchor_hex) {
             frontend_details.reduced_guarantor_protection =
-                manifest.has_reduced_guarantor_protection().unwrap_or(false);
+                manifest.has_reduced_cosigner_protection().unwrap_or(false);
             frontend_details.manifest_revision = Some(manifest.revision);
         }
     }
@@ -917,6 +917,7 @@ mod tests {
             has_peer_list: false,
             peer_list_updated_at: None,
             syncs: vec![],
+            cosigner_veto_pub: None,
         };
         {
             let mut s = bob_state.service.lock().unwrap();

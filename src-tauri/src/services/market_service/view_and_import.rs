@@ -623,6 +623,7 @@ pub fn import_contact_card_impl(
                         );
                     let card_profile = humoco_market::extract_public_profile(&stored.card);
                     let card_coords = humoco_market::extract_card_coordinates(&stored.card);
+                    let card_veto_pub = stored.card.payload.cosigner_veto_pub.clone();
                     let mut fe_card_profile: crate::models::FrontendUserProfile =
                         card_profile.clone().into();
                     fe_card_profile.coordinates = card_coords.clone();
@@ -654,6 +655,17 @@ pub fn import_contact_card_impl(
                         {
                             // no-op
                         }
+                    }
+                    if let Some(veto_pub) = card_veto_pub.as_deref() {
+                        let book_ref = updated_address_book.get_or_insert_with(|| {
+                            load_store_or_default(&mut service, STORE_ADDRESS_BOOK, pw)
+                                .unwrap_or_default()
+                        });
+                        let _ = crate::state::apply_card_cosigner_veto_pub_to_contact(
+                            book_ref,
+                            &did,
+                            Some(veto_pub),
+                        );
                     }
                 }
             }

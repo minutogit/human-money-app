@@ -76,6 +76,7 @@ fn test_h20_strict_picture_data_uri_and_media_owner_binding() {
         ad_count: 0,
         allow_inquiries: true,
         drops: vec![],
+        cosigner_veto_pub: None,
     };
 
     // Plain URL / free-form string in CardItem::Picture MUST be rejected (strict data-URI only).
@@ -136,6 +137,7 @@ fn test_h21_card_store_future_bounds_and_inquiry_message_validation() {
             ad_count: 0,
             allow_inquiries: true,
             drops: vec![],
+            cosigner_veto_pub: None,
         },
         vec![],
         &sk,
@@ -167,6 +169,7 @@ fn test_h21_card_store_future_bounds_and_inquiry_message_validation() {
             ad_count: 0,
             allow_inquiries: true,
             drops: vec![],
+            cosigner_veto_pub: None,
         },
         vec![],
         &sk,
@@ -214,6 +217,7 @@ fn test_h21_card_store_future_bounds_and_inquiry_message_validation() {
             ad_count: 1,
             allow_inquiries: true,
             drops: vec![],
+            cosigner_veto_pub: None,
         },
         vec![(CardItem::Ad(ad), 1)],
         &sk,

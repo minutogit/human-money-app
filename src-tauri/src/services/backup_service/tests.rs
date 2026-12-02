@@ -528,7 +528,7 @@ async fn test_restore_anchored_voucher_offline_sets_pending_l2_reconciliation_an
         successors: vec![],
         authority: AnchorAuthority {
             creator_mig_pub,
-            guarantor_mig_pubs: vec![],
+            cosigner_mig_pubs: vec![],
         },
         migration_chain: vec![],
         issued_at_ms: 1_760_000_000_000,
@@ -541,6 +541,7 @@ async fn test_restore_anchored_voucher_offline_sets_pending_l2_reconciliation_an
         issued_at: 1_760_000_000,
         lock_pub: sk.verifying_key().to_bytes(),
         sig: [0u8; 64],
+        bound_root_slot: None,
     };
     ticket.sig = sk.sign(&ticket.digest()).to_bytes();
     svc_l2
@@ -1183,6 +1184,8 @@ async fn setup_authorized_backup_mirror(
                         probed_at_secs: 1_760_000_000,
                         delegation: None,
                         error: None,
+                        max_entries_per_bucket: None,
+                        max_entries_per_bound_bucket: None,
                     },
                 );
             })
@@ -2660,7 +2663,7 @@ async fn s07_f1_reconcile_restored_wallet_blocks_clear_when_fork_alert_with_offl
         successors: vec![],
         authority: AnchorAuthority {
             creator_mig_pub: [0x22u8; 32],
-            guarantor_mig_pubs: vec![],
+            cosigner_mig_pubs: vec![],
         },
         migration_chain: vec![],
         issued_at_ms: 1_760_000_000_000,

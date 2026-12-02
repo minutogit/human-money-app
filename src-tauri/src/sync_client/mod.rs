@@ -27,7 +27,8 @@ pub use lock_api::{
     anchor_manifest_candidate_urls, fetch_anchor_manifest_bin, fetch_static_lock_entry,
     generate_lock_probe_nonce, get_lock_freeze_status, normalize_lock_read_base, post_lock_batch,
     post_lock_commit_finalize, post_lock_commit_sign, post_lock_freeze_action, post_lock_import,
-    probe_lock_server, request_genesis_ticket, verify_lock_delegation, verify_lock_probe_response,
+    probe_lock_server, request_genesis_ticket, request_genesis_ticket_with_slot,
+    verify_lock_delegation, verify_lock_probe_response,
     verify_lock_selftest,
 };
 pub use revocation::{

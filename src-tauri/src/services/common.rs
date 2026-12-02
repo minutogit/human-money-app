@@ -762,6 +762,8 @@ mod tests {
             probed_at_secs,
             delegation,
             error: None,
+            max_entries_per_bucket: None,
+            max_entries_per_bound_bucket: None,
         }
     }
 
@@ -855,7 +857,7 @@ mod tests {
             successors: vec![],
             authority: human_money_core::humoco_proto::manifest::AnchorAuthority {
                 creator_mig_pub: [0x11u8; 32],
-                guarantor_mig_pubs: vec![],
+                cosigner_mig_pubs: vec![],
             },
             migration_chain: vec![],
             issued_at_ms: 1_760_000_000_000,
@@ -1079,7 +1081,7 @@ mod tests {
             successors: vec![],
             authority: human_money_core::humoco_proto::manifest::AnchorAuthority {
                 creator_mig_pub: [0x11u8; 32],
-                guarantor_mig_pubs: vec![],
+                cosigner_mig_pubs: vec![],
             },
             migration_chain: vec![],
             issued_at_ms: 1_760_000_000_000,

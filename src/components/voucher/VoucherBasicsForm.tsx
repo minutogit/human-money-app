@@ -7,7 +7,7 @@ import { Input } from "../ui/Input";
 import { HelpIcon } from "../ui/HelpIcon";
 import { Advanced } from "../ui/Advanced";
 import { Disclosure } from "../ui/Disclosure";
-import { VoucherStandardInfo, VoucherStandardDefinition, LockProtectionOverviewDto } from "../../types";
+import { VoucherStandardInfo, VoucherStandardDefinition, LockProtectionOverviewDto, Contact } from "../../types";
 import { getStandardShortSummary } from "../../hooks/useVoucherCreation";
 import { translateSignatureRole } from "../../utils/signatureHints";
 
@@ -36,6 +36,9 @@ interface VoucherBasicsFormProps {
     lockOverview?: LockProtectionOverviewDto | null;
     requiredSignatures?: Record<string, number>;
     onRequiredSignaturesChange?: (val: Record<string, number>) => void;
+    contacts?: Contact[];
+    cosignerDids?: string[];
+    onCosignerDidsChange?: (dids: string[]) => void;
 }
 
 export function VoucherBasicsForm({
@@ -63,6 +66,9 @@ export function VoucherBasicsForm({
     lockOverview = null,
     requiredSignatures = {},
     onRequiredSignaturesChange,
+    contacts = [],
+    cosignerDids = [],
+    onCosignerDidsChange,
 }: VoucherBasicsFormProps) {
     const { t, i18n } = useTranslation();
 
@@ -289,6 +295,91 @@ export function VoucherBasicsForm({
                         {maxGuarantors > 0 && allowedSignatureRoles.length > 0 && (() => {
                             const isFixedSingleRole =
                                 minGuarantors === maxGuarantors && allowedSignatureRoles.length === 1;
+                            const isSingleRole = allowedSignatureRoles.length === 1;
+                            const totalSelected = allowedSignatureRoles.reduce((acc, role) => {
+                                const fallback = isSingleRole ? minGuarantors : 0;
+                                return acc + (requiredSignatures[role] ?? fallback);
+                            }, 0);
+                            const cosignerSelectorBlock =
+                                !nonRedeemable &&
+                                contacts.length > 0 &&
+                                onCosignerDidsChange &&
+                                (minGuarantors > 0 || totalSelected > 0) ? (
+                                    <div
+                                        data-testid="cosigner-contact-selector"
+                                        className="mt-2.5 pt-2.5 border-t border-amber-500/20 space-y-1.5"
+                                    >
+                                        <p className="text-[11px] font-bold text-amber-950">
+                                            {t('voucher.basics.cosignerSelectorLabel', 'Planned co-signers (optional)')}
+                                        </p>
+                                        <p className="text-[10px] text-amber-800/80 leading-snug">
+                                            {t(
+                                                'voucher.basics.cosignerSelectorHint',
+                                                'Includes their lock services and protection key directly at creation.'
+                                            )}
+                                        </p>
+                                        <div className="max-h-32 overflow-y-auto space-y-1 pr-1">
+                                            {contacts.map((contact) => {
+                                                const isSelected = cosignerDids.includes(contact.did);
+                                                const displayName =
+                                                    [contact.profile?.firstName, contact.profile?.lastName]
+                                                        .filter(Boolean)
+                                                        .join(' ')
+                                                        .trim() || `${contact.did.slice(0, 18)}…`;
+                                                const hasVetoPub = Boolean(contact.cosignerVetoPub?.trim());
+                                                const disabled =
+                                                    isLoading || (!isSelected && cosignerDids.length >= 4);
+                                                return (
+                                                    <label
+                                                        key={contact.did}
+                                                        className={`flex items-center justify-between gap-2 rounded-lg px-2 py-1 text-[11px] border bg-white/70 ${
+                                                            disabled
+                                                                ? 'opacity-50 cursor-not-allowed'
+                                                                : 'cursor-pointer hover:bg-white'
+                                                        } border-amber-200/70`}
+                                                    >
+                                                        <span className="flex items-center gap-2 min-w-0">
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={isSelected}
+                                                                disabled={disabled}
+                                                                onChange={(e) => {
+                                                                    if (e.target.checked) {
+                                                                        onCosignerDidsChange([
+                                                                            ...cosignerDids,
+                                                                            contact.did,
+                                                                        ]);
+                                                                    } else {
+                                                                        onCosignerDidsChange(
+                                                                            cosignerDids.filter(
+                                                                                (d) => d !== contact.did
+                                                                            )
+                                                                        );
+                                                                    }
+                                                                }}
+                                                                className="rounded border-amber-400 text-theme-primary focus:ring-theme-primary"
+                                                            />
+                                                            <span className="font-semibold text-amber-950 truncate">
+                                                                {displayName}
+                                                            </span>
+                                                        </span>
+                                                        <span
+                                                            className={`shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                                                                hasVetoPub
+                                                                    ? 'bg-emerald-100 text-emerald-800'
+                                                                    : 'bg-amber-100 text-amber-800'
+                                                            }`}
+                                                        >
+                                                            {hasVetoPub
+                                                                ? t('voucher.basics.cosignerReadyBadge', 'Protected')
+                                                                : t('voucher.basics.cosignerNoVetoBadge', 'No key')}
+                                                        </span>
+                                                    </label>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                ) : null;
                             if (isFixedSingleRole) {
                                 return (
                                     <div
@@ -296,7 +387,7 @@ export function VoucherBasicsForm({
                                         className="p-3.5 bg-amber-500/[0.08] border border-amber-500/20 rounded-2xl flex items-start gap-3 text-amber-900 animate-in fade-in duration-300"
                                     >
                                         <FileSignature size={18} className="text-amber-600 shrink-0 mt-0.5" />
-                                        <div className="text-xs leading-relaxed">
+                                        <div className="flex-1 text-xs leading-relaxed">
                                             <p className="font-bold text-amber-950">
                                                 {t('voucher.basics.guarantorRequiredTitle')}
                                             </p>
@@ -305,16 +396,11 @@ export function VoucherBasicsForm({
                                                     ? t('voucher.basics.guarantorRequirementMinuto')
                                                     : t('voucher.basics.guarantorRequirementGeneric', { count: minGuarantors })}
                                             </p>
+                                            {cosignerSelectorBlock}
                                         </div>
                                     </div>
                                 );
                             }
-
-                            const isSingleRole = allowedSignatureRoles.length === 1;
-                            const totalSelected = allowedSignatureRoles.reduce((acc, role) => {
-                                const fallback = isSingleRole ? minGuarantors : 0;
-                                return acc + (requiredSignatures[role] ?? fallback);
-                            }, 0);
 
                             const stepperContent = (
                                 <div className="space-y-3">
@@ -401,6 +487,7 @@ export function VoucherBasicsForm({
                                                 : t('voucher.basics.optionalSignaturesTitle', 'Require additional signatures')}
                                         </p>
                                         {stepperContent}
+                                        {cosignerSelectorBlock}
                                     </div>
                                 </div>
                             );

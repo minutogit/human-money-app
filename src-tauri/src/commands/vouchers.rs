@@ -26,7 +26,7 @@ pub(crate) async fn create_new_voucher_impl(
         None => None,
     };
 
-    let (mut voucher_data, session, resolved_pw, auto_anchor_deletable_ms) = {
+    let (mut voucher_data, session, resolved_pw, auto_anchor_plan) = {
         let (mut service, resolved_pw) = state
             .authorize_and_lock_secret(crate::state::RequiredAccess::Full, password.as_deref())?;
         let pw = resolved_pw.as_deref().map(String::as_str);
@@ -77,7 +77,7 @@ pub(crate) async fn create_new_voucher_impl(
             required_signatures: data.required_signatures,
         };
 
-        let deletable_ms_opt = if explicit_anchor_bytes.is_none()
+        let auto_anchor_plan_opt = if explicit_anchor_bytes.is_none()
             && !v_data.non_redeemable_test_voucher
             && !data.explicit_offline_only
         {
@@ -86,6 +86,16 @@ pub(crate) async fn create_new_voucher_impl(
                     &standard_toml_content,
                 )
                 .map_err(FrontendError::from)?;
+            let is_cosigned = !data.cosigner_dids.is_empty()
+                || v_data.required_signatures.values().any(|&c| c > 0)
+                || verified_standard
+                    .immutable
+                    .issuance
+                    .additional_signatures_range
+                    .first()
+                    .copied()
+                    .unwrap_or(0)
+                    > 0;
             let preview_data = v_data.clone();
             let deletable_ms = service
                 .with_wallet_and_identity(|_, identity| {
@@ -110,21 +120,44 @@ pub(crate) async fn create_new_voucher_impl(
                 })
                 .map_err(FrontendError::from)?
                 .map_err(FrontendError::from)?;
-            Some(deletable_ms)
+            Some((deletable_ms, is_cosigned))
         } else {
             None
         };
 
-        (v_data, session, resolved_pw, deletable_ms_opt)
+        (v_data, session, resolved_pw, auto_anchor_plan_opt)
     };
 
     let mut anchor_bytes = explicit_anchor_bytes;
     let mut assembled_lock_pubs: Vec<String> = Vec::new();
     let mut assembled_threshold: u8 = 0;
     let mut assembled_source: &'static str = "none";
+    let mut bound_cosigner_setup: Option<
+        crate::services::l2_anchor_service::BoundCosignerCommitteeSetup,
+    > = None;
+    let is_cosigned_auto = auto_anchor_plan.is_some_and(|(_, cosigned)| cosigned);
 
-    if let Some(deletable_ms) = auto_anchor_deletable_ms {
-        if let Some(assembled) =
+    if let Some((deletable_ms, is_cosigned)) = auto_anchor_plan {
+        if is_cosigned {
+            if let Some(setup) =
+                crate::services::l2_anchor_service::assemble_bound_cosigner_committee_manifest(
+                    state,
+                    &session,
+                    deletable_ms,
+                    &data.cosigner_dids,
+                    data.force_reprobe,
+                    resolved_pw.as_deref().map(String::as_str),
+                )
+                .await?
+            {
+                anchor_bytes = Some(setup.anchor_id);
+                voucher_data.layer2_anchor = Some(setup.anchor_id);
+                assembled_lock_pubs = setup.lock_pubs.clone();
+                assembled_threshold = setup.threshold;
+                assembled_source = "live";
+                bound_cosigner_setup = Some(setup);
+            }
+        } else if let Some(assembled) =
             crate::services::l2_anchor_service::assemble_auto_committee_for_voucher(
                 state,
                 &session,
@@ -149,6 +182,7 @@ pub(crate) async fn create_new_voucher_impl(
         if explicit_anchor_bytes.is_none()
             && !data.explicit_offline_only
             && !voucher_data.non_redeemable_test_voucher
+            && bound_cosigner_setup.is_none()
         {
             let mut exp_pks: Vec<String> = exp
                 .lock_pubs
@@ -206,7 +240,7 @@ pub(crate) async fn create_new_voucher_impl(
     }
 
     let pw = resolved_pw.as_deref().map(String::as_str);
-    let details_res = state.with_session_required(
+    let (details_res, init_t_id_opt) = state.with_session_required(
         &session,
         "Active wallet session changed before voucher could be created",
         |service| {
@@ -281,6 +315,24 @@ pub(crate) async fn create_new_voucher_impl(
                 .create_new_voucher(&standard_toml_content, voucher_data, pw)
                 .map_err(FrontendError::from)?;
 
+            let init_t_id_opt = voucher.transactions.first().map(|t| t.t_id.clone());
+            if let Some(anchor_id) = anchor_bytes {
+                if !is_cosigned_auto {
+                    let anchor_hex = hex::encode(anchor_id);
+                    let is_series = service
+                        .with_wallet(|w| {
+                            w.profile
+                                .l2_anchor_manifests
+                                .get(&anchor_hex)
+                                .is_some_and(|m| m.authority.cosigner_mig_pubs.is_empty())
+                        })
+                        .unwrap_or(false);
+                    if is_series {
+                        crate::l2_lifecycle::record_series_anchor_usage(service, &anchor_hex, 1, pw);
+                    }
+                }
+            }
+
             if let Err(e) = state.refresh_events_cache(service, pw) {
                 error!(
                     "Failed to refresh events cache after create_new_voucher: {}",
@@ -289,7 +341,7 @@ pub(crate) async fn create_new_voucher_impl(
             }
 
             let created_voucher_id = voucher.voucher_id.clone();
-            service
+            let details = service
                 .with_wallet_and_identity(
                     |w, id| -> Result<crate::models::FrontendVoucherDetails, human_money_core::Error> {
                         let local_id = w
@@ -307,9 +359,17 @@ pub(crate) async fn create_new_voucher_impl(
                     },
                 )
                 .map_err(FrontendError::from)?
-                .map_err(FrontendError::from)
+                .map_err(FrontendError::from)?;
+            Ok((details, init_t_id_opt))
         },
     )?;
+
+    if let (Some(setup), Some(init_t_id)) = (bound_cosigner_setup, init_t_id_opt) {
+        crate::services::l2_anchor_service::fetch_and_register_bound_tickets_for_voucher(
+            state, &session, setup, &init_t_id, pw,
+        )
+        .await;
+    }
 
     Ok(details_res)
 }
@@ -502,7 +562,7 @@ pub(crate) fn open_voucher_signing_request_impl(
 
             let reduced_guarantor_protection = resolved_manifest
                 .as_ref()
-                .map(|m| m.has_reduced_guarantor_protection().unwrap_or(false))
+                .map(|m| m.has_reduced_cosigner_protection().unwrap_or(false))
                 .unwrap_or(false);
             let manifest_revision = resolved_manifest.as_ref().map(|m| m.revision);
 
@@ -584,7 +644,7 @@ fn resolve_manifest_candidate(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn create_detached_signature_response_bundle_impl(
+pub(crate) async fn create_detached_signature_response_bundle_impl(
     voucher: crate::models::FrontendVoucher,
     role: String,
     signer_details: Option<crate::models::FrontendUserProfile>,
@@ -600,99 +660,281 @@ pub(crate) fn create_detached_signature_response_bundle_impl(
         "Creating detached signature response for role {} with config {:?}",
         role, config
     );
-    let (mut service, resolved_pw) =
-        state.authorize_and_lock_secret(crate::state::RequiredAccess::Full, password.as_deref())?;
-    let pw = resolved_pw.as_deref().map(String::as_str);
-
     let core_voucher = human_money_core::models::voucher::Voucher::try_from(voucher)?;
-    let resolved_manifest = if let Some(aid) = core_voucher.layer2_anchor {
-        service
-            .with_wallet(|w| resolve_manifest_candidate(w, &aid, anchor_manifest_json.as_deref()))
-            .map_err(FrontendError::from)??
-    } else {
-        None
-    };
+    let now_secs = crate::sync_client::current_unix_timestamp();
 
-    if role.trim().eq_ignore_ascii_case("guarantor") && core_voucher.layer2_anchor.is_some() {
-        let all_standards = crate::services::common::load_all_standard_tomls(app_opt, None);
-        let std_toml = all_standards
-            .get(&core_voucher.voucher_standard.uuid)
-            .ok_or_else(|| {
-                FrontendError::with_code(
-                    "error.voucher.guarantorAnchorCheckFailed",
-                    "Guarantor anchor verification failed (missing standard definition for anchored voucher)",
-                )
-            })?;
-        let check = evaluate_guarantor_anchor_check_with_service(
-            state,
-            &mut service,
-            &core_voucher,
-            std_toml,
-            anchor_manifest_json.as_deref(),
-            anchor_delegations_json.as_deref(),
-            pw,
-        )?;
-        if check.required && !check.passed {
-            return Err(FrontendError::with_code(
-                "error.voucher.guarantorAnchorCheckFailed",
-                format!(
-                    "Guarantor anchor verification failed ({})",
-                    check.issues.join(", ")
-                ),
-            ));
-        }
-    }
+    type BoundTicketFetchPlan = (
+        [u8; 32],
+        u16,
+        [u8; 32],
+        Vec<(
+            human_money_core::humoco_proto::ServerEntry,
+            crate::sync_client::LockTicketAuth,
+            bool,
+            u32,
+        )>,
+    );
+    let (session, pw_owned, ticket_fetch_plan): (
+        crate::session::SessionToken,
+        Option<String>,
+        Option<BoundTicketFetchPlan>,
+    ) = {
+        let (mut service, resolved_pw) =
+            state.authorize_and_lock_secret(crate::state::RequiredAccess::Full, password.as_deref())?;
+        let pw = resolved_pw.as_deref().map(String::as_str);
+        let session = state.session_token_for_service(&service)?;
 
-    let own_did = service
-        .with_wallet(|w| w.get_user_id().to_string())
-        .map_err(FrontendError::from)?;
-    let mut offender_dids = vec![own_did.as_str()];
-    if let Some(creator_id) = core_voucher.creator_profile.id.as_deref() {
-        offender_dids.push(creator_id);
-    }
-    let preflight = crate::services::preflight::ValueOutflowPreflight {
-        require_restore_reconciled: true,
-        check_known_offender_dids: &offender_dids,
-        check_blocking_intent_local_ids: &[],
-        check_anchor_id_quorum_health: core_voucher.layer2_anchor,
-        preverified_anchor_manifest: resolved_manifest.as_ref(),
-    };
-    crate::services::preflight::run_value_outflow_preflight(state, &mut service, pw, &preflight)?;
-
-    if let (Some(aid), Some(manifest)) = (core_voucher.layer2_anchor, resolved_manifest) {
-        let anchor_hex = hex::encode(aid);
-        let should_cache = service
-            .with_wallet(|w| {
-                w.profile
-                    .l2_anchor_manifests
-                    .get(&anchor_hex)
-                    .is_none_or(|existing| manifest.revision > existing.revision)
-            })
-            .map_err(FrontendError::from)?;
-        if should_cache {
+        let resolved_manifest = if let Some(aid) = core_voucher.layer2_anchor {
             service
-                .update_l2_anchor_manifest(manifest, pw)
-                .map_err(FrontendError::from)?;
+                .with_wallet(|w| {
+                    resolve_manifest_candidate(w, &aid, anchor_manifest_json.as_deref())
+                })
+                .map_err(FrontendError::from)??
+        } else {
+            None
+        };
+
+        if !role.trim().is_empty() && core_voucher.layer2_anchor.is_some() {
+            let all_standards = crate::services::common::load_all_standard_tomls(app_opt, None);
+            let std_toml = all_standards
+                .get(&core_voucher.voucher_standard.uuid)
+                .ok_or_else(|| {
+                    FrontendError::with_code(
+                        "error.voucher.guarantorAnchorCheckFailed",
+                        "Guarantor anchor verification failed (missing standard definition for anchored voucher)",
+                    )
+                })?;
+            let check = evaluate_guarantor_anchor_check_with_service(
+                state,
+                &mut service,
+                &core_voucher,
+                std_toml,
+                anchor_manifest_json.as_deref(),
+                anchor_delegations_json.as_deref(),
+                pw,
+            )?;
+            if check.required && !check.passed {
+                return Err(FrontendError::with_code(
+                    "error.voucher.guarantorAnchorCheckFailed",
+                    format!(
+                        "Guarantor anchor verification failed ({})",
+                        check.issues.join(", ")
+                    ),
+                ));
+            }
         }
-    }
+
+        let own_did = service
+            .with_wallet(|w| w.get_user_id().to_string())
+            .map_err(FrontendError::from)?;
+        let mut offender_dids = vec![own_did.as_str()];
+        if let Some(creator_id) = core_voucher.creator_profile.id.as_deref() {
+            offender_dids.push(creator_id);
+        }
+        let preflight = crate::services::preflight::ValueOutflowPreflight {
+            require_restore_reconciled: true,
+            check_known_offender_dids: &offender_dids,
+            check_blocking_intent_local_ids: &[],
+            check_anchor_id_quorum_health: core_voucher.layer2_anchor,
+            preverified_anchor_manifest: resolved_manifest.as_ref(),
+        };
+        crate::services::preflight::run_value_outflow_preflight(state, &mut service, pw, &preflight)?;
+
+        let mut plan_opt = None;
+        if let (Some(aid), Some(manifest)) = (core_voucher.layer2_anchor, resolved_manifest) {
+            let anchor_hex = hex::encode(aid);
+            let should_cache = service
+                .with_wallet(|w| {
+                    w.profile
+                        .l2_anchor_manifests
+                        .get(&anchor_hex)
+                        .is_none_or(|existing| manifest.revision > existing.revision)
+                })
+                .map_err(FrontendError::from)?;
+            if should_cache {
+                service
+                    .update_l2_anchor_manifest(manifest.clone(), pw)
+                    .map_err(FrontendError::from)?;
+            }
+
+            // Record matching StoredCosignerRole & identify servers where we have ticket auth
+            let mut my_cosigner_idx: Option<u8> = None;
+            if !manifest.authority.cosigner_mig_pubs.is_empty() {
+                if let Ok(mut lc) = crate::l2_lifecycle::load_lifecycle_state(&mut service, pw) {
+                    let my_identity = service
+                        .with_wallet_and_identity(|_, id| id.clone())
+                        .ok();
+                    if let Some(ref id) = my_identity {
+                        let pairs = crate::l2_lifecycle::all_cosigner_veto_keypairs(&lc, id, now_secs);
+                        for (idx, pk) in manifest.authority.cosigner_mig_pubs.iter().enumerate() {
+                            let pk_hex = hex::encode(pk);
+                            if pairs.iter().any(|(_, h)| *h == pk_hex) {
+                                let c_idx = u8::try_from(idx).unwrap_or(0);
+                                my_cosigner_idx = Some(c_idx);
+                                let nonce_hex = if lc.active_cosigner_veto_pub_hex.as_deref()
+                                    == Some(pk_hex.as_str())
+                                {
+                                    lc.active_cosigner_veto_key_nonce.clone()
+                                } else {
+                                    lc.archived_cosigner_veto_key_nonces
+                                        .iter()
+                                        .find(|e| e.pub_hex == pk_hex)
+                                        .map(|e| e.context_nonce_hex.clone())
+                                };
+                                if let Some(nh) = nonce_hex {
+                                    lc.cosigner_roles.insert(
+                                        anchor_hex.clone(),
+                                        crate::l2_lifecycle::StoredCosignerRole {
+                                            anchor_id: anchor_hex.clone(),
+                                            cosigner_index: c_idx,
+                                            context_nonce_hex: nh,
+                                        },
+                                    );
+                                    let _ = crate::l2_lifecycle::save_lifecycle_state(
+                                        &mut service,
+                                        &lc,
+                                        pw,
+                                    );
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if let Some(root_slot) = core_voucher.transactions.first().and_then(|t| {
+                human_money_core::services::crypto::decode_bs58_fixed::<32>(&t.t_id, "init.t_id")
+                    .ok()
+                    .map(|ds| human_money_core::humoco_proto::derive_slot(&aid, &ds))
+            }) {
+                let policy = state
+                    .get_or_load_security_policy(&mut service, pw)
+                    .map_err(FrontendError::from)?;
+                let probe_cache = state
+                    .get_or_load_internal_lifecycle(&mut service, pw)
+                    .map_err(FrontendError::from)?
+                    .l2_probe_cache;
+                let mut auth_subset = Vec::new();
+                for srv in &manifest.servers {
+                    let is_my_nominated = my_cosigner_idx.is_some_and(|c_idx| {
+                        matches!(
+                            srv.nominated_by,
+                            human_money_core::humoco_proto::NominatedBy::Cosigner(i) if i == c_idx
+                        )
+                    });
+                    if !is_my_nominated
+                        && matches!(
+                            srv.nominated_by,
+                            human_money_core::humoco_proto::NominatedBy::Creator
+                        )
+                    {
+                        continue;
+                    }
+                    let lock_hex = hex::encode(srv.lock_pub);
+                    let matched_probe = probe_cache.get(&lock_hex).cloned().unwrap_or_else(|| {
+                        crate::sync_client::FrontendLockServerProbeResult {
+                            write_url: srv.write_url.clone(),
+                            read_url: srv.read_url.clone(),
+                            drop_pub: hex::encode(srv.admin_pub),
+                            admin_pub: hex::encode(srv.admin_pub),
+                            lock_pub: lock_hex,
+                            delegation_valid: true,
+                            waf_probe_passed: true,
+                            selftest_passed: true,
+                            key_leak_safe: true,
+                            passed: true,
+                            latency_ms: 0,
+                            max_retention_quarter: manifest.retain_until_quarter,
+                            pow_base_bits: 0,
+                            allow_pow_tickets: false,
+                            ticket_pow_bits: 16,
+                            inode_warning: false,
+                            used_inodes: 0,
+                            max_inodes: 0,
+                            max_entries_per_bucket: None,
+                            max_entries_per_bound_bucket: None,
+                            probed_at_secs: now_secs,
+                            delegation: None,
+                            error: None,
+                        }
+                    });
+                    if let Ok(Some(auth)) = crate::services::l2_anchor_service::sources_resolve_ticket_auth_for_server(
+                        &mut service,
+                        &policy,
+                        &matched_probe,
+                        pw,
+                    ) {
+                        // Never emit open PoW tickets for cosigner bound tickets unless it's our own/circle server
+                        if is_my_nominated || !matches!(auth, crate::sync_client::LockTicketAuth::Pow { .. }) {
+                            auth_subset.push((
+                                srv.clone(),
+                                auth,
+                                matched_probe.allow_pow_tickets,
+                                matched_probe.ticket_pow_bits,
+                            ));
+                        }
+                    }
+                }
+                if !auth_subset.is_empty() {
+                    plan_opt = Some((
+                        aid,
+                        manifest.retain_until_quarter,
+                        root_slot,
+                        auth_subset,
+                    ));
+                }
+            }
+        }
+
+        (
+            session,
+            resolved_pw.as_deref().map(|s| s.to_string()),
+            plan_opt,
+        )
+    };
+
+    let bound_tickets = if let Some((aid, req_q, root_slot, auth_subset)) = ticket_fetch_plan {
+        let client = crate::sync_client::create_sync_probe_client();
+        let (tickets, _, _, _) =
+            crate::services::l2_anchor_service::fetch_tickets_for_server_subset(
+                &client,
+                aid,
+                req_q,
+                Some(root_slot),
+                auth_subset,
+            )
+            .await;
+        tickets
+    } else {
+        Vec::new()
+    };
 
     let core_signer_details =
         signer_details.map(human_money_core::models::profile::PublicProfile::from);
-    service
-        .create_detached_signature_response_bundle(
-            &core_voucher,
-            &role,
-            statement.as_deref(),
-            core_signer_details,
-            config,
-            pw,
-        )
-        .map_err(FrontendError::from)
+    let pw = pw_owned.as_deref();
+    state.with_session_required(
+        &session,
+        "Active wallet session changed before detached signature could be signed",
+        |service| {
+            service
+                .create_detached_signature_response_bundle_with_tickets(
+                    &core_voucher,
+                    &role,
+                    statement.as_deref(),
+                    core_signer_details,
+                    bound_tickets,
+                    config,
+                    pw,
+                )
+                .map_err(FrontendError::from)
+        },
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
-pub fn create_detached_signature_response_bundle(
+pub async fn create_detached_signature_response_bundle(
     app: tauri::AppHandle,
     voucher: crate::models::FrontendVoucher,
     role: String,
@@ -702,7 +944,7 @@ pub fn create_detached_signature_response_bundle(
     anchor_manifest_json: Option<String>,
     anchor_delegations_json: Option<String>,
     statement: Option<String>,
-    state: tauri::State<AppState>,
+    state: tauri::State<'_, AppState>,
 ) -> Result<Vec<u8>, FrontendError> {
     create_detached_signature_response_bundle_impl(
         voucher,
@@ -716,6 +958,7 @@ pub fn create_detached_signature_response_bundle(
         Some(&app),
         &state,
     )
+    .await
 }
 
 #[tauri::command]
@@ -809,16 +1052,20 @@ pub const GUARANTOR_ISSUE_MANIFEST_ANCHOR_MISMATCH: &str = "manifest_anchor_mism
 pub const GUARANTOR_ISSUE_RETENTION_MISMATCH: &str = "retention_does_not_cover_deletable_at";
 pub const GUARANTOR_ISSUE_SYBIL_BELOW_THRESHOLD: &str = "sybil_independent_servers_below_threshold";
 pub const GUARANTOR_ISSUE_BANNED_SERVER: &str = "banned_lock_server_in_manifest";
+pub const GUARANTOR_ISSUE_CREATOR_CONTROLS_QUORUM: &str = "creator_controls_quorum_majority";
+pub const GUARANTOR_ISSUE_MISSING_COSIGNER_VETO_KEY: &str = "missing_cosigner_veto_key";
 
 pub const GUARANTOR_ANCHOR_ISSUE_CODES: &[&str] = &[
     GUARANTOR_ISSUE_BANNED_SERVER,
+    GUARANTOR_ISSUE_CREATOR_CONTROLS_QUORUM,
     GUARANTOR_ISSUE_MANIFEST_ANCHOR_MISMATCH,
     GUARANTOR_ISSUE_MISSING_ANCHOR_MANIFEST,
+    GUARANTOR_ISSUE_MISSING_COSIGNER_VETO_KEY,
     GUARANTOR_ISSUE_RETENTION_MISMATCH,
     GUARANTOR_ISSUE_SYBIL_BELOW_THRESHOLD,
 ];
 
-/// Evaluates guarantor pre-signing L2 security requirements (Concept §5.3) under an
+/// Evaluates co-signer pre-signing L2 security requirements (Concept §5.3) under an
 /// already-locked `AppService` to prevent redundant lock cycles and TOCTOU gaps.
 pub(crate) fn evaluate_guarantor_anchor_check_with_service(
     state: &AppState,
@@ -842,17 +1089,12 @@ pub(crate) fn evaluate_guarantor_anchor_check_with_service(
         .first()
         .copied()
         .unwrap_or(0);
-    let allows_guarantor = std_def
-        .immutable
-        .issuance
-        .allowed_signature_roles
-        .iter()
-        .any(|r| r.eq_ignore_ascii_case("guarantor"));
-    let has_voucher_guarantor_req = core_voucher
+    let has_voucher_cosigner_req = core_voucher
         .required_signatures
-        .iter()
-        .any(|(role, &count)| role.eq_ignore_ascii_case("guarantor") && count > 0);
-    let requires_check = (min_sigs > 0 || has_voucher_guarantor_req) && allows_guarantor;
+        .values()
+        .any(|&count| count > 0);
+    let requires_check = (min_sigs > 0 || has_voucher_cosigner_req)
+        && !std_def.immutable.issuance.allowed_signature_roles.is_empty();
 
     if !requires_check {
         return Ok(FrontendGuarantorAnchorCheckDto {
@@ -984,6 +1226,33 @@ pub(crate) fn evaluate_guarantor_anchor_check_with_service(
         issues.push(GUARANTOR_ISSUE_SYBIL_BELOW_THRESHOLD.to_string());
     }
 
+    let creator_nominated_count = manifest
+        .servers
+        .iter()
+        .filter(|s| {
+            matches!(
+                s.nominated_by,
+                human_money_core::humoco_proto::manifest::NominatedBy::Creator
+            )
+        })
+        .count();
+    if creator_nominated_count >= usize::from(manifest.threshold) {
+        issues.push(GUARANTOR_ISSUE_CREATOR_CONTROLS_QUORUM.to_string());
+    }
+
+    let now_secs = crate::sync_client::current_unix_timestamp();
+    let known_veto_pubs = crate::l2_lifecycle::load_lifecycle_state(service, password)
+        .map(|lc| crate::l2_lifecycle::all_known_cosigner_veto_pubs(&lc, now_secs))
+        .unwrap_or_default();
+    if manifest.authority.cosigner_mig_pubs.is_empty()
+        || (!known_veto_pubs.is_empty()
+            && !known_veto_pubs
+                .iter()
+                .any(|pk| manifest.authority.cosigner_mig_pubs.contains(pk)))
+    {
+        issues.push(GUARANTOR_ISSUE_MISSING_COSIGNER_VETO_KEY.to_string());
+    }
+
     let mut offender_check_unverified = false;
     let offenders = match state.get_or_load_server_offender_list(service, password) {
         Ok(list) => list,
@@ -1109,7 +1378,7 @@ mod tests {
         retain_until_quarter: u16,
     ) -> (AnchorManifest, [u8; 32], SigningKey, SigningKey, SigningKey) {
         let (s1, s1_sk) = make_server_entry(seeds.0, urls.0, NominatedBy::Creator);
-        let (s2, s2_sk) = make_server_entry(seeds.1, urls.1, NominatedBy::Guarantor(0));
+        let (s2, s2_sk) = make_server_entry(seeds.1, urls.1, NominatedBy::Cosigner(0));
         let creator_mig_sk = SigningKey::from_bytes(&[seeds.2; 32]);
         let guar_mig_sk = SigningKey::from_bytes(&[seeds.3; 32]);
         let manifest = AnchorManifest {
@@ -1119,7 +1388,7 @@ mod tests {
             successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub: creator_mig_sk.verifying_key().to_bytes(),
-                guarantor_mig_pubs: vec![guar_mig_sk.verifying_key().to_bytes()],
+                cosigner_mig_pubs: vec![guar_mig_sk.verifying_key().to_bytes()],
             },
             migration_chain: vec![],
             issued_at_ms: 1_760_000_000_000,
@@ -1187,6 +1456,8 @@ mod tests {
                     probed_at_secs: issued_at,
                     delegation: Some(del),
                     error: None,
+                    max_entries_per_bucket: None,
+                    max_entries_per_bound_bucket: None,
                 },
             );
         }
@@ -1207,6 +1478,7 @@ mod tests {
         serde_json::to_string(&list).unwrap()
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn build_migrated_rev2_manifest(
         prev_manifest: &AnchorManifest,
         anchor_id: [u8; 32],
@@ -1214,21 +1486,38 @@ mod tests {
         ack_keys: &[&SigningKey],
         commit_keys: &[&SigningKey],
         creator_mig_sk: &SigningKey,
+        cosigner_mig_sk: Option<&SigningKey>,
         ts: u64,
     ) -> AnchorManifest {
-        let prop = human_money_core::services::l2_rotation::build_creator_rotation_proposal(
+        let mut prop = human_money_core::humoco_proto::MigrationProposal {
             anchor_id,
-            prev_manifest,
-            2,
+            from_rev: prev_manifest.revision,
+            to_rev: 2,
+            new_threshold: 2,
             new_servers,
-            Vec::new(),
-            ts,
-            creator_mig_sk,
-        )
-        .unwrap();
+            new_successors: Vec::new(),
+            retain_until_quarter: prev_manifest.retain_until_quarter,
+            proposed_at: ts,
+            initiator: human_money_core::humoco_proto::ProposalInitiator::Creator,
+            proposer_sig: None,
+            cosigner_cosigs: Vec::new(),
+        };
+        let prop_digest = prop.core_digest().unwrap();
+        prop.proposer_sig =
+            Some(ed25519_dalek::Signer::sign(creator_mig_sk, &prop_digest).to_bytes());
+        if let Some(cs_sk) = cosigner_mig_sk {
+            prop.cosigner_cosigs
+                .push(human_money_core::humoco_proto::CosignerCosig {
+                    cosigner_index: 0,
+                    sig: ed25519_dalek::Signer::sign(cs_sk, &prop_digest).to_bytes(),
+                });
+        }
+        prop.verify_against_manifest(&anchor_id, prev_manifest)
+            .unwrap();
         let imported_state_hash = human_money_core::humoco_proto::compute_import_union_state_hash(
             &anchor_id,
             prop.to_rev,
+            None,
             &std::collections::BTreeMap::new(),
         )
         .unwrap();
@@ -1301,6 +1590,7 @@ mod tests {
             force_reprobe: false,
             explicit_offline_only,
             required_signatures: std::collections::BTreeMap::new(),
+            cosigner_dids: Vec::new(),
         }
     }
 
@@ -1334,8 +1624,8 @@ mod tests {
         (dir_guard, svc_creator, svc_guarantor, creator_id, guar_id)
     }
 
-    #[test]
-    fn test_ask_signing_request_embeds_and_validates_anchor_manifest_for_guarantor() {
+    #[tokio::test]
+    async fn test_ask_signing_request_embeds_and_validates_anchor_manifest_for_guarantor() {
         let pw = "pw-ask-test";
         let (dir_guard, mut svc_creator, svc_guarantor, creator_id, guar_id) =
             setup_creator_and_guarantor("vouchers_ask", pw);
@@ -1452,6 +1742,7 @@ mod tests {
             None,
             &guar_state,
         )
+        .await
         .unwrap_err();
         assert_eq!(reject_err.code, "error.voucher.guarantorAnchorCheckFailed");
         assert!(
@@ -1587,6 +1878,7 @@ mod tests {
             None,
             &signer_state,
         )
+        .await
         .unwrap_err();
         assert!(
             sign_restore_err.message.contains("Sicherheitsabgleich"),
@@ -1595,8 +1887,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn test_detached_signing_requires_full_access_rejecting_dailypay_pin() {
+    #[tokio::test]
+    async fn test_detached_signing_requires_full_access_rejecting_dailypay_pin() {
         let dir_guard = TempDirGuard(crate::test_support::temp_test_dir("vouchers_dailypay_gate"));
         let dir = &dir_guard.0;
         let pw = "TestPassword123!";
@@ -1665,6 +1957,7 @@ mod tests {
             None,
             &signer_state,
         )
+        .await
         .unwrap_err();
         assert_eq!(daily_sign_err.code, "error.auth.insufficientAccessMode");
 
@@ -1680,6 +1973,7 @@ mod tests {
             None,
             &signer_state,
         )
+        .await
         .expect("Full access detached sign should succeed");
         assert!(!ok_sig.is_empty());
     }
@@ -1744,8 +2038,9 @@ mod tests {
         let guar_state = AppState::new(svc_guar);
 
         let (s1, s1_sk) = make_server_entry(21, "https://sync1.example", NominatedBy::Creator);
-        let (s2, s2_sk) = make_server_entry(22, "https://sync2.example", NominatedBy::Creator);
+        let (s2, s2_sk) = make_server_entry(22, "https://sync2.example", NominatedBy::Cosigner(0));
         let creator_mig_sk = SigningKey::from_bytes(&[23u8; 32]);
+        let cosigner_mig_sk = SigningKey::from_bytes(&[24u8; 32]);
         let retain_q = encode_quarter(2035, 4).unwrap();
 
         let manifest_n1 = AnchorManifest {
@@ -1755,7 +2050,7 @@ mod tests {
             successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub: creator_mig_sk.verifying_key().to_bytes(),
-                guarantor_mig_pubs: vec![],
+                cosigner_mig_pubs: vec![cosigner_mig_sk.verifying_key().to_bytes()],
             },
             migration_chain: vec![],
             issued_at_ms: 1_760_000_000_000,
@@ -1816,6 +2111,7 @@ mod tests {
             &[&s1_sk, &s2_sk],
             &[&s1_sk],
             &creator_mig_sk,
+            Some(&cosigner_mig_sk),
             1_760_000_010,
         );
         let rev2_json = serde_json::to_string(&rev2_manifest).unwrap();
@@ -1856,8 +2152,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn test_s06_f1_first_contact_guarantor_signing_preflight_guard_and_manifest_cache() {
+    #[tokio::test]
+    async fn test_s06_f1_first_contact_guarantor_signing_preflight_guard_and_manifest_cache() {
         let pw = "pw-s06-f1";
         let (dir_guard, mut svc_creator, svc_guar, creator_id, guar_id) =
             setup_creator_and_guarantor("s06_f1_guarantor", pw);
@@ -1917,6 +2213,7 @@ mod tests {
             None,
             &guar_state,
         )
+        .await
         .unwrap_err();
         assert!(
             blocked_err.message.contains("Sicherheitsabgleich"),
@@ -1950,6 +2247,7 @@ mod tests {
             None,
             &guar_state,
         )
+        .await
         .unwrap_err();
         assert!(
             invalid_json_err
@@ -1972,6 +2270,7 @@ mod tests {
             None,
             &guar_state,
         )
+        .await
         .expect("S06-F1: first-contact guarantor signing must succeed");
         assert!(!sig_bytes.is_empty());
         let stored_rev = guar_state
@@ -1997,9 +2296,10 @@ mod tests {
         let guar_state = AppState::new(svc_guar);
 
         let (s1, s1_sk) = make_server_entry(41, "https://sync1.example", NominatedBy::Creator);
-        let (s2, s2_sk) = make_server_entry(42, "https://sync2.example", NominatedBy::Creator);
-        let (s3, s3_sk) = make_server_entry(43, "https://sync3.example", NominatedBy::Creator);
+        let (s2, s2_sk) = make_server_entry(42, "https://sync2.example", NominatedBy::Cosigner(0));
+        let (s3, s3_sk) = make_server_entry(43, "https://sync3.example", NominatedBy::Cosigner(0));
         let creator_mig_sk = SigningKey::from_bytes(&[44u8; 32]);
+        let cosigner_mig_sk = SigningKey::from_bytes(&[45u8; 32]);
         let manifest_rev1 = AnchorManifest {
             revision: 1,
             threshold: 2,
@@ -2007,7 +2307,7 @@ mod tests {
             successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub: creator_mig_sk.verifying_key().to_bytes(),
-                guarantor_mig_pubs: vec![],
+                cosigner_mig_pubs: vec![cosigner_mig_sk.verifying_key().to_bytes()],
             },
             migration_chain: vec![],
             issued_at_ms: 1_760_000_000_000,
@@ -2040,6 +2340,7 @@ mod tests {
             &[&s1_sk, &s2_sk, &s3_sk],
             &[&s1_sk, &s2_sk],
             &creator_mig_sk,
+            Some(&cosigner_mig_sk),
             1_760_000_020,
         );
         let rev2_json = serde_json::to_string(&rev2_manifest).unwrap();
@@ -2104,8 +2405,8 @@ mod tests {
         assert!(check_no_downgrade.passed);
     }
 
-    #[test]
-    fn test_s06_f10_ask_bundle_encrypts_anchor_metadata_and_ignores_outer_json() {
+    #[tokio::test]
+    async fn test_s06_f10_ask_bundle_encrypts_anchor_metadata_and_ignores_outer_json() {
         let pw = "pw-s06-f10";
         let (dir_guard, mut svc_creator, svc_guarantor, creator_id, guar_id) =
             setup_creator_and_guarantor("vouchers_s06_f10", pw);
@@ -2224,6 +2525,7 @@ mod tests {
             None,
             &guar_state,
         )
+        .await
         .unwrap();
         assert!(!sig_bytes.is_empty());
     }
@@ -2682,8 +2984,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn test_create_detached_signature_response_statement_passthrough_and_bidi_rejection() {
+    #[tokio::test]
+    async fn test_create_detached_signature_response_statement_passthrough_and_bidi_rejection() {
         let dir_guard = TempDirGuard(crate::test_support::temp_test_dir("vouchers_statement"));
         let dir = &dir_guard.0;
         let pw = "pw-statement";
@@ -2745,6 +3047,7 @@ mod tests {
             None,
             &signer_state,
         )
+        .await
         .expect_err("BiDi override in signature statement must be rejected");
         assert!(
             bidi_err.message.contains("control character")
@@ -2766,6 +3069,7 @@ mod tests {
             None,
             &signer_state,
         )
+        .await
         .expect("Valid statement detached signing should succeed");
         assert!(!sig_bytes.is_empty());
 
@@ -2776,5 +3080,236 @@ mod tests {
             overview.groups[0].all_entries[0].statement.as_deref(),
             Some("Verified in person")
         );
+    }
+
+    #[test]
+    fn test_guarantor_anchor_check_rejects_creator_controls_quorum_majority() {
+        let pw = "pw-creator-majority";
+        let (dir_guard, mut svc_creator, svc_guar, creator_id, _guar_id) =
+            setup_creator_and_guarantor("vouchers_creator_majority", pw);
+        assert!(dir_guard.0.exists());
+        let guar_state = AppState::new(svc_guar);
+
+        let (s1, s1_sk) = make_server_entry(91, "https://m1.example", NominatedBy::Creator);
+        let (s2, s2_sk) = make_server_entry(92, "https://m2.example", NominatedBy::Creator);
+        let (s3, s3_sk) = make_server_entry(93, "https://m3.example", NominatedBy::Cosigner(0));
+        let retain_q = encode_quarter(2035, 4).unwrap();
+
+        let creator_over_quorum = AnchorManifest {
+            revision: 1,
+            threshold: 2,
+            servers: vec![s1.clone(), s2, s3.clone()],
+            successors: vec![],
+            authority: AnchorAuthority {
+                creator_mig_pub: SigningKey::from_bytes(&[94u8; 32])
+                    .verifying_key()
+                    .to_bytes(),
+                cosigner_mig_pubs: vec![
+                    SigningKey::from_bytes(&[95u8; 32])
+                        .verifying_key()
+                        .to_bytes(),
+                ],
+            },
+            migration_chain: vec![],
+            issued_at_ms: 1_760_000_000_000,
+            retain_until_quarter: retain_q,
+        };
+        let aid_bad = creator_over_quorum.rev1_anchor_id().unwrap();
+        let dels_bad =
+            build_signed_delegations_json(&creator_over_quorum, &[&s1_sk, &s2_sk, &s3_sk], 1_760_000_000);
+        let minuto_toml = load_minuto_standard_toml();
+        let mut v_bad = test_utils::create_minuto_voucher_data(
+            human_money_core::models::profile::PublicProfile {
+                id: Some(creator_id.clone()),
+                ..Default::default()
+            },
+        );
+        v_bad.layer2_anchor = Some(aid_bad);
+        let bad_voucher = svc_creator
+            .create_new_voucher(&minuto_toml, v_bad, Some(pw))
+            .unwrap();
+
+        let bad_res = evaluate_guarantor_anchor_check_impl(
+            bad_voucher.into(),
+            minuto_toml.clone(),
+            Some(serde_json::to_string(&creator_over_quorum).unwrap()),
+            Some(dels_bad),
+            Some(pw),
+            &guar_state,
+        )
+        .unwrap();
+        assert!(!bad_res.passed);
+        assert_eq!(
+            bad_res.issues,
+            vec![GUARANTOR_ISSUE_CREATOR_CONTROLS_QUORUM]
+        );
+
+        // Positive baseline: 1 Creator + 2 Cosigner (threshold=2) passes creator majority check
+        let (s2_cosign, s2_cosign_sk) =
+            make_server_entry(92, "https://m2.example", NominatedBy::Cosigner(0));
+        let balanced = AnchorManifest {
+            servers: vec![s1, s2_cosign, s3],
+            ..creator_over_quorum
+        };
+        let aid_ok = balanced.rev1_anchor_id().unwrap();
+        let dels_ok = build_signed_delegations_json(&balanced, &[&s1_sk, &s2_cosign_sk, &s3_sk], 1_760_000_000);
+        let mut v_ok = test_utils::create_minuto_voucher_data(
+            human_money_core::models::profile::PublicProfile {
+                id: Some(creator_id),
+                ..Default::default()
+            },
+        );
+        v_ok.layer2_anchor = Some(aid_ok);
+        let ok_voucher = svc_creator
+            .create_new_voucher(&minuto_toml, v_ok, Some(pw))
+            .unwrap();
+        let ok_res = evaluate_guarantor_anchor_check_impl(
+            ok_voucher.into(),
+            minuto_toml,
+            Some(serde_json::to_string(&balanced).unwrap()),
+            Some(dels_ok),
+            Some(pw),
+            &guar_state,
+        )
+        .unwrap();
+        assert!(ok_res.passed, "balanced manifest must pass: {:?}", ok_res.issues);
+        assert!(ok_res.issues.is_empty());
+    }
+
+    #[test]
+    fn test_guarantor_anchor_check_validates_active_and_archived_veto_keys() {
+        let pw = "pw-veto-key-check";
+        let (dir_guard, mut svc_creator, mut svc_guar, creator_id, _guar_id) =
+            setup_creator_and_guarantor("vouchers_veto_key", pw);
+        assert!(dir_guard.0.exists());
+
+        // Guarantor generates initial veto key (V1), then rotates to V2 -> V1 becomes archived
+        let mut lc = crate::l2_lifecycle::load_lifecycle_state(&mut svc_guar, Some(pw)).unwrap();
+        let (v1_pub, now_secs) = svc_guar
+            .with_authorized_identity(human_money_core::AccessMode::Full, Some(pw), |_, id| {
+                let (v1_sk, _, _) =
+                    crate::l2_lifecycle::ensure_active_cosigner_veto_keypair(&mut lc, id).unwrap();
+                let now_secs = crate::sync_client::current_unix_timestamp();
+                let _v2_pub =
+                    crate::l2_lifecycle::rotate_cosigner_veto_key(&mut lc, id, now_secs, 86_400)
+                        .unwrap();
+                Ok::<_, FrontendError>((v1_sk.verifying_key().to_bytes(), now_secs))
+            })
+            .unwrap()
+            .unwrap();
+        let _ = now_secs;
+
+        let (s1, s1_sk) = make_server_entry(101, "https://v1.example", NominatedBy::Creator);
+        let (s2, s2_sk) = make_server_entry(102, "https://v2.example", NominatedBy::Cosigner(0));
+        let retain_q = encode_quarter(2035, 4).unwrap();
+        let manifest_with_v1 = AnchorManifest {
+            revision: 1,
+            threshold: 2,
+            servers: vec![s1, s2],
+            successors: vec![],
+            authority: AnchorAuthority {
+                creator_mig_pub: SigningKey::from_bytes(&[103u8; 32])
+                    .verifying_key()
+                    .to_bytes(),
+                cosigner_mig_pubs: vec![v1_pub],
+            },
+            migration_chain: vec![],
+            issued_at_ms: 1_760_000_000_000,
+            retain_until_quarter: retain_q,
+        };
+        let aid = manifest_with_v1.rev1_anchor_id().unwrap();
+        let dels = build_signed_delegations_json(&manifest_with_v1, &[&s1_sk, &s2_sk], 1_760_000_000);
+        let minuto_toml = load_minuto_standard_toml();
+        let mut v_data = test_utils::create_minuto_voucher_data(
+            human_money_core::models::profile::PublicProfile {
+                id: Some(creator_id),
+                ..Default::default()
+            },
+        );
+        v_data.layer2_anchor = Some(aid);
+        let voucher = svc_creator
+            .create_new_voucher(&minuto_toml, v_data, Some(pw))
+            .unwrap();
+
+        // 1. With V1 archived and non-expired, V1 in cosigner_mig_pubs is accepted
+        crate::l2_lifecycle::save_lifecycle_state(&mut svc_guar, &lc, Some(pw)).unwrap();
+        let guar_state = AppState::new(svc_guar);
+        let ok_res = evaluate_guarantor_anchor_check_impl(
+            voucher.clone().into(),
+            minuto_toml.clone(),
+            Some(serde_json::to_string(&manifest_with_v1).unwrap()),
+            Some(dels.clone()),
+            Some(pw),
+            &guar_state,
+        )
+        .unwrap();
+        assert!(ok_res.passed, "archived veto key must satisfy pre-sign check: {:?}", ok_res.issues);
+
+        // 2. Remove archived V1 so only V2 is known -> pre-sign check must reject MISSING_COSIGNER_VETO_KEY
+        {
+            let mut s = guar_state.service.lock().unwrap();
+            let mut cleared = crate::l2_lifecycle::load_lifecycle_state(&mut s, Some(pw)).unwrap();
+            cleared.archived_cosigner_veto_key_nonces.clear();
+            crate::l2_lifecycle::save_lifecycle_state(&mut s, &cleared, Some(pw)).unwrap();
+        }
+        let missing_res = evaluate_guarantor_anchor_check_impl(
+            voucher.into(),
+            minuto_toml,
+            Some(serde_json::to_string(&manifest_with_v1).unwrap()),
+            Some(dels),
+            Some(pw),
+            &guar_state,
+        )
+        .unwrap();
+        assert!(!missing_res.passed);
+        assert_eq!(
+            missing_res.issues,
+            vec![GUARANTOR_ISSUE_MISSING_COSIGNER_VETO_KEY]
+        );
+    }
+
+    #[test]
+    fn test_guarantor_anchor_check_enforces_rules_for_non_guarantor_cosigner_role() {
+        let pw = "pw-notary-role";
+        let (dir_guard, mut svc_creator, svc_guar, creator_id, _guar_id) =
+            setup_creator_and_guarantor("vouchers_notary_role", pw);
+        assert!(dir_guard.0.exists());
+        let guar_state = AppState::new(svc_guar);
+
+        let ft_toml = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
+        let notary_v_data = human_money_core::NewVoucherData {
+            creator_profile: human_money_core::models::profile::PublicProfile {
+                id: Some(creator_id),
+                first_name: Some("Alice".into()),
+                last_name: Some("Creator".into()),
+                ..Default::default()
+            },
+            nominal_value: human_money_core::models::voucher::ValueDefinition {
+                amount: "50.00".into(),
+                ..Default::default()
+            },
+            validity_duration: Some("P3Y".into()),
+            ..Default::default()
+        };
+        let voucher = svc_creator
+            .create_new_voucher(&ft_toml, notary_v_data, Some(pw))
+            .unwrap();
+        let mut fe_voucher: crate::models::FrontendVoucher = voucher.into();
+        fe_voucher.layer2_anchor = Some(hex::encode([0x11u8; 32]));
+        fe_voucher.required_signatures =
+            std::collections::BTreeMap::from([("notary".into(), 1)]);
+
+        let res = evaluate_guarantor_anchor_check_impl(
+            fe_voucher,
+            ft_toml,
+            None,
+            None,
+            Some(pw),
+            &guar_state,
+        )
+        .unwrap();
+        assert!(res.required, "non-guarantor co-signed voucher must trigger anchor check");
+        assert!(!res.passed);
+        assert_eq!(res.issues, vec![GUARANTOR_ISSUE_MISSING_ANCHOR_MANIFEST]);
     }
 }

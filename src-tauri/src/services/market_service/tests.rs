@@ -1921,6 +1921,7 @@ fn h10_import_contact_card_updates_contacts_atomically_and_rolls_back_cache_on_w
                     has_peer_list: false,
                     peer_list_updated_at: None,
                     syncs: vec![],
+                    cosigner_veto_pub: None,
                 },
                 Some(pw),
             )
@@ -2033,6 +2034,7 @@ fn test_f2_f3_strict_card_envelope_and_no_subaccount_sibling_fallback() {
                 slot_id: None,
                 drop_pub: "11".repeat(32),
             }],
+            cosigner_veto_pub: None,
         },
         Vec::new(),
         &sib_sk,
@@ -2085,6 +2087,7 @@ fn f8_parse_card_envelope_payload_accepts_quotes_linebreaks_and_standard_base64(
                 slot_id: None,
                 drop_pub: "11".repeat(32),
             }],
+            cosigner_veto_pub: None,
         },
         Vec::new(),
         &sib_sk,
@@ -2439,6 +2442,7 @@ fn seed_s11_f5_wallet(name: &str, pw: &str, cashier_pin: &str) -> SeededS11F5Env
                     ad_count: 1,
                     allow_inquiries: true,
                     drops: vec![drop_desc.clone()],
+                    cosigner_veto_pub: None,
                 },
                 vec![],
                 &own_sk,
@@ -2456,6 +2460,7 @@ fn seed_s11_f5_wallet(name: &str, pw: &str, cashier_pin: &str) -> SeededS11F5Env
                 ad_count: 0,
                 allow_inquiries: true,
                 drops: vec![drop_desc],
+                cosigner_veto_pub: None,
             },
             vec![],
             &bob_sk,
@@ -2783,6 +2788,7 @@ async fn s11_q2_timeout_zero_marketplace_view_and_ad_image_from_caches() {
                 slot_id: None,
                 drop_pub: "11".repeat(32),
             }],
+            cosigner_veto_pub: None,
         },
         vec![(
             humoco_market::CardItem::Ad(humoco_market::Ad {
@@ -3105,6 +3111,7 @@ fn wave4_market_view_enriches_address_book_and_get_known_card_names() {
             ad_count: 1,
             allow_inquiries: true,
             drops: vec![],
+            cosigner_veto_pub: None,
         },
         vec![
             (
@@ -3128,6 +3135,7 @@ fn wave4_market_view_enriches_address_book_and_get_known_card_names() {
             ad_count: 0,
             allow_inquiries: false,
             drops: vec![],
+            cosigner_veto_pub: None,
         },
         vec![(
             humoco_market::CardItem::Organization("Old Org".to_string()),
@@ -3188,6 +3196,7 @@ fn wave4_market_view_enriches_address_book_and_get_known_card_names() {
                     has_peer_list: false,
                     peer_list_updated_at: None,
                     syncs: vec![],
+                    cosigner_veto_pub: None,
                 },
                 Some(pw),
             )
@@ -3239,6 +3248,7 @@ fn wave5_market_view_preserves_card_organization_on_nickname() {
             ad_count: 1,
             allow_inquiries: true,
             drops: vec![],
+            cosigner_veto_pub: None,
         },
         vec![
             (
@@ -3317,6 +3327,7 @@ fn wave5_market_view_preserves_card_organization_on_nickname() {
                     has_peer_list: false,
                     peer_list_updated_at: None,
                     syncs: vec![],
+                    cosigner_veto_pub: None,
                 },
                 Some(pw),
             )
@@ -3473,6 +3484,7 @@ fn seed_media_cache_fixture(tag: &str) -> MediaCachePruneFixture {
             ad_count: 3,
             allow_inquiries: true,
             drops: vec![],
+            cosigner_veto_pub: None,
         },
         items,
         &owner_sk,
@@ -3727,6 +3739,7 @@ fn muted_person_is_hidden_with_resolved_name_and_unmute_restores_offline() {
             ad_count: 1,
             allow_inquiries: true,
             drops: vec![],
+            cosigner_veto_pub: None,
         },
         vec![
             (

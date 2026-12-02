@@ -83,12 +83,14 @@ return [
 
     // Lock channel settings (SPEC.md Section 6, Concept Sections 5 & 6)
     'lock' => [
-        'enabled'               => true,
-        'max_retention_quarter' => 8159,
-        'max_inodes'            => 50000,
-        'pow_base_bits'         => 8,
-        'allow_pow_tickets'     => false,
-        'ticket_pow_bits'       => 16,
+        'enabled'                      => true,
+        'max_retention_quarter'        => 8159,
+        'max_inodes'                   => 50000,
+        'pow_base_bits'                => 0,
+        'allow_pow_tickets'            => false,
+        'ticket_pow_bits'              => 16,
+        'max_entries_per_bucket'       => 1024,
+        'max_entries_per_bound_bucket' => 512,
     ],
 ];
 "#,
@@ -198,9 +200,11 @@ ttl_days = 90
 enabled = true
 max_retention_quarter = 8159
 max_inodes = 50000
-pow_base_bits = 8
+pow_base_bits = 0
 allow_pow_tickets = false
 ticket_pow_bits = 16
+max_entries_per_bucket = 1024
+max_entries_per_bound_bucket = 512
 pre_freeze_ttl_secs = 1800
 proposal_timelock_secs = 259200
 creator_inactivity_secs = 2592000
@@ -695,6 +699,9 @@ mod tests {
         for reg in [None, Some(""), Some("   ")] {
             let php_blank = generate_sync_config_php("aa", "d-1", 50, 100, 10, reg);
             assert!(php_blank.contains("'register_url'         => null"));
+            assert!(php_blank.contains("'pow_base_bits'                => 0"));
+            assert!(php_blank.contains("'max_entries_per_bucket'       => 1024"));
+            assert!(php_blank.contains("'max_entries_per_bound_bucket' => 512"));
         }
 
         let toml_ctrl = generate_rust_sync_config_toml(
@@ -771,6 +778,9 @@ mod tests {
         assert!(toml_cfg.contains("max_total_storage_mb = 2048"));
         assert!(toml_cfg.contains("max_free_pool_mb = 512"));
         assert!(toml_cfg.contains("[lock]"));
+        assert!(toml_cfg.contains("pow_base_bits = 0"));
+        assert!(toml_cfg.contains("max_entries_per_bucket = 1024"));
+        assert!(toml_cfg.contains("max_entries_per_bound_bucket = 512"));
         assert!(toml_cfg.contains("[profiles.free]"));
         assert!(toml_cfg.contains("[profiles.friends]"));
         assert!(toml_cfg.contains("[profiles.pro]"));

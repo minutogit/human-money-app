@@ -180,6 +180,8 @@ fn build_signed_probe_dto(
         probed_at_secs,
         delegation: Some(del),
         error: None,
+        max_entries_per_bucket: None,
+        max_entries_per_bound_bucket: None,
     }
 }
 
@@ -188,7 +190,7 @@ fn make_rev1_manifest_and_tickets(
     anchor_nonce: &[u8; 32],
     threshold: u8,
     retain_q: u16,
-    guarantor_mig_pubs: Vec<[u8; 32]>,
+    cosigner_mig_pubs: Vec<[u8; 32]>,
     server_specs: &[(&SigningKey, String, String, NominatedBy)],
 ) -> ([u8; 32], AnchorManifest, Vec<GenesisTicket>) {
     let creator_mig_pub = svc
@@ -217,7 +219,7 @@ fn make_rev1_manifest_and_tickets(
         successors: vec![],
         authority: AnchorAuthority {
             creator_mig_pub,
-            guarantor_mig_pubs,
+            cosigner_mig_pubs,
         },
         migration_chain: vec![],
         issued_at_ms: 1_760_000_000_000,
@@ -233,6 +235,7 @@ fn make_rev1_manifest_and_tickets(
                 issued_at: 1_760_000_000,
                 lock_pub: sk.verifying_key().to_bytes(),
                 sig: [0u8; 64],
+                bound_root_slot: None,
             };
             t.sig = sk.sign(&t.digest()).to_bytes();
             t
@@ -322,6 +325,7 @@ fn spawn_mock_lock_committee_server(
                         issued_at: 1_760_000_000,
                         lock_pub,
                         sig: [0u8; 64],
+                        bound_root_slot: None,
                     };
                     ticket.sig = lock_sk.sign(&ticket.digest()).to_bytes();
                     (
@@ -491,19 +495,19 @@ fn k1_reconcile_requires_quorum_404_and_survives_corrupt_candidate_entry() {
             &sk1,
             "http://127.0.0.1:18081/sync.php".to_string(),
             "http://127.0.0.1:18081/d".to_string(),
-            NominatedBy::Guarantor(0),
+            NominatedBy::Cosigner(0),
         ),
         (
             &sk2,
             "http://127.0.0.1:18082/sync.php".to_string(),
             "http://127.0.0.1:18082/d".to_string(),
-            NominatedBy::Guarantor(0),
+            NominatedBy::Cosigner(0),
         ),
         (
             &sk3,
             "http://127.0.0.1:18083/sync.php".to_string(),
             "http://127.0.0.1:18083/d".to_string(),
-            NominatedBy::Guarantor(0),
+            NominatedBy::Cosigner(0),
         ),
     ];
     let (anchor_id, manifest, tickets) = make_rev1_manifest_and_tickets(
@@ -850,6 +854,8 @@ fn test_h9_negative_health_probe_overwrites_stale_passed_preserving_delegation()
         probed_at_secs: 1_760_000_100,
         delegation: None,
         error: Some("connection refused".into()),
+        max_entries_per_bucket: None,
+        max_entries_per_bound_bucket: None,
     };
     assert!(upsert_verified_lock_probe(&mut cache, failed_later));
     let cached = cache.get(&lock_hex).unwrap();
@@ -1075,6 +1081,8 @@ fn test_s05_f12_ticket_auth_rejects_mismatched_admin_pub_on_same_url() {
         probed_at_secs: 1_760_000_000,
         delegation: None,
         error: None,
+        max_entries_per_bucket: None,
+        max_entries_per_bound_bucket: None,
     };
 
     let state = AppState::new(svc);
@@ -1335,7 +1343,7 @@ async fn test_s05_f5_check_voucher_l2_status_discovers_missing_manifest() {
         successors: vec![],
         authority: AnchorAuthority {
             creator_mig_pub,
-            guarantor_mig_pubs: vec![],
+            cosigner_mig_pubs: vec![],
         },
         migration_chain: vec![],
         issued_at_ms: 1_760_000_000_000,
@@ -1419,4 +1427,197 @@ async fn test_s05_f5_check_voucher_l2_status_discovers_missing_manifest() {
     assert!(!dto.reduced_guarantor_protection);
 
     srv.shutdown().await;
+}
+
+#[test]
+fn test_tiered_committee_sizing_and_successors_distribution() {
+    assert_eq!(tiered_committee_size_and_threshold(0), None);
+    assert_eq!(tiered_committee_size_and_threshold(1), Some((1, 1)));
+    assert_eq!(tiered_committee_size_and_threshold(2), Some((2, 2)));
+    assert_eq!(tiered_committee_size_and_threshold(3), Some((3, 2)));
+    assert_eq!(tiered_committee_size_and_threshold(4), Some((4, 3)));
+    assert_eq!(tiered_committee_size_and_threshold(5), Some((5, 4)));
+    assert_eq!(tiered_committee_size_and_threshold(8), Some((5, 4)));
+
+    // 7 distinct candidates -> 5 active servers (threshold 4) + 2 standby successors
+    let candidates: Vec<(u8, [u8; 32], [u8; 32])> = (1u8..=8)
+        .map(|i| (i, [i; 32], [i.saturating_add(100); 32]))
+        .collect();
+    let (active, successors, threshold) =
+        split_active_and_successors(candidates, |c| (c.1, c.2)).unwrap();
+    assert_eq!(active.len(), 5);
+    assert_eq!(threshold, 4);
+    assert_eq!(successors.len(), 2);
+    assert_eq!(successors[0].0, 6);
+    assert_eq!(successors[1].0, 7);
+}
+
+#[test]
+fn test_online_reuse_first_boundary_capacity_and_507_exclusion() {
+    let dir = TempDirGuard::new("online_reuse_first");
+    let pw = "pw-online-reuse";
+    let mut svc =
+        crate::test_support::setup_test_app(&dir, "Alice", crate::test_support::ALICE_PHRASE, pw);
+    svc.unlock_session(pw, 600).unwrap();
+
+    let retain_q = encode_quarter(2035, 4).unwrap();
+    let deletable_ms = 1_760_000_000_000;
+    let admin_sk1 = SigningKey::from_bytes(&[31u8; 32]);
+    let lock_sk1 = SigningKey::from_bytes(&[32u8; 32]);
+    let admin_sk2 = SigningKey::from_bytes(&[33u8; 32]);
+    let lock_sk2 = SigningKey::from_bytes(&[34u8; 32]);
+    let write1 = "https://reuse1.example/sync.php".to_string();
+    let read1 = "https://reuse1.example/d".to_string();
+    let write2 = "https://reuse2.example/sync.php".to_string();
+    let read2 = "https://reuse2.example/d".to_string();
+
+    let (del1, sig1) = build_signed_probe_info_parts(&admin_sk1, &lock_sk1, &write1, &read1);
+    let (del2, sig2) = build_signed_probe_info_parts(&admin_sk2, &lock_sk2, &write2, &read2);
+    let _ = (sig1, sig2);
+
+    let creator_nonce = [0x77u8; 32];
+    let creator_mig_pub = svc
+        .with_authorized_identity(human_money_core::AccessMode::Full, Some(pw), |_, id| {
+            Ok::<_, crate::models::FrontendError>(
+                human_money_core::services::l2_gateway::derive_anchor_mig_signing_key(
+                    id,
+                    &creator_nonce,
+                )
+                .unwrap()
+                .verifying_key()
+                .to_bytes(),
+            )
+        })
+        .unwrap()
+        .unwrap();
+    let manifest = AnchorManifest {
+        revision: 1,
+        threshold: 2,
+        servers: vec![
+            crate::sync_client::signed_server_entry_for_test(
+                write1.clone(),
+                read1.clone(),
+                &admin_sk1,
+                lock_sk1.verifying_key().to_bytes(),
+                NominatedBy::Creator,
+            ),
+            crate::sync_client::signed_server_entry_for_test(
+                write2.clone(),
+                read2.clone(),
+                &admin_sk2,
+                lock_sk2.verifying_key().to_bytes(),
+                NominatedBy::Creator,
+            ),
+        ],
+        successors: vec![],
+        authority: AnchorAuthority {
+            creator_mig_pub,
+            cosigner_mig_pubs: vec![],
+        },
+        migration_chain: vec![],
+        issued_at_ms: 1_760_000_000_000,
+        retain_until_quarter: retain_q,
+    };
+    let aid = manifest.rev1_anchor_id().unwrap();
+    let aid_hex = hex::encode(aid);
+
+    let signed_ticket = |lck_sk: &SigningKey| {
+        let mut t = GenesisTicket {
+            anchor_id: aid,
+            retain_until_quarter: retain_q,
+            issued_at: 1_760_000_000,
+            lock_pub: lck_sk.verifying_key().to_bytes(),
+            bound_root_slot: None,
+            sig: [0u8; 64],
+        };
+        t.sig = lck_sk.sign(&t.digest()).to_bytes();
+        t
+    };
+
+    svc.register_l2_anchor_template_with_nonce(
+        manifest.clone(),
+        vec![signed_ticket(&lock_sk1), signed_ticket(&lock_sk2)],
+        Some(&creator_nonce),
+        Some(pw),
+    )
+    .unwrap();
+
+    let mut policy = SecurityPolicy::default();
+    let mut lc = InternalLifecycleState::default();
+    let mut insert_probe =
+        |adm_sk: &SigningKey, lck_sk: &SigningKey, del: sync_client::SyncLockDelegationDto| {
+            let adm_hex = hex::encode(adm_sk.verifying_key().to_bytes());
+            let lck_hex = hex::encode(lck_sk.verifying_key().to_bytes());
+            policy.lock_trust_by_admin_pub.insert(adm_hex.clone(), true);
+            let probe = FrontendLockServerProbeResult {
+                write_url: del.write_url.clone(),
+                read_url: del.read_url.clone(),
+                drop_pub: adm_hex.clone(),
+                admin_pub: adm_hex,
+                lock_pub: lck_hex,
+                delegation_valid: true,
+                waf_probe_passed: true,
+                selftest_passed: true,
+                key_leak_safe: true,
+                passed: true,
+                latency_ms: 5,
+                max_retention_quarter: retain_q,
+                pow_base_bits: 0,
+                allow_pow_tickets: true,
+                ticket_pow_bits: 0,
+                inode_warning: false,
+                used_inodes: 1,
+                max_inodes: 1000,
+                max_entries_per_bucket: Some(1024),
+                max_entries_per_bound_bucket: Some(512),
+                probed_at_secs: 1_760_000_000,
+                delegation: Some(del),
+                error: None,
+            };
+            assert!(upsert_verified_lock_probe(&mut lc.l2_probe_cache, probe));
+        };
+    insert_probe(&admin_sk1, &lock_sk1, del1);
+    insert_probe(&admin_sk2, &lock_sk2, del2);
+    let offenders = humoco_wot::ServerOffenderList::new();
+
+    // Positive baseline: 818/1024 entries (<80% = 819) IS reused when committee size >= min_active_servers
+    let mut l2_lc = crate::l2_lifecycle::load_lifecycle_state(&mut svc, Some(pw)).unwrap();
+    l2_lc.series_anchor_entries_used.insert(aid_hex.clone(), 818);
+    crate::l2_lifecycle::save_lifecycle_state(&mut svc, &l2_lc, Some(pw)).unwrap();
+    let reused = find_reusable_online_series_anchor(
+        &mut svc,
+        &policy,
+        &lc,
+        &offenders,
+        deletable_ms,
+        2,
+        Some(pw),
+    );
+    assert_eq!(reused.as_ref().map(|(id, _)| *id), Some(aid));
+
+    // Boundary: stronger committee (min_active_servers=3) refuses 2-server anchor
+    assert!(
+        find_reusable_online_series_anchor(&mut svc, &policy, &lc, &offenders, deletable_ms, 3, Some(pw))
+            .is_none(),
+        "stronger committee must trigger fresh anchor minting"
+    );
+
+    // Boundary: 819/1024 entries (>=80%) rolls over to None
+    l2_lc.series_anchor_entries_used.insert(aid_hex.clone(), 819);
+    crate::l2_lifecycle::save_lifecycle_state(&mut svc, &l2_lc, Some(pw)).unwrap();
+    assert!(
+        find_reusable_online_series_anchor(&mut svc, &policy, &lc, &offenders, deletable_ms, 2, Some(pw))
+            .is_none(),
+        "series anchor at >=80% capacity must not be reused"
+    );
+
+    // Boundary: reset usage below 80%, mark 507 full -> rolls over to None
+    l2_lc.series_anchor_entries_used.insert(aid_hex.clone(), 10);
+    l2_lc.full_series_anchors.insert(aid_hex);
+    crate::l2_lifecycle::save_lifecycle_state(&mut svc, &l2_lc, Some(pw)).unwrap();
+    assert!(
+        find_reusable_online_series_anchor(&mut svc, &policy, &lc, &offenders, deletable_ms, 2, Some(pw))
+            .is_none(),
+        "series anchor marked 507 full must never be reused"
+    );
 }

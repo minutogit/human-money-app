@@ -212,6 +212,7 @@ fn s02_f6_drop_urls_and_loopback_validation() {
             slot_id: None,
             drop_pub: valid_drop_pub.clone(),
         }],
+        cosigner_veto_pub: None,
     };
     let valid_card = sign_sd_card(valid_payload, vec![], &sk).unwrap();
     let valid_wire = render_wire(&valid_card, 1, WireFilter::Full).unwrap();
@@ -242,6 +243,7 @@ fn s02_f6_drop_urls_and_loopback_validation() {
                 slot_id: None,
                 drop_pub: valid_drop_pub.clone(),
             }],
+            cosigner_veto_pub: None,
         };
         assert_validation_err(
             sign_sd_card(payload.clone(), vec![], &sk),
@@ -267,6 +269,7 @@ fn s02_f6_drop_urls_and_loopback_validation() {
                 slot_id: None,
                 drop_pub: valid_drop_pub.clone(),
             }],
+            cosigner_veto_pub: None,
             _sd: (0..CARD_SD_PADDED_LEN)
                 .map(|i| URL_SAFE_NO_PAD.encode([i as u8; 16]))
                 .collect(),
@@ -358,6 +361,7 @@ fn s02_f7_sd_card_rejects_malformed_sd_digest_length() {
         ad_count: 0,
         allow_inquiries: false,
         drops: vec![],
+        cosigner_veto_pub: None,
         _sd: valid_sd.clone(),
     };
     let ok_wire = format!(
@@ -381,6 +385,7 @@ fn s02_f7_sd_card_rejects_malformed_sd_digest_length() {
         ad_count: 0,
         allow_inquiries: false,
         drops: vec![],
+        cosigner_veto_pub: None,
         _sd: bad_sd,
     };
     let pl = serde_json::to_string(&bad_sd_payload).unwrap();
@@ -413,6 +418,7 @@ fn s02_f7_sd_card_validates_profile_url_and_raw_field_lengths() {
         ad_count: 0,
         allow_inquiries: true,
         drops: vec![],
+        cosigner_veto_pub: None,
     };
 
     // CardItem::Url validation: reject dangerous schemes/userinfo/port0/whitespace, accept valid web URLs
@@ -566,6 +572,7 @@ fn s02_f7_sd_card_enforces_strict_wire_framing() {
         ad_count: 0,
         allow_inquiries: true,
         drops: vec![],
+        cosigner_veto_pub: None,
     };
 
     let ok_card = sign_sd_card(
@@ -638,6 +645,7 @@ fn build_split_signed_wires(
         ad_count: 0,
         allow_inquiries: false,
         drops: vec![],
+        cosigner_veto_pub: None,
         _sd: sd_digests,
     };
     let header_json = serde_json::to_string(&CardJwsHeader {
@@ -973,6 +981,7 @@ fn s02_f4_global_eviction_returns_ignored_stale_and_preserves_tombstone() {
                 ad_count: 0,
                 allow_inquiries: false,
                 drops: vec![],
+                cosigner_veto_pub: None,
             },
             vec![(
                 CardItem::Name {
@@ -1013,6 +1022,7 @@ fn s02_f4_global_eviction_returns_ignored_stale_and_preserves_tombstone() {
             ad_count: 0,
             allow_inquiries: false,
             drops: vec![],
+            cosigner_veto_pub: None,
         },
         vec![(
             CardItem::Name {
@@ -1060,6 +1070,7 @@ fn s02_f4_per_pubkey_eviction_returns_ignored_stale_and_preserves_tombstone() {
                 ad_count: 0,
                 allow_inquiries: false,
                 drops: vec![],
+                cosigner_veto_pub: None,
             },
             vec![(
                 CardItem::Name {
@@ -1099,6 +1110,7 @@ fn s02_f4_per_pubkey_eviction_returns_ignored_stale_and_preserves_tombstone() {
             ad_count: 0,
             allow_inquiries: false,
             drops: vec![],
+            cosigner_veto_pub: None,
         },
         vec![(
             CardItem::Name {
@@ -1144,6 +1156,7 @@ fn s02_f5_forward_envelope_hop_bounds_and_subaccount_writer_matching() {
             ad_count: 0,
             allow_inquiries: false,
             drops: vec![],
+            cosigner_veto_pub: None,
         },
         vec![(
             CardItem::Name {
@@ -1196,6 +1209,7 @@ fn s02_f9_market_view_filters_expired_cards_and_respects_newer_tombstone() {
             ad_count: 0,
             allow_inquiries: false,
             drops: vec![],
+            cosigner_veto_pub: None,
         },
         vec![(
             CardItem::Name {
@@ -1232,6 +1246,7 @@ fn s02_f9_market_view_filters_expired_cards_and_respects_newer_tombstone() {
             ad_count: 1,
             allow_inquiries: true,
             drops: vec![],
+            cosigner_veto_pub: None,
         },
         vec![
             (
@@ -1274,6 +1289,7 @@ fn s02_f9_market_view_filters_expired_cards_and_respects_newer_tombstone() {
             ad_count: 0,
             allow_inquiries: false,
             drops: vec![],
+            cosigner_veto_pub: None,
         },
         vec![],
         &sk,

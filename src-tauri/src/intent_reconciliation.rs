@@ -76,6 +76,29 @@ async fn reconcile_due_intent(
         &lifecycle.l2_probe_cache,
     )
     .await;
+    if dispatch
+        .rejected_errors
+        .iter()
+        .any(|(_, status, err)| *status == 422 && (err.contains("missing_parent") || err.contains("parent_not_found")))
+    {
+        if let Ok(Some(Some(catchup))) = state.with_session(session, |service| {
+            Ok::<_, FrontendError>(crate::services::preflight::build_hop0_catchup_for_intent(
+                service,
+                intent,
+                DEFAULT_LOCK_POW_BASE_BITS,
+            ))
+        }) {
+            crate::gateway_resolver::retry_422_missing_parent_from_hop0(
+                &client,
+                INTENT_DISPATCH_TIMEOUT,
+                &lifecycle.l2_probe_cache,
+                &requests,
+                &mut dispatch,
+                || Some(catchup),
+            )
+            .await;
+        }
+    }
     let mut all_competing_entries = dispatch.competing_entries.clone();
     let mut all_receipts_for_equiv = dispatch.receipts.clone();
     let mut all_equiv_proofs = dispatch.equivocation_proofs.clone();
@@ -178,10 +201,15 @@ async fn reconcile_due_intent(
         }
     }
 
+    let hit_limit = dispatch
+        .rejected_errors
+        .iter()
+        .any(|(_, s, e)| *s == 507 && e == "bucket_entry_limit_reached");
     if dispatch.receipts.is_empty()
         && all_competing_entries.is_empty()
         && all_receipts_for_equiv.is_empty()
         && all_equiv_proofs.is_empty()
+        && !hit_limit
     {
         return Ok(());
     }
@@ -193,6 +221,12 @@ async fn reconcile_due_intent(
     else {
         return Ok(());
     };
+    crate::services::preflight::record_series_dispatch_feedback(
+        &mut service,
+        intent,
+        &dispatch,
+        None,
+    );
     crate::state::record_known_head_receipts(
         &mut service,
         &intent.anchor_id,
@@ -430,7 +464,11 @@ pub async fn reconcile_due_intents(
         }
         let local_id = intent.local_instance_id.clone();
 
-        if now >= intent.root_valid_until_ms {
+        let deadline_ms = intent
+            .retention_deadline_ms()
+            .unwrap_or(intent.root_valid_until_ms)
+            .max(intent.root_valid_until_ms);
+        if now >= deadline_ms {
             let expired = state.with_session(&session, |service| {
                 if let Err(error) = service.expire_intent_if_overdue(&local_id, now, None) {
                     log::debug!("Failed to expire L2 send intent {}: {}", local_id, error);
@@ -587,7 +625,7 @@ mod tests {
             successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub,
-                guarantor_mig_pubs: vec![],
+                cosigner_mig_pubs: vec![],
             },
             migration_chain: vec![],
             issued_at_ms: 1_760_000_000_000,
@@ -600,6 +638,7 @@ mod tests {
             issued_at: 1_760_000_000,
             lock_pub: sk1.verifying_key().to_bytes(),
             sig: [0u8; 64],
+            bound_root_slot: None,
         };
         t.sig = sk1.sign(&t.digest()).to_bytes();
         service
@@ -708,12 +747,9 @@ mod tests {
         {
             let mut service = state.service.lock().unwrap();
             let wallet = service.get_wallet_mut().unwrap();
-            wallet
-                .profile
-                .l2_send_intents
-                .get_mut(&local_id)
-                .unwrap()
-                .root_valid_until_ms = now_ms().unwrap().saturating_sub(1_000);
+            let intent = wallet.profile.l2_send_intents.get_mut(&local_id).unwrap();
+            intent.root_valid_until_ms = now_ms().unwrap().saturating_sub(1_000);
+            intent.manifest.retain_until_quarter = encode_quarter(2020, 1).unwrap();
         }
 
         let in_flight = Arc::new(Mutex::new(HashSet::new()));
@@ -773,12 +809,9 @@ mod tests {
         {
             let mut service = state.service.lock().unwrap();
             let wallet = service.get_wallet_mut().unwrap();
-            wallet
-                .profile
-                .l2_send_intents
-                .get_mut(&local_id)
-                .unwrap()
-                .root_valid_until_ms = now_ms().unwrap().saturating_sub(1_000);
+            let intent = wallet.profile.l2_send_intents.get_mut(&local_id).unwrap();
+            intent.root_valid_until_ms = now_ms().unwrap().saturating_sub(1_000);
+            intent.manifest.retain_until_quarter = encode_quarter(2020, 1).unwrap();
         }
 
         let in_flight = Arc::new(Mutex::new(HashSet::new()));
@@ -885,7 +918,7 @@ mod tests {
             successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub,
-                guarantor_mig_pubs: vec![],
+                cosigner_mig_pubs: vec![],
             },
             migration_chain: vec![],
             issued_at_ms: 1_760_000_000_000,
@@ -901,6 +934,7 @@ mod tests {
                     issued_at: 1_760_000_000,
                     lock_pub: sk.verifying_key().to_bytes(),
                     sig: [0u8; 64],
+                    bound_root_slot: None,
                 };
                 t.sig = sk.sign(&t.digest()).to_bytes();
                 t
@@ -1167,6 +1201,8 @@ mod tests {
                 probed_at_secs: 1,
                 delegation: None,
                 error: None,
+                max_entries_per_bucket: None,
+                max_entries_per_bound_bucket: None,
             },
         );
         let state = state_with(fx.svc_alice, Some(lc));

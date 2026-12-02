@@ -319,7 +319,8 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
             return;
         }
 
-        if (selectedRole.toLowerCase() === 'guarantor') {
+        const shouldCheckCosignerAnchor = Boolean(selectedRole.trim());
+        if (shouldCheckCosignerAnchor) {
             setGuarantorCheck(null);
             setGuarantorCheckError(null);
             setIsGuarantorCheckLoading(true);
@@ -374,8 +375,9 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
         return () => { active = false; };
     }, [selectedRole, standardContent, voucherData, effectiveManifestJson, effectiveDelegationsJson, t]);
 
+    const shouldCheckCosignerAnchor = Boolean(selectedRole.trim());
     const isGuarantorAnchorBlocked =
-        selectedRole.toLowerCase() === 'guarantor' &&
+        shouldCheckCosignerAnchor &&
         (isGuarantorCheckLoading ||
             Boolean(guarantorCheckError) ||
             (Boolean(standardContent) && !guarantorCheck) ||
@@ -1287,7 +1289,7 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                                 </div>
                             )}
 
-                            {selectedRole.toLowerCase() === 'guarantor' && isGuarantorCheckLoading && (
+                            {shouldCheckCosignerAnchor && isGuarantorCheckLoading && (
                                 <div
                                     data-testid="guarantor-anchor-check-loading"
                                     className="p-4 rounded-2xl border border-theme-subtle bg-theme-subtle/10 flex items-center gap-2.5 text-xs font-semibold text-theme-secondary"
@@ -1303,7 +1305,7 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                                 </div>
                             )}
 
-                            {selectedRole.toLowerCase() === 'guarantor' && !isGuarantorCheckLoading && guarantorCheckError && (
+                            {shouldCheckCosignerAnchor && !isGuarantorCheckLoading && guarantorCheckError && (
                                 <div
                                     data-testid="guarantor-anchor-check-error"
                                     className="p-4 rounded-2xl border border-rose-200 bg-rose-50 text-rose-900 flex items-start gap-2.5 text-xs font-semibold"
@@ -1319,7 +1321,7 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                                 </div>
                             )}
 
-                            {selectedRole.toLowerCase() === 'guarantor' && guarantorCheck?.required && (
+                            {shouldCheckCosignerAnchor && guarantorCheck?.required && (
                                 <div
                                     data-testid="guarantor-anchor-check"
                                     className={`p-4 rounded-2xl border space-y-2 ${

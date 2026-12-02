@@ -92,7 +92,7 @@ pub(crate) async fn discover_anchor_manifest_cmd_impl(
         revision: m.revision,
         threshold: m.threshold,
         server_count: m.servers.len(),
-        reduced_guarantor_protection: m.has_reduced_guarantor_protection().unwrap_or(false),
+        reduced_guarantor_protection: m.has_reduced_cosigner_protection().unwrap_or(false),
         manifest_json: serde_json::to_string_pretty(&m).unwrap_or_default(),
     }))
 }

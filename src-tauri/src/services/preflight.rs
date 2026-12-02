@@ -116,6 +116,86 @@ pub fn run_value_outflow_preflight(
     Ok(())
 }
 
+/// Rebuilds a full hop-0 catch-up `entries` list plus known `QuorumCertificate`s when a lagging
+/// server returned HTTP `422` (`missing_parent`) on a `depth > 0` intent push.
+pub(crate) fn build_hop0_catchup_for_intent(
+    service: &human_money_core::app_service::AppService,
+    intent: &L2SendIntent,
+    pow_base_bits: u32,
+) -> Option<(Vec<String>, Vec<human_money_core::humoco_proto::types::QuorumCertificate>)> {
+    service
+        .with_wallet(|w| {
+            let mut voucher = intent
+                .created_change_local_id
+                .as_deref()
+                .and_then(|cid| w.get_voucher_instance(cid))
+                .or_else(|| w.get_voucher_instance(&intent.local_instance_id))
+                .map(|inst| inst.voucher.clone())?;
+            if let Ok(intent_tx) = serde_json::from_slice::<
+                human_money_core::models::voucher::Transaction,
+            >(&intent.transaction_bytes)
+            {
+                if !voucher.transactions.iter().any(|t| t.t_id == intent_tx.t_id) {
+                    voucher.transactions.push(intent_tx);
+                }
+            }
+            let init_t_id = &voucher.transactions.first()?.t_id;
+            let root_mig_sig = w
+                .profile
+                .l2_root_mig_sigs
+                .get(init_t_id)
+                .and_then(|h| human_money_core::humoco_proto::decode_hex_fixed::<64>(h).ok());
+            let entries = human_money_core::services::l2_gateway::build_voucher_lock_batch(
+                &voucher,
+                0,
+                &w.profile.l2_causal_outputs,
+                root_mig_sig,
+                pow_base_bits,
+            )
+            .ok()?;
+            let mut entries_hex = Vec::with_capacity(entries.len());
+            for entry in entries {
+                let wire = entry.to_wire_bytes().ok()?;
+                entries_hex.push(hex::encode(wire));
+            }
+            let qcs = w
+                .profile
+                .l2_quorum_certificates
+                .get(init_t_id)
+                .cloned()
+                .unwrap_or_default();
+            Some((entries_hex, qcs))
+        })
+        .ok()
+        .flatten()
+}
+
+/// Checks whether a dispatch observed `507 bucket_entry_limit_reached` or series anchor usage,
+/// updating sealed `STORE_L2_LIFECYCLE` rollover tracking accordingly.
+pub(crate) fn record_series_dispatch_feedback(
+    service: &mut human_money_core::app_service::AppService,
+    intent: &L2SendIntent,
+    dispatch: &crate::gateway_resolver::CommitteeDispatchResult,
+    password: Option<&str>,
+) {
+    let anchor_hex = hex::encode(intent.anchor_id);
+    let hit_limit = dispatch
+        .rejected_errors
+        .iter()
+        .any(|(_, status, err)| *status == 507 && err == "bucket_entry_limit_reached");
+    if hit_limit {
+        crate::l2_lifecycle::mark_series_anchor_full(service, &anchor_hex, password);
+    } else if intent.manifest.authority.cosigner_mig_pubs.is_empty() && !dispatch.receipts.is_empty()
+    {
+        crate::l2_lifecycle::record_series_anchor_usage(
+            service,
+            &anchor_hex,
+            u32::try_from(intent.entries.len().max(1)).unwrap_or(1),
+            password,
+        );
+    }
+}
+
 /// Dispatches staged durable `L2SendIntent`s to their committee servers, handles `409 epoch_frozen`
 /// manifest upgrades and `410 revoked` relocations via the shared upgrade path, verifies competing
 /// entries resiliently, persists server equivocation proofs with delegation cache lookups, and
@@ -209,6 +289,25 @@ pub async fn dispatch_l2_send_intents(
             &lifecycle.l2_probe_cache,
         )
         .await;
+        if dispatch
+            .rejected_errors
+            .iter()
+            .any(|(_, status, err)| *status == 422 && (err.contains("missing_parent") || err.contains("parent_not_found")))
+        {
+            if let Ok(Some(Some(catchup))) = state.with_session(session, |service| {
+                Ok::<_, FrontendError>(build_hop0_catchup_for_intent(service, intent, pow_base_bits))
+            }) {
+                crate::gateway_resolver::retry_422_missing_parent_from_hop0(
+                    &client,
+                    Duration::from_secs(4),
+                    &lifecycle.l2_probe_cache,
+                    &requests,
+                    &mut dispatch,
+                    || Some(catchup),
+                )
+                .await;
+            }
+        }
         let mut all_competing_entries = dispatch.competing_entries.clone();
         let mut all_receipts_for_equiv = dispatch.receipts.clone();
         let mut all_equiv_proofs = dispatch.equivocation_proofs.clone();
@@ -344,11 +443,16 @@ pub async fn dispatch_l2_send_intents(
             || !all_competing_entries.is_empty()
             || !all_receipts_for_equiv.is_empty()
             || !all_equiv_proofs.is_empty()
+            || dispatch
+                .rejected_errors
+                .iter()
+                .any(|(_, s, e)| *s == 507 && e == "bucket_entry_limit_reached")
         {
             state.with_session_required(
                 session,
                 "Wallet session changed before L2 intent receipts could be persisted",
                 |service| {
+                    record_series_dispatch_feedback(service, intent, &dispatch, password);
                     crate::state::record_known_head_receipts(
                         service,
                         &intent.anchor_id,
@@ -649,7 +753,7 @@ mod tests {
             successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub: mig_sk.verifying_key().to_bytes(),
-                guarantor_mig_pubs: vec![],
+                cosigner_mig_pubs: vec![],
             },
             migration_chain: vec![],
             issued_at_ms: 1_760_000_000_000,
@@ -662,6 +766,7 @@ mod tests {
             issued_at: 1_760_000_000,
             lock_pub: sk.verifying_key().to_bytes(),
             sig: [0u8; 64],
+            bound_root_slot: None,
         };
         ticket.sig = sk.sign(&ticket.digest()).to_bytes();
         service
@@ -725,6 +830,7 @@ mod tests {
         let state_hash = human_money_core::humoco_proto::compute_import_union_state_hash(
             &anchor_id,
             2,
+            None,
             &std::collections::BTreeMap::new(),
         )
         .unwrap();
@@ -983,7 +1089,7 @@ mod tests {
                 creator_mig_pub: SigningKey::from_bytes(&[41u8; 32])
                     .verifying_key()
                     .to_bytes(),
-                guarantor_mig_pubs: vec![],
+                cosigner_mig_pubs: vec![],
             },
             migration_chain: vec![],
             issued_at_ms: 1_760_000_000_000,

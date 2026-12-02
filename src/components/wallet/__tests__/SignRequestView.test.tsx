@@ -1104,6 +1104,9 @@ allowed_signature_roles = ["guarantor", "witness"]
     render(<SignRequestView voucherData={mockVoucherDetails} onBack={mockOnBack} />);
 
     await screen.findByTestId('role-meta-banner');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Sign Now/i })).toBeEnabled();
+    });
     const statementInput = screen.getByTestId('signature-statement-input') as HTMLInputElement;
 
     // Attempting to enter >256 UTF-8 bytes (e.g. 130x 'ü' = 260 bytes, though <200 chars) is blocked
@@ -1152,5 +1155,70 @@ allowed_signature_roles = ["guarantor", "witness"]
     expect(await screen.findByRole('button', { name: /^Done$|^Fertig$/i })).toBeInTheDocument();
     expect(screen.queryByText(androidUri)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Show in File Manager|Reveal in Folder|Im Dateimanager zeigen/i })).not.toBeInTheDocument();
+  });
+
+  it('runs evaluate_guarantor_anchor_check and blocks signing for non-guarantor co-signer roles like notary', async () => {
+    const notaryStandard: VoucherStandardInfo = {
+      id: 'notary_std',
+      displayName: 'Notary Standard',
+      content: `name = "Notary Standard"
+uuid = "minuto-uuid-123"
+[immutable.issuance]
+allowed_signature_roles = ["notary"]
+`,
+    };
+    const baseImpl = (invoke as Mock).getMockImplementation();
+    (invoke as Mock).mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'get_voucher_standards') {
+        return Promise.resolve([notaryStandard]);
+      }
+      if (cmd === 'parse_standard_toml') {
+        return Promise.resolve({
+          immutable: {
+            identity: { uuid: 'minuto-uuid-123', name: 'Notary Standard' },
+            issuance: { allowedSignatureRoles: ['notary'], additionalSignaturesRange: [1, 1] },
+            customRules: {},
+          },
+          mutable: {},
+        });
+      }
+      if (cmd === 'evaluate_guarantor_anchor_check') {
+        return Promise.resolve({
+          required: true,
+          passed: false,
+          hasLayer2Anchor: true,
+          retentionOk: true,
+          sybilIndependentCount: 1,
+          threshold: 2,
+          serverCount: 2,
+          untrustedServersCount: 0,
+          servers: [],
+          issues: ['creator_controls_quorum_majority'],
+        });
+      }
+      return baseImpl ? baseImpl(cmd, args) : Promise.resolve(undefined);
+    });
+
+    const notaryVoucher: VoucherDetails = {
+      ...mockVoucherDetails,
+      voucher: {
+        ...mockVoucherDetails.voucher,
+        layer2Anchor: 'aa'.repeat(32),
+      },
+    };
+
+    render(<SignRequestView voucherData={notaryVoucher} onBack={mockOnBack} />);
+
+    const card = await screen.findByTestId('guarantor-anchor-check');
+    expect(card).toBeInTheDocument();
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith(
+        'evaluate_guarantor_anchor_check',
+        expect.objectContaining({
+          voucher: expect.objectContaining({ layer2Anchor: 'aa'.repeat(32) }),
+        }),
+      );
+    });
+    expect(screen.getByRole('button', { name: /Sign Now/i })).toBeDisabled();
   });
 });

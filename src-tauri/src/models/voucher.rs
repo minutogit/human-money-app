@@ -102,6 +102,8 @@ pub struct FrontendNewVoucherData {
     pub explicit_offline_only: bool,
     #[serde(default)]
     pub required_signatures: std::collections::BTreeMap<String, u32>,
+    #[serde(default)]
+    pub cosigner_dids: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]

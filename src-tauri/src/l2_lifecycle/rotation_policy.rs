@@ -80,7 +80,7 @@ pub(crate) fn select_rotation_proposal(
 
     let is_role_signed = |role: NominatedBy| match role {
         NominatedBy::Creator => creator_mig_sk.is_some(),
-        NominatedBy::Guarantor(g_idx) => guarantor_auth
+        NominatedBy::Cosigner(g_idx) => guarantor_auth
             .as_ref()
             .is_some_and(|(auth_idx, _, _)| *auth_idx == g_idx),
     };
@@ -181,7 +181,7 @@ pub(crate) fn select_rotation_proposal(
     let n = new_servers.len() as u8;
     let min_q = (n / 2) + 1;
     let new_threshold = manifest.threshold.min(n).max(min_q);
-    if manifest.authority.guarantor_mig_pubs.is_empty()
+    if manifest.authority.cosigner_mig_pubs.is_empty()
         && manifest.threshold >= 2
         && new_threshold < 2
     {
@@ -203,7 +203,7 @@ pub(crate) fn select_rotation_proposal(
     }
 
     if let Some((g_idx, g_sk, last_creator_secs)) = guarantor_auth {
-        if let Ok(prop) = l2_rotation::build_guarantor_takeover_proposal(
+        if let Ok(prop) = l2_rotation::build_cosigner_takeover_proposal(
             anchor_id,
             manifest,
             new_threshold,
@@ -223,7 +223,7 @@ pub(crate) fn select_rotation_proposal(
 }
 
 /// Phase 5 Safe Auto-Growth: safely expands healthy `creator`-only committees with empty
-/// `guarantor_mig_pubs` (`N < 3`) up to `N = 3` (`threshold = 2`), or `1 -> 2` (`threshold = 2`)
+/// `cosigner_mig_pubs` (`N < 3`) up to `N = 3` (`threshold = 2`), or `1 -> 2` (`threshold = 2`)
 /// when a trusted friend/circle server (`market_selected_syncs` with `slot_id == None`, not own)
 /// is added as the 2nd server. Preserved across ALL vouchers (`Incomplete` + `Active`).
 #[allow(clippy::too_many_arguments)]
@@ -238,7 +238,7 @@ pub(crate) fn select_auto_growth_proposal(
     own_write_url_norm: Option<&str>,
     now_secs: u64,
 ) -> Option<MigrationProposal> {
-    if !manifest.authority.guarantor_mig_pubs.is_empty()
+    if !manifest.authority.cosigner_mig_pubs.is_empty()
         || manifest.servers.is_empty()
         || manifest.servers.len() >= 3
     {
@@ -357,11 +357,11 @@ pub(crate) struct VetoDecision {
 }
 
 /// Pure decision helper deduplicating polled migration proposals and returning those requiring an
-/// automatic guarantor veto for `guarantor_index`.
+/// automatic guarantor veto for `cosigner_index`.
 pub(crate) fn evaluate_polled_proposals_for_veto(
     manifest: &AnchorManifest,
     polled_proposals: &[MigrationProposal],
-    guarantor_index: u8,
+    cosigner_index: u8,
 ) -> Vec<VetoDecision> {
     let mut seen_hashes: HashSet<[u8; 32]> = HashSet::new();
     let mut decisions = Vec::new();
@@ -373,7 +373,7 @@ pub(crate) fn evaluate_polled_proposals_for_veto(
             continue;
         }
         if let Some(reason) =
-            l2_rotation::evaluate_guarantor_veto_reason(manifest, prop, guarantor_index)
+            l2_rotation::evaluate_cosigner_veto_reason(manifest, prop, cosigner_index)
         {
             decisions.push(VetoDecision {
                 proposal_hash: prop_hash,
@@ -385,7 +385,7 @@ pub(crate) fn evaluate_polled_proposals_for_veto(
 }
 
 /// Pure state transition updating lifecycle veto counters after dispatching a veto.
-pub(crate) fn record_guarantor_veto_sent(lc: &mut StoredL2LifecycleState, reason: &str) {
+pub(crate) fn record_cosigner_veto_sent(lc: &mut StoredL2LifecycleState, reason: &str) {
     lc.auto_vetoes_sent = lc.auto_vetoes_sent.saturating_add(1);
     lc.last_veto_reason = Some(reason.to_string());
 }
@@ -506,7 +506,7 @@ pub(crate) fn compute_proposal_phase(
         return None;
     }
     let default_timelock = if matches!(proposal.initiator, humoco_proto::ProposalInitiator::Creator)
-        && manifest.authority.guarantor_mig_pubs.is_empty()
+        && manifest.authority.cosigner_mig_pubs.is_empty()
         && human_money_core::humoco_proto::is_pure_committee_growth(manifest, &proposal)
     {
         0

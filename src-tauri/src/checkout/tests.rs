@@ -206,7 +206,7 @@ impl TwoPartyEnv {
         retain_q: u16,
         threshold: u8,
         server_specs: &[(&SigningKey, &SigningKey, u16, NominatedBy)],
-        guarantor_mig_pubs: Vec<[u8; 32]>,
+        cosigner_mig_pubs: Vec<[u8; 32]>,
     ) -> [u8; 32] {
         let (manifest, anchor_id, tickets) = make_rev1_manifest_and_tickets(
             &self.svc_alice,
@@ -214,7 +214,7 @@ impl TwoPartyEnv {
             retain_q,
             threshold,
             server_specs,
-            guarantor_mig_pubs,
+            cosigner_mig_pubs,
         );
         self.svc_alice
             .register_l2_anchor_template_with_nonce(
@@ -234,7 +234,7 @@ fn make_rev1_manifest_and_tickets(
     retain_q: u16,
     threshold: u8,
     server_specs: &[(&SigningKey, &SigningKey, u16, NominatedBy)],
-    guarantor_mig_pubs: Vec<[u8; 32]>,
+    cosigner_mig_pubs: Vec<[u8; 32]>,
 ) -> (AnchorManifest, [u8; 32], Vec<GenesisTicket>) {
     let creator_mig_pub = svc_alice
         .with_wallet_and_identity(|_, id| {
@@ -264,7 +264,7 @@ fn make_rev1_manifest_and_tickets(
         successors: vec![],
         authority: AnchorAuthority {
             creator_mig_pub,
-            guarantor_mig_pubs,
+            cosigner_mig_pubs,
         },
         migration_chain: vec![],
         issued_at_ms: 1_760_000_000_000,
@@ -280,6 +280,7 @@ fn make_rev1_manifest_and_tickets(
                 issued_at: 1_760_000_000,
                 lock_pub: lock_sk.verifying_key().to_bytes(),
                 sig: [0u8; 64],
+                bound_root_slot: None,
             };
             t.sig = lock_sk.sign(&t.digest()).to_bytes();
             t
@@ -324,7 +325,7 @@ fn make_rev1_to_rev2_migration(
         successors: vec![srv2.clone()],
         authority: AnchorAuthority {
             creator_mig_pub: creator_mig_sk.verifying_key().to_bytes(),
-            guarantor_mig_pubs: vec![],
+            cosigner_mig_pubs: vec![],
         },
         migration_chain: vec![],
         issued_at_ms: 1_760_000_000_000,
@@ -337,6 +338,7 @@ fn make_rev1_to_rev2_migration(
         issued_at: 1_760_000_000,
         lock_pub: old_sk.verifying_key().to_bytes(),
         sig: [0u8; 64],
+        bound_root_slot: None,
     };
     t1.sig = old_sk.sign(&t1.digest()).to_bytes();
 
@@ -351,7 +353,7 @@ fn make_rev1_to_rev2_migration(
         proposed_at: 1_760_050_000,
         initiator: ProposalInitiator::Creator,
         proposer_sig: None,
-        guarantor_cosigs: vec![],
+        cosigner_cosigs: vec![],
     };
     proposal.proposer_sig = Some(
         creator_mig_sk
@@ -929,8 +931,8 @@ async fn checkout_bundle_untrusted_committee_yields_yellow_then_trusted_confirms
         retain_q,
         2,
         &[
-            (&sk1, &sk1, srv1.port, NominatedBy::Guarantor(0)),
-            (&sk2, &sk2, srv2.port, NominatedBy::Guarantor(0)),
+            (&sk1, &sk1, srv1.port, NominatedBy::Cosigner(0)),
+            (&sk2, &sk2, srv2.port, NominatedBy::Cosigner(0)),
         ],
         vec![SigningKey::from_bytes(&[99u8; 32])
             .verifying_key()
@@ -1012,8 +1014,8 @@ async fn checkout_bundle_multi_voucher_requires_manual_approval() {
         retain_q,
         2,
         &[
-            (&sk1, &sk1, srv1.port, NominatedBy::Guarantor(0)),
-            (&sk2, &sk2, srv2.port, NominatedBy::Guarantor(0)),
+            (&sk1, &sk1, srv1.port, NominatedBy::Cosigner(0)),
+            (&sk2, &sk2, srv2.port, NominatedBy::Cosigner(0)),
         ],
         vec![SigningKey::from_bytes(&[99u8; 32])
             .verifying_key()
@@ -1067,8 +1069,8 @@ async fn k2_precommit_returns_retry_later_when_committee_unreachable() {
         retain_q,
         2,
         &[
-            (&sk1, &sk1, p1, NominatedBy::Guarantor(0)),
-            (&sk2, &sk2, p2, NominatedBy::Guarantor(0)),
+            (&sk1, &sk1, p1, NominatedBy::Cosigner(0)),
+            (&sk2, &sk2, p2, NominatedBy::Cosigner(0)),
         ],
         vec![SigningKey::from_bytes(&[98u8; 32])
             .verifying_key()
@@ -1108,8 +1110,8 @@ async fn k2_precommit_detects_conflict_and_atomically_quarantines_voucher() {
         retain_q,
         2,
         &[
-            (&sk1, &sk1, p1, NominatedBy::Guarantor(0)),
-            (&sk2, &sk2, p2, NominatedBy::Guarantor(0)),
+            (&sk1, &sk1, p1, NominatedBy::Cosigner(0)),
+            (&sk2, &sk2, p2, NominatedBy::Cosigner(0)),
         ],
         vec![SigningKey::from_bytes(&[98u8; 32])
             .verifying_key()
@@ -1189,8 +1191,8 @@ async fn k1_precommit_rejects_invalid_competing_entry_without_quorum() {
         retain_q,
         2,
         &[
-            (&sk1, &sk1, p1, NominatedBy::Guarantor(0)),
-            (&sk2, &sk2, srv2.port, NominatedBy::Guarantor(0)),
+            (&sk1, &sk1, p1, NominatedBy::Cosigner(0)),
+            (&sk2, &sk2, srv2.port, NominatedBy::Cosigner(0)),
         ],
         vec![SigningKey::from_bytes(&[95u8; 32])
             .verifying_key()
@@ -1241,8 +1243,8 @@ async fn k1_precommit_retries_mixed_bundle_with_unsettled_second_voucher() {
         retain_q,
         2,
         &[
-            (&sk1, &sk1, p1, NominatedBy::Guarantor(0)),
-            (&sk2, &sk2, srv2.port, NominatedBy::Guarantor(0)),
+            (&sk1, &sk1, p1, NominatedBy::Cosigner(0)),
+            (&sk2, &sk2, srv2.port, NominatedBy::Cosigner(0)),
         ],
         vec![SigningKey::from_bytes(&[95u8; 32])
             .verifying_key()
@@ -1395,6 +1397,8 @@ fn make_signed_probe_for_test(
             sig,
         }),
         error: None,
+        max_entries_per_bucket: None,
+        max_entries_per_bound_bucket: None,
     }
 }
 
@@ -1406,7 +1410,7 @@ fn make_manifest_from_entries(retain_q: u16, servers: Vec<ServerEntry>) -> Ancho
         successors: vec![],
         authority: AnchorAuthority {
             creator_mig_pub: [8u8; 32],
-            guarantor_mig_pubs: vec![[9u8; 32]],
+            cosigner_mig_pubs: vec![[9u8; 32]],
         },
         migration_chain: vec![],
         issued_at_ms: 1_760_000_000_000,
@@ -1682,6 +1686,7 @@ async fn test_s04_f9_hop1_contact_sync_in_base_trusted_not_independently_pinned(
                 drop_pub: hex::encode(pk_contact),
             }
             .into()],
+            cosigner_veto_pub: None,
         },
     );
     {
@@ -1732,7 +1737,7 @@ async fn test_s04_f8_hop2_contact_trusted_until_bridge_marked_known_offender() {
             read_bridge,
             &sk_bridge,
             pk_bridge,
-            NominatedBy::Guarantor(0),
+            NominatedBy::Cosigner(0),
         )],
     );
 
@@ -1764,6 +1769,7 @@ async fn test_s04_f8_hop2_contact_trusted_until_bridge_marked_known_offender() {
                 drop_pub: hex::encode(pk_bridge),
             }
             .into()],
+            cosigner_veto_pub: None,
         },
     );
 
@@ -2082,9 +2088,9 @@ async fn test_s04_f3_live_equivocation_revokes_admin_sibling_before_checkout_eva
         retain_q,
         2,
         &[
-            (&admin_sk, &sk_lock1, srv1.port, NominatedBy::Guarantor(0)),
-            (&admin_sk, &sk_lock2, srv2.port, NominatedBy::Guarantor(0)),
-            (&sk_lock3, &sk_lock3, srv3.port, NominatedBy::Guarantor(0)),
+            (&admin_sk, &sk_lock1, srv1.port, NominatedBy::Cosigner(0)),
+            (&admin_sk, &sk_lock2, srv2.port, NominatedBy::Cosigner(0)),
+            (&sk_lock3, &sk_lock3, srv3.port, NominatedBy::Cosigner(0)),
         ],
         vec![[9u8; 32]],
     );
