@@ -1009,6 +1009,7 @@
   "error.transfer.bundleRecoveryZone": "CRITICAL WARNING: This transaction is from the recovery tolerance zone. High double-spend risk.",
   "error.transfer.bundleToleranceZone": "Warning: This transaction occurred shortly before the recent profile recovery.",
   "error.transfer.bundleTooOld": "Transaction rejected: This transaction is too old relative to the last profile recovery.",
+  "error.transfer.selfTransferNotAllowed": "Transfers to your exact own user ID are not permitted.",
   "error.update.channelNotDownloadable": "Direct installer downloads are disabled for this distribution channel. Please update via your store or package manager.",
   "error.update.downloadTooLarge": "The update download exceeded the maximum allowed size and was discarded.",
   "error.update.downloadWriteFailed": "Could not write the downloaded update file to the target directory.",

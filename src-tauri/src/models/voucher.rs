@@ -728,6 +728,7 @@ pub struct FrontendEndorsementVoucherEntry {
     pub counterparty_did: String,
     pub counterparty_name: Option<String>,
     pub is_fully_redeemed: bool,
+    pub is_quarantined: bool,
 }
 
 impl From<human_money_core::EndorsementVoucherEntry> for FrontendEndorsementVoucherEntry {
@@ -745,6 +746,7 @@ impl From<human_money_core::EndorsementVoucherEntry> for FrontendEndorsementVouc
             counterparty_did: e.counterparty_did,
             counterparty_name: e.counterparty_name,
             is_fully_redeemed: e.is_fully_redeemed,
+            is_quarantined: e.is_quarantined,
         }
     }
 }

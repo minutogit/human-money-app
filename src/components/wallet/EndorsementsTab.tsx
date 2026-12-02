@@ -273,6 +273,9 @@ export function EndorsementsTab({ externalState, onOpenVoucherDetails }: Endorse
     }
 
     const renderEntryStatusBadge = (entry: EndorsementVoucherEntry) => {
+        if (entry.isQuarantined) {
+            return <TonePill tone="warning">{t("voucher.statusQuarantined")}</TonePill>;
+        }
         if (entry.status === "draft") {
             return <TonePill tone="warning">{t("wallet.endorsements.draftBadge")}</TonePill>;
         }

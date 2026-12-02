@@ -304,6 +304,7 @@ export interface EndorsementVoucherEntry {
     counterpartyDid: string;
     counterpartyName?: string | null;
     isFullyRedeemed: boolean;
+    isQuarantined?: boolean;
 }
 
 export interface EndorsementCounterpartySummary {

@@ -1009,6 +1009,7 @@
   "error.transfer.bundleRecoveryZone": "KRITISCHE WARNUNG: Diese Transaktion stammt aus dem Kulanz-/Wiederherstellungsfenster nach Ablauf. Hohes Risiko einer Doppelausgabe.",
   "error.transfer.bundleToleranceZone": "Warnung: Diese Transaktion fand kurz vor der letzten Profil-Wiederherstellung statt.",
   "error.transfer.bundleTooOld": "Transaktion abgelehnt: Diese Transaktion ist zu alt im Verhältnis zur letzten Profil-Wiederherstellung.",
+  "error.transfer.selfTransferNotAllowed": "Übertragungen an genau deine eigene Benutzer-ID sind nicht erlaubt.",
   "error.update.channelNotDownloadable": "Für diesen Installationskanal sind direkte Installer-Downloads deaktiviert. Bitte nutze deinen Store oder Paketmanager.",
   "error.update.downloadTooLarge": "Die Update-Datei überschreitet die zulässige Maximalgröße und wurde verworfen.",
   "error.update.downloadWriteFailed": "Die heruntergeladene Update-Datei konnte nicht im Zielordner gespeichert werden.",

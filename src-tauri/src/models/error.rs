@@ -315,6 +315,9 @@ impl From<human_money_core::app_service::AppFacadeError> for FrontendError {
                 details.insert("maxSupported".to_string(), max_supported.to_string());
                 "error.storage.unsupportedFutureFormat".to_string()
             }
+            human_money_core::app_service::AppFacadeError::Wallet(
+                human_money_core::error::WalletError::SelfTransferNotAllowed,
+            ) => "error.transfer.selfTransferNotAllowed".to_string(),
             human_money_core::app_service::AppFacadeError::Validation(val_err) => {
                 let msg = val_err.to_string();
                 if let Some((c, d)) = classify_validation_message(&msg) {
@@ -1144,6 +1147,11 @@ mod tests {
     fn test_error_mapping_auth_json_recipient_and_mnemonic_codes() {
         let not_rec = FrontendError::from(AppFacadeError::NotAnIntendedRecipient);
         assert_eq!(not_rec.code, "error.container.notIntendedRecipient");
+
+        let self_xfer = FrontendError::from(AppFacadeError::Wallet(
+            human_money_core::error::WalletError::SelfTransferNotAllowed,
+        ));
+        assert_eq!(self_xfer.code, "error.transfer.selfTransferNotAllowed");
 
         let auth_err = FrontendError::from(AppFacadeError::Storage(
             human_money_core::StorageError::AuthenticationFailed,

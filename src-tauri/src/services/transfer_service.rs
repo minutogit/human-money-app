@@ -54,6 +54,16 @@ pub async fn create_transfer_bundle_impl(
         )?;
         let service = &mut *service_guard;
         let pw = resolved_pw.as_deref().map(String::as_str);
+        let own_user_id = service
+            .with_wallet(|w| w.get_user_id().to_string())
+            .map_err(FrontendError::from)?;
+        if recipient_id == own_user_id {
+            return Err(FrontendError::from(
+                human_money_core::app_service::AppFacadeError::Wallet(
+                    human_money_core::error::WalletError::SelfTransferNotAllowed,
+                ),
+            ));
+        }
         let session = state.session_token_for_service(service)?;
         let preflight = crate::services::preflight::ValueOutflowPreflight {
             require_restore_reconciled: true,

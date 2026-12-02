@@ -641,4 +641,76 @@ describe('EndorsementsTab', () => {
         expect(screen.getByTestId('endorsements-person-list')).toHaveTextContent(/1 voucher|1 Gutschein/i);
         expect(screen.getByTestId('endorsements-person-list')).not.toHaveTextContent(/200 MIN more|200 MIN mehr/i);
     });
+
+    it('retains quarantined guarantee entries with quarantine pill and conservative liability total', async () => {
+        const quarantinedOverview: EndorsementOverview = {
+            ownIncompleteDraftsCount: 0,
+            groups: [
+                {
+                    standardUuid: 'minuto-uuid',
+                    displayStandardName: 'Minuto',
+                    displayCurrency: 'MIN',
+                    isTestVoucher: false,
+                    role: 'guarantor',
+                    roleCategory: 'liability',
+                    carriesLiability: true,
+                    givenActiveTotal: '100',
+                    givenActiveCount: 1,
+                    receivedActiveTotal: '0',
+                    receivedActiveCount: 0,
+                    givenAllTotal: '100',
+                    givenAllCount: 1,
+                    receivedAllTotal: '0',
+                    receivedAllCount: 0,
+                    draftCount: 0,
+                    counterparties: [
+                        {
+                            counterpartyKeyHex: 'cp-quar-hex',
+                            counterpartyDid: 'did:key:zQuarCreator',
+                            counterpartyName: 'Malory',
+                            givenActiveAmount: '100',
+                            givenActiveCount: 1,
+                            receivedActiveAmount: '0',
+                            receivedActiveCount: 0,
+                            netActiveBalance: '-100',
+                            givenAllAmount: '100',
+                            givenAllCount: 1,
+                            receivedAllAmount: '0',
+                            receivedAllCount: 0,
+                            netAllBalance: '-100',
+                            draftCount: 0,
+                            earliestActiveValidUntil: '2027-06-01T00:00:00Z',
+                            latestActiveValidUntil: '2027-06-01T00:00:00Z',
+                            entries: [
+                                {
+                                    localInstanceId: 'local-quar-1',
+                                    voucherId: 'v-quar-1',
+                                    direction: 'given',
+                                    status: 'active',
+                                    role: 'guarantor',
+                                    nominalAmount: '100',
+                                    validUntil: '2027-06-01T00:00:00Z',
+                                    signatureTime: '2026-01-01T00:00:00Z',
+                                    statement: null,
+                                    counterpartyDid: 'did:key:zQuarCreator',
+                                    counterpartyName: 'Malory',
+                                    isFullyRedeemed: false,
+                                    isQuarantined: true,
+                                },
+                            ],
+                        },
+                    ],
+                    allEntries: [],
+                },
+            ],
+        };
+        vi.mocked(voucherService.getEndorsementOverview).mockResolvedValue(quarantinedOverview);
+
+        render(<EndorsementsTab />);
+
+        await screen.findByTestId('endorsement-summary-given');
+        expect(screen.getByTestId('endorsement-summary-given')).toHaveTextContent('100 MIN');
+        fireEvent.click(screen.getByText('Malory'));
+        expect(screen.getByTestId('endorsements-person-list')).toHaveTextContent(/Quarantined|In Quarantäne/i);
+    });
 });

@@ -1009,6 +1009,7 @@
   "error.transfer.bundleRecoveryZone": "AVVISO CRITICO: Questa transazione proviene dalla zona di tolleranza di recupero. Alto rischio di doppia spesa.",
   "error.transfer.bundleToleranceZone": "Avviso: Questa transazione è avvenuta poco prima del recente ripristino del profilo.",
   "error.transfer.bundleTooOld": "Transazione rifiutata: Questa transazione è troppo vecchia rispetto all'ultimo ripristino del profilo.",
+  "error.transfer.selfTransferNotAllowed": "I trasferimenti verso il tuo identico ID utente non sono consentiti.",
   "error.update.channelNotDownloadable": "Il download diretto del programma di installazione è disattivato per questo canale. Aggiorna tramite lo store o il gestore pacchetti.",
   "error.update.downloadTooLarge": "Il file di aggiornamento supera la dimensione massima consentita ed è stato scartato.",
   "error.update.downloadWriteFailed": "Impossibile salvare il file di aggiornamento nella cartella di destinazione.",

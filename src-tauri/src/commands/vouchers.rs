@@ -755,17 +755,19 @@ pub fn remove_voucher_signature(
     local_instance_id: String,
     signature_id: String,
     password: Option<String>,
+    app: tauri::AppHandle,
     state: tauri::State<AppState>,
 ) -> Result<(), FrontendError> {
     info!(
         "Removing signature {} from voucher {}...",
         signature_id, local_instance_id
     );
+    let all_standards = crate::services::common::load_all_standard_tomls(Some(&app), None);
     let (mut service, resolved_pw) = state
         .authorize_and_lock_secret(crate::state::RequiredAccess::DailyPay, password.as_deref())?;
     let pw = resolved_pw.as_deref().map(String::as_str);
     service
-        .remove_voucher_signature(&local_instance_id, &signature_id, pw)
+        .remove_voucher_signature(&local_instance_id, &signature_id, &all_standards, pw)
         .map_err(FrontendError::from)?;
     if let Err(e) = state.refresh_events_cache(&mut service, pw) {
         log::warn!(
