@@ -908,10 +908,11 @@ pub async fn finalize_sync_setup_impl(
     )?;
 
     drop(_market_guard);
-    if let Err(e) = crate::services::recovery_service::enqueue_guardian_locator_updates_if_configured(
-        state, session, pw,
-    )
-    .await
+    if let Err(e) =
+        crate::services::recovery_service::enqueue_guardian_locator_updates_if_configured(
+            state, session, pw,
+        )
+        .await
     {
         log::warn!(
             "Failed to enqueue guardian locator updates after sync setup: {}",
@@ -1221,32 +1222,32 @@ pub async fn delete_sync_admin_impl(
         session,
         "Session changed while deleting sync admin.",
         |service| {
-        let admin_opt = load_stored_sync_admin_opt(service, pw)?;
+            let admin_opt = load_stored_sync_admin_opt(service, pw)?;
 
-        let policy_update = if let Some(ref admin) = admin_opt {
-            prepare_policy_without_sync(state, service, &admin.descriptor.read_url, pw)?
-        } else {
-            None
-        };
+            let policy_update = if let Some(ref admin) = admin_opt {
+                prepare_policy_without_sync(state, service, &admin.descriptor.read_url, pw)?
+            } else {
+                None
+            };
 
-        let (next_policy_opt, next_profile_opt) = match policy_update {
-            Some((pol, prof)) => (Some(pol), prof),
-            None => (None, None),
-        };
+            let (next_policy_opt, next_profile_opt) = match policy_update {
+                Some((pol, prof)) => (Some(pol), prof),
+                None => (None, None),
+            };
 
-        let mut batch = ProfileBatchCommit::new();
-        batch.clear_sync_admin();
-        if let Some(pol) = next_policy_opt {
-            batch.security_policy(pol);
-        }
-        if let Some(prof) = next_profile_opt {
-            batch.own_market_profile(prof);
-        }
-        batch
-            .commit(state, service, pw)
-            .map_err(FrontendError::from)?;
-        Ok(admin_opt.is_some())
-    },
+            let mut batch = ProfileBatchCommit::new();
+            batch.clear_sync_admin();
+            if let Some(pol) = next_policy_opt {
+                batch.security_policy(pol);
+            }
+            if let Some(prof) = next_profile_opt {
+                batch.own_market_profile(prof);
+            }
+            batch
+                .commit(state, service, pw)
+                .map_err(FrontendError::from)?;
+            Ok(admin_opt.is_some())
+        },
     )?;
 
     drop(_market_guard);
@@ -1441,10 +1442,11 @@ pub async fn revoke_own_sync_server_impl(
     }
 
     drop(_market_guard);
-    if let Err(e) = crate::services::recovery_service::enqueue_guardian_locator_updates_if_configured(
-        state, session, pw,
-    )
-    .await
+    if let Err(e) =
+        crate::services::recovery_service::enqueue_guardian_locator_updates_if_configured(
+            state, session, pw,
+        )
+        .await
     {
         log::warn!(
             "Failed to enqueue guardian locator updates after sync revocation: {}",

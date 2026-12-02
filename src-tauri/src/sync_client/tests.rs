@@ -2792,3 +2792,52 @@ async fn test_fetch_sync_info_and_admin_status_protocol_version_over_http() {
 
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn test_post_lock_batch_maps_non_json_200_and_409_to_retryable_invalid_payload() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    let server = tokio::spawn(async move {
+        for status_line in ["200 OK", "409 Conflict"] {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut req_buf = [0u8; 4096];
+            let _ = tokio::io::AsyncReadExt::read(&mut stream, &mut req_buf)
+                .await
+                .unwrap();
+            let html = "<html><body>502 proxy HTML error page</body></html>";
+            let http = format!(
+                "HTTP/1.1 {status_line}\r\nContent-Type: text/html\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{html}",
+                html.len()
+            );
+            tokio::io::AsyncWriteExt::write_all(&mut stream, http.as_bytes())
+                .await
+                .unwrap();
+        }
+    });
+
+    let client = create_sync_http_client();
+    let write_url = format!("http://127.0.0.1:{}/sync.php", addr.port());
+    let req = human_money_core::models::layer2_api::SyncLockBatchRequest {
+        anchor_id: [0x11; 32],
+        bucket: [0x22; 32],
+        recipient_nonce: [0x33; 32],
+        entries: vec![],
+        manifest: None,
+        genesis_ticket: None,
+        known_head_receipt: None,
+        quorum_certificates: Vec::new(),
+    };
+
+    for label in ["HTTP 200 HTML", "HTTP 409 HTML"] {
+        let err = post_lock_batch(&client, &write_url, &req).await.expect_err(
+            "non-JSON lock batch response must return Err(InvalidPayload), not Rejected",
+        );
+        assert!(
+            matches!(err, SyncClientError::InvalidPayload(ref msg) if msg.contains("Non-JSON lock batch response")),
+            "{label}: expected InvalidPayload, got {err:?}"
+        );
+    }
+
+    server.await.unwrap();
+}

@@ -2349,8 +2349,7 @@ async fn test_export_mnemonic_kit_and_guardian_reply_omit_oversized_qr_without_e
     let pass = "TestPassword123!";
     let (alice_state, alice_did) = create_wallet_state(&base_dir, "Alice", ALICE_PHRASE, pass);
     let (bob_state, bob_did) = create_wallet_state(&base_dir, "Bob", BOB_PHRASE, pass);
-    let (_carol_state, carol_did) =
-        create_wallet_state(&base_dir, "Carol", CHARLIE_PHRASE, pass);
+    let (_carol_state, carol_did) = create_wallet_state(&base_dir, "Carol", CHARLIE_PHRASE, pass);
     let (_dave_state, dave_did) = create_wallet_state(&base_dir, "Dave", READER1_PHRASE, pass);
 
     // 1. Positive baseline: small emergency kit fits print QR limit -> qr_svg is Some
@@ -2367,7 +2366,9 @@ async fn test_export_mnemonic_kit_and_guardian_reply_omit_oversized_qr_without_e
     // and guardian reply URI > 550 B.
     {
         let mut s = alice_state.service.lock().unwrap();
-        let mut pol = alice_state.load_security_policy(&mut s, Some(pass)).unwrap();
+        let mut pol = alice_state
+            .load_security_policy(&mut s, Some(pass))
+            .unwrap();
         pol.public_syncs = (0..8)
             .map(|i| crate::settings::StoredPublicSync {
                 write_url: format!(

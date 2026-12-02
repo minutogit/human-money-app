@@ -2633,9 +2633,7 @@ async fn s07_f10_f17_uncached_ack_rejected_no_tofu_and_timeout_zero_backup_statu
 async fn s07_f1_reconcile_restored_wallet_blocks_clear_when_fork_alert_with_offline_and_anchored_vouchers(
 ) {
     use crate::test_support::{create_test_state, setup_test_app, ALICE_PHRASE};
-    use human_money_core::humoco_proto::manifest::{
-        AnchorAuthority, AnchorManifest, NominatedBy,
-    };
+    use human_money_core::humoco_proto::manifest::{AnchorAuthority, AnchorManifest, NominatedBy};
     use human_money_core::models::voucher::{NewVoucherData, ValueDefinition};
 
     let base_dir = temp_test_dir("s07_f1_fork_with_anchored_and_offline");

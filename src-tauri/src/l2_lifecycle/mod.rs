@@ -222,14 +222,17 @@ pub fn rotate_cosigner_veto_key(
         .retain(|e| e.expires_at_secs.is_none_or(|exp| now_secs <= exp));
     if let Some(prev_nonce_hex) = lc_state.active_cosigner_veto_key_nonce.take() {
         if let Ok(prev_bytes) = hex::decode(prev_nonce_hex.trim()) {
-            if let Ok(prev_sk) = l2_rotation::derive_cosigner_mig_signing_key(identity, &prev_bytes) {
+            if let Ok(prev_sk) = l2_rotation::derive_cosigner_mig_signing_key(identity, &prev_bytes)
+            {
                 let pub_hex = hex::encode(prev_sk.verifying_key().to_bytes());
-                lc_state.archived_cosigner_veto_key_nonces.push(ArchivedCosignerVetoKey {
-                    context_nonce_hex: prev_nonce_hex,
-                    pub_hex,
-                    retired_at_secs: now_secs,
-                    expires_at_secs: Some(now_secs.saturating_add(archive_ttl_secs)),
-                });
+                lc_state
+                    .archived_cosigner_veto_key_nonces
+                    .push(ArchivedCosignerVetoKey {
+                        context_nonce_hex: prev_nonce_hex,
+                        pub_hex,
+                        retired_at_secs: now_secs,
+                        expires_at_secs: Some(now_secs.saturating_add(archive_ttl_secs)),
+                    });
             }
         }
     }

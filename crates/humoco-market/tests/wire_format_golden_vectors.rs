@@ -10,14 +10,14 @@ use humoco_market::recovery::{
     EmergencyKitData, GuardianReleasePayload, RecoveryKdfParams, RecoveryMasterPayload,
 };
 use humoco_market::sd_card::{
-    compute_digest128, decoded_items, strip_disclosures_beyond_distance, CardJwsHeader, CardPayload,
-    SD_CARD_ALG, SD_CARD_TYP,
+    compute_digest128, decoded_items, strip_disclosures_beyond_distance, CardJwsHeader,
+    CardPayload, SD_CARD_ALG, SD_CARD_TYP,
 };
 use humoco_market::{
-    decode_post_slot, encode_post_slot, open_multi_class_slot_blob, open_slot_payload,
-    render_wire, seal_slot_payload, unpad_backup_slot_bytes, validate_sd_card, verify_sd_card,
-    Ad, AdKind, CardItem, DropDescriptor, MarketError, PostBoxEntry, WireFilter,
-    CARD_SD_PADDED_LEN, POST_SLOT_MAGIC,
+    decode_post_slot, encode_post_slot, open_multi_class_slot_blob, open_slot_payload, render_wire,
+    seal_slot_payload, unpad_backup_slot_bytes, validate_sd_card, verify_sd_card, Ad, AdKind,
+    CardItem, DropDescriptor, MarketError, PostBoxEntry, WireFilter, CARD_SD_PADDED_LEN,
+    POST_SLOT_MAGIC,
 };
 use serde_json::json;
 use x25519_dalek::StaticSecret;
@@ -25,7 +25,8 @@ use x25519_dalek::StaticSecret;
 const FROZEN_SD_CARD_V1: &str = "eyJhbGciOiJFZERTQSIsInR5cCI6Imh1bW9jby1jYXJkK3NkLWp3dCJ9.eyJfc2QiOlsiLXRVbzdRZHdCWVQwVzF1U0ZWZjRzZyIsIjBMelNQazdWcHNkM3l0Q0syakdkenciLCIwVkRFd1JWTWhOa2RDQV9ZeUxpYzdBIiwiMkJCX1R2QTVHNEppMHdwempPUGIzUSIsIjJlU01vN0lpeXI1SjluUjJtUWdZUUEiLCIzWHpSOWg0ck9xN21DYVVoM0xpenNnIiwiNmpDYXB4NG1uQjBwVVF6S2FVQVVnUSIsIkJkRnhYTi00dmMyN01wTmZ2LS1ST3ciLCJDbmczZWk4Z1F5OEprT3JyLTJoWjR3IiwiRFItVGZnc2doR0tlbkhOSjBCX3RMQSIsIkd3Mm5aLUV0ZDBfMGRJZ1hVeVZzeGciLCJIMTRaZzEycHgwUEJUeFZDZW8wU0l3IiwiSWpCdGFxMmd4R3hYY1dhSDFiZ3dOUSIsIkpmcWphSXQta0t5NVFHRzNqWDl0VUEiLCJLYjdUNkdmZTQyLV9ESnJ0NlZ4YmhRIiwiTVlMa0JiTERRd2lNTmtHNUF4RDdLUSIsIk1qbS1aSFBBYlB2S3JqU28zWE13VmciLCJQbi1tQl83eXFFcVpoaUZoNVVNZ0p3IiwiVURPT2NWb2hLdUNDbjFCQmlGWTdlQSIsIlcySDA3OU9Wa3FKZmJRQXVqaHdZSVEiLCJaRUdNNmYwOEUzWjVyaXFKc3FnbGhnIiwiXzhfcEJKTlgwRHNHdUtXQjJpT0NUQSIsIl9SWTFyblRrZXNMSnczQkpDYmIxRnciLCJiUVBkMzAxMW9OTjNCaS1vd3dzMndRIiwiYlQ4UWk3alh6WHVSUGh4bjZKLUlaUSIsImNaTlp4NjlZaWh0Sm5GLUZwNkcwaVEiLCJlNHFabl8wR1h2emJUZ1FBMm9naWJ3IiwicGhJckxyTEQzZW16ZFk1dVdxVGN5dyIsInE2ck13VTdkR3lJMHZESjdTVXpyZGciLCJ3RGctaExNamMzazBXZW1MTmtCWTJBIiwid0xMUnFETUVnS3lLNERGWkRWRld5USIsIndYc3Bxc0JYM2lFZkpPODYzejBjaVEiXSwiYWRfY291bnQiOjAsImFsbG93X2lucXVpcmllcyI6dHJ1ZSwiZGlkIjoiZGlkOmtleTp6Nk1rbU5MNnhrc2RFSkVOR2s5WjFxcUdzWTVuaktRZGpVMVVoblVFVXZXeVFVVlgiLCJtYXhfaG9wcyI6MywidiI6MTc5NTAwMDAwMCwidmFsaWRfdW50aWwiOjE4OTUwMDAwMDB9.JN1Mjb1o9lzjLvJiFds288T9A6V_LYcOACHr91d49E9xOGasMPBraCrtSwge7z6D20EToeWvUOBBic_7JgIZAA~WyJ1b0dFdFJMNWJzSkd1SGdYbkExaU9BIiwyLHsiayI6Im5hbWUiLCJ2Ijp7ImZpcnN0X25hbWUiOiJBbGljZSJ9fV0~";
 
 const FROZEN_RECOVERY_REQ_V1: &str = "humoco://recovery-req?v=1&pk=AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA&ts=1795000000&name=Alice";
-const FROZEN_EMERGENCY_KIT_V1: &str = "humoco://kit?v=1&ent=0102030405060708090a0b0c0d0e0f10&lang=2&pass=0&sync=W10";
+const FROZEN_EMERGENCY_KIT_V1: &str =
+    "humoco://kit?v=1&ent=0102030405060708090a0b0c0d0e0f10&lang=2&pass=0&sync=W10";
 
 #[test]
 fn golden_v1_sd_card_recovery_and_kit_vectors_verify() {
@@ -50,7 +51,10 @@ fn golden_v1_sd_card_recovery_and_kit_vectors_verify() {
     assert_eq!(kit.version, 1);
     assert_eq!(kit.language_code, 2);
     assert!(!kit.has_bip39_passphrase);
-    assert_eq!(build_emergency_kit_uri(&kit).unwrap(), FROZEN_EMERGENCY_KIT_V1);
+    assert_eq!(
+        build_emergency_kit_uri(&kit).unwrap(),
+        FROZEN_EMERGENCY_KIT_V1
+    );
 }
 
 #[test]
@@ -319,7 +323,11 @@ fn slot_and_post_magic_digit_and_multi_digit_version_boundaries() {
     let recipient_pk_ed = SigningKey::from_bytes(&[5u8; 32]).verifying_key();
 
     // Non-digit magic headers must return Slot error (not UnsupportedFutureFormat)
-    for bad_post in [b"HMPOSTX2\0\0".as_slice(), b"HMPOST0X\0\0".as_slice(), b"HMPOST00\0\0".as_slice()] {
+    for bad_post in [
+        b"HMPOSTX2\0\0".as_slice(),
+        b"HMPOST0X\0\0".as_slice(),
+        b"HMPOST00\0\0".as_slice(),
+    ] {
         assert!(
             matches!(
                 decode_post_slot(bad_post).unwrap_err(),
@@ -420,8 +428,11 @@ fn recovery_and_kit_zero_boundary_and_future_uri_precheck() {
         reply
     );
     assert!(matches!(
-        open_and_verify_guardian_release_reply(&eph_sk.to_bytes(), "humoco://recovery-reply?v=0&data=AAAA")
-            .unwrap_err(),
+        open_and_verify_guardian_release_reply(
+            &eph_sk.to_bytes(),
+            "humoco://recovery-reply?v=0&data=AAAA"
+        )
+        .unwrap_err(),
         MarketError::Validation(_)
     ));
     assert_eq!(
@@ -486,8 +497,9 @@ fn recovery_and_kit_zero_boundary_and_future_uri_precheck() {
             max_supported: 1,
         }
     );
-    let max_lang_kit = parse_emergency_kit_uri(&FROZEN_EMERGENCY_KIT_V1.replacen("lang=2", "lang=11", 1))
-        .expect("lang=11 boundary must remain supported");
+    let max_lang_kit =
+        parse_emergency_kit_uri(&FROZEN_EMERGENCY_KIT_V1.replacen("lang=2", "lang=11", 1))
+            .expect("lang=11 boundary must remain supported");
     assert_eq!(max_lang_kit.language_code, 11);
     assert!(matches!(
         parse_emergency_kit_uri(&FROZEN_EMERGENCY_KIT_V1.replacen("lang=2", "lang=0", 1))
@@ -524,7 +536,10 @@ fn sd_card_header_typ_alg_and_disclosure_envelope_boundaries() {
             0,
         );
         assert!(
-            matches!(verify_sd_card(&card).unwrap_err(), MarketError::InvalidJws(_)),
+            matches!(
+                verify_sd_card(&card).unwrap_err(),
+                MarketError::InvalidJws(_)
+            ),
             "header (typ={typ}, alg={alg}) must fail with InvalidJws"
         );
     }
@@ -621,8 +636,8 @@ fn sd_card_fit_bytes_excludes_picture_ad_and_unknown_items() {
         .unwrap(),
     );
     let webp_96x96: [u8; 30] = [
-        b'R', b'I', b'F', b'F', 22, 0, 0, 0, b'W', b'E', b'B', b'P', b'V', b'P', b'8', b' ', 10,
-        0, 0, 0, 0x00, 0x00, 0x00, 0x9d, 0x01, 0x2a, 96, 0, 96, 0,
+        b'R', b'I', b'F', b'F', 22, 0, 0, 0, b'W', b'E', b'B', b'P', b'V', b'P', b'8', b' ', 10, 0,
+        0, 0, 0x00, 0x00, 0x00, 0x9d, 0x01, 0x2a, 96, 0, 96, 0,
     ];
     let pic_raw = URL_SAFE_NO_PAD.encode(
         serde_json::to_vec(&(

@@ -3717,7 +3717,10 @@ fn upsert_ad_preserves_and_updates_category() {
     assert_eq!(p2.ads[0].category, humoco_market::AdCategory::Mobility);
 
     let reloaded = get_my_market_profile_impl(Some(pw.to_string()), &state).unwrap();
-    assert_eq!(reloaded.ads[0].category, humoco_market::AdCategory::Mobility);
+    assert_eq!(
+        reloaded.ads[0].category,
+        humoco_market::AdCategory::Mobility
+    );
 }
 
 #[test]

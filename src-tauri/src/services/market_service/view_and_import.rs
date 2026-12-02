@@ -422,9 +422,11 @@ pub fn export_forward_card_impl(
         .map_err(FrontendError::from)?;
     let target_can = crate::state::canonicalize_did(validated_did.as_str())
         .unwrap_or_else(|_| validated_did.as_str().to_string());
-    if ui_prefs.muted_market_dids.iter().any(|d| {
-        crate::state::canonicalize_did(d).unwrap_or_else(|_| d.clone()) == target_can
-    }) {
+    if ui_prefs
+        .muted_market_dids
+        .iter()
+        .any(|d| crate::state::canonicalize_did(d).unwrap_or_else(|_| d.clone()) == target_can)
+    {
         return Err(FrontendError::from(
             "Cannot forward a hidden person's card".to_string(),
         ));

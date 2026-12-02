@@ -68,6 +68,10 @@ async fn reconcile_due_intent(
         return Ok(());
     }
 
+    let pow_bits = crate::services::common::max_pow_base_bits_for_servers(
+        lifecycle,
+        intent.manifest.servers.iter().map(|s| s.lock_pub),
+    );
     let client = sync_client::create_sync_http_client();
     let mut dispatch = crate::gateway_resolver::dispatch_lock_committee_batches(
         &client,
@@ -79,13 +83,11 @@ async fn reconcile_due_intent(
     if dispatch
         .rejected_errors
         .iter()
-        .any(|(_, status, err)| *status == 422 && (err.contains("missing_parent") || err.contains("parent_not_found")))
+        .any(|(_, status, err)| crate::gateway_resolver::is_missing_parent_422(*status, err))
     {
         if let Ok(Some(Some(catchup))) = state.with_session(session, |service| {
             Ok::<_, FrontendError>(crate::services::preflight::build_hop0_catchup_for_intent(
-                service,
-                intent,
-                DEFAULT_LOCK_POW_BASE_BITS,
+                service, intent, pow_bits,
             ))
         }) {
             crate::gateway_resolver::retry_422_missing_parent_from_hop0(
@@ -419,6 +421,18 @@ async fn reconcile_due_intent(
         }
     }
     if let Some(res) = resolution_opt {
+        if matches!(
+            res,
+            human_money_core::models::l2_intent::IntentTerminalResolution::Confirmed { .. }
+        ) && intent.manifest.authority.cosigner_mig_pubs.is_empty()
+        {
+            crate::l2_lifecycle::record_series_anchor_usage(
+                &mut service,
+                &hex::encode(intent.anchor_id),
+                u32::try_from(intent.entries.len().max(1)).unwrap_or(1),
+                None,
+            );
+        }
         log::info!(
             "L2 send intent {} reached terminal state: {:?}",
             local_id,

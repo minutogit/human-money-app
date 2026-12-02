@@ -28,8 +28,7 @@ pub use lock_api::{
     generate_lock_probe_nonce, get_lock_freeze_status, normalize_lock_read_base, post_lock_batch,
     post_lock_commit_finalize, post_lock_commit_sign, post_lock_freeze_action, post_lock_import,
     probe_lock_server, request_genesis_ticket, request_genesis_ticket_with_slot,
-    verify_lock_delegation, verify_lock_probe_response,
-    verify_lock_selftest,
+    verify_lock_delegation, verify_lock_probe_response, verify_lock_selftest,
 };
 pub use revocation::{
     canonical_revocation_message, fetch_revocation_notice, push_lock_delegation,
@@ -44,6 +43,8 @@ pub use ssrf::{
     create_sync_http_client, create_sync_probe_client, sync_origin_key, validate_sync_read_url,
     validate_sync_url, validate_sync_url_strict,
 };
+#[cfg(test)]
+pub use types::{signed_lock_delegation_dto_for_test, signed_server_entry_for_test};
 pub use types::{
     validate_sync_protocol_version, FrontendLockServerProbeResult, GenesisTicketResponse,
     IndexFetchResult, LockFreezeStatusDto, LockTicketAuth, PutSlotOutcome, SlotAckReceipt,
@@ -52,5 +53,3 @@ pub use types::{
     SyncLockSelftestReportDto, SyncReplacementTarget, SyncRevocationNotice, SyncServerAdminStatus,
     SyncServerInfo,
 };
-#[cfg(test)]
-pub use types::{signed_lock_delegation_dto_for_test, signed_server_entry_for_test};

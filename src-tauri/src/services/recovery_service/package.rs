@@ -49,8 +49,9 @@ pub(crate) fn verify_and_store_guardian_assign(
     decrypted_bytes: &[u8],
     password: Option<&str>,
 ) -> Result<GuardianVaultEntry, AssignApplyError> {
-    let entry = serde_json::from_slice::<GuardianVaultEntry>(decrypted_bytes)
-        .map_err(|e| AssignApplyError::Permanent(format!("Failed to parse GuardianVaultEntry: {}", e)))?;
+    let entry = serde_json::from_slice::<GuardianVaultEntry>(decrypted_bytes).map_err(|e| {
+        AssignApplyError::Permanent(format!("Failed to parse GuardianVaultEntry: {}", e))
+    })?;
 
     if !are_dids_equal(sender_did, &entry.owner_did) {
         return Err(AssignApplyError::Permanent(format!(
@@ -91,13 +92,15 @@ pub(crate) fn verify_and_store_guardian_assign(
     verify_guardian_vault_entry(&entry)
         .map_err(|e| AssignApplyError::Permanent(format!("Invalid guardian vault entry: {}", e)))?;
 
-    let mut vault = load_guardian_vault(service, password)
-        .map_err(|e| AssignApplyError::Transient(format!("Failed to load guardian vault: {}", e.message)))?;
-    vault
-        .upsert_ward(entry.clone())
-        .map_err(|e| AssignApplyError::Permanent(format!("Failed to upsert guardian ward: {}", e)))?;
-    save_guardian_vault_with_cache(state, service, &vault, password)
-        .map_err(|e| AssignApplyError::Transient(format!("Failed to save guardian vault: {}", e.message)))?;
+    let mut vault = load_guardian_vault(service, password).map_err(|e| {
+        AssignApplyError::Transient(format!("Failed to load guardian vault: {}", e.message))
+    })?;
+    vault.upsert_ward(entry.clone()).map_err(|e| {
+        AssignApplyError::Permanent(format!("Failed to upsert guardian ward: {}", e))
+    })?;
+    save_guardian_vault_with_cache(state, service, &vault, password).map_err(|e| {
+        AssignApplyError::Transient(format!("Failed to save guardian vault: {}", e.message))
+    })?;
 
     Ok(entry)
 }
@@ -179,9 +182,8 @@ fn open_offline_authenticated_container(
     container_bytes: &[u8],
     my_identity: &UserIdentity,
 ) -> Result<(SecureContainer, PayloadType, Vec<u8>), FrontendError> {
-    let container = SecureContainer::from_json_bytes(container_bytes).map_err(|e| {
-        FrontendError::from(format!("Invalid .hmcrec recovery container: {}", e))
-    })?;
+    let container = SecureContainer::from_json_bytes(container_bytes)
+        .map_err(|e| FrontendError::from(format!("Invalid .hmcrec recovery container: {}", e)))?;
 
     if container.et != EncryptionType::Asymmetric {
         return Err(FrontendError::from(
@@ -241,7 +243,9 @@ pub fn export_guardian_share_package_impl(
         .iter()
         .find(|g| are_dids_equal(&g.user_id, &guardian_did))
         .ok_or_else(|| {
-            FrontendError::from("Selected guardian was not found in recovery configuration.".to_string())
+            FrontendError::from(
+                "Selected guardian was not found in recovery configuration.".to_string(),
+            )
         })?;
 
     let entry_bytes =
@@ -290,7 +294,9 @@ pub async fn import_recovery_package_impl(
     match payload_type {
         PayloadType::Generic(ref tag) if tag == PAYLOAD_GUARDIAN_ASSIGN_V1 => {
             let parsed_entry: GuardianVaultEntry = serde_json::from_slice(&decrypted_bytes)
-                .map_err(|e| FrontendError::from(format!("Invalid guardian assign payload: {}", e)))?;
+                .map_err(|e| {
+                    FrontendError::from(format!("Invalid guardian assign payload: {}", e))
+                })?;
             let sender_did = parsed_entry.owner_did.clone();
             container
                 .verify_container_signature(&sender_did)
@@ -340,8 +346,8 @@ pub async fn import_recovery_package_impl(
                         rotation_epoch: entry.rotation_epoch,
                         acked_at: now_secs,
                     };
-                    let ack_raw = serde_json::to_vec(&ack)
-                        .map_err(|e| FrontendError::from(e.to_string()))?;
+                    let ack_raw =
+                        serde_json::to_vec(&ack).map_err(|e| FrontendError::from(e.to_string()))?;
                     let ack_bytes = seal_recovery_container(
                         &my_identity,
                         &sender_did,

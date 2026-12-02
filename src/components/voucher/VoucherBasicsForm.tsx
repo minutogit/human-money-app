@@ -300,9 +300,12 @@ export function VoucherBasicsForm({
                                 const fallback = isSingleRole ? minGuarantors : 0;
                                 return acc + (requiredSignatures[role] ?? fallback);
                             }, 0);
+                            const hasMissingKeySelection = cosignerDids.some((did) => {
+                                const c = contacts.find((item) => item.did === did);
+                                return c ? !c.cosignerVetoPub?.trim() : true;
+                            });
                             const cosignerSelectorBlock =
                                 !nonRedeemable &&
-                                contacts.length > 0 &&
                                 onCosignerDidsChange &&
                                 (minGuarantors > 0 || totalSelected > 0) ? (
                                     <div
@@ -318,66 +321,102 @@ export function VoucherBasicsForm({
                                                 'Includes their lock services and protection key directly at creation.'
                                             )}
                                         </p>
-                                        <div className="max-h-32 overflow-y-auto space-y-1 pr-1">
-                                            {contacts.map((contact) => {
-                                                const isSelected = cosignerDids.includes(contact.did);
-                                                const displayName =
-                                                    [contact.profile?.firstName, contact.profile?.lastName]
-                                                        .filter(Boolean)
-                                                        .join(' ')
-                                                        .trim() || `${contact.did.slice(0, 18)}…`;
-                                                const hasVetoPub = Boolean(contact.cosignerVetoPub?.trim());
-                                                const disabled =
-                                                    isLoading || (!isSelected && cosignerDids.length >= 4);
-                                                return (
-                                                    <label
-                                                        key={contact.did}
-                                                        className={`flex items-center justify-between gap-2 rounded-lg px-2 py-1 text-[11px] border bg-white/70 ${
-                                                            disabled
-                                                                ? 'opacity-50 cursor-not-allowed'
-                                                                : 'cursor-pointer hover:bg-white'
-                                                        } border-amber-200/70`}
+                                        {contacts.length === 0 ? (
+                                            <p
+                                                data-testid="cosigner-no-contacts-hint"
+                                                className="text-[10px] font-medium text-amber-900 bg-amber-100/70 border border-amber-300/60 rounded-lg px-2 py-1.5 leading-snug"
+                                            >
+                                                {t(
+                                                    'voucher.basics.cosignerNoContactsForOnline',
+                                                    'No contacts with a co-signer protection key yet. Add a contact first to issue this voucher with online protection.'
+                                                )}
+                                            </p>
+                                        ) : (
+                                            <>
+                                                <div className="max-h-32 overflow-y-auto space-y-1 pr-1">
+                                                    {contacts.map((contact) => {
+                                                        const isSelected = cosignerDids.includes(contact.did);
+                                                        const displayName =
+                                                            [contact.profile?.firstName, contact.profile?.lastName]
+                                                                .filter(Boolean)
+                                                                .join(' ')
+                                                                .trim() || `${contact.did.slice(0, 18)}…`;
+                                                        const hasVetoPub = Boolean(contact.cosignerVetoPub?.trim());
+                                                        const disabled =
+                                                            isLoading || (!isSelected && cosignerDids.length >= 4);
+                                                        return (
+                                                            <label
+                                                                key={contact.did}
+                                                                className={`flex items-center justify-between gap-2 rounded-lg px-2 py-1 text-[11px] border bg-white/70 ${
+                                                                    disabled
+                                                                        ? 'opacity-50 cursor-not-allowed'
+                                                                        : 'cursor-pointer hover:bg-white'
+                                                                } border-amber-200/70`}
+                                                            >
+                                                                <span className="flex items-center gap-2 min-w-0">
+                                                                    <input
+                                                                        type="checkbox"
+                                                                        checked={isSelected}
+                                                                        disabled={disabled}
+                                                                        onChange={(e) => {
+                                                                            if (e.target.checked) {
+                                                                                onCosignerDidsChange([
+                                                                                    ...cosignerDids,
+                                                                                    contact.did,
+                                                                                ]);
+                                                                            } else {
+                                                                                onCosignerDidsChange(
+                                                                                    cosignerDids.filter(
+                                                                                        (d) => d !== contact.did
+                                                                                    )
+                                                                                );
+                                                                            }
+                                                                        }}
+                                                                        className="rounded border-amber-400 text-theme-primary focus:ring-theme-primary"
+                                                                    />
+                                                                    <span className="font-semibold text-amber-950 truncate">
+                                                                        {displayName}
+                                                                    </span>
+                                                                </span>
+                                                                <span
+                                                                    className={`shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                                                                        hasVetoPub
+                                                                            ? 'bg-emerald-100 text-emerald-800'
+                                                                            : 'bg-amber-100 text-amber-800'
+                                                                    }`}
+                                                                >
+                                                                    {hasVetoPub
+                                                                        ? t('voucher.basics.cosignerReadyBadge', 'Protected')
+                                                                        : t('voucher.basics.cosignerNoVetoBadge', 'No key')}
+                                                                </span>
+                                                            </label>
+                                                        );
+                                                    })}
+                                                </div>
+                                                {cosignerDids.length === 0 && (
+                                                    <p
+                                                        data-testid="cosigner-selection-required-hint"
+                                                        className="text-[10px] text-amber-900 bg-amber-100/60 border border-amber-300/50 rounded-lg px-2 py-1 leading-snug"
                                                     >
-                                                        <span className="flex items-center gap-2 min-w-0">
-                                                            <input
-                                                                type="checkbox"
-                                                                checked={isSelected}
-                                                                disabled={disabled}
-                                                                onChange={(e) => {
-                                                                    if (e.target.checked) {
-                                                                        onCosignerDidsChange([
-                                                                            ...cosignerDids,
-                                                                            contact.did,
-                                                                        ]);
-                                                                    } else {
-                                                                        onCosignerDidsChange(
-                                                                            cosignerDids.filter(
-                                                                                (d) => d !== contact.did
-                                                                            )
-                                                                        );
-                                                                    }
-                                                                }}
-                                                                className="rounded border-amber-400 text-theme-primary focus:ring-theme-primary"
-                                                            />
-                                                            <span className="font-semibold text-amber-950 truncate">
-                                                                {displayName}
-                                                            </span>
-                                                        </span>
-                                                        <span
-                                                            className={`shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded ${
-                                                                hasVetoPub
-                                                                    ? 'bg-emerald-100 text-emerald-800'
-                                                                    : 'bg-amber-100 text-amber-800'
-                                                            }`}
-                                                        >
-                                                            {hasVetoPub
-                                                                ? t('voucher.basics.cosignerReadyBadge', 'Protected')
-                                                                : t('voucher.basics.cosignerNoVetoBadge', 'No key')}
-                                                        </span>
-                                                    </label>
-                                                );
-                                            })}
-                                        </div>
+                                                        {t(
+                                                            'voucher.basics.cosignerSelectionRequiredForOnline',
+                                                            'Select at least one planned co-signer for online protection, or confirm offline-only issuance.'
+                                                        )}
+                                                    </p>
+                                                )}
+                                                {cosignerDids.length > 0 && hasMissingKeySelection && (
+                                                    <p
+                                                        data-testid="cosigner-missing-veto-key-hint"
+                                                        className="text-[10px] text-amber-950 bg-amber-100 border border-amber-400/60 rounded-lg px-2 py-1 leading-snug"
+                                                    >
+                                                        {t(
+                                                            'voucher.basics.cosignerMissingVetoKeyWarning',
+                                                            'A selected co-signer has not shared a protection key yet — ask them to refresh their contact card.'
+                                                        )}
+                                                    </p>
+                                                )}
+                                            </>
+                                        )}
                                     </div>
                                 ) : null;
                             if (isFixedSingleRole) {

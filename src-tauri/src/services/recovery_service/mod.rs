@@ -22,14 +22,17 @@ pub(crate) use session::{
     delete_active_session_from_path, get_session_file_path, load_active_session_from_path,
 };
 pub use setup::*;
-pub use storage::*;
 pub(crate) use storage::save_guardian_vault_with_cache;
+pub use storage::*;
 
 pub(super) fn map_recovery_market_error(
     err: humoco_market::MarketError,
     validation_code: &'static str,
 ) -> crate::models::FrontendError {
-    if matches!(err, humoco_market::MarketError::UnsupportedFutureFormat { .. }) {
+    if matches!(
+        err,
+        humoco_market::MarketError::UnsupportedFutureFormat { .. }
+    ) {
         return crate::models::FrontendError::from(err);
     }
     let message = err.to_string();

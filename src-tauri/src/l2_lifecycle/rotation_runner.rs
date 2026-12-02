@@ -136,7 +136,12 @@ pub(super) async fn check_cosigner_vetoes(
                                 if let Some(nb) = nonce_by_pub_hex.get(&pk_hex) {
                                     let c_idx = u8::try_from(idx).unwrap_or(0);
                                     if seen_pairs.insert((aid_hex.clone(), c_idx)) {
-                                        entries.push((aid_hex.clone(), m.clone(), c_idx, nb.clone()));
+                                        entries.push((
+                                            aid_hex.clone(),
+                                            m.clone(),
+                                            c_idx,
+                                            nb.clone(),
+                                        ));
                                     }
                                 }
                             }
@@ -334,10 +339,8 @@ pub(super) async fn check_creator_standby_vetoes(
                             human_money_core::AccessMode::DailyPay,
                             password,
                             |_, id| {
-                                let c_sk = l2_gateway::derive_anchor_mig_signing_key(
-                                    id,
-                                    &creator_nonce,
-                                )?;
+                                let c_sk =
+                                    l2_gateway::derive_anchor_mig_signing_key(id, &creator_nonce)?;
                                 l2_rotation::sign_migration_veto(
                                     &c_sk,
                                     anchor_id,

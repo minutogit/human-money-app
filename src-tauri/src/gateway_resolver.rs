@@ -357,8 +357,19 @@ pub async fn dispatch_lock_committee_batches(
     out
 }
 
-fn is_missing_parent_422(status: u16, error: &str) -> bool {
-    status == 422 && (error.contains("missing_parent") || error.contains("parent_not_found"))
+pub fn is_missing_parent_422(status: u16, error: &str) -> bool {
+    status == 422
+        && (error == human_money_core::humoco_proto::LOCK_ERR_MISSING_PARENT
+            || error.contains(human_money_core::humoco_proto::LOCK_ERR_MISSING_PARENT)
+            || error.contains("parent_not_found"))
+}
+
+fn entry_slot_from_wire_hex(wire_hex: &str) -> Option<[u8; 32]> {
+    let wire = human_money_core::humoco_proto::decode_hex_fixed::<
+        { human_money_core::humoco_proto::causal::LOCK_ENTRY_WIRE_LEN },
+    >(wire_hex)
+    .ok()?;
+    LockEntry::from_wire_bytes(&wire).ok().map(|e| e.slot)
 }
 
 fn batch_starts_after_root(req: &SyncLockBatchRequest) -> bool {
@@ -373,15 +384,21 @@ fn batch_starts_after_root(req: &SyncLockBatchRequest) -> bool {
     LockEntry::from_wire_bytes(&wire).is_ok_and(|e| e.depth > 0)
 }
 
-/// Performs a bounded 1-shot hop-0 catch-up retry for lagging servers that returned HTTP `422`
-/// (`missing_parent` / `parent_not_found`) on a delta batch starting at `depth > 0`.
+/// Performs a bounded hop-0 catch-up retry in chunks of up to 64 entries for lagging servers that
+/// returned HTTP `422` (`missing_parent` / `parent_not_found`) on a delta batch starting at `depth > 0`.
 pub async fn retry_422_missing_parent_from_hop0(
     client: &reqwest::Client,
     timeout: Duration,
-    probe_cache: &std::collections::BTreeMap<String, crate::sync_client::FrontendLockServerProbeResult>,
+    probe_cache: &std::collections::BTreeMap<
+        String,
+        crate::sync_client::FrontendLockServerProbeResult,
+    >,
     requests: &[(ServerEntry, SyncLockBatchRequest)],
     dispatch: &mut CommitteeDispatchResult,
-    hop0_builder: impl FnOnce() -> Option<(Vec<String>, Vec<human_money_core::humoco_proto::types::QuorumCertificate>)>,
+    hop0_builder: impl FnOnce() -> Option<(
+        Vec<String>,
+        Vec<human_money_core::humoco_proto::types::QuorumCertificate>,
+    )>,
 ) {
     let target_locks: HashSet<LockPubKey> = dispatch
         .rejected_errors
@@ -405,44 +422,96 @@ pub async fn retry_422_missing_parent_from_hop0(
         return;
     }
 
-    let mut retry_reqs: Vec<(ServerEntry, SyncLockBatchRequest)> = Vec::new();
-    for (srv, orig_req) in requests {
-        if !target_locks.contains(&srv.lock_pub) || !batch_starts_after_root(orig_req) {
-            continue;
-        }
-        let mut req = orig_req.clone();
-        req.entries = hop0_entries.clone();
-        for qc in &hop0_qcs {
-            if !req
-                .quorum_certificates
-                .iter()
-                .any(|existing| existing.slot == qc.slot && existing.child_lock == qc.child_lock)
-            {
-                req.quorum_certificates.push(qc.clone());
-            }
-        }
-        retry_reqs.push((srv.clone(), req));
-    }
-    if retry_reqs.is_empty() {
+    let base_targets: Vec<(ServerEntry, SyncLockBatchRequest)> = requests
+        .iter()
+        .filter(|(s, r)| target_locks.contains(&s.lock_pub) && batch_starts_after_root(r))
+        .cloned()
+        .collect();
+    if base_targets.is_empty() {
         return;
     }
 
-    let retried_locks: HashSet<LockPubKey> = retry_reqs.iter().map(|(s, _)| s.lock_pub).collect();
-    let retry_res = dispatch_lock_committee_batches(client, &retry_reqs, timeout, probe_cache).await;
+    let mut active_locks: HashSet<LockPubKey> =
+        base_targets.iter().map(|(s, _)| s.lock_pub).collect();
+    dispatch.rejected_errors.retain(|(lp, status, err)| {
+        !(active_locks.contains(lp) && is_missing_parent_422(*status, err))
+    });
 
-    dispatch
-        .rejected_errors
-        .retain(|(lp, status, err)| !(retried_locks.contains(lp) && is_missing_parent_422(*status, err)));
-    dispatch.rejected_errors.extend(retry_res.rejected_errors);
-    dispatch.receipts.extend(retry_res.receipts);
-    dispatch.competing_entries.extend(retry_res.competing_entries);
-    dispatch.http_statuses.extend(retry_res.http_statuses);
-    dispatch.transport_errors.extend(retry_res.transport_errors);
-    dispatch.epoch_frozen_manifests.extend(retry_res.epoch_frozen_manifests);
-    dispatch.revoked_notices.extend(retry_res.revoked_notices);
-    dispatch.equivocation_proofs.extend(retry_res.equivocation_proofs);
-    dispatch.had_epoch_frozen |= retry_res.had_epoch_frozen;
-    dispatch.had_retention_expired |= retry_res.had_retention_expired;
+    for (wave_idx, chunk) in hop0_entries
+        .chunks(human_money_core::services::l2_gateway::MAX_SYNC_LOCK_ENTRIES_PER_REQUEST)
+        .enumerate()
+    {
+        if active_locks.is_empty() {
+            break;
+        }
+        let wave_slots: HashSet<[u8; 32]> = chunk
+            .iter()
+            .filter_map(|hex| entry_slot_from_wire_hex(hex))
+            .collect();
+        let wave_reqs: Vec<(ServerEntry, SyncLockBatchRequest)> = base_targets
+            .iter()
+            .filter(|(s, _)| active_locks.contains(&s.lock_pub))
+            .map(|(srv, orig_req)| {
+                let mut req = orig_req.clone();
+                if wave_idx > 0 {
+                    req.manifest = None;
+                    req.genesis_ticket = None;
+                    req.known_head_receipt = None;
+                }
+                req.entries = chunk.to_vec();
+                req.quorum_certificates
+                    .retain(|qc| wave_slots.is_empty() || wave_slots.contains(&qc.slot));
+                for qc in &hop0_qcs {
+                    if (wave_slots.is_empty() || wave_slots.contains(&qc.slot))
+                        && !req.quorum_certificates.iter().any(|existing| {
+                            existing.slot == qc.slot && existing.child_lock == qc.child_lock
+                        })
+                    {
+                        req.quorum_certificates.push(qc.clone());
+                    }
+                }
+                (srv.clone(), req)
+            })
+            .collect();
+
+        let retry_res =
+            dispatch_lock_committee_batches(client, &wave_reqs, timeout, probe_cache).await;
+        for (lp, _, _) in &retry_res.rejected_errors {
+            active_locks.remove(lp);
+        }
+        for (lp, _) in &retry_res.transport_errors {
+            active_locks.remove(lp);
+        }
+        for ce in &retry_res.competing_entries {
+            if let Some(lp) = retry_res
+                .receipts
+                .iter()
+                .find(|r| r.slot == ce.slot)
+                .map(|r| r.lock_pub)
+            {
+                active_locks.remove(&lp);
+            }
+        }
+        if retry_res.had_epoch_frozen || retry_res.had_retention_expired {
+            active_locks.clear();
+        }
+        dispatch.rejected_errors.extend(retry_res.rejected_errors);
+        dispatch.receipts.extend(retry_res.receipts);
+        dispatch
+            .competing_entries
+            .extend(retry_res.competing_entries);
+        dispatch.http_statuses.extend(retry_res.http_statuses);
+        dispatch.transport_errors.extend(retry_res.transport_errors);
+        dispatch
+            .epoch_frozen_manifests
+            .extend(retry_res.epoch_frozen_manifests);
+        dispatch.revoked_notices.extend(retry_res.revoked_notices);
+        dispatch
+            .equivocation_proofs
+            .extend(retry_res.equivocation_proofs);
+        dispatch.had_epoch_frozen |= retry_res.had_epoch_frozen;
+        dispatch.had_retention_expired |= retry_res.had_retention_expired;
+    }
 }
 
 /// Converts committee dispatch status into frontend-facing `IntentDispatchObservation` records.
@@ -1153,7 +1222,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_dispatch_lock_committee_batches_treats_410_retention_expired_without_revocation() {
+    async fn test_dispatch_lock_committee_batches_treats_410_retention_expired_without_revocation()
+    {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let body = serde_json::json!({ "error": "retention_expired" }).to_string();
@@ -1205,5 +1275,125 @@ mod tests {
         assert!(res.pending_retries.is_empty());
         assert_eq!(res.http_statuses, vec![(srv.lock_pub, Some(410))]);
         server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_retry_422_missing_parent_chunks_hop0_over_64_entries() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let captured_batches =
+            std::sync::Arc::new(std::sync::Mutex::new(Vec::<serde_json::Value>::new()));
+        let captured_ref = std::sync::Arc::clone(&captured_batches);
+
+        let adm_sk = SigningKey::from_bytes(&[29u8; 32]);
+        let lock_sk = SigningKey::from_bytes(&[30u8; 32]);
+        let lock_pub = lock_sk.verifying_key().to_bytes();
+        let srv = crate::sync_client::signed_server_entry_for_test(
+            format!("http://127.0.0.1:{}/sync.php", addr.port()),
+            format!("http://127.0.0.1:{}/d", addr.port()),
+            &adm_sk,
+            lock_pub,
+            NominatedBy::Creator,
+        );
+        let anchor_id = [0xABu8; 32];
+        let bucket = human_money_core::humoco_proto::derive_bucket(&anchor_id, &lock_pub);
+        let retain_q = human_money_core::humoco_proto::encode_quarter(2035, 4).unwrap();
+
+        let server = tokio::spawn(async move {
+            for wave_idx in 0..2 {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let raw = read_http_request(&mut stream).await;
+                let sep = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+                let val: serde_json::Value = serde_json::from_slice(&raw[sep + 4..]).unwrap();
+                let count = val["entries"].as_array().unwrap().len();
+                captured_ref.lock().unwrap().push(val);
+
+                let resp = serde_json::json!({
+                    "status": "ok",
+                    "bucket": hex::encode(bucket),
+                    "retain_until_quarter": retain_q,
+                    "receipts": [],
+                    "conflict": serde_json::Value::Null,
+                    "wave_idx": wave_idx,
+                    "seen": count,
+                })
+                .to_string();
+                let http = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}",
+                    resp.len(),
+                    resp
+                );
+                stream.write_all(http.as_bytes()).await.unwrap();
+            }
+        });
+
+        let signer_sk = SigningKey::from_bytes(&[31u8; 32]);
+        let mk_entry = |depth: u32, idx: u8| -> String {
+            let mut e = LockEntry {
+                slot: [idx; 32],
+                parent_slot: if depth == 0 { [0u8; 32] } else { [idx; 32] },
+                output_branch: 0,
+                depth,
+                child_lock: [idx; 32],
+                sender_pubkey: signer_sk.verifying_key().to_bytes(),
+                receiver_pubkey_hash: [0x11; 32],
+                change_pubkey_hash: None,
+                causal_sig: [0; 64],
+                root_mig_sig: if depth == 0 { Some([0; 64]) } else { None },
+                encrypted_payload: [0x55; 361],
+                pow_nonce: 0,
+            };
+            e.causal_sig = [idx; 64];
+            e.to_wire_hex().unwrap()
+        };
+
+        // Trigger request starts at depth > 0
+        let delta_req = SyncLockBatchRequest {
+            anchor_id,
+            bucket,
+            recipient_nonce: [0xEEu8; 32],
+            entries: vec![mk_entry(65, 65)],
+            manifest: None,
+            genesis_ticket: None,
+            known_head_receipt: None,
+            quorum_certificates: Vec::new(),
+        };
+        let hop0_all: Vec<String> = (0u8..66).map(|i| mk_entry(u32::from(i), i)).collect();
+
+        let mut dispatch = CommitteeDispatchResult {
+            rejected_errors: vec![(
+                srv.lock_pub,
+                422,
+                human_money_core::humoco_proto::LOCK_ERR_MISSING_PARENT.to_string(),
+            )],
+            ..Default::default()
+        };
+
+        let client = sync_client::create_sync_http_client();
+        let empty_cache = std::collections::BTreeMap::new();
+        retry_422_missing_parent_from_hop0(
+            &client,
+            Duration::from_secs(2),
+            &empty_cache,
+            &[(srv.clone(), delta_req)],
+            &mut dispatch,
+            || Some((hop0_all, Vec::new())),
+        )
+        .await;
+
+        server.await.unwrap();
+        assert!(
+            dispatch.rejected_errors.is_empty(),
+            "canonical missing_parent 422 must be cleared after successful hop-0 catch-up"
+        );
+        let batches = captured_batches.lock().unwrap();
+        assert_eq!(
+            batches.len(),
+            2,
+            "66 entries MUST chunk into 2 waves (64 + 2)"
+        );
+        assert_eq!(batches[0]["entries"].as_array().unwrap().len(), 64);
+        assert_eq!(batches[1]["entries"].as_array().unwrap().len(), 2);
     }
 }

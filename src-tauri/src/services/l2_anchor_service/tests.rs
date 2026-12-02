@@ -1582,7 +1582,9 @@ fn test_online_reuse_first_boundary_capacity_and_507_exclusion() {
 
     // Positive baseline: 818/1024 entries (<80% = 819) IS reused when committee size >= min_active_servers
     let mut l2_lc = crate::l2_lifecycle::load_lifecycle_state(&mut svc, Some(pw)).unwrap();
-    l2_lc.series_anchor_entries_used.insert(aid_hex.clone(), 818);
+    l2_lc
+        .series_anchor_entries_used
+        .insert(aid_hex.clone(), 818);
     crate::l2_lifecycle::save_lifecycle_state(&mut svc, &l2_lc, Some(pw)).unwrap();
     let reused = find_reusable_online_series_anchor(
         &mut svc,
@@ -1597,17 +1599,35 @@ fn test_online_reuse_first_boundary_capacity_and_507_exclusion() {
 
     // Boundary: stronger committee (min_active_servers=3) refuses 2-server anchor
     assert!(
-        find_reusable_online_series_anchor(&mut svc, &policy, &lc, &offenders, deletable_ms, 3, Some(pw))
-            .is_none(),
+        find_reusable_online_series_anchor(
+            &mut svc,
+            &policy,
+            &lc,
+            &offenders,
+            deletable_ms,
+            3,
+            Some(pw)
+        )
+        .is_none(),
         "stronger committee must trigger fresh anchor minting"
     );
 
     // Boundary: 819/1024 entries (>=80%) rolls over to None
-    l2_lc.series_anchor_entries_used.insert(aid_hex.clone(), 819);
+    l2_lc
+        .series_anchor_entries_used
+        .insert(aid_hex.clone(), 819);
     crate::l2_lifecycle::save_lifecycle_state(&mut svc, &l2_lc, Some(pw)).unwrap();
     assert!(
-        find_reusable_online_series_anchor(&mut svc, &policy, &lc, &offenders, deletable_ms, 2, Some(pw))
-            .is_none(),
+        find_reusable_online_series_anchor(
+            &mut svc,
+            &policy,
+            &lc,
+            &offenders,
+            deletable_ms,
+            2,
+            Some(pw)
+        )
+        .is_none(),
         "series anchor at >=80% capacity must not be reused"
     );
 
@@ -1616,8 +1636,16 @@ fn test_online_reuse_first_boundary_capacity_and_507_exclusion() {
     l2_lc.full_series_anchors.insert(aid_hex);
     crate::l2_lifecycle::save_lifecycle_state(&mut svc, &l2_lc, Some(pw)).unwrap();
     assert!(
-        find_reusable_online_series_anchor(&mut svc, &policy, &lc, &offenders, deletable_ms, 2, Some(pw))
-            .is_none(),
+        find_reusable_online_series_anchor(
+            &mut svc,
+            &policy,
+            &lc,
+            &offenders,
+            deletable_ms,
+            2,
+            Some(pw)
+        )
+        .is_none(),
         "series anchor marked 507 full must never be reused"
     );
 }

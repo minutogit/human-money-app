@@ -218,8 +218,7 @@ fn resolve_expected_committee_preview(
             min_active,
             password,
         ) {
-            let mut pks: Vec<String> =
-                m.servers.iter().map(|s| hex::encode(s.lock_pub)).collect();
+            let mut pks: Vec<String> = m.servers.iter().map(|s| hex::encode(s.lock_pub)).collect();
             pks.sort();
             (pks, m.threshold, "live".to_string())
         } else if let Some((active, _succ, thr)) =

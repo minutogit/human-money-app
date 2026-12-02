@@ -55,8 +55,8 @@ fn cross_crate_kat_proto_lock_receipt_matches_wot_verifier_and_delegation() {
 
     // 2. Deserialize exact JSON across crates into humoco_wot::WotLockReceipt and verify.
     let json = serde_json::to_string(&proto_receipt).unwrap();
-    let wot_receipt: WotLockReceipt =
-        serde_json::from_str(&json).expect("WotLockReceipt must parse humoco-proto LockReceipt JSON");
+    let wot_receipt: WotLockReceipt = serde_json::from_str(&json)
+        .expect("WotLockReceipt must parse humoco-proto LockReceipt JSON");
     assert_eq!(wot_receipt.digest(), digest);
     wot_receipt
         .verify_signature()
@@ -83,9 +83,9 @@ fn cross_crate_kat_proto_lock_receipt_matches_wot_verifier_and_delegation() {
         sig,
     };
     assert_eq!(delegation.canonical_message(), market_msg);
-    delegation
-        .verify()
-        .expect("WotLockDelegation must verify signature built from humoco-market canonical string");
+    delegation.verify().expect(
+        "WotLockDelegation must verify signature built from humoco-market canonical string",
+    );
 }
 
 #[test]
@@ -135,7 +135,8 @@ fn frozen_l2_receipt_anchor_manifest_and_migration_cert_vectors_verify() {
     let rev1: AnchorManifest = serde_json::from_str(FROZEN_ANCHOR_MANIFEST_V1_JSON)
         .expect("frozen AnchorManifest JSON must deserialize");
     assert_eq!(rev1.revision, 1);
-    rev1.validate().expect("frozen AnchorManifest must validate");
+    rev1.validate()
+        .expect("frozen AnchorManifest must validate");
     let anchor_id = rev1.rev1_anchor_id().unwrap();
     assert_eq!(hex::encode(anchor_id), FROZEN_ANCHOR_ID_V1_HEX);
 
@@ -191,12 +192,7 @@ fn sync_protocol_version_and_frontend_error_mapping() {
     );
 
     let cases = vec![
-        (
-            FrontendError::from(sync_err),
-            "SyncProtocol",
-            "2",
-            "1",
-        ),
+        (FrontendError::from(sync_err), "SyncProtocol", "2", "1"),
         (
             FrontendError::from(MarketError::UnsupportedFutureFormat {
                 component: "SlotBlob".to_string(),

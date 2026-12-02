@@ -1498,11 +1498,9 @@ pub async fn save_public_sync_impl(
         let r_pub = match resolved_r_pub {
             Some(existing_r) => existing_r,
             None => {
-                let (_r_sk, _r_vk, derived_r) = humoco_market::derive_public_drop_keypair(
-                    &id_ctx.master_seed,
-                    &canonical_url,
-                )
-                .map_err(|e| FrontendError::from(e.to_string()))?;
+                let (_r_sk, _r_vk, derived_r) =
+                    humoco_market::derive_public_drop_keypair(&id_ctx.master_seed, &canonical_url)
+                        .map_err(|e| FrontendError::from(e.to_string()))?;
                 authorized_channels = probe_public_sync_capabilities(
                     &probe_client,
                     &canonical_url,
@@ -1516,7 +1514,10 @@ pub async fn save_public_sync_impl(
                 derived_r
             }
         };
-        if authorized_channels.is_empty() && clean_register_url.is_none() && !existing_public_has_key {
+        if authorized_channels.is_empty()
+            && clean_register_url.is_none()
+            && !existing_public_has_key
+        {
             // Private sync without public registration page: keep access_pubkey empty so UI hides R_hex64 copy button
             String::new()
         } else {
@@ -1570,11 +1571,11 @@ pub async fn save_public_sync_impl(
                         sync_client::verify_revocation_notice(notice, &clean_drop_pub).is_ok()
                     })
                 });
-                let is_existing_public_revoked = existing_public_pos
-                    .is_some_and(|pos| crate::state::is_revocation_effective(&mut policy.public_syncs[pos], now_secs));
-                let is_newly_revoked = verified_revocation.is_some_and(|notice| {
-                    notice.effective_at <= now_secs
+                let is_existing_public_revoked = existing_public_pos.is_some_and(|pos| {
+                    crate::state::is_revocation_effective(&mut policy.public_syncs[pos], now_secs)
                 });
+                let is_newly_revoked =
+                    verified_revocation.is_some_and(|notice| notice.effective_at <= now_secs);
 
                 let existing_selected_pos = policy
                     .market_selected_syncs
@@ -3252,7 +3253,8 @@ mod tests {
 
         let post_key = channel_max_bytes_key("https://sync.example.org/sync.php", "post");
         let evicted_post_key = channel_max_bytes_key("https://old.example.org/sync.php", "post");
-        let concurrent_card_key = channel_max_bytes_key("https://sync.example.org/sync.php", "card");
+        let concurrent_card_key =
+            channel_max_bytes_key("https://sync.example.org/sync.php", "card");
 
         // Snapshot baseline as seen at start of outbox flush.
         let mut baseline = std::collections::BTreeMap::new();
@@ -3270,10 +3272,13 @@ mod tests {
             concurrent_sync
                 .channel_max_bytes_by_write_url
                 .insert(concurrent_card_key.clone(), 65_536);
-            concurrent_sync
-                .etags_by_read_url
-                .insert("https://sync.example.org/d/card".to_string(), "\"etag-1\"".to_string());
-            state.save_sync_state(&mut s, &concurrent_sync, Some(pw)).unwrap();
+            concurrent_sync.etags_by_read_url.insert(
+                "https://sync.example.org/d/card".to_string(),
+                "\"etag-1\"".to_string(),
+            );
+            state
+                .save_sync_state(&mut s, &concurrent_sync, Some(pw))
+                .unwrap();
         }
 
         // Outbox evicted stale old :post limit and added new :post limit.
@@ -3286,7 +3291,13 @@ mod tests {
         // 1. Wrong password during load_store_or_default must NOT wipe STORE_MARKET_SYNC with default.
         let mut working_next = working.clone();
         working_next.insert(post_key.clone(), 32_768);
-        persist_channel_max_bytes_diff(&state, &auth.token, Some("WrongPass!"), &working, &working_next);
+        persist_channel_max_bytes_diff(
+            &state,
+            &auth.token,
+            Some("WrongPass!"),
+            &working,
+            &working_next,
+        );
 
         let mut s = state.lock_service().unwrap();
         let after: StoredSyncState =
@@ -3295,11 +3306,16 @@ mod tests {
                 .expect("STORE_MARKET_SYNC must still exist after wrong-password abort");
         assert_eq!(after.last_upload_at, Some(1_760_000_123));
         assert_eq!(
-            after.etags_by_read_url.get("https://sync.example.org/d/card").map(String::as_str),
+            after
+                .etags_by_read_url
+                .get("https://sync.example.org/d/card")
+                .map(String::as_str),
             Some("\"etag-1\"")
         );
         assert_eq!(
-            after.channel_max_bytes_by_write_url.get(&concurrent_card_key),
+            after
+                .channel_max_bytes_by_write_url
+                .get(&concurrent_card_key),
             Some(&65_536),
             "Concurrent :card limit update must survive 3-way merge"
         );
@@ -3307,6 +3323,8 @@ mod tests {
             after.channel_max_bytes_by_write_url.get(&post_key),
             Some(&262_144)
         );
-        assert!(!after.channel_max_bytes_by_write_url.contains_key(&evicted_post_key));
+        assert!(!after
+            .channel_max_bytes_by_write_url
+            .contains_key(&evicted_post_key));
     }
 }

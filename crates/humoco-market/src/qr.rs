@@ -1409,7 +1409,11 @@ mod tests {
             let total_l: usize = blocks_l.iter().map(|b| b.0).sum();
             assert_eq!(total_m, total_l, "total codewords mismatch at v{}", idx + 1);
             for &(total, data) in *blocks_m {
-                assert!(total > data, "ECC codewords must be positive at v{}", idx + 1);
+                assert!(
+                    total > data,
+                    "ECC codewords must be positive at v{}",
+                    idx + 1
+                );
             }
         }
     }

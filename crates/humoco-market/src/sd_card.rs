@@ -60,7 +60,11 @@ fn validate_optional_cosigner_veto_pub(pub_hex: Option<&str>) -> Result<(), Mark
     let Some(hex_str) = pub_hex else {
         return Ok(());
     };
-    if hex_str.len() != 64 || !hex_str.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+    if hex_str.len() != 64
+        || !hex_str
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
         return Err(MarketError::Validation(
             "cosigner_veto_pub must be 64 lowercase hex characters".to_string(),
         ));
@@ -696,16 +700,15 @@ fn decode_disclosure_envelope(raw_b64: &str) -> Result<DecodedDisclosure, Market
         ));
     }
 
-    let item = if is_known_card_item_kind(kind) {
-        Some(
-            serde_json::from_value::<CardItem>(item_val).map_err(|e| {
+    let item =
+        if is_known_card_item_kind(kind) {
+            Some(serde_json::from_value::<CardItem>(item_val).map_err(|e| {
                 MarketError::Validation(format!("Disclosure JSON parse failed: {e}"))
-            })?,
-        )
-    } else {
-        // Unknown v1.x disclosure kind: keep opaque raw token intact for forwarding/filtering.
-        None
-    };
+            })?)
+        } else {
+            // Unknown v1.x disclosure kind: keep opaque raw token intact for forwarding/filtering.
+            None
+        };
 
     Ok(DecodedDisclosure {
         salt_b64,
@@ -1064,7 +1067,10 @@ pub fn verify_sd_card(wire: &str) -> Result<SdCard, MarketError> {
     }
     if header.typ == SD_CARD_TYP
         && header.alg != SD_CARD_ALG
-        && !matches!(header.alg.as_str(), "" | "none" | "HS256" | "HS384" | "HS512")
+        && !matches!(
+            header.alg.as_str(),
+            "" | "none" | "HS256" | "HS384" | "HS512"
+        )
     {
         return Err(MarketError::UnsupportedFutureFormat {
             component: "SdCardAlg".to_string(),

@@ -250,7 +250,8 @@ mod tests {
             ..Default::default()
         }));
 
-        let quick = get_my_quick_contact_impl(&state, None).expect("get_my_quick_contact should succeed");
+        let quick =
+            get_my_quick_contact_impl(&state, None).expect("get_my_quick_contact should succeed");
 
         assert!(
             quick.did.starts_with("pc:") && quick.did.contains("@did:key:"),
@@ -317,8 +318,8 @@ mod tests {
         service.unlock_session(password, 3600).unwrap();
 
         let state = crate::test_support::create_test_state(service);
-        let quick =
-            get_my_quick_contact_impl(&state, None).expect("subaccount quick contact should succeed");
+        let quick = get_my_quick_contact_impl(&state, None)
+            .expect("subaccount quick contact should succeed");
         assert!(
             quick.did.starts_with("laden:"),
             "Expected subaccount prefix in quick.did, got {}",
@@ -350,8 +351,8 @@ mod tests {
             .unwrap();
         root_service.unlock_session(password, 3600).unwrap();
         let root_state = crate::test_support::create_test_state(root_service);
-        let root_quick =
-            get_my_quick_contact_impl(&root_state, None).expect("root quick contact should succeed");
+        let root_quick = get_my_quick_contact_impl(&root_state, None)
+            .expect("root quick contact should succeed");
         assert!(
             root_quick.did.starts_with("did:key:"),
             "Root profile must export bare did:key, got {}",

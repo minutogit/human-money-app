@@ -854,10 +854,7 @@ impl AppState {
         }
 
         // 11. Pre-cache non-sensitive own sync descriptor (supports timeout = 0)
-        match crate::services::sync_engine::admin::load_stored_sync_admin_opt(
-            service,
-            preload_pw,
-        ) {
+        match crate::services::sync_engine::admin::load_stored_sync_admin_opt(service, preload_pw) {
             Ok(admin_opt) => {
                 self.write_cache_slot_for_service(
                     service,

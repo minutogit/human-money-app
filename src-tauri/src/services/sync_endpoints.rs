@@ -456,8 +456,14 @@ pub(crate) fn resolve_all_sync_candidates(
                 existing.descriptor.replacement = incoming.replacement.clone();
             } else if incoming.status.eq_ignore_ascii_case("unreachable")
                 && !is_endpoint_revoked(&existing.descriptor.status)
-                && !existing.descriptor.status.eq_ignore_ascii_case("deprecating")
-                && !existing.descriptor.status.eq_ignore_ascii_case("pending_auth")
+                && !existing
+                    .descriptor
+                    .status
+                    .eq_ignore_ascii_case("deprecating")
+                && !existing
+                    .descriptor
+                    .status
+                    .eq_ignore_ascii_case("pending_auth")
             {
                 existing.descriptor.status = "unreachable".to_string();
                 existing.descriptor.fail_count = existing

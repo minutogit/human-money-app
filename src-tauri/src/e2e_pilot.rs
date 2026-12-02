@@ -86,12 +86,18 @@ pub fn maybe_start(app: &AppHandle) {
         if !trimmed.is_empty() {
             let path = std::path::PathBuf::from(trimmed);
             if let Err(e) = std::fs::create_dir_all(&path) {
-                log::warn!("[e2e-pilot] Failed to create exchange dir {}: {e}", path.display());
+                log::warn!(
+                    "[e2e-pilot] Failed to create exchange dir {}: {e}",
+                    path.display()
+                );
             } else if let Some(scope) = app.try_fs_scope() {
                 if let Err(e) = scope.allow_directory(&path, true) {
                     log::warn!("[e2e-pilot] Failed to allow exchange dir in fs scope: {e}");
                 } else {
-                    log::info!("[e2e-pilot] Allowed exchange dir in fs scope: {}", path.display());
+                    log::info!(
+                        "[e2e-pilot] Allowed exchange dir in fs scope: {}",
+                        path.display()
+                    );
                 }
             }
         }
@@ -130,13 +136,17 @@ pub fn maybe_start(app: &AppHandle) {
             let listener = match UnixListener::bind(&sock_path) {
                 Ok(l) => l,
                 Err(e) => {
-                    log::error!("[e2e-pilot] Failed to bind unix socket {}: {e}", sock_path.display());
+                    log::error!(
+                        "[e2e-pilot] Failed to bind unix socket {}: {e}",
+                        sock_path.display()
+                    );
                     return;
                 }
             };
             {
                 use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(&sock_path, std::fs::Permissions::from_mode(0o600));
+                let _ =
+                    std::fs::set_permissions(&sock_path, std::fs::Permissions::from_mode(0o600));
             }
             let endpoint = format!("unix:{}", sock_path.display());
             if let Err(e) = write_addr_file_secure(Path::new(&addr_file), &endpoint, &token) {
@@ -210,7 +220,9 @@ struct ParsedHttpRequest {
     body: Vec<u8>,
 }
 
-async fn read_http_request<S: AsyncRead + Unpin>(stream: &mut S) -> Result<ParsedHttpRequest, String> {
+async fn read_http_request<S: AsyncRead + Unpin>(
+    stream: &mut S,
+) -> Result<ParsedHttpRequest, String> {
     let mut buf = Vec::with_capacity(4096);
     let mut chunk = [0u8; 4096];
     let header_end = loop {
@@ -296,9 +308,21 @@ async fn write_response<S: AsyncWrite + Unpin>(
     let _ = stream.shutdown().await;
 }
 
-async fn write_json<S: AsyncWrite + Unpin>(stream: &mut S, status: u16, reason: &str, value: serde_json::Value) {
+async fn write_json<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    status: u16,
+    reason: &str,
+    value: serde_json::Value,
+) {
     let bytes = serde_json::to_vec(&value).unwrap_or_else(|_| b"{}".to_vec());
-    write_response(stream, status, reason, "application/json; charset=utf-8", &bytes).await;
+    write_response(
+        stream,
+        status,
+        reason,
+        "application/json; charset=utf-8",
+        &bytes,
+    )
+    .await;
 }
 
 async fn handle_connection<S: AsyncRead + AsyncWrite + Unpin>(
@@ -310,7 +334,13 @@ async fn handle_connection<S: AsyncRead + AsyncWrite + Unpin>(
     let req = match read_http_request(&mut stream).await {
         Ok(r) => r,
         Err(e) => {
-            write_json(&mut stream, 400, "Bad Request", serde_json::json!({ "ok": false, "error": e })).await;
+            write_json(
+                &mut stream,
+                400,
+                "Bad Request",
+                serde_json::json!({ "ok": false, "error": e }),
+            )
+            .await;
             return;
         }
     };
@@ -551,7 +581,12 @@ async fn capture_screenshot_png(app: &AppHandle) -> Result<Vec<u8>, String> {
 }
 
 #[cfg(target_os = "linux")]
-fn argb32_to_png(data: &[u8], width: usize, height: usize, stride: usize) -> Result<Vec<u8>, String> {
+fn argb32_to_png(
+    data: &[u8],
+    width: usize,
+    height: usize,
+    stride: usize,
+) -> Result<Vec<u8>, String> {
     if width == 0 || height == 0 {
         return Err(format!("Invalid snapshot dimensions: {width}x{height}"));
     }
@@ -613,7 +648,10 @@ fn cairo_surface_to_png(surface: cairo::Surface) -> Result<Vec<u8>, String> {
 
 #[cfg(not(target_os = "linux"))]
 async fn capture_screenshot_png(_app: &AppHandle) -> Result<Vec<u8>, String> {
-    Err("Native WebView screenshot capture is currently implemented for Linux WebKitGTK only".to_string())
+    Err(
+        "Native WebView screenshot capture is currently implemented for Linux WebKitGTK only"
+            .to_string(),
+    )
 }
 
 #[cfg(test)]

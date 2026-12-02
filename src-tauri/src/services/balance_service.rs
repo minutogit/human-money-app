@@ -1,5 +1,5 @@
-use crate::AppState;
 use crate::models::FrontendError;
+use crate::AppState;
 
 pub const FIXED_SCALE: i128 = 100_000_000;
 
@@ -1035,9 +1035,9 @@ mod tests {
         description: Option<&str>,
         pw: &str,
     ) -> (String, String, String) {
-        use human_money_core::NewVoucherData;
         use human_money_core::models::profile::PublicProfile;
         use human_money_core::models::voucher::ValueDefinition;
+        use human_money_core::NewVoucherData;
         let v = svc
             .create_new_voucher(
                 ft_toml,
@@ -1248,8 +1248,8 @@ mod tests {
 
     #[test]
     fn s06_f6_calculate_aggregated_balances_unit_key_test_prefix_and_expired_handling() {
-        use human_money_core::NewVoucherData;
         use human_money_core::wallet::instance::VoucherStatus;
+        use human_money_core::NewVoucherData;
 
         let dir = TempDirGuard(crate::test_support::temp_test_dir("s06_f6_balances"));
         let pw = "pw-s06-f6";
@@ -1381,10 +1381,10 @@ mod tests {
 
     #[test]
     fn test_voucher_summary_and_details_archive_zero_amount_and_canonical_unit() {
-        use human_money_core::NewVoucherData;
         use human_money_core::models::profile::PublicProfile;
         use human_money_core::models::voucher::ValueDefinition;
         use human_money_core::wallet::instance::VoucherStatus;
+        use human_money_core::NewVoucherData;
 
         assert_eq!(
             canonical_asset_unit(&ValueDefinition {

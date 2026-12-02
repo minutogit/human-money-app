@@ -3671,6 +3671,8 @@ async fn test_cosigner_veto_watcher_signs_with_archived_veto_key_after_rotation(
     let captured_veto_sigs: Arc<Mutex<Vec<[u8; 64]>>> = Arc::new(Mutex::new(Vec::new()));
     let captured_ref = Arc::clone(&captured_veto_sigs);
     let expected_prop_hash = prop_hash;
+    let veto_auth = manifest.authority.clone();
+    let veto_init = malicious_prop.initiator;
     let stop_srv = Arc::new(AtomicBool::new(false));
     let stop_srv_loop = Arc::clone(&stop_srv);
 
@@ -3687,23 +3689,24 @@ async fn test_cosigner_veto_watcher_signs_with_archived_veto_key_after_rotation(
                         break;
                     }
                     buf.extend_from_slice(&chunk[..n]);
-                    if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-                        let head = String::from_utf8_lossy(&buf[..pos]);
-                        let cl = head
-                            .lines()
-                            .find_map(|l| {
-                                l.split_once(':').and_then(|(k, v)| {
-                                    if k.eq_ignore_ascii_case("content-length") {
-                                        v.trim().parse::<usize>().ok()
-                                    } else {
-                                        None
-                                    }
-                                })
+                    let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") else {
+                        continue;
+                    };
+                    let head = String::from_utf8_lossy(&buf[..pos]);
+                    let cl = head
+                        .lines()
+                        .find_map(|l| {
+                            l.split_once(':').and_then(|(k, v)| {
+                                if k.eq_ignore_ascii_case("content-length") {
+                                    v.trim().parse::<usize>().ok()
+                                } else {
+                                    None
+                                }
                             })
-                            .unwrap_or(0);
-                        if buf.len() >= pos + 4 + cl {
-                            break;
-                        }
+                        })
+                        .unwrap_or(0);
+                    if buf.len() >= pos + 4 + cl {
+                        break;
                     }
                 }
                 let raw = String::from_utf8_lossy(&buf);
@@ -3716,15 +3719,18 @@ async fn test_cosigner_veto_watcher_signs_with_archived_veto_key_after_rotation(
                     let _ = stream.write_all(http.as_bytes()).await;
                 } else {
                     let body_str = raw.split("\r\n\r\n").nth(1).unwrap_or("");
-                    if let Ok(json) = serde_json::from_str::<serde_json::Value>(body_str) {
-                        if json.get("action").and_then(|v| v.as_str()) == Some("veto") {
-                            let veto: humoco_proto::MigrationVeto =
-                                serde_json::from_value(json.get("veto").unwrap().clone()).unwrap();
-                            assert_eq!(veto.proposal_hash, expected_prop_hash);
-                            assert_eq!(veto.vetoer_pub, v1_pub);
-                            captured_ref.lock().unwrap().push(veto.sig);
-                        }
-                    }
+                    let json: serde_json::Value = serde_json::from_str(body_str)
+                        .expect("POST ?lock_freeze request must carry valid JSON body");
+                    assert_eq!(json.get("action").and_then(|v| v.as_str()), Some("veto"));
+                    let veto: humoco_proto::MigrationVeto =
+                        serde_json::from_value(json.get("veto").unwrap().clone()).unwrap();
+                    assert_eq!(veto.proposal_hash, expected_prop_hash);
+                    assert_eq!(veto.vetoer_pub, v1_pub);
+                    assert!(
+                        veto.verify(&veto_auth, &veto_init).is_ok(),
+                        "dispatched cosigner MigrationVeto signature must verify"
+                    );
+                    captured_ref.lock().unwrap().push(veto.sig);
                     let ok_body = r#"{"status":"ok"}"#;
                     let http = format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}",
@@ -3750,7 +3756,10 @@ async fn test_cosigner_veto_watcher_signs_with_archived_veto_key_after_rotation(
     stop_srv.store(true, Ordering::Relaxed);
     server_task.await.unwrap();
     let sigs = captured_veto_sigs.lock().unwrap();
-    assert!(!sigs.is_empty(), "archived veto key must dispatch MigrationVeto");
+    assert!(
+        !sigs.is_empty(),
+        "archived veto key must dispatch MigrationVeto"
+    );
 }
 
 #[tokio::test]
@@ -3766,7 +3775,9 @@ async fn test_creator_standby_veto_blocks_healthy_server_removal_and_allows_dead
     let creator_nonce = vec![0x7Au8; 32];
     let creator_mig_sk = svc
         .with_authorized_identity(human_money_core::AccessMode::Full, Some(pw), |_, id| {
-            Ok::<_, FrontendError>(l2_gateway::derive_anchor_mig_signing_key(id, &creator_nonce).unwrap())
+            Ok::<_, FrontendError>(
+                l2_gateway::derive_anchor_mig_signing_key(id, &creator_nonce).unwrap(),
+            )
         })
         .unwrap()
         .unwrap();
@@ -3828,9 +3839,13 @@ async fn test_creator_standby_veto_blocks_healthy_server_removal_and_allows_dead
     .unwrap();
 
     // HolderStandby proposal removing s2 and promoting s3
-    let standby_prop =
-        l2_rotation::build_holder_standby_proposal(anchor_id, &manifest, &[s2.lock_pub], 1_760_000_000)
-            .unwrap();
+    let standby_prop = l2_rotation::build_holder_standby_proposal(
+        anchor_id,
+        &manifest,
+        &[s2.lock_pub],
+        1_760_000_000,
+    )
+    .unwrap();
     let status_body = serde_json::json!({
         "anchor_id": hex::encode(anchor_id),
         "bucket": "00".repeat(32),
@@ -3848,6 +3863,8 @@ async fn test_creator_standby_veto_blocks_healthy_server_removal_and_allows_dead
     let stop_flag = Arc::new(AtomicBool::new(false));
     let stop_l1 = Arc::clone(&stop_flag);
     let stop_l2 = Arc::clone(&stop_flag);
+    let veto_auth = manifest.authority.clone();
+    let veto_init = standby_prop.initiator;
     let vetos_received = Arc::new(Mutex::new(Vec::<[u8; 32]>::new()));
     let vetos_ref = Arc::clone(&vetos_received);
 
@@ -3864,23 +3881,24 @@ async fn test_creator_standby_veto_blocks_healthy_server_removal_and_allows_dead
                         break;
                     }
                     buf.extend_from_slice(&chunk[..n]);
-                    if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-                        let head = String::from_utf8_lossy(&buf[..pos]);
-                        let cl = head
-                            .lines()
-                            .find_map(|l| {
-                                l.split_once(':').and_then(|(k, v)| {
-                                    if k.eq_ignore_ascii_case("content-length") {
-                                        v.trim().parse::<usize>().ok()
-                                    } else {
-                                        None
-                                    }
-                                })
+                    let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") else {
+                        continue;
+                    };
+                    let head = String::from_utf8_lossy(&buf[..pos]);
+                    let cl = head
+                        .lines()
+                        .find_map(|l| {
+                            l.split_once(':').and_then(|(k, v)| {
+                                if k.eq_ignore_ascii_case("content-length") {
+                                    v.trim().parse::<usize>().ok()
+                                } else {
+                                    None
+                                }
                             })
-                            .unwrap_or(0);
-                        if buf.len() >= pos + 4 + cl {
-                            break;
-                        }
+                        })
+                        .unwrap_or(0);
+                    if buf.len() >= pos + 4 + cl {
+                        break;
                     }
                 }
                 let raw = String::from_utf8_lossy(&buf);
@@ -3893,14 +3911,18 @@ async fn test_creator_standby_veto_blocks_healthy_server_removal_and_allows_dead
                     let _ = stream.write_all(http.as_bytes()).await;
                 } else {
                     let body_str = raw.split("\r\n\r\n").nth(1).unwrap_or("");
-                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(body_str) {
-                        if v.get("action").and_then(|x| x.as_str()) == Some("veto") {
-                            if let Some(veto) = v.get("veto").and_then(|x| {
-                                serde_json::from_value::<humoco_proto::MigrationVeto>(x.clone()).ok()
-                            }) {
-                                vetos_ref.lock().unwrap().push(veto.vetoer_pub);
-                            }
-                        }
+                    let v: serde_json::Value = serde_json::from_str(body_str)
+                        .expect("POST ?lock_freeze request must carry valid JSON body");
+                    if v.get("action").and_then(|x| x.as_str()) == Some("veto") {
+                        let veto: humoco_proto::MigrationVeto = serde_json::from_value(
+                            v.get("veto")
+                                .expect("veto action must include veto object")
+                                .clone(),
+                        )
+                        .unwrap();
+                        veto.verify(&veto_auth, &veto_init)
+                            .expect("creator MigrationVeto signature must verify");
+                        vetos_ref.lock().unwrap().push(veto.vetoer_pub);
                     }
                     let ok = r#"{"status":"ok"}"#;
                     let http = format!(

@@ -21,20 +21,19 @@ impl AppState {
         service: &mut AppService,
         password: Option<&str>,
     ) -> Result<Vec<FrontendContact>, AppFacadeError> {
-        let address_book = if let Some(cached) =
-            self.read_cache_slot_for_service(service, |c| &c.contacts)
-        {
-            cached
-        } else {
-            info!("Fetching all contacts from address book from disk...");
-            let loaded: FrontendAddressBook =
-                load_store_or_default(service, STORE_ADDRESS_BOOK, password).map_err(|e| {
-                    error!("Failed to load address book: {:?}", e);
-                    e
-                })?;
-            self.set_cached_contacts_for_service(service, Some(loaded.clone()));
-            loaded
-        };
+        let address_book =
+            if let Some(cached) = self.read_cache_slot_for_service(service, |c| &c.contacts) {
+                cached
+            } else {
+                info!("Fetching all contacts from address book from disk...");
+                let loaded: FrontendAddressBook =
+                    load_store_or_default(service, STORE_ADDRESS_BOOK, password).map_err(|e| {
+                        error!("Failed to load address book: {:?}", e);
+                        e
+                    })?;
+                self.set_cached_contacts_for_service(service, Some(loaded.clone()));
+                loaded
+            };
 
         let wot_opt = self.cache_wot();
         let mut contacts: Vec<FrontendContact> = address_book.contacts.into_values().collect();
@@ -241,29 +240,31 @@ impl AppState {
                 contact.cosigner_veto_pub = existing_cosigner_veto_pub;
             }
         } else {
-            let (card_syncs, card_veto_pub): (Vec<crate::models::FrontendSyncDescriptor>, Option<String>) =
-                match self.load_card_store_or_cached(service, password) {
-                    Ok(store) => find_card_in_store(&store, &contact.did)
-                        .map(|sc| {
-                            let veto_pub = if sc.card.disclosures.is_empty() {
-                                None
-                            } else {
-                                sc.card.payload.cosigner_veto_pub.clone()
-                            };
-                            (
-                                sanitize_untrusted_sync_descriptors(
-                                    &sc.card.payload.drops,
-                                    humoco_market::MAX_CARD_DROPS,
-                                ),
-                                veto_pub,
-                            )
-                        })
-                        .unwrap_or_default(),
-                    Err(e) => {
-                        log::warn!("Failed to load CardStore during save_contact: {}", e);
-                        (Vec::new(), None)
-                    }
-                };
+            let (card_syncs, card_veto_pub): (
+                Vec<crate::models::FrontendSyncDescriptor>,
+                Option<String>,
+            ) = match self.load_card_store_or_cached(service, password) {
+                Ok(store) => find_card_in_store(&store, &contact.did)
+                    .map(|sc| {
+                        let veto_pub = if sc.card.disclosures.is_empty() {
+                            None
+                        } else {
+                            sc.card.payload.cosigner_veto_pub.clone()
+                        };
+                        (
+                            sanitize_untrusted_sync_descriptors(
+                                &sc.card.payload.drops,
+                                humoco_market::MAX_CARD_DROPS,
+                            ),
+                            veto_pub,
+                        )
+                    })
+                    .unwrap_or_default(),
+                Err(e) => {
+                    log::warn!("Failed to load CardStore during save_contact: {}", e);
+                    (Vec::new(), None)
+                }
+            };
 
             let mut all_syncs = Vec::new();
             all_syncs.extend(contact.syncs);
@@ -614,7 +615,11 @@ impl AppState {
                                     apply_card_coordinates_to_contact(&mut book, &did, Some(c))
                                 });
                                 let veto_changed = card_veto_pub.as_deref().is_some_and(|v| {
-                                    apply_card_cosigner_veto_pub_to_contact(&mut book, &did, Some(v))
+                                    apply_card_cosigner_veto_pub_to_contact(
+                                        &mut book,
+                                        &did,
+                                        Some(v),
+                                    )
                                 });
                                 if coords_changed || veto_changed {
                                     if save_store(service, STORE_ADDRESS_BOOK, &book, password)

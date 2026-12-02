@@ -240,12 +240,26 @@ mod tests {
         let ds_tag = crypto::get_ds_tag(&fork, &eph_b58).unwrap();
         let id1 = crypto::get_hash(format!("app-tx1-{seed_byte}"));
         let id2 = crypto::get_hash(format!("app-tx2-{seed_byte}"));
-        let trap1 =
-            generate_sst_v5_proof(&offender.signing_key, &h_blind, &e_pt, &c_pt, &ds_tag, &id1, "")
-                .unwrap();
-        let trap2 =
-            generate_sst_v5_proof(&offender.signing_key, &h_blind, &e_pt, &c_pt, &ds_tag, &id2, "")
-                .unwrap();
+        let trap1 = generate_sst_v5_proof(
+            &offender.signing_key,
+            &h_blind,
+            &e_pt,
+            &c_pt,
+            &ds_tag,
+            &id1,
+            "",
+        )
+        .unwrap();
+        let trap2 = generate_sst_v5_proof(
+            &offender.signing_key,
+            &h_blind,
+            &e_pt,
+            &c_pt,
+            &ds_tag,
+            &id2,
+            "",
+        )
+        .unwrap();
         let mut txs = vec![
             Transaction {
                 t_id: id1,

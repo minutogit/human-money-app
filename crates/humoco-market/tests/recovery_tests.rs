@@ -1515,5 +1515,8 @@ fn compact_recovery_kit_and_reply_roundtrip_eight_sync_descriptors() {
     let long_name = "X".repeat(80);
     let req_uri = build_recovery_request_uri(&[9u8; 32], 1_700_000_000, Some(&long_name));
     let parsed_req = parse_recovery_request_uri(&req_uri).unwrap();
-    assert_eq!(parsed_req.name_hint.as_deref().map(|s| s.chars().count()), Some(40));
+    assert_eq!(
+        parsed_req.name_hint.as_deref().map(|s| s.chars().count()),
+        Some(40)
+    );
 }

@@ -1,4 +1,3 @@
-use crate::AppState;
 use crate::models::FrontendError;
 use crate::services::balance_service::{
     check_reputation_impl, get_active_asset_classes_impl, get_creator_balances_impl,
@@ -7,6 +6,7 @@ use crate::services::balance_service::{
     get_total_balance_by_currency_impl, get_user_id_impl, get_user_profile_impl,
     get_voucher_details_impl, get_voucher_summaries_impl,
 };
+use crate::AppState;
 
 #[tauri::command]
 pub fn get_active_asset_classes(

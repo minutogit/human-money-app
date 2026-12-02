@@ -240,11 +240,7 @@ pub fn export_guardian_share_package(
     password: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<ExportedRecoveryPackageDto, FrontendError> {
-    recovery_service::export_guardian_share_package_impl(
-        guardian_did,
-        password.as_deref(),
-        &state,
-    )
+    recovery_service::export_guardian_share_package_impl(guardian_did, password.as_deref(), &state)
 }
 
 #[tauri::command]
@@ -253,10 +249,6 @@ pub async fn import_recovery_package(
     password: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<ImportedRecoveryPackageDto, FrontendError> {
-    recovery_service::import_recovery_package_impl(
-        container_bytes,
-        password.as_deref(),
-        &state,
-    )
-    .await
+    recovery_service::import_recovery_package_impl(container_bytes, password.as_deref(), &state)
+        .await
 }

@@ -38,7 +38,9 @@ pub enum SyncClientError {
 }
 
 /// Validates an optional server-reported `protocol_version` against [`SUPPORTED_SYNC_PROTOCOL_VERSION`].
-pub fn validate_sync_protocol_version(protocol_version: Option<u32>) -> Result<(), SyncClientError> {
+pub fn validate_sync_protocol_version(
+    protocol_version: Option<u32>,
+) -> Result<(), SyncClientError> {
     match protocol_version {
         None | Some(1..=SUPPORTED_SYNC_PROTOCOL_VERSION) => Ok(()),
         Some(0) => Err(SyncClientError::InvalidPayload(
@@ -384,11 +386,7 @@ pub fn signed_lock_delegation_dto_for_test(
     let admin_hex = hex::encode(admin_sk.verifying_key().as_bytes());
     let lock_hex = hex::encode(lock_pub);
     let msg = human_money_core::humoco_proto::format_lock_delegate_hex_message(
-        &admin_hex,
-        &lock_hex,
-        &write_url,
-        &read_url,
-        issued_at,
+        &admin_hex, &lock_hex, &write_url, &read_url, issued_at,
     );
     let sig = hex::encode(ed25519_dalek::Signer::sign(admin_sk, msg.as_bytes()).to_bytes());
     SyncLockDelegationDto {
@@ -607,13 +605,7 @@ mod to_server_entry_tests {
         let lock_pub = lock_sk.verifying_key().to_bytes();
         let wu = "https://sync.example/sync.php".to_string();
         let ru = "https://sync.example/d".to_string();
-        let del = signed_lock_delegation_dto_for_test(
-            &admin_sk,
-            lock_pub,
-            &wu,
-            &ru,
-            1_760_000_000,
-        );
+        let del = signed_lock_delegation_dto_for_test(&admin_sk, lock_pub, &wu, &ru, 1_760_000_000);
         let base_probe = FrontendLockServerProbeResult {
             write_url: wu.clone(),
             read_url: ru.clone(),

@@ -122,7 +122,10 @@ pub(crate) fn build_hop0_catchup_for_intent(
     service: &human_money_core::app_service::AppService,
     intent: &L2SendIntent,
     pow_base_bits: u32,
-) -> Option<(Vec<String>, Vec<human_money_core::humoco_proto::types::QuorumCertificate>)> {
+) -> Option<(
+    Vec<String>,
+    Vec<human_money_core::humoco_proto::types::QuorumCertificate>,
+)> {
     service
         .with_wallet(|w| {
             let mut voucher = intent
@@ -135,7 +138,11 @@ pub(crate) fn build_hop0_catchup_for_intent(
                 human_money_core::models::voucher::Transaction,
             >(&intent.transaction_bytes)
             {
-                if !voucher.transactions.iter().any(|t| t.t_id == intent_tx.t_id) {
+                if !voucher
+                    .transactions
+                    .iter()
+                    .any(|t| t.t_id == intent_tx.t_id)
+                {
                     voucher.transactions.push(intent_tx);
                 }
             }
@@ -185,14 +192,6 @@ pub(crate) fn record_series_dispatch_feedback(
         .any(|(_, status, err)| *status == 507 && err == "bucket_entry_limit_reached");
     if hit_limit {
         crate::l2_lifecycle::mark_series_anchor_full(service, &anchor_hex, password);
-    } else if intent.manifest.authority.cosigner_mig_pubs.is_empty() && !dispatch.receipts.is_empty()
-    {
-        crate::l2_lifecycle::record_series_anchor_usage(
-            service,
-            &anchor_hex,
-            u32::try_from(intent.entries.len().max(1)).unwrap_or(1),
-            password,
-        );
     }
 }
 
@@ -292,10 +291,14 @@ pub async fn dispatch_l2_send_intents(
         if dispatch
             .rejected_errors
             .iter()
-            .any(|(_, status, err)| *status == 422 && (err.contains("missing_parent") || err.contains("parent_not_found")))
+            .any(|(_, status, err)| crate::gateway_resolver::is_missing_parent_422(*status, err))
         {
             if let Ok(Some(Some(catchup))) = state.with_session(session, |service| {
-                Ok::<_, FrontendError>(build_hop0_catchup_for_intent(service, intent, pow_base_bits))
+                Ok::<_, FrontendError>(build_hop0_catchup_for_intent(
+                    service,
+                    intent,
+                    pow_base_bits,
+                ))
             }) {
                 crate::gateway_resolver::retry_422_missing_parent_from_hop0(
                     &client,
@@ -650,23 +653,36 @@ pub async fn dispatch_l2_send_intents(
                         now_ms,
                         password,
                     ) {
-                        Ok((_, Some(equiv_proof))) => {
-                            if let Err(err) = record_equivocation_and_refresh_cache(
-                                state,
-                                service,
-                                &lifecycle.l2_probe_cache,
-                                &equiv_proof,
-                                now_secs.max(1),
-                                password,
-                            ) {
-                                log::warn!(
-                                    "Failed to persist server equivocation proof: {}",
-                                    err.message
+                        Ok((terminal_opt, equiv_opt)) => {
+                            if matches!(
+                                terminal_opt,
+                                Some(human_money_core::models::l2_intent::IntentTerminalResolution::Confirmed { .. })
+                            ) && current_intent.manifest.authority.cosigner_mig_pubs.is_empty()
+                            {
+                                crate::l2_lifecycle::record_series_anchor_usage(
+                                    service,
+                                    &hex::encode(current_intent.anchor_id),
+                                    u32::try_from(current_intent.entries.len().max(1)).unwrap_or(1),
+                                    password,
                                 );
+                            }
+                            if let Some(equiv_proof) = equiv_opt {
+                                if let Err(err) = record_equivocation_and_refresh_cache(
+                                    state,
+                                    service,
+                                    &lifecycle.l2_probe_cache,
+                                    &equiv_proof,
+                                    now_secs.max(1),
+                                    password,
+                                ) {
+                                    log::warn!(
+                                        "Failed to persist server equivocation proof: {}",
+                                        err.message
+                                    );
+                                }
                             }
                             Ok((true, true, verified_conflict))
                         }
-                        Ok((_, None)) => Ok((true, true, verified_conflict)),
                         Err(err) => {
                             log::warn!("Recording L2 send intent receipts failed: {}", err);
                             Ok((false, false, false))

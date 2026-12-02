@@ -633,7 +633,8 @@ pub async fn post_lock_batch(
             &format!("reading lock batch response from {}", write_url),
         )
         .await?;
-        if human_money_core::models::layer2_api::is_retention_expired_response(status_code, &bytes) {
+        if human_money_core::models::layer2_api::is_retention_expired_response(status_code, &bytes)
+        {
             return Ok(SyncLockBatchOutcome::RetentionExpired {
                 status_code,
                 error: "retention_expired".to_string(),
@@ -657,40 +658,47 @@ pub async fn post_lock_batch(
         )
         .await?;
         if matches!(status_code, 200 | 201 | 409) {
-            if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes) {
-                if val.get("receipts").is_some() {
-                    let body: SyncLockBatchResponse = serde_json::from_value(val).map_err(|e| {
-                        SyncClientError::InvalidPayload(format!(
-                            "Invalid SyncLockBatchResponse JSON: {}",
-                            e
-                        ))
-                    })?;
-                    return Ok(SyncLockBatchOutcome::Response {
-                        status_code,
-                        body: Box::new(body),
-                    });
-                }
-                let err_msg = val
-                    .get("error")
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string())
-                    .unwrap_or_else(|| sanitize_error_snippet(&bytes));
-                if status_code == 409 && err_msg == "epoch_frozen" {
-                    let latest_manifest = val
-                        .get("latest_manifest")
-                        .cloned()
-                        .and_then(|m| serde_json::from_value::<AnchorManifest>(m).ok());
-                    return Ok(SyncLockBatchOutcome::EpochFrozen {
-                        status_code,
-                        error: err_msg,
-                        latest_manifest: latest_manifest.map(Box::new),
-                    });
-                }
-                return Ok(SyncLockBatchOutcome::Rejected {
+            let val = serde_json::from_slice::<serde_json::Value>(&bytes).map_err(|e| {
+                SyncClientError::InvalidPayload(format!(
+                    "Non-JSON lock batch response (HTTP {}) from {}: {} ({})",
                     status_code,
-                    error: err_msg,
+                    write_url,
+                    sanitize_error_snippet(&bytes),
+                    e
+                ))
+            })?;
+            if val.get("receipts").is_some() {
+                let body: SyncLockBatchResponse = serde_json::from_value(val).map_err(|e| {
+                    SyncClientError::InvalidPayload(format!(
+                        "Invalid SyncLockBatchResponse JSON: {}",
+                        e
+                    ))
+                })?;
+                return Ok(SyncLockBatchOutcome::Response {
+                    status_code,
+                    body: Box::new(body),
                 });
             }
+            let err_msg = val
+                .get("error")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| sanitize_error_snippet(&bytes));
+            if status_code == 409 && err_msg == "epoch_frozen" {
+                let latest_manifest = val
+                    .get("latest_manifest")
+                    .cloned()
+                    .and_then(|m| serde_json::from_value::<AnchorManifest>(m).ok());
+                return Ok(SyncLockBatchOutcome::EpochFrozen {
+                    status_code,
+                    error: err_msg,
+                    latest_manifest: latest_manifest.map(Box::new),
+                });
+            }
+            return Ok(SyncLockBatchOutcome::Rejected {
+                status_code,
+                error: err_msg,
+            });
         }
         let err_msg = if human_money_core::models::layer2_api::is_bucket_entry_limit_response(
             status_code,

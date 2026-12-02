@@ -515,15 +515,16 @@ pub async fn sync_market_channels_with_options(
     }
 
     // Release market_op_lock before running follow-up discovery probes to prevent lock contention/stalls
-    let active_write_count = crate::services::sync_endpoints::resolve_active_prioritized_sync_descriptors(
-        &security_policy,
-        own_sync_fe.as_ref(),
-        &[],
-        id_ctx.my_prefix.as_deref(),
-        None,
-        None,
-    )
-    .len();
+    let active_write_count =
+        crate::services::sync_endpoints::resolve_active_prioritized_sync_descriptors(
+            &security_policy,
+            own_sync_fe.as_ref(),
+            &[],
+            id_ctx.my_prefix.as_deref(),
+            None,
+            None,
+        )
+        .len();
     drop(_market_guard);
 
     if imported_cards > 0
@@ -660,11 +661,14 @@ pub fn get_sync_overview_status_impl(
         .iter()
         .filter(|d| {
             d.status.eq_ignore_ascii_case("unreachable")
-                || unreachable_public.contains(&card_sync::canonical_own_sync_probe_key(&d.write_url))
+                || unreachable_public
+                    .contains(&card_sync::canonical_own_sync_probe_key(&d.write_url))
         })
         .count();
 
-    let public_syncs = active_public_syncs.len().saturating_sub(public_unreachable_count);
+    let public_syncs = active_public_syncs
+        .len()
+        .saturating_sub(public_unreachable_count);
 
     let pending_public_syncs = security_policy
         .public_syncs
@@ -5759,23 +5763,27 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn p1_cardstore_hop2_organic_discovery_auto_activates_filters_ssrf_and_yields_to_direct_trust() {
+    async fn p1_cardstore_hop2_organic_discovery_auto_activates_filters_ssrf_and_yields_to_direct_trust(
+    ) {
         let dir = TempDirGuard(temp_test_dir("p1_hop2_discovery"));
         let pw = "StrongPassword123!";
         let frank_state = create_test_state(setup_test_app(&dir.0, "Frank", CHARLIE_PHRASE, pw));
         let frank_sk = {
             let s = frank_state.lock_service().unwrap();
-            s.with_wallet_and_identity(|_, id| id.signing_key.clone()).unwrap()
+            s.with_wallet_and_identity(|_, id| id.signing_key.clone())
+                .unwrap()
         };
 
         // 1. Setup S_B (new authorized stealth sync advertised on a hop-2 card) + SSRF URL
         let sb_pub = crate::test_support::test_ed25519_pub_hex(0x41);
         let srv_sb = MockSyncServer::start("d-sb".to_string(), sb_pub.clone()).await;
-        let frank_sb_stealth = humoco_market::derive_member_stealth_pubkey(&frank_sk, &sb_pub).unwrap();
+        let frank_sb_stealth =
+            humoco_market::derive_member_stealth_pubkey(&frank_sk, &sb_pub).unwrap();
         srv_sb.members.lock().unwrap().push(frank_sb_stealth);
 
         let bob_sk = ed25519_dalek::SigningKey::from_bytes(&[0x42u8; 32]);
-        let bob_did = human_money_core::crypto::create_user_id(&bob_sk.verifying_key(), None).unwrap();
+        let bob_did =
+            human_money_core::crypto::create_user_id(&bob_sk.verifying_key(), None).unwrap();
         let mut card = humoco_market::sign_sd_card(
             humoco_market::CardPayloadInput {
                 did: bob_did.clone(),
@@ -5947,7 +5955,9 @@ pub(crate) mod tests {
                 enabled: true,
                 ..Default::default()
             });
-            bob_state.save_security_policy(&mut s, pol, Some(pw)).unwrap();
+            bob_state
+                .save_security_policy(&mut s, pol, Some(pw))
+                .unwrap();
         }
 
         // A contact advertises the same URL with KEY_B
@@ -6033,7 +6043,9 @@ pub(crate) mod tests {
                 .get_or_load_security_policy(&mut s, Some(pw))
                 .unwrap();
             pol.market_selected_syncs = pol_entries;
-            bob_state.save_security_policy(&mut s, pol, Some(pw)).unwrap();
+            bob_state
+                .save_security_policy(&mut s, pol, Some(pw))
+                .unwrap();
         }
 
         // 1. Stealth-saving a 4th sync must keep market_selected_syncs.len() <= MAX_CARD_DROPS (3)
@@ -6045,16 +6057,27 @@ pub(crate) mod tests {
             .push(humoco_market::derive_member_stealth_pubkey(&bob_sk, &pk4).unwrap());
         let w4 = format!("{}/sync.php", srv4.base_url);
         let r4 = format!("{}/d-cap-3", srv4.base_url);
-        save_public_sync_impl(w4.clone(), r4.clone(), pk4, None, true, Some(pw.to_string()), &bob_state)
-            .await
-            .unwrap();
+        save_public_sync_impl(
+            w4.clone(),
+            r4.clone(),
+            pk4,
+            None,
+            true,
+            Some(pw.to_string()),
+            &bob_state,
+        )
+        .await
+        .unwrap();
 
         {
             let mut s = bob_state.lock_service().unwrap();
             let pol = bob_state
                 .get_or_load_security_policy(&mut s, Some(pw))
                 .unwrap();
-            assert_eq!(pol.market_selected_syncs.len(), humoco_market::MAX_CARD_DROPS);
+            assert_eq!(
+                pol.market_selected_syncs.len(),
+                humoco_market::MAX_CARD_DROPS
+            );
             assert!(
                 pol.market_selected_syncs.iter().any(|d| d.write_url == w4),
                 "newly saved stealth sync must occupy a bounded slot"
@@ -6085,7 +6108,9 @@ pub(crate) mod tests {
                 enabled: true,
                 ..Default::default()
             });
-            bob_state.save_security_policy(&mut s, pol, Some(pw)).unwrap();
+            bob_state
+                .save_security_policy(&mut s, pol, Some(pw))
+                .unwrap();
         }
 
         let err = save_public_sync_impl(

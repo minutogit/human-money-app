@@ -823,11 +823,9 @@ pub(crate) async fn probe_contact_syncs_with_session(
                 let own_unreachable = match sync_client::fetch_sync_info(&client, &target_url).await
                 {
                     Ok(info) => {
-                        let pin_matches = pinned_drop_pub
-                            .as_ref()
-                            .is_none_or(|pinned| {
-                                canonical_drop_pub_hex(&info.drop_pub).ok().as_ref() == Some(pinned)
-                            });
+                        let pin_matches = pinned_drop_pub.as_ref().is_none_or(|pinned| {
+                            canonical_drop_pub_hex(&info.drop_pub).ok().as_ref() == Some(pinned)
+                        });
                         if pin_matches {
                             None
                         } else {

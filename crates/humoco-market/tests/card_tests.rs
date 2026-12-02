@@ -837,7 +837,8 @@ fn test_sent_log_and_versioning() {
 
 #[test]
 fn test_qr_svg_generation() {
-    let contact_uri = "humoco://contact?did=did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK&name=Alice";
+    let contact_uri =
+        "humoco://contact?did=did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK&name=Alice";
     let svg = encode_qr_svg(contact_uri.as_bytes());
     assert!(svg.is_ok());
     let svg_str = svg.unwrap();
@@ -1621,11 +1622,7 @@ fn card_payload_cosigner_veto_pub_roundtrips_and_rejects_tamper_or_malformed() {
     );
 
     // Reject uppercase / invalid hex / all-zero veto pub at sign time
-    for bad in [
-        veto_hex.to_uppercase(),
-        "00".repeat(32),
-        "abcd".to_string(),
-    ] {
+    for bad in [veto_hex.to_uppercase(), "00".repeat(32), "abcd".to_string()] {
         let mut bad_input = valid_payload_input(&sk);
         bad_input.cosigner_veto_pub = Some(bad);
         assert!(matches!(

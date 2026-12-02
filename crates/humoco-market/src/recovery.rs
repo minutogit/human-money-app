@@ -969,7 +969,11 @@ fn expand_drop_url(s: &str) -> String {
 }
 
 fn compact_drop_pub(drop_pub: &str) -> String {
-    if drop_pub.len() == 64 && drop_pub.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+    if drop_pub.len() == 64
+        && drop_pub
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
         if let Ok(bytes) = hex::decode(drop_pub) {
             return format!("~{}", URL_SAFE_NO_PAD.encode(bytes));
         }

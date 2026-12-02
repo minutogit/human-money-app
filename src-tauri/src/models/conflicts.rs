@@ -297,8 +297,10 @@ mod tests {
         ));
         assert_eq!(witness_summary.conflict_role, "witness");
         assert!(
-            !FrontendProofOfDoubleSpend::from(make_dummy_proof("ephemeral:11111111111111111111111111111111"))
-                .is_cryptographically_attributed
+            !FrontendProofOfDoubleSpend::from(make_dummy_proof(
+                "ephemeral:11111111111111111111111111111111"
+            ))
+            .is_cryptographically_attributed
         );
 
         // RFC3339 sort: "2026-06-01T12:00:00+02:00" == 10:00:00Z (earlier) despite lexical > "11:00:00Z"

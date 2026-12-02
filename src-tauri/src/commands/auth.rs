@@ -2338,7 +2338,10 @@ mod tests {
             Some(&app_data_dir),
         )
         .expect("delete_profile_impl must succeed");
-        assert!(!archive_dir.exists(), "voucher_archives/<hash> must be removed on delete");
+        assert!(
+            !archive_dir.exists(),
+            "voucher_archives/<hash> must be removed on delete"
+        );
     }
 
     #[test]
@@ -2370,11 +2373,7 @@ mod tests {
         let archive_dir = app_data_dir.join("voucher_archives").join(folder_hash);
         std::fs::create_dir_all(&archive_dir).unwrap();
         std::fs::write(archive_dir.join("archive.bin"), b"dummy").unwrap();
-        std::fs::write(
-            wallet_dir.join("profile_metadata.json"),
-            b"{corrupt",
-        )
-        .unwrap();
+        std::fs::write(wallet_dir.join("profile_metadata.json"), b"{corrupt").unwrap();
 
         let state = AppState::new(svc).with_session_lock_dir(lock_dir);
         delete_profile_impl(

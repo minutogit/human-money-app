@@ -392,9 +392,18 @@ mod tests {
             Some("commit-c-1")
         );
         assert_eq!(obj.get("trapP").and_then(|v| v.as_str()), Some("trap-p-1"));
-        assert_eq!(obj.get("sigmaC").and_then(|v| v.as_str()), Some("sigma-c-1"));
-        assert_eq!(obj.get("sigmaZX").and_then(|v| v.as_str()), Some("sigma-zx-1"));
-        assert_eq!(obj.get("sigmaZH").and_then(|v| v.as_str()), Some("sigma-zh-1"));
+        assert_eq!(
+            obj.get("sigmaC").and_then(|v| v.as_str()),
+            Some("sigma-c-1")
+        );
+        assert_eq!(
+            obj.get("sigmaZX").and_then(|v| v.as_str()),
+            Some("sigma-zx-1")
+        );
+        assert_eq!(
+            obj.get("sigmaZH").and_then(|v| v.as_str()),
+            Some("sigma-zh-1")
+        );
         assert_eq!(
             obj.get("layer2VoucherId").and_then(|v| v.as_str()),
             Some("l2-vid-1")

@@ -3720,7 +3720,9 @@ fn load_contacts_uses_memory_cache_and_stays_coherent_across_mutations() {
         crate::test_support::BOB_PHRASE,
         pw,
     );
-    let bob_did = bob_svc.with_wallet(|w| w.get_user_id().to_string()).unwrap();
+    let bob_did = bob_svc
+        .with_wallet(|w| w.get_user_id().to_string())
+        .unwrap();
 
     let state = crate::test_support::create_test_state(svc);
     let mut s = state.lock_service().unwrap();

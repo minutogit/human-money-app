@@ -523,16 +523,16 @@ pub(super) fn find_reusable_online_series_anchor(
                 if manifest.verify_anchor_id(&aid).is_err() {
                     continue;
                 }
-                let has_all_tickets = w
-                    .profile
-                    .l2_genesis_tickets
-                    .get(aid_hex)
-                    .is_some_and(|tickets| {
-                        manifest
-                            .servers
-                            .iter()
-                            .all(|s| tickets.iter().any(|t| t.lock_pub == s.lock_pub))
-                    });
+                let has_all_tickets =
+                    w.profile
+                        .l2_genesis_tickets
+                        .get(aid_hex)
+                        .is_some_and(|tickets| {
+                            manifest
+                                .servers
+                                .iter()
+                                .all(|s| tickets.iter().any(|t| t.lock_pub == s.lock_pub))
+                        });
                 if !has_all_tickets {
                     continue;
                 }

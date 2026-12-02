@@ -507,25 +507,30 @@ pub(crate) fn rebuild_and_sign_own_card_with_drops_and_profile_and_coords(
                     &my_identity,
                 )?;
             if veto_created {
-                if let Err(err) =
-                    crate::l2_lifecycle::save_lifecycle_state(service, &lc_state, None)
-                {
-                    if matches!(
-                        err.code.as_str(),
-                        "error.auth.sessionNotActive"
-                            | "error.auth.sessionTimeout"
-                            | "error.auth.accessDenied"
-                    ) {
+                match crate::l2_lifecycle::save_lifecycle_state(service, &lc_state, None) {
+                    Ok(()) => Some(veto_pub_hex),
+                    Err(err)
+                        if matches!(
+                            err.code.as_str(),
+                            "error.auth.sessionNotActive"
+                                | "error.auth.sessionTimeout"
+                                | "error.auth.accessDenied"
+                        ) =>
+                    {
                         log::debug!(
-                            "Skipping cosigner veto key persistence while session cannot seal: {}",
+                            "Skipping unpersisted cosigner veto key while session cannot seal: {}",
                             err.message
                         );
-                    } else {
-                        return Err(err);
+                        stored
+                            .last_card
+                            .as_ref()
+                            .and_then(|c| c.payload.cosigner_veto_pub.clone())
                     }
+                    Err(err) => return Err(err),
                 }
+            } else {
+                Some(veto_pub_hex)
             }
-            Some(veto_pub_hex)
         }
         Err(err)
             if matches!(
