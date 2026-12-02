@@ -1852,6 +1852,7 @@ async fn test_s04_f8_hop2_contact_trusted_until_bridge_marked_known_offender() {
                     proof_id: "proof-s04-f8".to_string(),
                     offender_id: alice_did.clone(),
                     fork_point_prev_hash: "00".repeat(32),
+                    ds_tag: "11".repeat(32),
                     conflicting_transactions: Vec::new(),
                     fingerprints: Vec::new(),
                     relay_evidence: None,

@@ -215,6 +215,7 @@ mod tests {
             proof_id: "p1".into(),
             offender_id: offender_id.into(),
             fork_point_prev_hash: "h".into(),
+            ds_tag: "ds".into(),
             conflicting_transactions: vec![],
             deletable_at: "2030-01-01T00:00:00Z".into(),
             reporter_id: "r".into(),

@@ -286,6 +286,7 @@ mod tests {
         let mut proof = create_proof_of_double_spend(
             offender.user_id.clone(),
             fork,
+            ds_tag,
             txs,
             "2099-01-01T00:00:00Z".into(),
             &victim,

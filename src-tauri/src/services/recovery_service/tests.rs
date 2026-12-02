@@ -2495,6 +2495,7 @@ async fn validate_guardians_rejects_known_offender_with_structured_i18n_code() {
                     proof_id: "proof-offender-bob".to_string(),
                     offender_id: bob_did.clone(),
                     fork_point_prev_hash: "00".repeat(32),
+                    ds_tag: "11".repeat(32),
                     conflicting_transactions: Vec::new(),
                     fingerprints: Vec::new(),
                     relay_evidence: None,

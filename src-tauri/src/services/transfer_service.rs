@@ -483,16 +483,18 @@ pub(crate) fn filter_conflicts_for_received_vouchers(
 
         if !is_match {
             if let Ok(full) = service.get_proof_of_double_spend(&summary.proof_id) {
-                is_match = full.conflicting_transactions.iter().any(|ct| {
-                    markers.tx_ids.contains(&ct.t_id)
-                        || markers.prev_hashes.contains(&ct.prev_hash)
-                        || ct
-                            .trap_data
-                            .as_ref()
-                            .is_some_and(|t| markers.trap_tags.contains(&t.ds_tag))
-                }) || full.fingerprints.iter().any(|fp| {
-                    markers.tx_ids.contains(&fp.t_id) || markers.trap_tags.contains(&fp.ds_tag)
-                });
+                is_match = markers.trap_tags.contains(&full.ds_tag)
+                    || full.conflicting_transactions.iter().any(|ct| {
+                        markers.tx_ids.contains(&ct.t_id)
+                            || markers.prev_hashes.contains(&ct.prev_hash)
+                            || ct
+                                .trap_data
+                                .as_ref()
+                                .is_some_and(|t| markers.trap_tags.contains(&t.ds_tag))
+                    })
+                    || full.fingerprints.iter().any(|fp| {
+                        markers.tx_ids.contains(&fp.t_id) || markers.trap_tags.contains(&fp.ds_tag)
+                    });
             }
         }
 
@@ -674,10 +676,26 @@ pub(crate) fn build_receive_success_payload_from_result(
             })
             .collect();
 
+    let any_quarantined_or_upstream_conflict = service
+        .with_wallet(|w| {
+            result.involved_vouchers.iter().any(|lid| {
+                w.voucher_store.vouchers.get(lid).is_some_and(|inst| {
+                    matches!(
+                        inst.status,
+                        human_money_core::VoucherStatus::Quarantined { .. }
+                    ) || w.assert_no_upstream_conflict(&inst.voucher).is_err()
+                })
+            }) || opened_vouchers
+                .iter()
+                .any(|v| w.assert_no_upstream_conflict(v).is_err())
+        })
+        .unwrap_or(true);
+
     let has_victim_conflict = conflict_summaries
         .iter()
         .any(|c| c.conflict_role == "victim" && !c.local_override)
-        || !verifiable_conflicts.is_empty();
+        || !verifiable_conflicts.is_empty()
+        || any_quarantined_or_upstream_conflict;
     let checkout_verdict = Some(crate::models::FrontendCheckoutReleaseVerdict {
         outcome: if has_victim_conflict {
             "Quarantined:DoubleSpend".to_string()
@@ -1803,6 +1821,7 @@ mod offline_and_degraded_transfer_tests {
                             proof_id: proof_id.to_string(),
                             offender_id: did.to_string(),
                             fork_point_prev_hash: "ff".repeat(32),
+                            ds_tag: "11".repeat(32),
                             conflicting_transactions,
                             fingerprints,
                             relay_evidence: None,
@@ -2761,5 +2780,188 @@ mod offline_and_degraded_transfer_tests {
         assert_eq!(record.notes.as_deref(), Some("Note 1"));
         assert_eq!(record.sender_profile_name.as_deref(), Some("Alice"));
         summable_by_uuid.clear();
+    }
+
+    #[tokio::test]
+    async fn plan05_proof_store_witness_and_quarantined_voucher_block_goods_release() {
+        let dir_guard = TempDirGuard(temp_test_dir("plan05_goods_release"));
+        let password = "MasterPassword123!";
+        let alice_state = create_test_state(setup_test_app(
+            &dir_guard.0.join("alice"),
+            "Alice",
+            ALICE_PHRASE,
+            password,
+        ));
+        let bob_state = create_test_state(setup_test_app(
+            &dir_guard.0.join("bob"),
+            "Bob",
+            BOB_PHRASE,
+            password,
+        ));
+        let bob_did = wallet_did(&bob_state);
+
+        let (std_map, standard_toml) = std_map();
+        let v_id = issue_100_voucher(&alice_state, &standard_toml, password);
+        let tx = send_simple_transfer(&alice_state, &bob_did, &v_id, "15", &std_map, password).await;
+
+        let committed = receive_bundle_impl(
+            None,
+            tx.bundle_data.clone(),
+            std_map,
+            Some(password.into()),
+            false,
+            Some(ReceiveCommitMode::ForceTrustOffline),
+            None,
+            &bob_state,
+        )
+        .await
+        .unwrap();
+        assert!(
+            committed
+                .checkout_verdict
+                .as_ref()
+                .unwrap()
+                .is_goods_release_authorized,
+            "clean baseline transfer must authorize goods release"
+        );
+
+        let mut bob_svc = bob_state.service.lock().unwrap();
+        let (bob_lid, bob_voucher) = bob_svc
+            .with_wallet(|w| {
+                w.voucher_store
+                    .vouchers
+                    .iter()
+                    .next()
+                    .map(|(k, v)| (k.clone(), v.voucher.clone()))
+                    .unwrap()
+            })
+            .unwrap();
+        let last_tx = bob_voucher.transactions.last().unwrap().clone();
+        let ds_tag = last_tx.trap_data.as_ref().unwrap().ds_tag.clone();
+
+        let mk_result = || human_money_core::wallet::types::ProcessBundleResult {
+            header: human_money_core::models::profile::TransactionBundleHeader {
+                bundle_id: format!("synthetic-{}", uuid::Uuid::new_v4()),
+                sender_id: wallet_did(&alice_state),
+                recipient_id: bob_did.clone(),
+                timestamp: chrono::Utc::now().to_rfc3339(),
+                direction: human_money_core::models::profile::TransactionDirection::Received,
+                ..Default::default()
+            },
+            involved_vouchers: vec![bob_lid.clone()],
+            involved_vouchers_details: vec![human_money_core::wallet::types::InvolvedVoucherInfo {
+                local_instance_id: bob_lid.clone(),
+                voucher_id: bob_voucher.voucher_id.clone(),
+                standard_name: "FreeTaler".into(),
+                unit: "Taler".into(),
+                amount: "15".into(),
+                allow_partial_transfers: true,
+                is_test_voucher: false,
+                display_currency: "Taler".into(),
+                display_standard_name: "FreeTaler".into(),
+                counterparty_id: None,
+                counterparty_name: None,
+            }],
+            ..Default::default()
+        };
+
+        // Case A: Quarantined voucher MUST block goods release even with empty proof_store/verifiable_conflicts.
+        bob_svc
+            .get_unlocked_mut_for_test()
+            .0
+            .update_voucher_status(
+                &bob_lid,
+                human_money_core::VoucherStatus::Quarantined {
+                    reason: "PLAN-05 quarantine test".into(),
+                },
+            );
+        let q_payload = build_receive_success_payload_from_result(
+            &mut bob_svc,
+            &bob_state,
+            &tx.bundle_data,
+            mk_result(),
+            "p-q".into(),
+            Some(password),
+        )
+        .unwrap();
+        let q_verdict = q_payload.checkout_verdict.as_ref().unwrap();
+        assert!(
+            !q_verdict.is_goods_release_authorized,
+            "Quarantined voucher must forbid goods release"
+        );
+        assert_eq!(q_verdict.outcome, "Quarantined:DoubleSpend");
+
+        // Case B: Passive Witness ProofStore entry sharing ds_tag MUST block goods release even when voucher is Active and verifiable_conflicts is empty.
+        {
+            let (w, _) = bob_svc.get_unlocked_mut_for_test();
+            w.update_voucher_status(&bob_lid, human_money_core::VoucherStatus::Active);
+            w.proof_store.proofs.insert(
+                "witness-ds-match".into(),
+                human_money_core::models::conflict::ProofStoreEntry {
+                    proof: human_money_core::models::conflict::ProofOfDoubleSpend {
+                        proof_id: "witness-ds-match".into(),
+                        offender_id: "ephemeral:dummy".into(),
+                        fork_point_prev_hash: last_tx.prev_hash.clone(),
+                        ds_tag: ds_tag.clone(),
+                        conflicting_transactions: vec![last_tx.clone()],
+                        fingerprints: Vec::new(),
+                        relay_evidence: None,
+                        deletable_at: "2099-01-01T00:00:00Z".into(),
+                        reporter_id: bob_did.clone(),
+                        report_timestamp: "2026-01-01T00:00:00Z".into(),
+                        reporter_signature: "sig".into(),
+                        affected_voucher_name: None,
+                        voucher_standard_uuid: None,
+                        resolutions: None,
+                        non_redeemable_test_voucher: false,
+                    },
+                    local_override: false,
+                    local_note: None,
+                    conflict_role: human_money_core::models::conflict::ConflictRole::Witness,
+                },
+            );
+        }
+        let witness_payload = build_receive_success_payload_from_result(
+            &mut bob_svc,
+            &bob_state,
+            &tx.bundle_data,
+            mk_result(),
+            "p-witness".into(),
+            Some(password),
+        )
+        .unwrap();
+        let w_verdict = witness_payload.checkout_verdict.as_ref().unwrap();
+        assert!(
+            !w_verdict.is_goods_release_authorized,
+            "Witness ProofStore upstream conflict match must forbid goods release"
+        );
+        assert_eq!(w_verdict.outcome, "Quarantined:DoubleSpend");
+
+        // Case C: Explicit local_override = true restores positive baseline.
+        bob_svc
+            .get_unlocked_mut_for_test()
+            .0
+            .proof_store
+            .proofs
+            .get_mut("witness-ds-match")
+            .unwrap()
+            .local_override = true;
+        let cleared_payload = build_receive_success_payload_from_result(
+            &mut bob_svc,
+            &bob_state,
+            &tx.bundle_data,
+            mk_result(),
+            "p-cleared".into(),
+            Some(password),
+        )
+        .unwrap();
+        assert!(
+            cleared_payload
+                .checkout_verdict
+                .as_ref()
+                .unwrap()
+                .is_goods_release_authorized,
+            "local_override = true must lift goods release block"
+        );
     }
 }

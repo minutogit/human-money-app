@@ -4105,6 +4105,7 @@ pub(crate) mod tests {
                         proof_id: "proof-s09-offender".to_string(),
                         offender_id: bob_did.clone(),
                         fork_point_prev_hash: "00".repeat(32),
+                        ds_tag: "11".repeat(32),
                         conflicting_transactions: Vec::new(),
                         fingerprints: Vec::new(),
                         relay_evidence: None,

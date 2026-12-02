@@ -384,6 +384,7 @@ fn dummy_known_offender_proof(
             proof_id: proof_id.to_string(),
             offender_id: offender_id.to_string(),
             fork_point_prev_hash: "00".repeat(32),
+            ds_tag: "11".repeat(32),
             conflicting_transactions: Vec::new(),
             fingerprints: Vec::new(),
             relay_evidence: None,
