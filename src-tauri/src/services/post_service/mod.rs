@@ -1012,7 +1012,8 @@ pub(crate) fn enqueue_post_envelope(
         now_secs,
         own_reply_syncs.iter().cloned().map(Into::into).collect(),
         container_bytes,
-    );
+    )
+    .with_recipient_did(recipient_did);
     let entry = seal_post_box(my_ed_sk, recipient_ed_pk, &envelope).map_err(|e| match e {
         humoco_market::MarketError::PayloadTooLarge(msg) => {
             FrontendError::with_code("error.post.payloadTooLarge", msg)

@@ -40,14 +40,14 @@ const DELTA_MAX_BYTES: usize = 32 * 1024;
 
 pub(crate) struct CardUploadOutcome {
     pub active_media_blob_ids: HashSet<String>,
-    pub pruned_sent_log_pks: Vec<[u8; 32]>,
+    pub pruned_sent_log_ids: Vec<String>,
 }
 
 struct CardUploadContext {
     own_card_opt: Option<humoco_market::SdCard>,
     readers: Vec<ed25519_dalek::VerifyingKey>,
     evicted_reader_keys: Vec<ed25519_dalek::VerifyingKey>,
-    sent_log_evicted_pks: Vec<[u8; 32]>,
+    sent_log_evicted_ids_by_pk: HashMap<[u8; 32], Vec<String>>,
     readers_hash: String,
     store: humoco_market::CardStore,
     own_coords: Option<(f64, f64)>,
@@ -434,7 +434,7 @@ async fn probe_single_contact_endpoint(
             if let Some(ref pinned) = pinned_drop_pub {
                 if parsed_info_drop_pub.as_ref() != Some(pinned) {
                     let verified_pinned_rev = info.revocation.as_ref().and_then(|n| {
-                        sync_client::verify_revocation_notice(n, pinned)
+                        sync_client::verify_revocation_notice(n, pinned, &canonical_write)
                             .ok()
                             .map(|_| n.clone())
                     });
@@ -487,7 +487,7 @@ async fn probe_single_contact_endpoint(
                 .unwrap_or_default();
             let verified_rev = if !effective_drop_pub.is_empty() {
                 info.revocation.as_ref().and_then(|n| {
-                    sync_client::verify_revocation_notice(n, &effective_drop_pub)
+                    sync_client::verify_revocation_notice(n, &effective_drop_pub, &canonical_write)
                         .ok()
                         .map(|_| n.clone())
                 })
@@ -1693,7 +1693,7 @@ fn load_card_upload_context(
 
             let mut evicted_candidates: BTreeMap<[u8; 32], ed25519_dalek::VerifyingKey> =
                 BTreeMap::new();
-            let mut sent_log_only: HashSet<[u8; 32]> = HashSet::new();
+            let mut sent_log_ids_by_pk: HashMap<[u8; 32], Vec<String>> = HashMap::new();
             let is_offender_vk = |vk: &ed25519_dalek::VerifyingKey| -> bool {
                 human_money_core::crypto::create_user_id(vk, None)
                     .ok()
@@ -1711,25 +1711,32 @@ fn load_card_upload_context(
                     }
                 }
             }
-            for &pk_bytes in store.sent_log.keys() {
+            for peer_uid in store.sent_log.keys() {
+                let Ok(vk) = human_money_core::crypto::get_pubkey_from_user_id(peer_uid) else {
+                    continue;
+                };
+                let pk_bytes = *vk.as_bytes();
                 if pk_bytes == my_pk_bytes || reader_set.contains(&pk_bytes) {
                     continue;
                 }
-                if let Ok(vk) = ed25519_dalek::VerifyingKey::from_bytes(&pk_bytes) {
-                    if !is_offender_vk(&vk) {
-                        evicted_candidates.insert(pk_bytes, vk);
-                        sent_log_only.insert(pk_bytes);
-                    }
+                if !is_offender_vk(&vk) {
+                    evicted_candidates.insert(pk_bytes, vk);
+                    sent_log_ids_by_pk
+                        .entry(pk_bytes)
+                        .or_default()
+                        .push(peer_uid.clone());
                 }
             }
             let mut evicted_reader_keys: Vec<ed25519_dalek::VerifyingKey> =
                 evicted_candidates.into_values().collect();
             evicted_reader_keys.truncate(humoco_market::MAX_SLOT_RECIPIENTS);
-            let sent_log_evicted_pks: Vec<[u8; 32]> = evicted_reader_keys
-                .iter()
-                .map(|k| *k.as_bytes())
-                .filter(|b| sent_log_only.contains(b))
-                .collect();
+            let mut sent_log_evicted_ids_by_pk: HashMap<[u8; 32], Vec<String>> = HashMap::new();
+            for k in &evicted_reader_keys {
+                let b = *k.as_bytes();
+                if let Some(ids) = sent_log_ids_by_pk.remove(&b) {
+                    sent_log_evicted_ids_by_pk.insert(b, ids);
+                }
+            }
 
             let mut hasher = sha2::Sha256::new();
             hasher.update(b"active");
@@ -1765,7 +1772,7 @@ fn load_card_upload_context(
                 own_card_opt,
                 readers,
                 evicted_reader_keys,
-                sent_log_evicted_pks,
+                sent_log_evicted_ids_by_pk,
                 readers_hash,
                 store,
                 own_coords,
@@ -2005,7 +2012,7 @@ pub(crate) async fn sync_card_upload_channel(
         .as_ref()
         .filter(|c| now_secs < c.payload.valid_until);
     let mut active_media_blob_ids: HashSet<String> = HashSet::new();
-    let mut pruned_sent_log_pks: Vec<[u8; 32]> = Vec::new();
+    let mut pruned_sent_log_ids: Vec<String> = Vec::new();
     let has_stale_slots = sync_state.last_readers_hash.is_some()
         || !sync_state.card_base_uploaded_at_by_write_url.is_empty()
         || !sync_state.card_delta_active_by_write_url.is_empty();
@@ -2512,8 +2519,10 @@ pub(crate) async fn sync_card_upload_channel(
                         } else {
                             sync_state.card_shared_readers_until.insert(pk_hex, cap_30d);
                         }
-                        if !any_card_failed && ctx.sent_log_evicted_pks.contains(pk_bytes) {
-                            pruned_sent_log_pks.push(*pk_bytes);
+                        if !any_card_failed {
+                            if let Some(ids) = ctx.sent_log_evicted_ids_by_pk.get(pk_bytes) {
+                                pruned_sent_log_ids.extend(ids.iter().cloned());
+                            }
                         }
                     }
                 }
@@ -2554,7 +2563,7 @@ pub(crate) async fn sync_card_upload_channel(
 
     Some(CardUploadOutcome {
         active_media_blob_ids,
-        pruned_sent_log_pks,
+        pruned_sent_log_ids,
     })
 }
 
@@ -2599,6 +2608,7 @@ mod tests {
             last_members_hash: Default::default(),
             revocation: Some(SyncRevocationNotice {
                 drop_pub: admin_drop_pub.clone(),
+                write_url: "https://revoked-sync.example.org/sync.php".to_string(),
                 issued_at: 1_760_000_000,
                 effective_at: 1_760_000_000,
                 reason: Some("Decommissioned".to_string()),
@@ -2983,6 +2993,7 @@ mod tests {
             last_members_hash: Default::default(),
             revocation: Some(SyncRevocationNotice {
                 drop_pub: own_drop_pub,
+                write_url: "https://revoked-own.example.org/sync.php".to_string(),
                 issued_at: 1_760_000_000,
                 effective_at: 1_760_000_000,
                 reason: Some("Decommissioned".to_string()),

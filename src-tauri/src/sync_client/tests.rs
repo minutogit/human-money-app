@@ -223,8 +223,10 @@ fn test_sign_and_verify_revocation_notice() {
         read_url: "https://new.example.org/d-1234567890abcdef".to_string(),
         drop_pub: rep_drop_pub.clone(),
     };
+    let old_write = "https://old.example.org/sync.php";
     let notice = sign_revocation_notice(
         &sk,
+        old_write,
         1_700_000_000,
         1_700_864_000,
         Some("Serverumzug".to_string()),
@@ -232,7 +234,7 @@ fn test_sign_and_verify_revocation_notice() {
     )
     .unwrap();
 
-    assert!(verify_revocation_notice(&notice, &drop_pub).is_ok());
+    assert!(verify_revocation_notice(&notice, &drop_pub, old_write).is_ok());
 
     // Wrong expected drop_pub (valid Ed25519 point from distinct key)
     let wrong_pub = hex::encode(
@@ -241,9 +243,16 @@ fn test_sign_and_verify_revocation_notice() {
             .as_bytes(),
     );
     assert_invalid_payload_contains(
-        verify_revocation_notice(&notice, &wrong_pub),
+        verify_revocation_notice(&notice, &wrong_pub, old_write),
         "drop_pub mismatch",
         "wrong expected_drop_pub",
+    );
+
+    // Wrong expected write_url rejected (replay protection across domains)
+    assert_invalid_payload_contains(
+        verify_revocation_notice(&notice, &drop_pub, "https://other.example.org/sync.php"),
+        "write_url mismatch",
+        "wrong expected_write_url",
     );
 
     // Tampered replacement URL breaks Ed25519 signature
@@ -251,7 +260,7 @@ fn test_sign_and_verify_revocation_notice() {
     tampered.replacement.as_mut().unwrap().write_url =
         "https://evil.example.org/sync.php".to_string();
     assert_invalid_payload_contains(
-        verify_revocation_notice(&tampered, &drop_pub),
+        verify_revocation_notice(&tampered, &drop_pub, old_write),
         "Invalid revocation notice Ed25519 signature",
         "tampered replacement URL",
     );
@@ -263,14 +272,26 @@ fn test_sign_and_verify_revocation_notice() {
         drop_pub: rep_drop_pub,
     };
     assert_local_validation_contains(
-        sign_revocation_notice(&sk, 100, 200, None, Some(bad_rep)),
+        sign_revocation_notice(&sk, old_write, 100, 200, None, Some(bad_rep)),
         "must use HTTPS",
         "http:// replacement write_url",
     );
 
+    // Self-redirect replacement URL rejected
+    let self_rep = SyncReplacementTarget {
+        write_url: old_write.to_string(),
+        read_url: "https://old.example.org/d-1234".to_string(),
+        drop_pub: drop_pub.clone(),
+    };
+    assert_local_validation_contains(
+        sign_revocation_notice(&sk, old_write, 100, 200, None, Some(self_rep)),
+        "self",
+        "self-redirect replacement write_url",
+    );
+
     // Newline injection in reason rejected
     assert_local_validation_contains(
-        sign_revocation_notice(&sk, 100, 200, Some("bad\nline".to_string()), None),
+        sign_revocation_notice(&sk, old_write, 100, 200, Some("bad\nline".to_string()), None),
         "Invalid revocation reason",
         "newline in reason",
     );
@@ -1580,8 +1601,10 @@ fn test_s08_f5_revocation_notice_strict_signing_and_verification() {
     let rep_sk = SigningKey::from_bytes(&[17u8; 32]);
     let rep_pub = hex::encode(rep_sk.verifying_key().as_bytes());
 
+    let old_write = "https://old.example.org/sync.php";
     let valid_notice = sign_revocation_notice(
         &admin_sk,
+        old_write,
         100,
         200,
         Some("server migration".to_string()),
@@ -1592,48 +1615,75 @@ fn test_s08_f5_revocation_notice_strict_signing_and_verification() {
         }),
     )
     .expect("valid revocation notice must sign");
-    verify_revocation_notice(&valid_notice, &admin_pub)
+    verify_revocation_notice(&valid_notice, &admin_pub, old_write)
         .expect("valid revocation notice must verify");
     assert_eq!(valid_notice.drop_pub, admin_pub);
     assert_eq!(valid_notice.reason.as_deref(), Some("server migration"));
 
     // Blank reason normalizes to None; 200-char reason succeeds on both sign & verify; 201 fails both
-    let blank_reason_notice =
-        sign_revocation_notice(&admin_sk, 100, 200, Some("   ".to_string()), None)
-            .expect("whitespace reason must normalize cleanly");
+    let blank_reason_notice = sign_revocation_notice(
+        &admin_sk,
+        old_write,
+        100,
+        200,
+        Some("   ".to_string()),
+        None,
+    )
+    .expect("whitespace reason must normalize cleanly");
     assert_eq!(blank_reason_notice.reason, None);
-    verify_revocation_notice(&blank_reason_notice, &admin_pub).unwrap();
+    verify_revocation_notice(&blank_reason_notice, &admin_pub, old_write).unwrap();
 
-    let max_reason_notice =
-        sign_revocation_notice(&admin_sk, 100, 200, Some("r".repeat(200)), None)
-            .expect("200-char reason must succeed on sign");
-    verify_revocation_notice(&max_reason_notice, &admin_pub)
+    let max_reason_notice = sign_revocation_notice(
+        &admin_sk,
+        old_write,
+        100,
+        200,
+        Some("r".repeat(200)),
+        None,
+    )
+    .expect("200-char reason must succeed on sign");
+    verify_revocation_notice(&max_reason_notice, &admin_pub, old_write)
         .expect("200-char reason must succeed on verify");
 
     assert_local_validation_contains(
-        sign_revocation_notice(&admin_sk, 100, 200, Some("r".repeat(201)), None),
+        sign_revocation_notice(
+            &admin_sk,
+            old_write,
+            100,
+            200,
+            Some("r".repeat(201)),
+            None,
+        ),
         "Invalid revocation reason",
         "201-char reason on sign",
     );
 
     assert_local_validation_contains(
-        sign_revocation_notice(&admin_sk, 100, 0, None, None),
+        sign_revocation_notice(&admin_sk, old_write, 100, 0, None, None),
         "non-zero issued_at and effective_at",
         "effective_at == 0",
     );
     assert_local_validation_contains(
-        sign_revocation_notice(&admin_sk, 0, 100, None, None),
+        sign_revocation_notice(&admin_sk, old_write, 0, 100, None, None),
         "non-zero issued_at and effective_at",
         "issued_at == 0",
     );
     assert_local_validation_contains(
-        sign_revocation_notice(&admin_sk, 100, 200, Some("bad\tctrl".to_string()), None),
+        sign_revocation_notice(
+            &admin_sk,
+            old_write,
+            100,
+            200,
+            Some("bad\tctrl".to_string()),
+            None,
+        ),
         "Invalid revocation reason",
         "control char in reason",
     );
     assert_local_validation_contains(
         sign_revocation_notice(
             &admin_sk,
+            old_write,
             100,
             200,
             None,
@@ -1654,6 +1704,7 @@ fn test_s08_f5_revocation_notice_strict_signing_and_verification() {
     assert_local_validation_contains(
         sign_revocation_notice(
             &admin_sk,
+            old_write,
             100,
             200,
             None,
@@ -1674,15 +1725,22 @@ fn test_s08_f5_revocation_notice_verification_gates() {
     let admin_pub = hex::encode(admin_sk.verifying_key().as_bytes());
     let rep_sk = SigningKey::from_bytes(&[17u8; 32]);
     let rep_pub = hex::encode(rep_sk.verifying_key().as_bytes());
-    let max_reason_notice =
-        sign_revocation_notice(&admin_sk, 100, 200, Some("r".repeat(200)), None)
-            .expect("200-char reason must sign cleanly");
+    let old_write = "https://old.example.org/sync.php";
+    let max_reason_notice = sign_revocation_notice(
+        &admin_sk,
+        old_write,
+        100,
+        200,
+        Some("r".repeat(200)),
+        None,
+    )
+    .expect("200-char reason must sign cleanly");
     assert_eq!(max_reason_notice.drop_pub, admin_pub);
 
     let mut bad_drop_ws = max_reason_notice.clone();
     bad_drop_ws.drop_pub = format!("{} ", admin_pub);
     assert_invalid_payload_contains(
-        verify_revocation_notice(&bad_drop_ws, &admin_pub),
+        verify_revocation_notice(&bad_drop_ws, &admin_pub, old_write),
         "invalid whitespace or control chars",
         "outer ws on drop_pub",
     );
@@ -1690,7 +1748,7 @@ fn test_s08_f5_revocation_notice_verification_gates() {
     let mut bad_sig_ws = max_reason_notice.clone();
     bad_sig_ws.signature = format!(" {}", bad_sig_ws.signature);
     assert_invalid_payload_contains(
-        verify_revocation_notice(&bad_sig_ws, &admin_pub),
+        verify_revocation_notice(&bad_sig_ws, &admin_pub, old_write),
         "invalid whitespace or control chars",
         "outer ws on signature",
     );
@@ -1702,7 +1760,7 @@ fn test_s08_f5_revocation_notice_verification_gates() {
         zero_ts.issued_at = issued_at;
         zero_ts.effective_at = effective_at;
         assert_invalid_payload_contains(
-            verify_revocation_notice(&zero_ts, &admin_pub),
+            verify_revocation_notice(&zero_ts, &admin_pub, old_write),
             "missing timestamps",
             label,
         );
@@ -1712,7 +1770,7 @@ fn test_s08_f5_revocation_notice_verification_gates() {
         let mut bad_r_notice = max_reason_notice.clone();
         bad_r_notice.reason = Some(bad_reason);
         assert_invalid_payload_contains(
-            verify_revocation_notice(&bad_r_notice, &admin_pub),
+            verify_revocation_notice(&bad_r_notice, &admin_pub, old_write),
             "invalid reason",
             "verify invalid reason",
         );
@@ -1745,10 +1803,17 @@ fn test_s08_f5_revocation_notice_verification_gates() {
             },
         ),
     ] {
-        let padded_msg =
-            canonical_revocation_message(&admin_pub, 100, 200, Some(&padded_rep), None);
+        let padded_msg = canonical_revocation_message(
+            &admin_pub,
+            old_write,
+            100,
+            200,
+            Some(&padded_rep),
+            None,
+        );
         let padded_notice = SyncRevocationNotice {
             drop_pub: admin_pub.clone(),
+            write_url: old_write.to_string(),
             issued_at: 100,
             effective_at: 200,
             reason: None,
@@ -1756,7 +1821,7 @@ fn test_s08_f5_revocation_notice_verification_gates() {
             signature: hex::encode(admin_sk.sign(padded_msg.as_bytes()).to_bytes()),
         };
         assert_invalid_payload_contains(
-            verify_revocation_notice(&padded_notice, &admin_pub),
+            verify_revocation_notice(&padded_notice, &admin_pub, old_write),
             "invalid whitespace or control chars",
             label,
         );
@@ -1925,6 +1990,7 @@ async fn test_s08_f10_post_lock_batch_status_outcomes() {
     let admin_sk = SigningKey::from_bytes(&[81u8; 32]);
     let valid_rev = sign_revocation_notice(
         &admin_sk,
+        "https://lock.example.org/sync.php",
         1_700_000_000,
         1_700_000_100,
         Some("eol".to_string()),
@@ -2041,8 +2107,13 @@ async fn test_s08_f10_post_lock_batch_status_outcomes() {
 async fn test_s08_f10_revocation_fetch_and_delete_account_paths() {
     let admin_sk = SigningKey::from_bytes(&[81u8; 32]);
     let admin_pub = hex::encode(admin_sk.verifying_key().as_bytes());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let write_url = format!("http://127.0.0.1:{}/sync.php", addr.port());
+    let read_url = format!("http://127.0.0.1:{}/d-test", addr.port());
     let valid_rev = sign_revocation_notice(
         &admin_sk,
+        &write_url,
         1_700_000_000,
         1_700_000_100,
         Some("eol".to_string()),
@@ -2054,8 +2125,6 @@ async fn test_s08_f10_revocation_fetch_and_delete_account_paths() {
     let valid_rev_json = serde_json::to_string(&valid_rev).unwrap();
     let forged_rev_json = serde_json::to_string(&forged_rev).unwrap();
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
     let server = tokio::spawn(async move {
         use tokio::io::AsyncWriteExt;
         let responses = [
@@ -2085,15 +2154,15 @@ async fn test_s08_f10_revocation_fetch_and_delete_account_paths() {
     });
 
     let client = create_sync_http_client();
-    let write_url = format!("http://127.0.0.1:{}/sync.php", addr.port());
-    let read_url = format!("http://127.0.0.1:{}/d-test", addr.port());
 
-    assert!(fetch_revocation_notice(&client, &read_url, &admin_pub)
-        .await
-        .unwrap()
-        .is_none());
+    assert!(
+        fetch_revocation_notice(&client, &read_url, &admin_pub, &write_url)
+            .await
+            .unwrap()
+            .is_none()
+    );
     assert_eq!(
-        fetch_revocation_notice(&client, &read_url, &admin_pub)
+        fetch_revocation_notice(&client, &read_url, &admin_pub, &write_url)
             .await
             .unwrap()
             .unwrap()
@@ -2101,7 +2170,7 @@ async fn test_s08_f10_revocation_fetch_and_delete_account_paths() {
         admin_pub
     );
     assert_invalid_payload_contains(
-        fetch_revocation_notice(&client, &read_url, &admin_pub).await,
+        fetch_revocation_notice(&client, &read_url, &admin_pub, &write_url).await,
         "Invalid revocation notice Ed25519 signature",
         "forged revocation.json signature",
     );
@@ -2487,13 +2556,14 @@ async fn test_weak_small_order_ed25519_keys_rejected_in_revocation_and_delegatio
     };
     let valid_notice = sign_revocation_notice(
         &admin_sk,
+        write_url,
         1_700_000_000,
         1_700_000_100,
         None,
         Some(valid_rep),
     )
     .expect("valid replacement drop_pub must succeed");
-    verify_revocation_notice(&valid_notice, &admin_pub)
+    verify_revocation_notice(&valid_notice, &admin_pub, write_url)
         .expect("valid revocation notice must verify");
     assert_eq!(valid_notice.drop_pub, admin_pub);
 
@@ -2522,6 +2592,7 @@ async fn test_weak_small_order_ed25519_keys_rejected_in_revocation_and_delegatio
         assert_local_validation_contains(
             sign_revocation_notice(
                 &admin_sk,
+                write_url,
                 1_700_000_000,
                 1_700_000_100,
                 None,
@@ -2542,6 +2613,7 @@ async fn test_weak_small_order_ed25519_keys_rejected_in_revocation_and_delegatio
         };
         let weak_msg = canonical_revocation_message(
             &admin_pub,
+            write_url,
             1_700_000_000,
             1_700_000_100,
             Some(&weak_rep),
@@ -2549,6 +2621,7 @@ async fn test_weak_small_order_ed25519_keys_rejected_in_revocation_and_delegatio
         );
         let weak_notice = SyncRevocationNotice {
             drop_pub: admin_pub.clone(),
+            write_url: write_url.to_string(),
             issued_at: 1_700_000_000,
             effective_at: 1_700_000_100,
             reason: None,
@@ -2556,7 +2629,7 @@ async fn test_weak_small_order_ed25519_keys_rejected_in_revocation_and_delegatio
             signature: hex::encode(admin_sk.sign(weak_msg.as_bytes()).to_bytes()),
         };
         assert_invalid_payload_contains(
-            verify_revocation_notice(&weak_notice, &admin_pub),
+            verify_revocation_notice(&weak_notice, &admin_pub, write_url),
             "invalid replacement drop_pub",
             "verify_revocation_notice with weak drop_pub",
         );

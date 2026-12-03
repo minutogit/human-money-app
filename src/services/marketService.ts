@@ -149,6 +149,7 @@ export const marketService = {
             maxMembers?: number;
             maxTotalStorageMb?: number;
             maxUserStorageMb?: number;
+            syncIndex?: number;
         },
         password?: string
     ): Promise<FrontendSyncSetupDraft> => {
@@ -157,6 +158,7 @@ export const marketService = {
             maxMembers: args?.maxMembers,
             maxTotalStorageMb: args?.maxTotalStorageMb,
             maxUserStorageMb: args?.maxUserStorageMb,
+            syncIndex: args?.syncIndex,
             password: password || undefined,
         });
     },
@@ -167,9 +169,14 @@ export const marketService = {
         });
     },
 
-    finalizeSyncSetup: async (baseUrl: string, password?: string): Promise<FrontendSyncAdminStatus> => {
+    finalizeSyncSetup: async (
+        baseUrl: string,
+        password?: string,
+        takeoverAdmin?: boolean
+    ): Promise<FrontendSyncAdminStatus> => {
         return await invoke<FrontendSyncAdminStatus>("finalize_sync_setup", {
             baseUrl,
+            takeoverAdmin,
             password: password || undefined,
         });
     },
@@ -232,6 +239,13 @@ export const marketService = {
         return await invoke<void>("remove_public_sync", {
             writeUrl,
             deleteRemoteSlots,
+            password: password || undefined,
+        });
+    },
+
+    deletePublicSyncAccount: async (writeUrl: string, password?: string): Promise<void> => {
+        return await invoke<void>("delete_public_sync_account", {
+            writeUrl,
             password: password || undefined,
         });
     },

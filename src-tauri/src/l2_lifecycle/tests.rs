@@ -316,6 +316,7 @@ fn spawn_committee_mock_server(
                 let rev_val = if revoked_flag.load(Ordering::Relaxed) {
                     let n = sync_client::sign_revocation_notice(
                         &sk,
+                        &write_url,
                         1_760_000_000,
                         1_760_000_010,
                         Some("planned".into()),
@@ -1380,62 +1381,78 @@ fn test_server_probe_classification_and_5d_hysteresis_state_machine() {
 
     let now0 = 1_760_000_000u64;
 
+    let s1_write = "https://s1.example/sync.php";
+
     // 1. Classify probe info: healthy, mismatched lock_pub, missing lock, future/invalid/forged/active revocation
     let healthy_info = make_probe_info(&s1_hex.to_uppercase(), &s1_hex, &s1_sk, None);
     assert_eq!(
-        classify_server_probe_info(&healthy_info, &s1_hex, &s1_hex, now0),
+        classify_server_probe_info(&healthy_info, &s1_hex, &s1_hex, s1_write, now0),
         ServerProbeOutcome::Healthy
     );
 
     let mismatched_info = make_probe_info(&wrong_hex, &s1_hex, &s1_sk, None);
     assert_eq!(
-        classify_server_probe_info(&mismatched_info, &s1_hex, &s1_hex, now0),
+        classify_server_probe_info(&mismatched_info, &s1_hex, &s1_hex, s1_write, now0),
         ServerProbeOutcome::Unhealthy
     );
 
     let mut no_lock_info = make_probe_info(&s1_hex, &s1_hex, &s1_sk, None);
     no_lock_info.lock = None;
     assert_eq!(
-        classify_server_probe_info(&no_lock_info, &s1_hex, &s1_hex, now0),
+        classify_server_probe_info(&no_lock_info, &s1_hex, &s1_hex, s1_write, now0),
         ServerProbeOutcome::Unhealthy
     );
 
     let future_rev =
-        sync_client::sign_revocation_notice(&s1_sk, now0, now0 + 600, None, None).unwrap();
+        sync_client::sign_revocation_notice(&s1_sk, s1_write, now0, now0 + 600, None, None)
+            .unwrap();
     let future_rev_info = make_probe_info(&s1_hex, &s1_hex, &s1_sk, Some(future_rev));
     assert_eq!(
-        classify_server_probe_info(&future_rev_info, &s1_hex, &s1_hex, now0),
+        classify_server_probe_info(&future_rev_info, &s1_hex, &s1_hex, s1_write, now0),
         ServerProbeOutcome::Healthy,
         "future revocation notice must not trigger early revocation"
     );
 
     let mut forged_rev =
-        sync_client::sign_revocation_notice(&s2_sk, now0, now0, None, None).unwrap();
+        sync_client::sign_revocation_notice(&s2_sk, s1_write, now0, now0, None, None).unwrap();
     forged_rev.drop_pub = s1_hex.clone();
     let forged_rev_info = make_probe_info(&s1_hex, &s1_hex, &s1_sk, Some(forged_rev));
     assert_eq!(
-        classify_server_probe_info(&forged_rev_info, &s1_hex, &s1_hex, now0),
+        classify_server_probe_info(&forged_rev_info, &s1_hex, &s1_hex, s1_write, now0),
         ServerProbeOutcome::Healthy,
         "forged revocation notice must be ignored"
     );
 
     // H8 regression guard: attacker hijacks domain, advertises own drop_pub & self-signed revocation
     let s2_hex = hex::encode(s2_sk.verifying_key().as_bytes());
-    let attacker_self_rev =
-        sync_client::sign_revocation_notice(&s2_sk, now0, now0, Some("hijack".into()), None)
-            .unwrap();
+    let attacker_self_rev = sync_client::sign_revocation_notice(
+        &s2_sk,
+        s1_write,
+        now0,
+        now0,
+        Some("hijack".into()),
+        None,
+    )
+    .unwrap();
     let hijacked_info = make_probe_info(&s2_hex, &s2_hex, &s2_sk, Some(attacker_self_rev));
     assert_eq!(
-        classify_server_probe_info(&hijacked_info, &s1_hex, &s1_hex, now0),
+        classify_server_probe_info(&hijacked_info, &s1_hex, &s1_hex, s1_write, now0),
         ServerProbeOutcome::Unhealthy,
         "self-signed revocation under foreign drop_pub must never mark expected server as Revoked"
     );
 
-    let active_rev =
-        sync_client::sign_revocation_notice(&s1_sk, now0, now0, Some("eol".into()), None).unwrap();
+    let active_rev = sync_client::sign_revocation_notice(
+        &s1_sk,
+        s1_write,
+        now0,
+        now0,
+        Some("eol".into()),
+        None,
+    )
+    .unwrap();
     let active_rev_info = make_probe_info(&s1_hex, &s1_hex, &s1_sk, Some(active_rev.clone()));
     assert_eq!(
-        classify_server_probe_info(&active_rev_info, &s1_hex, &s1_hex, now0),
+        classify_server_probe_info(&active_rev_info, &s1_hex, &s1_hex, s1_write, now0),
         ServerProbeOutcome::Revoked
     );
 
@@ -1508,7 +1525,7 @@ fn test_server_probe_classification_and_5d_hysteresis_state_machine() {
         NominatedBy::Creator,
     )];
     let s2_wrong_notice =
-        sync_client::sign_revocation_notice(&s2_sk, now0, now0, None, None).unwrap();
+        sync_client::sign_revocation_notice(&s2_sk, s1_write, now0, now0, None, None).unwrap();
     apply_revocation_notices_to_health(
         &mut rev_health,
         &[
@@ -2110,6 +2127,7 @@ fn test_relocation_by_delegation_and_revocation_notice() {
     // 2. Relocate via signed SyncRevocationNotice pointing to same lock_pub at new URL
     let notice = sync_client::sign_revocation_notice(
         &admin_sk,
+        "https://old.host.example/sync.php",
         250,
         300,
         Some("relocated".into()),

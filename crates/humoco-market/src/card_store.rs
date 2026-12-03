@@ -393,13 +393,21 @@ fn accept_envelope_inner(
     }
 }
 
-pub fn should_attach_card(store: &CardStore, peer_key: &[u8; 32], own_v: u64) -> bool {
+fn normalize_sent_log_key(peer_did: &str) -> String {
+    human_money_core::ValidatedUserId::parse(peer_did)
+        .map(|v| v.into_string())
+        .unwrap_or_else(|_| peer_did.trim().to_string())
+}
+
+pub fn should_attach_card(store: &CardStore, peer_did: &str, own_v: u64) -> bool {
+    let key = normalize_sent_log_key(peer_did);
     store
         .sent_log
-        .get(peer_key)
+        .get(&key)
         .is_none_or(|&last_v| own_v > last_v)
 }
 
-pub fn mark_sent(store: &mut CardStore, peer_key: [u8; 32], v: u64) {
-    store.sent_log.insert(peer_key, v);
+pub fn mark_sent(store: &mut CardStore, peer_did: &str, v: u64) {
+    let key = normalize_sent_log_key(peer_did);
+    store.sent_log.insert(key, v);
 }

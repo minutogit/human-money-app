@@ -652,6 +652,7 @@ fn test_apply_revocation_notice_to_address_book_grace_and_inplace_replace() {
     let mut ab = crate::models::FrontendAddressBook { contacts };
     let notice = crate::sync_client::SyncRevocationNotice {
         drop_pub: old_pub.clone(),
+        write_url: "https://old.example.org/sync.php".to_string(),
         issued_at: 1000,
         effective_at: 2000,
         reason: Some("Server-Umzug".to_string()),
@@ -1097,6 +1098,7 @@ fn test_encrypted_json_helpers_reject_corrupt_and_locked_state() {
 #[test]
 fn test_generic_revocation_helpers_for_descriptor_and_public_sync() {
     let notice = crate::sync_client::SyncRevocationNotice {
+        write_url: "https://old.example.org/sync.php".to_string(),
         drop_pub: "aa".repeat(32),
         issued_at: 1000,
         effective_at: 2000,
@@ -2799,6 +2801,7 @@ fn test_s03_s07_1_revoked_own_sync_excluded_from_descriptor_and_backup_targets()
     // Revoke own StoredSyncAdmin via EncryptedBatchCommit (live cache update)
     let mut revoked_admin = active_admin;
     revoked_admin.revocation = Some(crate::sync_client::SyncRevocationNotice {
+        write_url: "https://own.example.org/sync.php".to_string(),
         drop_pub: own_drop_pub,
         issued_at: 1_760_000_000,
         effective_at: 1_760_000_000,
@@ -3218,6 +3221,7 @@ fn wave5_revocation_replacement_appends_to_third_sync_slot() {
         },
     );
     let rev_notice = crate::sync_client::SyncRevocationNotice {
+        write_url: "https://s1.example.org/sync.php".to_string(),
         drop_pub: "11".repeat(32),
         issued_at: now,
         effective_at: now + 86_400 * 30,
@@ -3839,4 +3843,61 @@ fn apply_card_profile_to_contact_sets_and_clears_picture_url() {
         &mut contact,
         &explicit_none
     ));
+}
+
+#[test]
+fn find_card_in_store_isolates_prefixed_subaccounts_while_allowing_root_fallback() {
+    use ed25519_dalek::SigningKey;
+    use human_money_core::crypto::create_user_id;
+
+    let now = chrono::Utc::now().timestamp().max(0) as u64;
+    let bob_sk = SigningKey::from_bytes(&[97u8; 32]);
+    let bob_vk = bob_sk.verifying_key();
+    let bob_root = create_user_id(&bob_vk, None).unwrap();
+    let bob_firma = create_user_id(&bob_vk, Some("firma")).unwrap();
+    let bob_verein = create_user_id(&bob_vk, Some("verein")).unwrap();
+
+    let firma_card = humoco_market::sign_sd_card(
+        humoco_market::CardPayloadInput {
+            did: bob_firma.clone(),
+            v: 1,
+            valid_until: now + 86_400,
+            max_hops: 2,
+            ad_count: 0,
+            allow_inquiries: false,
+            drops: vec![],
+            cosigner_veto_pub: None,
+        },
+        vec![(
+            humoco_market::CardItem::Name {
+                first_name: Some("Bob".to_string()),
+                last_name: Some("Firma".to_string()),
+            },
+            2,
+        )],
+        &bob_sk,
+    )
+    .unwrap();
+
+    let mut store = humoco_market::CardStore::default();
+    let env = humoco_market::CardEnvelope {
+        card_wire: humoco_market::render_wire(&firma_card, 1, humoco_market::WireFilter::Full)
+            .unwrap(),
+        hops: 1,
+    };
+    assert!(matches!(
+        humoco_market::accept_envelope(&mut store, &env, now, 100, None, &|_| false),
+        humoco_market::AcceptOutcome::Accepted { .. }
+    ));
+
+    // Exact prefixed lookup returns firma card
+    let hit = super::find_card_in_store(&store, &bob_firma).expect("exact firma card");
+    assert_eq!(hit.card.payload.recipient_id(), bob_firma);
+
+    // Different prefixed sibling lookup must NOT cross-contaminate
+    assert!(super::find_card_in_store(&store, &bob_verein).is_none());
+
+    // Canonical root lookup resolves fallback when no unprefixed card exists (e.g. WoT bridge)
+    let bridge_fallback = super::find_card_in_store(&store, &bob_root).expect("root fallback");
+    assert_eq!(bridge_fallback.card.payload.recipient_id(), bob_firma);
 }

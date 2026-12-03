@@ -31,7 +31,6 @@ pub async fn create_transfer_bundle_impl(
 ) -> Result<CreateBundleResult, FrontendError> {
     let validated_recipient =
         human_money_core::ValidatedUserId::parse(&recipient_id).map_err(FrontendError::from)?;
-    let recipient_pk_bytes = validated_recipient.public_key_bytes();
     let recipient_id = validated_recipient.into_string();
     log::debug!("Creating transfer bundle (sources={})", sources.len());
 
@@ -78,7 +77,7 @@ pub async fn create_transfer_bundle_impl(
         let mut pending_receipt: Option<humoco_wot::SyncReceipt> = None;
 
         let mut contact_card_json: Option<String> = None;
-        let mut pending_card_sent: Option<([u8; 32], u64)> = None;
+        let mut pending_card_sent: Option<(String, u64)> = None;
 
         let loaded_ui_prefs = state
             .get_or_load_ui_preferences(service, pw)
@@ -100,7 +99,6 @@ pub async fn create_transfer_bundle_impl(
                     if let Some(card) = own_profile.last_card {
                         if now_secs < card.payload.valid_until {
                             {
-                                let peer_pk_bytes = recipient_pk_bytes;
                                 let store_res = crate::state::load_store_or_default(
                                     service,
                                     crate::state::STORE_MARKET_CARDS,
@@ -110,7 +108,7 @@ pub async fn create_transfer_bundle_impl(
                                     Ok(store) => {
                                         if humoco_market::should_attach_card(
                                             &store,
-                                            &peer_pk_bytes,
+                                            &recipient_id,
                                             card.payload.v,
                                         ) {
                                             let wire_opt = match humoco_market::render_wire(
@@ -137,7 +135,7 @@ pub async fn create_transfer_bundle_impl(
                                                 if let Ok(json) = serde_json::to_string(&env) {
                                                     contact_card_json = Some(json);
                                                     pending_card_sent =
-                                                        Some((peer_pk_bytes, card.payload.v));
+                                                        Some((recipient_id.clone(), card.payload.v));
                                                 }
                                             }
                                         }
@@ -320,10 +318,10 @@ pub async fn create_transfer_bundle_impl(
             }
         }
 
-        if let Some((peer_pk_bytes, own_v)) = pending_card_sent {
+        if let Some((peer_user_id, own_v)) = pending_card_sent {
             match state.load_card_store_or_cached(service, pw) {
                 Ok(mut store) => {
-                    humoco_market::mark_sent(&mut store, peer_pk_bytes, own_v);
+                    humoco_market::mark_sent(&mut store, &peer_user_id, own_v);
                     if let Err(e) = state.save_card_store(service, &store, pw) {
                         log::warn!("Failed to save CardStore after sending card: {}", e);
                     }

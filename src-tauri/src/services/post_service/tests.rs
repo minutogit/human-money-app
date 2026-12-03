@@ -4024,6 +4024,7 @@ fn build_charlie_handshake_slot(
     let env = humoco_market::PostEnvelope {
         msg_id: "hs-charlie-1".to_string(),
         sender_did: charlie_did.to_string(),
+        recipient_did: None,
         created_at: crate::sync_client::current_unix_timestamp(),
         container_bytes,
         reply_drops: Vec::new(),
@@ -4220,6 +4221,7 @@ async fn wave2_post_cooldown_skips_inbox_poll_without_blocking_outbox() {
             &humoco_market::PostEnvelope {
                 msg_id: "outbox-during-cooldown".to_string(),
                 sender_did: bob_did,
+                recipient_did: None,
                 created_at: crate::sync_client::current_unix_timestamp(),
                 container_bytes: vec![1, 2, 3],
                 reply_drops: Vec::new(),
@@ -4442,6 +4444,7 @@ async fn wave5_outbox_shared_own_and_reserve3_preserves_own_mirror_and_order() {
         &humoco_market::PostEnvelope {
             msg_id: "msg-bob-shared-s3".to_string(),
             sender_did: alice_did,
+            recipient_did: None,
             created_at: crate::sync_client::current_unix_timestamp(),
             container_bytes: vec![9, 8, 7],
             reply_drops: Vec::new(),
@@ -4572,6 +4575,7 @@ async fn wave5_outbox_shared_own_sync_does_not_credit_unrelated_recipient() {
         &humoco_market::PostEnvelope {
             msg_id: "msg-to-bob".to_string(),
             sender_did: alice_did.clone(),
+            recipient_did: None,
             created_at: now_ts,
             container_bytes: vec![1, 2, 3],
             reply_drops: Vec::new(),
@@ -4584,6 +4588,7 @@ async fn wave5_outbox_shared_own_sync_does_not_credit_unrelated_recipient() {
         &humoco_market::PostEnvelope {
             msg_id: "msg-to-charlie".to_string(),
             sender_did: alice_did,
+            recipient_did: None,
             created_at: now_ts,
             container_bytes: vec![4, 5, 6],
             reply_drops: Vec::new(),
@@ -4706,6 +4711,7 @@ async fn wave5_handle_post_receipt_bundle_id_fallback_and_sender_guard() {
         envelope: &humoco_market::PostEnvelope {
             msg_id: "rcpt-forged".to_string(),
             sender_did: charlie_did.clone(),
+            recipient_did: None,
             created_at: now_secs,
             container_bytes: receipt_bytes.clone(),
             reply_drops: vec![],
@@ -4737,6 +4743,7 @@ async fn wave5_handle_post_receipt_bundle_id_fallback_and_sender_guard() {
         envelope: &humoco_market::PostEnvelope {
             msg_id: "rcpt-ok".to_string(),
             sender_did: bob_did.clone(),
+            recipient_did: None,
             created_at: now_secs,
             container_bytes: receipt_bytes.clone(),
             reply_drops: vec![],
@@ -4835,6 +4842,7 @@ async fn wave5_handle_post_receipt_ignores_duplicate_already_acknowledged() {
         envelope: &humoco_market::PostEnvelope {
             msg_id: "rcpt-dup-earlier".to_string(),
             sender_did: bob_did.clone(),
+            recipient_did: None,
             created_at: earlier_secs,
             container_bytes: receipt_bytes.clone(),
             reply_drops: vec![],
@@ -5669,6 +5677,154 @@ async fn plan06_force_accept_tolerance_requires_full_mode_in_post_and_transfer()
     assert_eq!(
         post_err.code, "error.auth.insufficientAccessMode",
         "confirm_pending_post_payment under DailyPay must fail closed: {post_err:?}"
+    );
+}
+
+#[tokio::test]
+async fn post_inbox_silently_skips_envelope_addressed_to_sibling_recipient_did() {
+    let dir_guard = TempDirGuard(temp_test_dir("post_skip_sibling_recipient"));
+    let password = "TestPassword123!";
+    let alice_state = create_test_state(setup_test_app(
+        &dir_guard.0.join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    ));
+    let bob_state = create_test_state(setup_test_app(
+        &dir_guard.0.join("bob"),
+        "Bob",
+        BOB_PHRASE,
+        password,
+    ));
+    let alice_id = alice_state
+        .lock_service()
+        .unwrap()
+        .with_wallet_and_identity(|_, id| id.clone())
+        .unwrap();
+    let alice_root_did = alice_id.user_id.clone();
+    let alice_vk = alice_id.public_key;
+    let alice_firma_did =
+        human_money_core::crypto::create_user_id(&alice_vk, Some("firma")).unwrap();
+
+    let (bob_id, bob_did, bob_sk) = {
+        let s = bob_state.lock_service().unwrap();
+        let id = s.with_wallet_and_identity(|_, id| id.clone()).unwrap();
+        let uid = id.user_id.clone();
+        let sk = id.signing_key.clone();
+        (id, uid, sk)
+    };
+    let bob_seed = bob_sk.to_bytes();
+
+    // Seed Bob -> Alice root slot with an envelope explicitly addressed to Alice's sibling "firma"
+    let assertion = humoco_market::WotHandshakeAssertion {
+        sender_did: bob_did.clone(),
+        sender_name: Some("Bob".to_string()),
+        proposed_level: 2,
+        wot_sync_json: "[]".to_string(),
+        reply_requested: false,
+        created_at: crate::sync_client::current_unix_timestamp(),
+    };
+    let container_bytes = super::seal_post_container_bytes(
+        &bob_id,
+        &alice_root_did,
+        human_money_core::models::secure_container::PayloadType::TrustAssertion,
+        &assertion,
+        "wot_handshake",
+    )
+    .unwrap();
+    let envelope = humoco_market::PostEnvelope::new(
+        "msg-for-firma-only",
+        &bob_did,
+        crate::sync_client::current_unix_timestamp(),
+        vec![],
+        container_bytes,
+    )
+    .with_recipient_did(&alice_firma_did);
+    let box_entry = humoco_market::seal_post_box(&bob_sk, &alice_vk, &envelope).unwrap();
+    let drop_pk = crate::test_support::test_ed25519_pub_hex(0x61);
+    let slot_id = humoco_market::derive_member_stealth_pubkey(&bob_sk, &drop_pk).unwrap();
+    let slot_blob =
+        humoco_market::encode_post_slot(&bob_seed, &[box_entry], humoco_market::DROP_POST_MAX_BYTES)
+            .unwrap();
+    let srv = spawn_counting_post_server(slot_id, slot_blob).await;
+
+    let alice_sync = FrontendSyncDescriptor {
+        write_url: format!("{}/sync.php", srv.base_url),
+        read_url: format!("{}/d", srv.base_url),
+        drop_pub: drop_pk,
+        status: "active".to_string(),
+        ..Default::default()
+    };
+    save_test_contact(
+        &alice_state,
+        &bob_did,
+        "Bob",
+        Some(2),
+        vec![alice_sync],
+        password,
+    );
+
+    let summary =
+        sync_post_channels_impl(None, None, None, Some(password.to_string()), &alice_state)
+            .await
+            .unwrap();
+    assert!(summary.errors.is_empty(), "errors: {:?}", summary.errors);
+    assert_eq!(summary.new_wot_handshakes, 0);
+    assert_eq!(
+        srv.slot_get_count.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "test server must have served Bob's slot so skip happens post-decryption"
+    );
+
+    let ps = super::load_post_state(&alice_state, Some(password)).unwrap();
+    assert!(
+        ps.outbox_entries.is_empty(),
+        "Foreign subaccount envelope must NOT queue POST_RECEIPT"
+    );
+    assert!(
+        ps.processed_msg_ids.is_empty(),
+        "Foreign subaccount envelope must NOT be marked processed by wrong sibling"
+    );
+}
+
+#[test]
+fn collect_authorized_post_senders_includes_own_root_vk_for_sibling_delivery() {
+    let dir_guard = TempDirGuard(temp_test_dir("post_own_root_vk"));
+    let password = "TestPassword123!";
+    let alice_state = create_test_state(setup_test_app(
+        &dir_guard.0.join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    ));
+    let auth = alice_state
+        .authorize_session(crate::state::RequiredAccess::Unlocked, Some(password))
+        .unwrap();
+    let (alice_uid, alice_pk) = alice_state
+        .lock_service()
+        .unwrap()
+        .with_wallet_and_identity(|_, id| (id.user_id.clone(), id.public_key))
+        .unwrap();
+    let ui_prefs = crate::settings::UiPreferences {
+        post_accept_from_contacts: false,
+        ..Default::default()
+    };
+    let ps = StoredPostState::default();
+    let senders = super::inbox_poller::collect_authorized_post_senders(
+        &alice_state,
+        &auth.token,
+        &ui_prefs,
+        &ps,
+        crate::sync_client::current_unix_timestamp(),
+        Some(password),
+    )
+    .unwrap();
+    assert!(
+        senders
+            .full
+            .iter()
+            .any(|(uid, vk)| uid == &alice_uid && *vk == alice_pk),
+        "Own root VK must always be authorized with Full privilege for sibling PoST delivery"
     );
 }
 

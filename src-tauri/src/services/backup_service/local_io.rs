@@ -201,8 +201,9 @@ pub(crate) fn sync_wallet_backup_folder_impl(
     let custom_standards = collect_custom_standards(app);
     // H2: Changing backup destination folder / policy requires Full access even for encrypted_wallet mode.
     let mut service = state.authorize_and_lock(crate::state::RequiredAccess::Full, password)?;
+    let target_dir = resolve_profile_backup_subdir(Path::new(&folder_path), &service)?;
     let summary = sync_backup_folder_impl(
-        Path::new(&folder_path),
+        &target_dir,
         expected_mode,
         protection,
         password,
@@ -281,7 +282,24 @@ pub(crate) fn find_local_profile_collision_impl(
             if !is_safe_folder_name(&p.folder_name) {
                 continue;
             }
+            if user_ids_by_folder
+                .get(&p.folder_name)
+                .and_then(|u| u.as_deref())
+                .is_some_and(|uid| uid != target_user_id)
+            {
+                continue;
+            }
             let storage = FileStorage::new(wallet_data_dir.join(&p.folder_name));
+            if let Some(id) = identity_opt {
+                if storage
+                    .load_seal(&AuthMethod::RecoveryIdentity(id))
+                    .ok()
+                    .flatten()
+                    .is_some_and(|rec| rec.seal.payload.user_id != target_user_id)
+                {
+                    continue;
+                }
+            }
             if let Ok(Some(ir)) = storage.load_integrity() {
                 if verify_integrity_record_signature(&ir, target_user_id) {
                     sig_matches.push(p);
@@ -321,11 +339,12 @@ pub(crate) fn inspect_backup_with_collision_impl(
     identity_opt: Option<&UserIdentity>,
     user_ids_by_folder: &HashMap<String, Option<String>>,
 ) -> Result<FrontendBackupInspectionDto, FrontendError> {
-    let source_meta = fs::symlink_metadata(source_path).map_err(|_| {
-        FrontendError::from(format!("Backup path not found: {}", source_path.display()))
+    let resolved_path = resolve_backup_dir_for_restore(source_path, service, credentials)?;
+    let source_meta = fs::symlink_metadata(&resolved_path).map_err(|_| {
+        FrontendError::from(format!("Backup path not found: {}", resolved_path.display()))
     })?;
     let (manifest_bytes, blob_count, custom_standard_count) = if source_meta.file_type().is_file() {
-        let bytes = read_regular_file_bounded(source_path, MAX_DROPPED_BACKUP_BYTES)?;
+        let bytes = read_regular_file_bounded(&resolved_path, MAX_DROPPED_BACKUP_BYTES)?;
         let container = parse_portable_backup_container(&bytes)?;
         let m_bytes = human_money_core::hex::decode(&container.manifest_hex)
             .map_err(|e| FrontendError::from(format!("Invalid manifest hex encoding: {}", e)))?;
@@ -335,19 +354,19 @@ pub(crate) fn inspect_backup_with_collision_impl(
             container.custom_standards.len(),
         )
     } else if source_meta.file_type().is_dir() {
-        let manifest_path = source_path.join("manifest.enc");
+        let manifest_path = resolved_path.join("manifest.enc");
         let m_bytes = read_regular_file_bounded(&manifest_path, MAX_DROPPED_BACKUP_BYTES)?;
-        let b_count = fs::read_dir(source_path.join("blobs"))
+        let b_count = fs::read_dir(resolved_path.join("blobs"))
             .map(|d| d.flatten().filter(|e| e.path().is_file()).count())
             .unwrap_or(0);
-        let s_count = fs::read_dir(source_path.join("standards"))
+        let s_count = fs::read_dir(resolved_path.join("standards"))
             .map(|d| d.flatten().filter(|e| e.path().is_file()).count())
             .unwrap_or(0);
         (m_bytes, b_count, s_count)
     } else {
         return Err(FrontendError::from(format!(
             "Backup path is not a regular file or directory: {}",
-            source_path.display()
+            resolved_path.display()
         )));
     };
 

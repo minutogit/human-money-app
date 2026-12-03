@@ -7,8 +7,53 @@ use super::*;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use human_money_core::humoco_proto::decode_hex_fixed;
 
+fn normalize_revocation_write_url(raw: &str) -> Option<String> {
+    let parsed = reqwest::Url::parse(raw.trim()).ok()?;
+    let scheme = parsed.scheme();
+    if scheme != "http" && scheme != "https" {
+        return None;
+    }
+    let host = parsed.host_str()?;
+    if parsed.username() != "" || parsed.password().is_some() {
+        return None;
+    }
+    let port_part = parsed.port().map(|p| format!(":{}", p)).unwrap_or_default();
+    let path = parsed.path().trim_end_matches('/');
+    let query = parsed.query().map(|q| format!("?{}", q)).unwrap_or_default();
+    Some(format!(
+        "{}://{}{}{}{}",
+        scheme,
+        host.to_ascii_lowercase(),
+        port_part,
+        path,
+        query
+    ))
+}
+
+fn strip_sync_php_suffix(url: &str) -> &str {
+    url.strip_suffix("/sync.php")
+        .or_else(|| url.strip_suffix("/sync"))
+        .unwrap_or(url)
+}
+
+fn revocation_write_urls_match(a: &str, b: &str) -> bool {
+    let (Some(na), Some(nb)) = (
+        normalize_revocation_write_url(a),
+        normalize_revocation_write_url(b),
+    ) else {
+        return false;
+    };
+    if na == nb {
+        return true;
+    }
+    let sa = strip_sync_php_suffix(&na);
+    let sb = strip_sync_php_suffix(&nb);
+    sa != na && sb != nb && sa == sb
+}
+
 pub fn canonical_revocation_message(
     drop_pub: &str,
+    write_url: &str,
     issued_at: u64,
     effective_at: u64,
     replacement: Option<&SyncReplacementTarget>,
@@ -23,8 +68,9 @@ pub fn canonical_revocation_message(
         None => ("", "", String::new()),
     };
     format!(
-        "HUMOCO-DROP-REVOKE-V1\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
+        "HUMOCO-DROP-REVOKE-V1\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
         drop_pub.to_lowercase(),
+        write_url.trim(),
         issued_at,
         effective_at,
         rep_w,
@@ -59,6 +105,7 @@ pub(super) fn parse_ed25519_pubkey_strict(hex_str: &str) -> Result<VerifyingKey,
 
 pub fn sign_revocation_notice(
     admin_sk: &SigningKey,
+    write_url: &str,
     issued_at: u64,
     effective_at: u64,
     reason: Option<String>,
@@ -69,6 +116,8 @@ pub fn sign_revocation_notice(
             "Revocation notice requires non-zero issued_at and effective_at".to_string(),
         ));
     }
+    let clean_write_url = write_url.trim().to_string();
+    validate_sync_url(&clean_write_url)?;
     if let Some(ref r_txt) = reason {
         if r_txt.len() > 200 || r_txt.chars().any(|c| c.is_control()) {
             return Err(SyncClientError::LocalValidation(
@@ -80,6 +129,11 @@ pub fn sign_revocation_notice(
         validate_sync_url(&rep.write_url)?;
         validate_sync_read_url(&rep.read_url)?;
         parse_ed25519_pubkey_strict(rep.drop_pub.trim())?;
+        if revocation_write_urls_match(&clean_write_url, &rep.write_url) {
+            return Err(SyncClientError::LocalValidation(
+                "Revocation replacement write_url must not point to self".to_string(),
+            ));
+        }
     }
     let drop_pub = hex::encode(admin_sk.verifying_key().as_bytes());
     let clean_reason = reason
@@ -92,6 +146,7 @@ pub fn sign_revocation_notice(
     });
     let canonical = canonical_revocation_message(
         &drop_pub,
+        &clean_write_url,
         issued_at,
         effective_at,
         clean_rep.as_ref(),
@@ -100,6 +155,7 @@ pub fn sign_revocation_notice(
     let sig = admin_sk.sign(canonical.as_bytes());
     Ok(SyncRevocationNotice {
         drop_pub,
+        write_url: clean_write_url,
         issued_at,
         effective_at,
         reason: clean_reason,
@@ -111,8 +167,12 @@ pub fn sign_revocation_notice(
 pub fn verify_revocation_notice(
     notice: &SyncRevocationNotice,
     expected_drop_pub: &str,
+    expected_write_url: &str,
 ) -> Result<(), SyncClientError> {
-    if has_outer_ws_or_control(&notice.drop_pub) || has_outer_ws_or_control(&notice.signature) {
+    if has_outer_ws_or_control(&notice.drop_pub)
+        || has_outer_ws_or_control(&notice.write_url)
+        || has_outer_ws_or_control(&notice.signature)
+    {
         return Err(SyncClientError::InvalidPayload(
             "Revocation notice contains invalid whitespace or control chars".to_string(),
         ));
@@ -124,6 +184,13 @@ pub fn verify_revocation_notice(
     if notice.drop_pub.to_ascii_lowercase() != expected {
         return Err(SyncClientError::InvalidPayload(
             "Revocation notice drop_pub mismatch".to_string(),
+        ));
+    }
+    validate_sync_url(&notice.write_url)
+        .map_err(|e| SyncClientError::InvalidPayload(e.to_string()))?;
+    if !revocation_write_urls_match(&notice.write_url, expected_write_url) {
+        return Err(SyncClientError::InvalidPayload(
+            "Revocation notice write_url mismatch".to_string(),
         ));
     }
     if notice.issued_at == 0 || notice.effective_at == 0 {
@@ -157,6 +224,11 @@ pub fn verify_revocation_notice(
                 "Revocation notice contains invalid replacement drop_pub".to_string(),
             )
         })?;
+        if revocation_write_urls_match(&notice.write_url, &rep.write_url) {
+            return Err(SyncClientError::InvalidPayload(
+                "Revocation replacement write_url must not point to self".to_string(),
+            ));
+        }
     }
     let sig_bytes = decode_hex_fixed::<64>(&notice.signature).map_err(|_| {
         SyncClientError::InvalidPayload("Invalid revocation notice signature hex".to_string())
@@ -165,6 +237,7 @@ pub fn verify_revocation_notice(
 
     let canonical = canonical_revocation_message(
         &expected,
+        &notice.write_url,
         notice.issued_at,
         notice.effective_at,
         notice.replacement.as_ref(),
@@ -179,6 +252,7 @@ pub async fn fetch_revocation_notice(
     client: &reqwest::Client,
     read_url: &str,
     expected_drop_pub: &str,
+    expected_write_url: &str,
 ) -> Result<Option<SyncRevocationNotice>, SyncClientError> {
     let url = append_sync_path(read_url, "revocation.json")?;
     let resp = client.get(&url).send().await.map_err(|e| {
@@ -198,7 +272,7 @@ pub async fn fetch_revocation_notice(
         "Failed to parse revocation.json",
     )
     .await?;
-    verify_revocation_notice(&notice, expected_drop_pub)?;
+    verify_revocation_notice(&notice, expected_drop_pub, expected_write_url)?;
     Ok(Some(notice))
 }
 

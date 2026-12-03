@@ -187,8 +187,9 @@ pub(crate) fn run_auto_backup_sync_with_standards_impl(
         if let Err(e) = service.require_access_mode(human_money_core::AccessMode::DailyPay, pw) {
             return Ok(Err(FrontendError::from(e)));
         }
+        let target_dir = resolve_profile_backup_subdir(folder_path, service)?;
         let outcome = sync_backup_folder_impl(
-            folder_path,
+            &target_dir,
             "mnemonic",
             BackupProtection::MnemonicOnly,
             None,

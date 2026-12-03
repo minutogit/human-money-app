@@ -16,6 +16,7 @@ pub fn prepare_sync_setup(
     max_members: Option<usize>,
     max_total_storage_mb: Option<usize>,
     max_user_storage_mb: Option<usize>,
+    sync_index: Option<u32>,
     password: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<FrontendSyncSetupDraft, FrontendError> {
@@ -24,6 +25,7 @@ pub fn prepare_sync_setup(
         max_members,
         max_total_storage_mb,
         max_user_storage_mb,
+        sync_index,
         password,
         &state,
     )
@@ -40,10 +42,12 @@ pub fn get_rust_sync_config(
 #[tauri::command]
 pub async fn finalize_sync_setup(
     base_url: String,
+    takeover_admin: Option<bool>,
     password: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<FrontendSyncAdminStatus, FrontendError> {
-    let status = sync_engine::finalize_sync_setup_impl(base_url, password, &state).await?;
+    let status =
+        sync_engine::finalize_sync_setup_impl(base_url, takeover_admin, password, &state).await?;
     state.wake_sync_coordinator(crate::state::SyncWakeRequest {
         sync_backup: true,
         ..Default::default()
@@ -218,6 +222,15 @@ pub async fn remove_public_sync(
     state: State<'_, AppState>,
 ) -> Result<(), FrontendError> {
     sync_engine::remove_public_sync_impl(write_url, delete_remote_slots, password, &state).await
+}
+
+#[tauri::command]
+pub async fn delete_public_sync_account(
+    write_url: String,
+    password: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<(), FrontendError> {
+    sync_engine::delete_public_sync_account_impl(write_url, password, &state).await
 }
 
 #[tauri::command]

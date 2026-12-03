@@ -312,8 +312,13 @@ pub(super) async fn check_creator_standby_vetoes(
                 let admin_hex = hex::encode(rem.admin_pub);
                 match sync_client::fetch_sync_info(client, &write_url).await {
                     Ok(info) => {
-                        if classify_server_probe_info(&info, &lock_hex, &admin_hex, now_secs)
-                            != ServerProbeOutcome::Healthy
+                        if classify_server_probe_info(
+                            &info,
+                            &lock_hex,
+                            &admin_hex,
+                            &write_url,
+                            now_secs,
+                        ) != ServerProbeOutcome::Healthy
                         {
                             all_removed_healthy = false;
                             break;
@@ -1169,7 +1174,13 @@ async fn probe_anchor_committee_health(
                             resolve_server_locator(srv, &internal_lc.l2_probe_cache).0;
                         is_healthy_now = true;
                     } else {
-                        match classify_server_probe_info(&info, &lock_hex, &admin_hex, now_secs) {
+                        match classify_server_probe_info(
+                            &info,
+                            &lock_hex,
+                            &admin_hex,
+                            &active_write_url,
+                            now_secs,
+                        ) {
                             ServerProbeOutcome::Healthy => {
                                 is_healthy_now = true;
                             }
@@ -1182,7 +1193,13 @@ async fn probe_anchor_committee_health(
                         }
                     }
                 } else {
-                    match classify_server_probe_info(&info, &lock_hex, &admin_hex, now_secs) {
+                    match classify_server_probe_info(
+                        &info,
+                        &lock_hex,
+                        &admin_hex,
+                        &active_write_url,
+                        now_secs,
+                    ) {
                         ServerProbeOutcome::Healthy => {
                             is_healthy_now = true;
                             if let Some(ref lock_info) = info.lock {

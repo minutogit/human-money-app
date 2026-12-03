@@ -122,12 +122,9 @@ fn prepare_ad_media_token(
                 .map_err(FrontendError::from)?;
             let validated_raw = human_money_core::ValidatedUserId::parse(&raw_id)
                 .map_err(|e| FrontendError::from(format!("Failed to parse wallet DID: {}", e)))?;
-            let pk = validated_raw.public_key();
-            let root_did = human_money_core::crypto::create_user_id(pk, None)
-                .map_err(|e| FrontendError::from(format!("Failed to recreate root DID: {}", e)))?;
 
             let (token, _blob_id, _ciphertext) =
-                humoco_market::seal_media_blob(&root_did, &media_bytes)
+                humoco_market::seal_media_blob(validated_raw.as_str(), &media_bytes)
                     .map_err(|e| FrontendError::from(e.to_string()))?;
 
             Ok(Some((token, media_bytes)))

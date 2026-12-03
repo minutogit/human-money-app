@@ -221,6 +221,7 @@ pub struct SyncReplacementTarget {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct SyncRevocationNotice {
     pub drop_pub: String,
+    pub write_url: String,
     pub issued_at: u64,
     pub effective_at: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]

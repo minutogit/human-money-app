@@ -156,6 +156,8 @@ pub fn is_own_dummy_post_box(master_seed: &[u8; 32], entry: &PostBoxEntry) -> bo
 pub struct PostEnvelope {
     pub msg_id: String,
     pub sender_did: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipient_did: Option<String>,
     pub created_at: u64,
     pub reply_drops: Vec<DropDescriptor>,
     /// Raw serialized `SecureContainer` bytes (JSON/JWE).
@@ -173,10 +175,16 @@ impl PostEnvelope {
         Self {
             msg_id: msg_id.into(),
             sender_did: sender_did.into(),
+            recipient_did: None,
             created_at,
             reply_drops,
             container_bytes,
         }
+    }
+
+    pub fn with_recipient_did(mut self, recipient_did: impl Into<String>) -> Self {
+        self.recipient_did = Some(recipient_did.into());
+        self
     }
 }
 

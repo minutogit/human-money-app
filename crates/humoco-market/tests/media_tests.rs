@@ -613,12 +613,17 @@ fn test_image_token_validation_and_derivations() {
     let sk = make_key(1);
     let did = create_user_id(&sk.verifying_key(), None).unwrap();
     let shop_did = create_user_id(&sk.verifying_key(), Some("shop")).unwrap();
+    let privat_did = create_user_id(&sk.verifying_key(), Some("privat")).unwrap();
     let webp = make_vp8_webp(200, 200);
     let computed_token = compute_image_token(&did, &webp).unwrap();
+    let shop_token = compute_image_token(&shop_did, &webp).unwrap();
+    let privat_token = compute_image_token(&privat_did, &webp).unwrap();
     assert!(is_valid_image_token(&computed_token));
-    assert_eq!(
-        compute_image_token(&shop_did, &webp).unwrap(),
-        computed_token
+    assert_ne!(shop_token, computed_token);
+    assert_ne!(shop_token, privat_token);
+    assert_ne!(
+        derive_media_blob_id(&shop_token).unwrap(),
+        derive_media_blob_id(&privat_token).unwrap()
     );
 }
 

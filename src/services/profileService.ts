@@ -14,6 +14,8 @@ export interface CreateProfileArgs {
     isSeedRecovery?: boolean;
     initialReachPreset?: ReachPresetId;
     initialSyncTargets?: ResolvedSyncTargetDto[];
+    copySyncsFromSibling?: boolean;
+    copyContactsFromSibling?: boolean;
 }
 
 export interface RecoverWalletArgs {
@@ -75,6 +77,8 @@ export const profileService = {
             isSeedRecovery: Boolean(args.isSeedRecovery),
             initialReachPreset: args.initialReachPreset,
             initialSyncTargets: args.initialSyncTargets ?? null,
+            copySyncsFromSibling: args.copySyncsFromSibling,
+            copyContactsFromSibling: args.copyContactsFromSibling,
         });
     },
 

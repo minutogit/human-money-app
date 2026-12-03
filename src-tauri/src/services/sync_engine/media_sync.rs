@@ -37,7 +37,7 @@ pub(crate) fn seal_active_ad_media_blobs(
                 .map_err(crate::models::FrontendError::from)?
         {
             if let Ok((tok, blob_id, ciphertext)) =
-                humoco_market::seal_media_blob(&own_card.payload.did, &webp_bytes)
+                humoco_market::seal_media_blob(own_card.payload.recipient_id(), &webp_bytes)
             {
                 if tok == *token {
                     blobs.push((blob_id, ciphertext));

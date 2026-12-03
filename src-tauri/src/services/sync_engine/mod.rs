@@ -17,7 +17,10 @@ pub use card_sync::{
     discover_available_syncs_impl, probe_contact_syncs_impl, set_selected_upload_syncs_impl,
     set_selected_upload_syncs_with_options_impl,
 };
-pub use channel_reader::{probe_public_sync_impl, remove_public_sync_impl, save_public_sync_impl};
+pub use channel_reader::{
+    delete_public_sync_account_impl, probe_public_sync_impl, remove_public_sync_impl,
+    save_public_sync_impl,
+};
 pub use wot_sync::preview_contact_trust_change_impl;
 
 use std::collections::HashSet;
@@ -166,7 +169,7 @@ pub async fn sync_market_channels_with_options(
         id_ctx.my_prefix.as_deref(),
         "card",
     );
-    let mut pruned_sent_log_pks: Vec<[u8; 32]> = Vec::new();
+    let mut pruned_sent_log_ids: Vec<String> = Vec::new();
     if let Some(card_outcome) = card_sync::sync_card_upload_channel(
         &client,
         state,
@@ -184,7 +187,7 @@ pub async fn sync_market_channels_with_options(
     )
     .await
     {
-        pruned_sent_log_pks = card_outcome.pruned_sent_log_pks;
+        pruned_sent_log_ids = card_outcome.pruned_sent_log_ids;
         if state.is_generation_current(session.generation) {
             media_sync::gc_orphaned_media_blobs(
                 &client,
@@ -249,6 +252,8 @@ pub async fn sync_market_channels_with_options(
     let mut sync_health_updates: Vec<(String, bool)> = Vec::new();
     let mut decoded_card_bundles: Vec<(String, humoco_market::CardBundle)> = Vec::new();
     let mut decoded_wot_packages: Vec<(String, humoco_wot::WotSyncPackage)> = Vec::new();
+    let mut decoded_wot_self_snapshots: Vec<wot_sync::WotSelfSyncSnapshot> =
+        wot_upload_outcome.merged_self_snapshots;
 
     if !skip_poll && state.is_generation_current(session.generation) {
         let poll = channel_reader::poll_sync_channels(
@@ -257,6 +262,7 @@ pub async fn sync_market_channels_with_options(
             session,
             &ui_prefs,
             &security_policy,
+            own_sync_fe.as_ref(),
             &id_ctx,
             now_secs,
             pw,
@@ -269,6 +275,7 @@ pub async fn sync_market_channels_with_options(
         sync_health_updates = poll.sync_health_updates;
         decoded_card_bundles = poll.decoded_card_bundles;
         decoded_wot_packages = poll.decoded_wot_packages;
+        decoded_wot_self_snapshots.extend(poll.decoded_wot_self_snapshots);
     }
 
     // 4. Atomic Delta-Apply strictly gated by SessionToken: reload fresh stores on commit,
@@ -292,14 +299,16 @@ pub async fn sync_market_channels_with_options(
         let mut next_wot_reg: Option<humoco_wot::TrustRegister> = None;
         let mut next_notices_store: Option<crate::models::StoredAppNotices> = None;
 
-        let need_address_book = !decoded_card_bundles.is_empty() || !sync_health_updates.is_empty();
+        let need_address_book = !decoded_card_bundles.is_empty()
+            || !sync_health_updates.is_empty()
+            || !decoded_wot_self_snapshots.is_empty();
         if need_address_book {
             let ab = load_store_or_default(service, STORE_ADDRESS_BOOK, pw)
                 .map_err(FrontendError::from)?;
             next_address_book = Some(ab);
         }
 
-        if !decoded_card_bundles.is_empty() || !pruned_sent_log_pks.is_empty() {
+        if !decoded_card_bundles.is_empty() || !pruned_sent_log_ids.is_empty() {
             let mut fresh_store = load_store_or_default(service, STORE_MARKET_CARDS, pw)
                 .map_err(FrontendError::from)?;
             let mut store_dirty = false;
@@ -325,8 +334,8 @@ pub async fn sync_market_channels_with_options(
                 }
                 store_dirty = true;
             }
-            for pk in &pruned_sent_log_pks {
-                if fresh_store.sent_log.remove(pk).is_some() {
+            for uid in &pruned_sent_log_ids {
+                if fresh_store.sent_log.remove(uid).is_some() {
                     store_dirty = true;
                 }
             }
@@ -336,6 +345,7 @@ pub async fn sync_market_channels_with_options(
         }
 
         let need_wot_update = !decoded_wot_packages.is_empty()
+            || !decoded_wot_self_snapshots.is_empty()
             || !wot_upload_outcome.committed_receipts.is_empty()
             || !wot_upload_outcome.cleared_drop_urls.is_empty();
         if need_wot_update {
@@ -343,6 +353,28 @@ pub async fn sync_market_channels_with_options(
                 .load_wot_register(service, pw)
                 .map_err(FrontendError::from)?;
             let mut reg_dirty = false;
+            for snapshot in &decoded_wot_self_snapshots {
+                if wot_sync::merge_remote_wot_self_snapshot(&mut reg, &mut sync_state, snapshot) {
+                    reg_dirty = true;
+                }
+            }
+            if reg_dirty {
+                if let Some(ref mut ab) = next_address_book {
+                    for contact in ab.contacts.values_mut() {
+                        if let Ok(can) = crate::state::canonicalize_did(&contact.did) {
+                            let new_entry = reg.own_contacts.get(&can);
+                            let next_lvl = new_entry.map(|e| e.level);
+                            let next_hops = new_entry.map(|e| e.desired_hops);
+                            if contact.trust_level != next_lvl || contact.desired_hops != next_hops
+                            {
+                                contact.trust_level = next_lvl;
+                                contact.desired_hops = next_hops;
+                                address_book_changed = true;
+                            }
+                        }
+                    }
+                }
+            }
             for (read_url, pkg) in &decoded_wot_packages {
                 let imported = wot_sync::import_decrypted_wot_package(
                     pkg,
@@ -826,16 +858,21 @@ pub(crate) mod tests {
             max_members,
             max_total_mb,
             None,
+            None,
             Some(password.to_string()),
             state,
         )
         .unwrap();
         let server =
             MockSyncServer::start(draft.data_dir.clone(), draft.admin_pubkey.clone()).await;
-        let status =
-            finalize_sync_setup_impl(server.base_url.clone(), Some(password.to_string()), state)
-                .await
-                .unwrap();
+        let status = finalize_sync_setup_impl(
+            server.base_url.clone(),
+            None,
+            Some(password.to_string()),
+            state,
+        )
+        .await
+        .unwrap();
         (draft, server, status)
     }
 
@@ -1616,6 +1653,7 @@ pub(crate) mod tests {
             Some(300),
             Some(256),
             None,
+            None,
             Some(password.to_string()),
             &alice_state,
         )
@@ -1935,6 +1973,7 @@ pub(crate) mod tests {
             Some(300),
             Some(256),
             None,
+            None,
             Some(password.to_string()),
             &alice_state,
         )
@@ -1945,6 +1984,7 @@ pub(crate) mod tests {
 
         let finalize_status = finalize_sync_setup_impl(
             server.base_url.clone(),
+            None,
             Some(password.to_string()),
             &alice_state,
         )
@@ -2187,8 +2227,15 @@ pub(crate) mod tests {
             sync_market_channels_impl(None, Some(true), Some(password.to_string()), &bob_state)
                 .await
                 .unwrap();
-        assert_eq!(first_up.uploaded_to, 1);
-        let keys_after_base: Vec<String> = server.slots.lock().unwrap().keys().cloned().collect();
+        assert_eq!(first_up.uploaded_to, 2);
+        let keys_after_base: Vec<String> = server
+            .slots
+            .lock()
+            .unwrap()
+            .keys()
+            .filter(|k| k.ends_with(".card"))
+            .cloned()
+            .collect();
         assert_eq!(keys_after_base.len(), 1);
         let base_key = keys_after_base[0].clone();
         assert!(!base_key.contains("delta"));
@@ -2226,7 +2273,14 @@ pub(crate) mod tests {
                 .await
                 .unwrap();
         assert_eq!(delta_up.uploaded_to, 1);
-        let keys_after_delta: Vec<String> = server.slots.lock().unwrap().keys().cloned().collect();
+        let keys_after_delta: Vec<String> = server
+            .slots
+            .lock()
+            .unwrap()
+            .keys()
+            .filter(|k| k.ends_with(".card"))
+            .cloned()
+            .collect();
         assert_eq!(keys_after_delta.len(), 2);
         assert!(keys_after_delta.iter().any(|k| k.contains("-delta.card")));
         assert_eq!(
@@ -2291,9 +2345,15 @@ pub(crate) mod tests {
             sync_market_channels_impl(None, Some(true), Some(password.to_string()), &bob_state)
                 .await
                 .unwrap();
-        assert_eq!(compact_up.uploaded_to, 1);
-        let keys_after_compact: Vec<String> =
-            server.slots.lock().unwrap().keys().cloned().collect();
+        assert_eq!(compact_up.uploaded_to, 2);
+        let keys_after_compact: Vec<String> = server
+            .slots
+            .lock()
+            .unwrap()
+            .keys()
+            .filter(|k| k.ends_with(".card"))
+            .cloned()
+            .collect();
         assert_eq!(keys_after_compact.len(), 1);
         assert!(!keys_after_compact[0].contains("delta"));
 
@@ -2341,6 +2401,7 @@ pub(crate) mod tests {
             None,
             None,
             None,
+            None,
             Some(password.to_string()),
             &alice_state,
         )
@@ -2349,6 +2410,7 @@ pub(crate) mod tests {
             MockSyncServer::start(draft.data_dir.clone(), draft.admin_pubkey.clone()).await;
         let finalize_status = finalize_sync_setup_impl(
             server.base_url.clone(),
+            None,
             Some(password.to_string()),
             &alice_state,
         )
@@ -2489,6 +2551,7 @@ pub(crate) mod tests {
             None,
             None,
             None,
+            None,
             Some(password.to_string()),
             &alice_state,
         )
@@ -2497,6 +2560,7 @@ pub(crate) mod tests {
             MockSyncServer::start(draft.data_dir.clone(), draft.admin_pubkey.clone()).await;
         let finalize_status = finalize_sync_setup_impl(
             server.base_url.clone(),
+            None,
             Some(password.to_string()),
             &alice_state,
         )
@@ -2643,7 +2707,7 @@ pub(crate) mod tests {
 
         // Preparing setup (copying config.toml / generating ZIP) must NOT mark service as active
         let draft =
-            prepare_sync_setup_impl(None, None, None, None, Some(password.to_string()), &state)
+            prepare_sync_setup_impl(None, None, None, None, None, Some(password.to_string()), &state)
                 .unwrap();
         let toml_cfg = get_rust_sync_config_impl(Some(password.to_string()), &state).unwrap();
         assert!(toml_cfg.contains(&draft.admin_pubkey));
@@ -2671,7 +2735,7 @@ pub(crate) mod tests {
         drop(listener);
         let dead_url = format!("http://127.0.0.1:{}/sync.php", closed_port);
 
-        let err = finalize_sync_setup_impl(dead_url, Some(password.to_string()), &state)
+        let err = finalize_sync_setup_impl(dead_url, None, Some(password.to_string()), &state)
             .await
             .expect_err("Finalizing against unreachable server must fail");
         assert!(
@@ -2690,9 +2754,14 @@ pub(crate) mod tests {
         let server =
             MockSyncServer::start(draft.data_dir.clone(), draft.admin_pubkey.clone()).await;
         let finalized =
-            finalize_sync_setup_impl(server.base_url.clone(), Some(password.to_string()), &state)
-                .await
-                .unwrap();
+            finalize_sync_setup_impl(
+                server.base_url.clone(),
+                None,
+                Some(password.to_string()),
+                &state,
+            )
+            .await
+            .unwrap();
         let expected_write_url = format!("{}/sync.php", server.base_url);
         assert_eq!(finalized.descriptor.write_url, expected_write_url);
 
@@ -2719,6 +2788,7 @@ pub(crate) mod tests {
             setup_test_app(&base_dir.join("alice"), "Alice", ALICE_PHRASE, password);
         let alice_state = create_test_state(alice_service);
         let draft = prepare_sync_setup_impl(
+            None,
             None,
             None,
             None,
@@ -2796,9 +2866,14 @@ pub(crate) mod tests {
         assert!(!conn_res.read_ok);
 
         let fin_err =
-            finalize_sync_setup_impl(server_url.clone(), Some(password.to_string()), &alice_state)
-                .await
-                .expect_err("finalize must reject invalid read_url reported by ?info");
+            finalize_sync_setup_impl(
+                server_url.clone(),
+                None,
+                Some(password.to_string()),
+                &alice_state,
+            )
+            .await
+            .expect_err("finalize must reject invalid read_url reported by ?info");
         assert!(fin_err.message.contains("read_url"));
 
         // 2. Fix read_url on server; Bob probes while HEAD returns 405 Method Not Allowed.
@@ -2881,6 +2956,7 @@ pub(crate) mod tests {
             Some(300),
             Some(2048),
             Some(9),
+            None,
             Some(password.to_string()),
             &alice_state,
         )
@@ -2889,6 +2965,7 @@ pub(crate) mod tests {
 
         // 2. Defaults match 2048 MB total / 300 members / 25 MB per user
         let draft = prepare_sync_setup_impl(
+            None,
             None,
             None,
             None,
@@ -2909,6 +2986,7 @@ pub(crate) mod tests {
             MockSyncServer::start(draft.data_dir.clone(), draft.admin_pubkey.clone()).await;
         let fin = finalize_sync_setup_impl(
             server.base_url.clone(),
+            None,
             Some(password.to_string()),
             &alice_state,
         )
@@ -3991,7 +4069,8 @@ pub(crate) mod tests {
         let pw = "StrongPassword123!";
         let state = create_test_state(setup_test_app(&dir.0, "Alice", ALICE_PHRASE, pw));
         let draft =
-            prepare_sync_setup_impl(None, None, None, None, Some(pw.to_string()), &state).unwrap();
+            prepare_sync_setup_impl(None, None, None, None, None, Some(pw.to_string()), &state)
+                .unwrap();
         assert_eq!(draft.admin_pubkey.len(), 64);
 
         let rev_err =
@@ -4052,7 +4131,7 @@ pub(crate) mod tests {
             "S09-F2: must never push signed members to a server whose ?info drop_pub mismatches"
         );
 
-        let fin_err = finalize_sync_setup_impl(url, Some(pw.to_string()), &state)
+        let fin_err = finalize_sync_setup_impl(url, None, Some(pw.to_string()), &state)
             .await
             .unwrap_err();
         assert!(fin_err.message.contains("mismatch"));
@@ -4563,7 +4642,8 @@ pub(crate) mod tests {
         ));
 
         let draft =
-            prepare_sync_setup_impl(None, None, None, None, Some(pw.to_string()), &state).unwrap();
+            prepare_sync_setup_impl(None, None, None, None, None, Some(pw.to_string()), &state)
+                .unwrap();
         let pending_overview = get_sync_overview_status_impl(Some(pw.to_string()), &state).unwrap();
         assert!(!pending_overview.has_own_sync);
         assert_eq!(pending_overview.pending_count, 1);
@@ -5400,12 +5480,16 @@ pub(crate) mod tests {
         let alice_state = create_test_state(alice_service);
         let bob_service = setup_test_app(&base_dir.0.join("bob"), "Bob", BOB_PHRASE, password);
         let bob_state = create_test_state(bob_service);
-        let bob_pk = {
+        let (bob_uid, bob_pk_bytes) = {
             let s = bob_state.service.lock().unwrap();
-            s.with_wallet_and_identity(|_, id| id.signing_key.verifying_key())
-                .unwrap()
+            s.with_wallet_and_identity(|_, id| {
+                (
+                    id.user_id.clone(),
+                    *id.signing_key.verifying_key().as_bytes(),
+                )
+            })
+            .unwrap()
         };
-        let bob_pk_bytes = *bob_pk.as_bytes();
         let bob_pk_hex = hex::encode(bob_pk_bytes);
 
         let drop_pk = crate::test_support::test_ed25519_pub_hex(0x39);
@@ -5457,7 +5541,7 @@ pub(crate) mod tests {
             let mut store = alice_state
                 .load_card_store_or_cached(&mut s, Some(password))
                 .unwrap();
-            humoco_market::mark_sent(&mut store, bob_pk_bytes, 1);
+            humoco_market::mark_sent(&mut store, &bob_uid, 1);
             alice_state
                 .save_card_store(&mut s, &store, Some(password))
                 .unwrap();
@@ -5481,7 +5565,7 @@ pub(crate) mod tests {
             "sent_log-only evicted reader must remain in card_shared_readers_until for 30d"
         );
         let store1 = load_card_store(&alice_state, password);
-        assert!(!store1.sent_log.contains_key(&bob_pk_bytes));
+        assert!(!store1.sent_log.contains_key(&bob_uid));
 
         // Sync #2 immediately after: tombstone slot MUST NOT be deleted from server while 30d window active!
         let r2 = sync_market_ok(&alice_state, false, password).await;

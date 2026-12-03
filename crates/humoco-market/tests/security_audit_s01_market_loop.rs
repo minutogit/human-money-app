@@ -163,6 +163,7 @@ fn s01_f2_prepare_post_senders_skips_non_contributory_sender() {
     let env = PostEnvelope {
         msg_id: "msg-resilience".to_string(),
         sender_did: alice_did.clone(),
+        recipient_did: None,
         created_at: 1_700_000_000,
         reply_drops: vec![DropDescriptor {
             write_url: "https://drop.example/sync.php".to_string(),

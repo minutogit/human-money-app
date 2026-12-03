@@ -563,15 +563,10 @@ pub fn import_contact_card_impl(
     let env = parse_card_envelope_payload(&payload)?;
 
     if let Ok(card) = humoco_market::verify_sd_card(&env.card_wire) {
-        let is_own_root = service
-            .with_wallet_and_identity(|_, id| {
-                human_money_core::crypto::get_pubkey_from_user_id(&card.payload.did)
-                    .ok()
-                    .map(|pk| *pk.as_bytes())
-                    == Some(*id.public_key.as_bytes())
-            })
+        let is_own_exact_card = service
+            .with_wallet_and_identity(|_, id| card.payload.recipient_id() == id.user_id)
             .unwrap_or(false);
-        if is_own_root {
+        if is_own_exact_card {
             return Err(FrontendError::with_code(
                 "error.market.ownCard",
                 "Own business card cannot be imported as a contact.",

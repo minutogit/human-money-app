@@ -634,4 +634,41 @@ describe('Login Component', () => {
     });
     expect(screen.getByTestId('rename-profile-input')).toBeInTheDocument();
   });
+
+  it('displays prefix badge only when selected profile userId carries a subaccount prefix', async () => {
+    (invoke as Mock).mockImplementation((cmd: string) => {
+      if (cmd === 'list_profiles') {
+        return Promise.resolve([
+          {
+            profileName: 'Privat',
+            folderName: 'root_prof',
+            userId: 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK',
+          },
+          {
+            profileName: 'Firma',
+            folderName: 'firma_prof',
+            userId: 'firma:abc@did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK',
+          },
+        ]);
+      }
+      if (cmd === 'get_local_instance_id') return Promise.resolve('test-instance-id');
+      return Promise.resolve(undefined);
+    });
+
+    render(
+      <Login
+        onLoginSuccess={mockOnLoginSuccess}
+        onSwitchToCreate={mockOnSwitchToCreate}
+        onSwitchToRestoreBackup={mockOnSwitchToRestoreBackup}
+        onSwitchToReset={mockOnSwitchToReset}
+      />
+    );
+
+    const select = await screen.findByLabelText(/Select Profile/i);
+    expect(screen.queryByTestId('login-profile-prefix-badge')).not.toBeInTheDocument();
+
+    fireEvent.change(select, { target: { value: 'firma_prof' } });
+    const badge = await screen.findByTestId('login-profile-prefix-badge');
+    expect(badge).toHaveTextContent('firma');
+  });
 });

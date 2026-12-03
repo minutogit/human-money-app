@@ -71,10 +71,12 @@ export const SyncServiceSettingsCard: React.FC<SyncServiceSettingsCardProps> = (
             onToggleSyncPause={admin.handleToggleSyncPause}
             onResetSyncPriority={admin.handleResetSyncPriority}
             onRemovePublicSync={admin.handleRemovePublicSync}
+            onDeletePublicSyncAccount={admin.handleDeletePublicSyncAccount}
             onCheckPublicDropAuth={admin.handleCheckPublicDropAuth}
             onFeedback={admin.setFeedback}
             checkingPublicUrl={admin.checkingPublicUrl}
             isDeletingPublicDrop={admin.isDeletingPublicDrop}
+            isDeletingPublicAccount={admin.isDeletingPublicAccount}
             deletePublicDropError={admin.deletePublicDropError}
             onClearDeletePublicDropError={admin.clearDeletePublicDropError}
         />
@@ -162,6 +164,7 @@ export const SyncServiceSettingsCard: React.FC<SyncServiceSettingsCardProps> = (
                                     onHostWebspaceUrlChange={admin.setHostWebspaceUrl}
                                     isCopyingRustConfig={admin.isCopyingRustConfig}
                                     onCopyRustConfig={admin.handleCopyRustConfig}
+                                    onConnectAsMember={admin.handleConnectAsMemberFromHost}
                                     onFeedback={admin.setFeedback}
                                     onActivated={admin.setAdminStatus}
                                 />

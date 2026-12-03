@@ -526,11 +526,11 @@ fn push_sync_slot_targets(
 
 type DirectSlotTarget = (String, String, Option<String>);
 type PollSlotTargets = (Vec<DirectSlotTarget>, Vec<String>);
-type AuthorizedSenderKey = (String, VerifyingKey);
-struct AuthorizedSenders {
-    full: Vec<AuthorizedSenderKey>,
-    card_signers: Vec<AuthorizedSenderKey>,
-    messaging: Vec<AuthorizedSenderKey>,
+pub(super) type AuthorizedSenderKey = (String, VerifyingKey);
+pub(super) struct AuthorizedSenders {
+    pub(super) full: Vec<AuthorizedSenderKey>,
+    pub(super) card_signers: Vec<AuthorizedSenderKey>,
+    pub(super) messaging: Vec<AuthorizedSenderKey>,
 }
 
 fn has_active_messaging_listing(
@@ -727,7 +727,7 @@ fn collect_candidate_slot_sources(
     )
 }
 
-fn collect_authorized_post_senders(
+pub(super) fn collect_authorized_post_senders(
     state: &AppState,
     session: &crate::session::SessionToken,
     ui_prefs: &UiPreferences,
@@ -742,6 +742,12 @@ fn collect_authorized_post_senders(
             let mut auth = Vec::new();
             let mut card_signers = Vec::new();
             let mut messaging = Vec::new();
+
+            if let Ok((own_uid, own_pk)) =
+                service.with_wallet_and_identity(|_, id| (id.user_id.clone(), id.public_key))
+            {
+                auth.push((own_uid, own_pk));
+            }
 
             if ui_prefs.post_accept_from_contacts {
                 if let Ok(contacts) = state.load_contacts(service, password) {
@@ -1605,6 +1611,14 @@ pub async fn sync_post_channels_with_options_impl(
                     continue;
                 };
 
+                if envelope
+                    .recipient_did
+                    .as_deref()
+                    .is_some_and(|target| target != signing_ctx.identity.user_id)
+                {
+                    continue;
+                }
+
                 let is_messaging_payload = container.c
                     == PayloadType::Generic(PAYLOAD_MESSAGE_THREAD_START_V1.to_string())
                     || container.c
@@ -1742,6 +1756,9 @@ pub async fn sync_post_channels_with_options_impl(
                         );
                     }
                     post_state.processed_msg_ids.insert(scoped_key, now_secs);
+                }
+                PostDispatchOutcome::IgnoredForeignSubaccount => {
+                    // Envelopes destined for a sibling subaccount stay unhandled here so the sibling can consume them.
                 }
                 PostDispatchOutcome::RetryLater => {
                     incomplete_sources.insert(item.source_tag);

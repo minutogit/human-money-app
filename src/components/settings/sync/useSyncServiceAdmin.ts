@@ -60,6 +60,7 @@ export function useSyncServiceAdmin({ config, onConfigUpdated }: UseSyncServiceA
         buildChannelSettings(config?.uiPreferences)
     );
     const [isDeletingPublicDrop, setIsDeletingPublicDrop] = useState(false);
+    const [isDeletingPublicAccount, setIsDeletingPublicAccount] = useState(false);
     const [deletePublicDropError, setDeletePublicDropError] = useState<string | null>(null);
     const [checkingPublicUrl, setCheckingPublicUrl] = useState<string | null>(null);
 
@@ -382,6 +383,63 @@ export function useSyncServiceAdmin({ config, onConfigUpdated }: UseSyncServiceA
         }
     };
 
+    const handleDeletePublicSyncAccount = async (writeUrl: string) => {
+        setDeletePublicDropError(null);
+        setIsDeletingPublicAccount(true);
+        setFeedback(null);
+        try {
+            let completed = false;
+            await protectAction(async (pwd) => {
+                await marketService.deletePublicSyncAccount(writeUrl, pwd || undefined);
+                await Promise.all([refreshPublicSyncSettings(), refreshDiscoveredDrops()]);
+                setFeedback({
+                    type: 'success',
+                    message: t('settings.syncPublicAccountDeletedSuccess'),
+                });
+                completed = true;
+            }, protectCommandOptions('delete_public_sync_account'));
+            return completed;
+        } catch (err) {
+            const msg = translateError(err, t);
+            setDeletePublicDropError(msg);
+            setFeedback({ type: 'error', message: msg });
+            return false;
+        } finally {
+            setIsDeletingPublicAccount(false);
+        }
+    };
+
+    const handleConnectAsMemberFromHost = async (targetUrl: string) => {
+        setIsProbing(true);
+        setFeedback(null);
+        try {
+            const res = await protectAction(async (pwd) => {
+                return await probeAndSavePublicSync(targetUrl, undefined, pwd || undefined);
+            }, protectCommandOptions('save_public_sync'));
+            if (res) {
+                setFeedback({
+                    type: res.hasAuth ? 'success' : 'info',
+                    message: res.hasAuth
+                        ? t('settings.syncProbeSuccess')
+                        : res.info?.registerUrl
+                          ? t('settings.syncProbeUnauthorizedPublic')
+                          : t('settings.syncProbeUnauthorized'),
+                });
+                return true;
+            }
+            return false;
+        } catch (err) {
+            checkAndTriggerCooldown(err);
+            setFeedback({
+                type: 'error',
+                message: `${t('settings.syncProbeError')}: ${translateError(err, t)}`,
+            });
+            return false;
+        } finally {
+            setIsProbing(false);
+        }
+    };
+
     const handleAdoptReplacementUrl = async (targetUrl: string) => {
         const normalized = resolveNormalizedSyncUrl(targetUrl, () => {});
         if (!normalized) return;
@@ -592,12 +650,12 @@ export function useSyncServiceAdmin({ config, onConfigUpdated }: UseSyncServiceA
         await handleToggleSyncPause(discovered);
     };
 
-    const handleCopyRustConfig = (useWizardPolicy: boolean) =>
+    const handleCopyRustConfig = (useWizardPolicy: boolean, syncIndex = 0) =>
         runProtected(setIsCopyingRustConfig, async (pwd) => {
             let toml = '';
             if (useWizardPolicy) {
                 const draft = await marketService.prepareSyncSetup(
-                    { policy: hostPolicy, ...normalizeHostQuotas(hostQuotas) },
+                    { policy: hostPolicy, syncIndex, ...normalizeHostQuotas(hostQuotas) },
                     pwd
                 );
                 toml = draft?.rustConfigToml || '';
@@ -665,13 +723,14 @@ export function useSyncServiceAdmin({ config, onConfigUpdated }: UseSyncServiceA
         inputUrl, setInputUrl, isProbing, isProbingContacts, probeResult,
         cooldownSeconds, isCoolingDown,
         channelSettings, updateChannelSetting,
-        isDeletingPublicDrop, deletePublicDropError, clearDeletePublicDropError: () => setDeletePublicDropError(null),
+        isDeletingPublicDrop, isDeletingPublicAccount, deletePublicDropError, clearDeletePublicDropError: () => setDeletePublicDropError(null),
         checkingPublicUrl,
         adminStatus, setAdminStatus,
         hostPolicy, setHostPolicy: setHostPolicyDraft, hostQuotas, setHostQuotas: setHostQuotasDraft,
         hostWebspaceUrl, setHostWebspaceUrl,
         isCopyingRustConfig, isUpdatingPolicy, isDeletingAdmin, isRevokingServer,
-        handleProbeAndAdd, handleTogglePublicDrop, handleRemovePublicSync, handleAdoptReplacementUrl,
+        handleProbeAndAdd, handleTogglePublicDrop, handleRemovePublicSync, handleDeletePublicSyncAccount,
+        handleConnectAsMemberFromHost, handleAdoptReplacementUrl,
         handleCheckPublicDropAuth, handleProbeContactSyncs, handleToggleDiscoveredDrop,
         handleMoveSync, handleToggleSyncPause, handleResetSyncPriority,
         handleCopyRustConfig, handleUpdateHostPolicy, handleDeleteHost, handleRevokeServer,

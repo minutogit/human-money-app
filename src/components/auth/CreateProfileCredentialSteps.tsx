@@ -188,9 +188,13 @@ export interface ExpertDeviceSettingsCardProps {
     userPrefix: string;
     retainMnemonic: boolean;
     showPrefixInfo: boolean;
+    copySyncsFromSibling?: boolean;
+    copyContactsFromSibling?: boolean;
     onSubAccountChange: (checked: boolean) => void;
     onUserPrefixChange: (value: string) => void;
     onRetainMnemonicChange: (retain: boolean) => void;
+    onCopySyncsFromSiblingChange?: (checked: boolean) => void;
+    onCopyContactsFromSiblingChange?: (checked: boolean) => void;
     onOpenPrefixInfo: () => void;
     onClosePrefixInfo: () => void;
 }
@@ -203,9 +207,13 @@ export const ExpertDeviceSettingsCard: React.FC<ExpertDeviceSettingsCardProps> =
     userPrefix,
     retainMnemonic,
     showPrefixInfo,
+    copySyncsFromSibling = true,
+    copyContactsFromSibling = false,
     onSubAccountChange,
     onUserPrefixChange,
     onRetainMnemonicChange,
+    onCopySyncsFromSiblingChange,
+    onCopyContactsFromSiblingChange,
     onOpenPrefixInfo,
     onClosePrefixInfo,
 }) => {
@@ -280,6 +288,53 @@ export const ExpertDeviceSettingsCard: React.FC<ExpertDeviceSettingsCardProps> =
                                     {t('profile.criticalPrefix')}
                                 </p>
                             </div>
+
+                            {onCopySyncsFromSiblingChange && onCopyContactsFromSiblingChange && (
+                                <div className="space-y-2.5 pt-2 border-t border-theme-primary/5 animate-in fade-in duration-300">
+                                    <div className="flex items-start gap-2.5">
+                                        <input
+                                            id="checkbox-copy-syncs-sibling"
+                                            data-testid="checkbox-copy-syncs-sibling"
+                                            type="checkbox"
+                                            checked={copySyncsFromSibling}
+                                            onChange={(e) => onCopySyncsFromSiblingChange(e.target.checked)}
+                                            className="mt-0.5 h-4 w-4 rounded border-theme-subtle text-theme-primary focus:ring-theme-primary/30 cursor-pointer"
+                                        />
+                                        <div className="flex flex-col">
+                                            <label
+                                                htmlFor="checkbox-copy-syncs-sibling"
+                                                className="text-xs font-bold text-theme-secondary cursor-pointer select-none"
+                                            >
+                                                {t('profile.copySyncsFromSiblingLabel')}
+                                            </label>
+                                            <p className="text-[10px] font-medium text-theme-light leading-normal mt-0.5">
+                                                {t('profile.copySyncsFromSiblingHint')}
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <div className="flex items-start gap-2.5">
+                                        <input
+                                            id="checkbox-copy-contacts-sibling"
+                                            data-testid="checkbox-copy-contacts-sibling"
+                                            type="checkbox"
+                                            checked={copyContactsFromSibling}
+                                            onChange={(e) => onCopyContactsFromSiblingChange(e.target.checked)}
+                                            className="mt-0.5 h-4 w-4 rounded border-theme-subtle text-theme-primary focus:ring-theme-primary/30 cursor-pointer"
+                                        />
+                                        <div className="flex flex-col">
+                                            <label
+                                                htmlFor="checkbox-copy-contacts-sibling"
+                                                className="text-xs font-bold text-theme-secondary cursor-pointer select-none"
+                                            >
+                                                {t('profile.copyContactsFromSiblingLabel')}
+                                            </label>
+                                            <p className="text-[10px] font-medium text-theme-light leading-normal mt-0.5">
+                                                {t('profile.copyContactsFromSiblingHint')}
+                                            </p>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
                         </>
                     )}
 

@@ -654,6 +654,7 @@ impl From<FrontendMemberPolicyDto> for humoco_market::MemberPolicy {
 #[serde(rename_all = "camelCase")]
 pub struct FrontendSyncSetupDraft {
     pub descriptor: FrontendSyncDescriptor,
+    pub sync_index: u32,
     pub data_dir: String,
     pub admin_pubkey: String,
     pub max_members: usize,
@@ -669,6 +670,7 @@ pub struct FrontendSyncSetupDraft {
 #[serde(rename_all = "camelCase")]
 pub struct FrontendSyncRevocationNotice {
     pub drop_pub: String,
+    pub write_url: String,
     pub issued_at: u64,
     pub effective_at: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -682,6 +684,7 @@ impl From<crate::sync_client::SyncRevocationNotice> for FrontendSyncRevocationNo
     fn from(n: crate::sync_client::SyncRevocationNotice) -> Self {
         Self {
             drop_pub: n.drop_pub,
+            write_url: n.write_url,
             issued_at: n.issued_at,
             effective_at: n.effective_at,
             reason: n.reason,
@@ -962,6 +965,7 @@ mod s11_tests {
 
         let notice = crate::sync_client::SyncRevocationNotice {
             drop_pub: "11".repeat(32),
+            write_url: "https://old.example/sync.php".to_string(),
             issued_at: 1_700_000_000,
             effective_at: 1_700_100_000,
             reason: Some("Migrating host".to_string()),

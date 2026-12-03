@@ -533,9 +533,9 @@ fn test_multi_class_slot_blob_validation_and_errors() {
 
     // 0 classes -> Err(Validation)
     let err_empty = seal_multi_class_slot_blob(&[], 65536);
-    assert_validation_err(err_empty, "Classes count must be between 1 and 4, got 0");
+    assert_validation_err(err_empty, "Classes count must be between 1 and 5, got 0");
 
-    // 5 classes -> Err(Validation) (1..=4 supported)
+    // 5 classes -> Ok(...) (1..=5 supported)
     let five_classes: Vec<(&[u8], &[VerifyingKey])> = vec![
         (payload, std::slice::from_ref(&reader_vk)),
         (payload, std::slice::from_ref(&reader_vk)),
@@ -543,8 +543,26 @@ fn test_multi_class_slot_blob_validation_and_errors() {
         (payload, std::slice::from_ref(&reader_vk)),
         (payload, std::slice::from_ref(&reader_vk)),
     ];
-    let err_five = seal_multi_class_slot_blob(&five_classes, 131_072);
-    assert_validation_err(err_five, "Classes count must be between 1 and 4, got 5");
+    let ok_five = seal_multi_class_slot_blob(&five_classes, 131_072)
+        .expect("5 classes (e.g. 3 WoT hops + tombstone + self-sync) must succeed");
+    assert_eq!(
+        open_multi_class_slot_blob(&ok_five, &reader_x_sk)
+            .unwrap()
+            .as_deref(),
+        Some(payload.as_slice())
+    );
+
+    // 6 classes -> Err(Validation) (1..=5 supported)
+    let six_classes: Vec<(&[u8], &[VerifyingKey])> = vec![
+        (payload, std::slice::from_ref(&reader_vk)),
+        (payload, std::slice::from_ref(&reader_vk)),
+        (payload, std::slice::from_ref(&reader_vk)),
+        (payload, std::slice::from_ref(&reader_vk)),
+        (payload, std::slice::from_ref(&reader_vk)),
+        (payload, std::slice::from_ref(&reader_vk)),
+    ];
+    let err_six = seal_multi_class_slot_blob(&six_classes, 131_072);
+    assert_validation_err(err_six, "Classes count must be between 1 and 5, got 6");
 
     // Class with empty readers -> Err(Validation)
     let empty_readers: Vec<(&[u8], &[VerifyingKey])> = vec![(payload, &[])];
@@ -599,12 +617,12 @@ fn test_multi_class_slot_blob_validation_and_errors() {
         "Invalid multi-class count: 0",
     );
 
-    // Count is 5 (max is 4)
-    let mut bad_count5 = valid_blob.clone();
-    bad_count5[8] = 5;
+    // Count is 6 (max is 5)
+    let mut bad_count6 = valid_blob.clone();
+    bad_count6[8] = 6;
     assert_slot_err(
-        open_multi_class_slot_blob(&bad_count5, &reader_x_sk),
-        "Invalid multi-class count: 5",
+        open_multi_class_slot_blob(&bad_count6, &reader_x_sk),
+        "Invalid multi-class count: 6",
     );
 
     // Truncated during length header (9..13) or sub-blob body (13..len)

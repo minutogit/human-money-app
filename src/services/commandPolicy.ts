@@ -187,6 +187,7 @@ export const COMMAND_ACCESS_POLICY = {
     set_selected_upload_syncs: "full",
     save_public_sync: "full",
     remove_public_sync: "full",
+    delete_public_sync_account: "full",
     reply_detached_signature_via_post: "full",
     export_profile_mnemonic: "full",
     confirm_emergency_sheet_saved: "full",

@@ -674,9 +674,9 @@ pub fn seal_multi_class_slot_blob(
     classes: &[(&[u8], &[VerifyingKey])],
     max_total_bytes: usize,
 ) -> Result<Vec<u8>, MarketError> {
-    if classes.is_empty() || classes.len() > 4 {
+    if classes.is_empty() || classes.len() > 5 {
         return Err(MarketError::Validation(format!(
-            "Classes count must be between 1 and 4, got {}",
+            "Classes count must be between 1 and 5, got {}",
             classes.len()
         )));
     }
@@ -719,15 +719,7 @@ pub fn seal_multi_class_slot_blob(
     Ok(encoded)
 }
 
-/// Opens a multi-class `SlotBlob` and returns the first subpackage decrypted by `my_x25519_secret`.
-///
-/// Returns `Ok(Some(plaintext))` on the first decrypted class payload, or `Ok(None)` if no class
-/// payload was decryptable by this secret. Returns `Err(MarketError::Slot(...))` on invalid magic
-/// or truncated/malformed buffers without panicking.
-pub fn open_multi_class_slot_blob(
-    blob: &[u8],
-    my_x25519_secret: &StaticSecret,
-) -> Result<Option<Vec<u8>>, MarketError> {
+fn parse_multi_class_sub_blobs(blob: &[u8]) -> Result<Vec<&[u8]>, MarketError> {
     if blob.len() < 9 {
         return Err(MarketError::Slot(
             "Multi-class SlotBlob too short".to_string(),
@@ -742,7 +734,7 @@ pub fn open_multi_class_slot_blob(
     }
 
     let count = blob[8] as usize;
-    if !(1..=4).contains(&count) {
+    if !(1..=5).contains(&count) {
         return Err(MarketError::Slot(format!(
             "Invalid multi-class count: {}",
             count
@@ -787,6 +779,19 @@ pub fn open_multi_class_slot_blob(
         ));
     }
 
+    Ok(sub_blobs)
+}
+
+/// Opens a multi-class `SlotBlob` and returns the first subpackage decrypted by `my_x25519_secret`.
+///
+/// Returns `Ok(Some(plaintext))` on the first decrypted class payload, or `Ok(None)` if no class
+/// payload was decryptable by this secret. Returns `Err(MarketError::Slot(...))` on invalid magic
+/// or truncated/malformed buffers without panicking.
+pub fn open_multi_class_slot_blob(
+    blob: &[u8],
+    my_x25519_secret: &StaticSecret,
+) -> Result<Option<Vec<u8>>, MarketError> {
+    let sub_blobs = parse_multi_class_sub_blobs(blob)?;
     for sub_blob in sub_blobs {
         if let Some(plaintext) = open_single_class_slot_payload(sub_blob, my_x25519_secret)? {
             return Ok(Some(plaintext));
@@ -794,6 +799,29 @@ pub fn open_multi_class_slot_blob(
     }
 
     Ok(None)
+}
+
+/// Opens a multi-class `SlotBlob` (or falls back to single-class) and returns all subpackages decryptable by `my_x25519_secret`.
+pub fn open_all_multi_class_slot_blobs(
+    blob: &[u8],
+    my_x25519_secret: &StaticSecret,
+) -> Result<Vec<Vec<u8>>, MarketError> {
+    if blob.len() >= 8 && &blob[0..8] != SLOT_MULTI_MAGIC {
+        if blob.len() < 10 {
+            return Err(MarketError::Slot("SlotBlob too short".to_string()));
+        }
+        return Ok(open_single_class_slot_payload(blob, my_x25519_secret)?
+            .into_iter()
+            .collect());
+    }
+    let sub_blobs = parse_multi_class_sub_blobs(blob)?;
+    let mut results = Vec::new();
+    for sub_blob in sub_blobs {
+        if let Some(plaintext) = open_single_class_slot_payload(sub_blob, my_x25519_secret)? {
+            results.push(plaintext);
+        }
+    }
+    Ok(results)
 }
 
 /// Deflate-compresses and pads encrypted backup container bytes into a fixed-block multiple (64 KB) backup slot blob.

@@ -278,15 +278,26 @@ impl AppState {
 
         // Synchronize TrustRegister if wallet is unlocked (skip for own subaccounts: self-trust is forbidden)
         let mut updated_wot_reg: Option<humoco_wot::TrustRegister> = None;
+        let mut updated_sync_state: Option<super::StoredSyncState> = None;
         if is_own_root {
             contact.trust_level = None;
             contact.desired_hops = None;
         } else if service.with_wallet(|_| ()).is_ok() {
             let mut reg = self.get_or_load_wot_register(service, password)?;
+            let mut sync_state: super::StoredSyncState =
+                load_store_or_default(service, super::STORE_MARKET_SYNC, password)?;
+            let mut sync_state_dirty = false;
             let now_secs = Utc::now().timestamp().max(0) as u64;
-            let prev_level = reg.own_contacts.get(&can_did).map(|e| e.level).unwrap_or(0);
+            let prev_entry = reg.own_contacts.get(&can_did).cloned();
+            let prev_level = prev_entry.as_ref().map(|e| e.level).unwrap_or(0);
+            let prev_ts = prev_entry
+                .as_ref()
+                .map(|e| e.updated_at)
+                .unwrap_or(0)
+                .max(sync_state.wot_self_tombstones.get(&can_did).copied().unwrap_or(0));
+            let lamport_ts = now_secs.max(prev_ts.saturating_add(1));
             if !is_existing && contact.trust_level.is_none() {
-                if let Some(existing_entry) = reg.own_contacts.get(&can_did) {
+                if let Some(ref existing_entry) = prev_entry {
                     contact.trust_level = Some(existing_entry.level);
                     contact.desired_hops = Some(existing_entry.desired_hops);
                 }
@@ -306,8 +317,11 @@ impl AppState {
                 } else {
                     reg.policy.own_list_max_hops
                 };
-                reg.set_contact_trust(&can_did, level, hops, now_secs)
+                reg.set_contact_trust(&can_did, level, hops, lamport_ts)
                     .map_err(|e| AppFacadeError::ValidationFailed(e.to_string()))?;
+                if sync_state.clear_wot_self_tombstone(&can_did) {
+                    sync_state_dirty = true;
+                }
                 if level == 0 {
                     self.prune_local_data_on_trust_withdrawal(
                         service,
@@ -327,6 +341,8 @@ impl AppState {
                     .remove_contact_trust(&can_did)
                     .map_err(|e| AppFacadeError::ValidationFailed(e.to_string()))?;
                 if removed {
+                    sync_state.record_wot_self_tombstone(can_did.clone(), lamport_ts);
+                    sync_state_dirty = true;
                     self.prune_local_data_on_trust_withdrawal(
                         service,
                         &mut reg,
@@ -345,6 +361,9 @@ impl AppState {
             }
             if wot_modified {
                 updated_wot_reg = Some(reg);
+            }
+            if sync_state_dirty {
+                updated_sync_state = Some(sync_state);
             }
         }
 
@@ -384,6 +403,9 @@ impl AppState {
         batch.contacts(address_book.clone());
         if let Some(reg) = updated_wot_reg {
             batch.wot(reg);
+        }
+        if let Some(sync_state) = updated_sync_state {
+            batch.sync_state(sync_state);
         }
         batch.commit(self, service, password)?;
 
@@ -449,15 +471,28 @@ impl AppState {
         if !is_own_root && !has_remaining_sibling && service.with_wallet(|_| ()).is_ok() {
             let mut reg = self.get_or_load_wot_register(service, password)?;
             let target_key = can_target.as_deref().unwrap_or(did);
-            let prev_level = reg
-                .own_contacts
-                .get(target_key)
-                .map(|e| e.level)
-                .unwrap_or(0);
+            let prev_entry = reg.own_contacts.get(target_key).cloned();
+            let prev_level = prev_entry.as_ref().map(|e| e.level).unwrap_or(0);
             let removed = reg
                 .remove_contact_trust(target_key)
                 .map_err(|e| AppFacadeError::ValidationFailed(e.to_string()))?;
             if removed {
+                let mut sync_state: super::StoredSyncState =
+                    load_store_or_default(service, super::STORE_MARKET_SYNC, password)?;
+                let now_secs = Utc::now().timestamp().max(0) as u64;
+                let prev_ts = prev_entry
+                    .as_ref()
+                    .map(|e| e.updated_at)
+                    .unwrap_or(0)
+                    .max(
+                        sync_state
+                            .wot_self_tombstones
+                            .get(target_key)
+                            .copied()
+                            .unwrap_or(0),
+                    );
+                let lamport_ts = now_secs.max(prev_ts.saturating_add(1));
+                sync_state.record_wot_self_tombstone(target_key.to_string(), lamport_ts);
                 self.prune_local_data_on_trust_withdrawal(
                     service,
                     &mut reg,
@@ -468,7 +503,9 @@ impl AppState {
                 if reg.own_list_dirty {
                     self.ensure_wot_list_signed(service, &mut reg)?;
                 }
-                self.save_wot_register(service, &reg, password)?;
+                let mut batch = ProfileBatchCommit::new();
+                batch.wot(reg).sync_state(sync_state);
+                batch.commit(self, service, password)?;
                 if prev_level >= 1 {
                     crate::services::market_service::bump_own_card_version_for_eviction(
                         self, service, password,
@@ -953,15 +990,32 @@ pub(crate) fn find_card_in_store<'a>(
             return Some(exact);
         }
     }
+    if human_money_core::crypto::get_prefix_from_user_id(trimmed).is_some() {
+        return store.cards.get(trimmed);
+    }
     let can_target = canonicalize_did(trimmed).ok()?;
+    // Canonical lookups (e.g., WoT bridges) prefer unprefixed root cards and fall back to the
+    // newest root-matching subaccount card only when no unprefixed card exists.
     store
         .cards
         .values()
         .filter(|sc| {
             !sc.card.disclosures.is_empty()
+                && human_money_core::crypto::get_prefix_from_user_id(sc.card.payload.recipient_id())
+                    .is_none()
                 && canonicalize_did(&sc.card.payload.did).ok().as_ref() == Some(&can_target)
         })
         .max_by_key(|sc| sc.card.payload.v)
+        .or_else(|| {
+            store
+                .cards
+                .values()
+                .filter(|sc| {
+                    !sc.card.disclosures.is_empty()
+                        && canonicalize_did(&sc.card.payload.did).ok().as_ref() == Some(&can_target)
+                })
+                .max_by_key(|sc| sc.card.payload.v)
+        })
         .or_else(|| store.cards.get(trimmed))
 }
 

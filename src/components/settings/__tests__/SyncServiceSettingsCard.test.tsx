@@ -70,6 +70,7 @@ vi.mock('../../../services/marketService', () => ({
         probePublicSync: vi.fn(),
         savePublicSync: vi.fn(),
         removePublicSync: vi.fn(),
+        deletePublicSyncAccount: vi.fn(),
         prepareSyncSetup: vi.fn(),
         getRustSyncConfig: vi.fn(),
         testSyncConnection: vi.fn(),
@@ -250,6 +251,7 @@ describe('SyncServiceSettingsCard Component', () => {
                 readUrl: '',
                 dropPub: 'abcd',
             },
+            syncIndex: 0,
             dataDir: 'd-1234',
             adminPubkey: 'abcd',
             maxMembers: 300,
@@ -698,6 +700,7 @@ describe('SyncServiceSettingsCard Component', () => {
                 readUrl: '',
                 dropPub: 'abcd',
             },
+            syncIndex: 0,
             dataDir: 'd-1234',
             adminPubkey: 'abcd',
             maxMembers: 300,
@@ -835,6 +838,7 @@ describe('SyncServiceSettingsCard Component', () => {
             totalMemberCount: 15,
             revocation: {
                 dropPub: 'ed25519-public-key',
+                writeUrl: 'https://my-space.org/sync.php',
                 issuedAt: 1700000000,
                 effectiveAt: 1700100000,
                 reason: 'Server migration to new host',
@@ -1616,5 +1620,137 @@ describe('SyncServiceSettingsCard Component', () => {
         } finally {
             window.removeEventListener('humoco:sync-status-updated', onStatusEvent);
         }
+    });
+
+    it('passes custom syncIndex and handles ownServerAlreadyActive conflict with member or takeover actions', async () => {
+        const cfg = createDefaultConfig();
+        vi.mocked(settingsService.getConfig).mockResolvedValue(cfg);
+        vi.mocked(marketService.discoverAvailableSyncs).mockResolvedValue([]);
+        vi.mocked(marketService.getSyncAdminStatus).mockResolvedValue(null);
+        vi.mocked(marketService.prepareSyncSetup).mockResolvedValue({
+            descriptor: {
+                writeUrl: '',
+                readUrl: '',
+                dropPub: 'd'.repeat(64),
+                status: 'pending',
+            },
+            syncIndex: 3,
+            dataDir: 'd',
+            zipBase64: globalThis.btoa('PK-mock'),
+            rustConfigToml: 'sync_index = 3',
+            adminPubkey: 'd'.repeat(64),
+            maxMembers: 300,
+            maxTotalStorageMb: 2048,
+            maxUserStorageMb: 25,
+            policy: {
+                directMin: 2,
+                hop2Enabled: true,
+                bridgeMin: 2,
+                hop2Min: 2,
+            },
+        });
+        vi.mocked(marketService.testSyncConnection).mockResolvedValue({
+            success: true,
+            writeOk: true,
+            readOk: true,
+            message: 'ok',
+        });
+        vi.mocked(marketService.finalizeSyncSetup)
+            .mockRejectedValueOnce({
+                code: 'error.sync.ownServerAlreadyActive',
+                message: 'Already active',
+            })
+            .mockResolvedValueOnce({
+                descriptor: {
+                    writeUrl: 'https://own.example.org/sync.php',
+                    readUrl: 'https://own.example.org/d',
+                    dropPub: 'd'.repeat(64),
+                    status: 'active',
+                },
+                adminPubkey: 'd'.repeat(64),
+                dataDir: 'd',
+                usedBytes: 0,
+                maxBytes: 2048 * 1024 * 1024,
+                softWarning: false,
+                totalMemberCount: 0,
+                maxMembers: 300,
+                maxTotalStorageMb: 2048,
+                maxUserStorageMb: 25,
+                cardPolicy: { directMin: 2, hop2Enabled: true, bridgeMin: 2, hop2Min: 2 },
+                allow: [],
+            });
+
+        render(
+            <UiModeProvider initialMode="expert">
+                <SyncServiceSettingsCard config={cfg} />
+            </UiModeProvider>
+        );
+
+        fireEvent.click(await screen.findByRole('tab', { name: /Host Own Service/i }));
+        const idxInput = await screen.findByTestId('host-sync-index-input');
+        fireEvent.change(idxInput, { target: { value: '3' } });
+
+        fireEvent.click(screen.getByRole('button', { name: /Copy Rust config\.toml/i }));
+        await waitFor(() => {
+            expect(marketService.prepareSyncSetup).toHaveBeenCalledWith(
+                expect.objectContaining({ syncIndex: 3 }),
+                'mock-wallet-pw'
+            );
+        });
+
+        const urlInput = screen.getByPlaceholderText(/https:\/\/your-domain\.com\/sync/i);
+        fireEvent.change(urlInput, { target: { value: 'https://own.example.org/sync.php' } });
+        fireEvent.click(screen.getByRole('button', { name: /Test Connection & Activate/i }));
+
+        const takeoverBtn = await screen.findByTestId('host-conflict-takeover-admin-btn');
+        fireEvent.click(takeoverBtn);
+
+        await waitFor(() => {
+            expect(marketService.finalizeSyncSetup).toHaveBeenNthCalledWith(
+                2,
+                'https://own.example.org/sync.php',
+                'mock-wallet-pw',
+                true
+            );
+        });
+    });
+
+    it('invokes deletePublicSyncAccount from Danger Zone inside public sync removal modal', async () => {
+        const cfg = createDefaultConfig();
+        cfg.securityPolicy.publicSyncs = [
+            {
+                writeUrl: 'https://pub.example.org/sync.php',
+                readUrl: 'https://pub.example.org/d',
+                dropPub: 'e'.repeat(64),
+                registerUrl: null,
+                accessPubkey: 'f'.repeat(64),
+                enabled: true,
+                authorizedChannels: ['card'],
+                status: 'active',
+            },
+        ];
+        vi.mocked(settingsService.getConfig).mockResolvedValue(cfg);
+        vi.mocked(marketService.discoverAvailableSyncs).mockResolvedValue([]);
+        vi.mocked(marketService.getSyncAdminStatus).mockResolvedValue(null);
+        vi.mocked(marketService.deletePublicSyncAccount).mockResolvedValue(undefined);
+
+        render(
+            <UiModeProvider>
+                <SyncServiceSettingsCard config={cfg} />
+            </UiModeProvider>
+        );
+
+        const row = await screen.findByTestId('unified-sync-row-0');
+        fireEvent.click(within(row).getByLabelText('Delete'));
+
+        const dangerBtn = await screen.findByTestId('delete-public-sync-account-btn');
+        fireEvent.click(dangerBtn);
+
+        await waitFor(() => {
+            expect(marketService.deletePublicSyncAccount).toHaveBeenCalledWith(
+                'https://pub.example.org/sync.php',
+                'mock-wallet-pw'
+            );
+        });
     });
 });

@@ -2,7 +2,6 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
-use human_money_core::crypto::{create_user_id, get_pubkey_from_user_id};
 use zeroize::Zeroizing;
 
 use crate::error::MarketError;
@@ -541,17 +540,16 @@ pub fn is_valid_image_token(token: &str) -> bool {
     token.len() == 32 && token.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
 }
 
-/// Computes the 128-bit image token (32 lowercase hex chars) from the owner DID and WebP bytes.
+/// Computes the 128-bit image token (32 lowercase hex chars) from the full normalized owner DID (including subaccount prefix) and WebP bytes.
 pub fn compute_image_token(owner_did: &str, webp_bytes: &[u8]) -> Result<String, MarketError> {
-    let pk = get_pubkey_from_user_id(owner_did)
+    let validated = human_money_core::ValidatedUserId::parse(owner_did)
         .map_err(|e| MarketError::Identity(format!("Invalid owner DID: {}", e)))?;
-    let root_did = create_user_id(&pk, None)
-        .map_err(|e| MarketError::Identity(format!("Failed to recreate root DID: {}", e)))?;
+    let canonical_owner = validated.as_str();
 
     validate_ad_media(webp_bytes)?;
 
-    let mut material = Vec::with_capacity(root_did.len() + 1 + webp_bytes.len());
-    material.extend_from_slice(root_did.as_bytes());
+    let mut material = Vec::with_capacity(canonical_owner.len() + 1 + webp_bytes.len());
+    material.extend_from_slice(canonical_owner.as_bytes());
     material.push(0);
     material.extend_from_slice(webp_bytes);
 

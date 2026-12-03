@@ -150,46 +150,10 @@ pub struct StoredCard {
     pub received_at: u64,
 }
 
-pub mod hex_key_map {
-    use serde::{de::Deserializer, ser::Serializer, Deserialize, Serialize};
-    use std::collections::BTreeMap;
-
-    pub fn serialize<S, V>(map: &BTreeMap<[u8; 32], V>, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-        V: Serialize,
-    {
-        use serde::ser::SerializeMap;
-        let mut ser_map = serializer.serialize_map(Some(map.len()))?;
-        for (k, v) in map {
-            ser_map.serialize_entry(&hex::encode(k), v)?;
-        }
-        ser_map.end()
-    }
-
-    pub fn deserialize<'de, D, V>(deserializer: D) -> Result<BTreeMap<[u8; 32], V>, D::Error>
-    where
-        D: Deserializer<'de>,
-        V: Deserialize<'de>,
-    {
-        let str_map = BTreeMap::<String, V>::deserialize(deserializer)?;
-        let mut result = BTreeMap::new();
-        for (k_str, v) in str_map {
-            let bytes = hex::decode(&k_str).map_err(serde::de::Error::custom)?;
-            let arr: [u8; 32] = bytes
-                .try_into()
-                .map_err(|_| serde::de::Error::custom("expected 32 bytes for hex key"))?;
-            result.insert(arr, v);
-        }
-        Ok(result)
-    }
-}
-
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
 pub struct CardStore {
     pub cards: BTreeMap<String, StoredCard>,
-    #[serde(with = "hex_key_map")]
-    pub sent_log: BTreeMap<[u8; 32], u64>,
+    pub sent_log: BTreeMap<String, u64>,
     pub deleted_card_versions: BTreeMap<String, u64>,
 }
 

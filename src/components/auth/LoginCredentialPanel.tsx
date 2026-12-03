@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { ProfilePinStatusDto } from '../../services/authService';
 import { ProfileInfo } from '../../types';
+import { extractUserIdPrefix } from '../../utils/userIdHelper';
 import { Button } from '../ui/Button';
 import { HelpIcon } from '../ui/HelpIcon';
 import { Input } from '../ui/Input';
@@ -133,6 +134,10 @@ export const LoginCredentialPanel: React.FC<LoginCredentialPanelProps> = ({
 }) => {
     const { t } = useTranslation();
     const isPinMode = authMethod === 'pin' && Boolean(pinStatus?.enabled) && !showHandoverUI;
+    const selectedProfileInfo = profiles.find((p) => p.folderName === selectedProfile);
+    const selectedPrefix = selectedProfileInfo?.userId
+        ? extractUserIdPrefix(selectedProfileInfo.userId)
+        : null;
 
     return (
         <form
@@ -143,15 +148,25 @@ export const LoginCredentialPanel: React.FC<LoginCredentialPanelProps> = ({
             }}
         >
             <div className="space-y-3">
-                <div className="flex items-center gap-1.5">
-                    <label
-                        htmlFor="profile-select"
-                        className="text-[10px] font-black text-theme-light uppercase tracking-widest flex items-center gap-1"
-                    >
-                        <UserCircle size={12} />
-                        <span>{t('profile.selectProfile')}</span>
-                    </label>
-                    <HelpIcon topic="profile" size={12} />
+                <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                        <label
+                            htmlFor="profile-select"
+                            className="text-[10px] font-black text-theme-light uppercase tracking-widest flex items-center gap-1"
+                        >
+                            <UserCircle size={12} />
+                            <span>{t('profile.selectProfile')}</span>
+                        </label>
+                        <HelpIcon topic="profile" size={12} />
+                    </div>
+                    {selectedPrefix && (
+                        <span
+                            data-testid="login-profile-prefix-badge"
+                            className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 font-mono"
+                        >
+                            {t('profile.subAccountBadge', { prefix: selectedPrefix })}
+                        </span>
+                    )}
                 </div>
                 <div className="relative group">
                     <select
@@ -161,11 +176,16 @@ export const LoginCredentialPanel: React.FC<LoginCredentialPanelProps> = ({
                             disabled={isLoggingIn}
                             className="w-full bg-white border border-theme-subtle rounded-2xl pl-5 pr-11 py-4 text-sm font-bold text-theme-secondary focus:ring-2 focus:ring-theme-primary/10 outline-none shadow-inner-soft appearance-none transition-all group-hover:border-theme-primary/30 disabled:opacity-60"
                         >
-                            {profiles.map((profile) => (
-                                <option key={profile.folderName} value={profile.folderName}>
-                                    {profile.profileName}
-                                </option>
-                            ))}
+                            {profiles.map((profile) => {
+                                const pfx = profile.userId
+                                    ? extractUserIdPrefix(profile.userId)
+                                    : null;
+                                return (
+                                    <option key={profile.folderName} value={profile.folderName}>
+                                        {pfx ? `${profile.profileName} [${pfx}]` : profile.profileName}
+                                    </option>
+                                );
+                            })}
                         </select>
                         <div className="absolute right-5 top-1/2 -translate-y-1/2 pointer-events-none text-theme-light">
                             <ArrowRight size={16} className="rotate-90" />

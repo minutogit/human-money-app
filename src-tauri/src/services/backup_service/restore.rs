@@ -35,7 +35,8 @@ pub(crate) fn restore_backup_impl(
     ),
     FrontendError,
 > {
-    let parts = read_backup_parts(source_path)?;
+    let resolved_path = resolve_backup_dir_for_restore(source_path, service, &credentials)?;
+    let parts = read_backup_parts(&resolved_path)?;
 
     let outcome = service
         .restore_backup(
@@ -82,18 +83,27 @@ pub(crate) fn probe_wallet_backup_impl(
             container.custom_standards.len(),
         )
     } else if path_meta.file_type().is_dir() {
-        let manifest_path = path.join("manifest.enc");
-        if fs::symlink_metadata(&manifest_path).is_err() {
-            return Err(FrontendError::from(format!(
-                "Directory does not contain a valid backup: manifest.enc missing at {}",
-                manifest_path.display()
-            )));
-        }
+        let direct_manifest = path.join("manifest.enc");
+        let probed_dir = if fs::symlink_metadata(&direct_manifest)
+            .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_file())
+        {
+            path.to_path_buf()
+        } else {
+            let mut candidates = list_backup_subdir_candidates(path);
+            if candidates.is_empty() {
+                return Err(FrontendError::from(format!(
+                    "Directory does not contain a valid backup: manifest.enc missing at {}",
+                    direct_manifest.display()
+                )));
+            }
+            candidates.remove(0)
+        };
+        let manifest_path = probed_dir.join("manifest.enc");
         let manifest_bytes = read_regular_file_bounded(&manifest_path, MAX_DROPPED_BACKUP_BYTES)?;
-        let blob_count = fs::read_dir(path.join("blobs"))
+        let blob_count = fs::read_dir(probed_dir.join("blobs"))
             .map(|d| d.flatten().filter(|e| e.path().is_file()).count())
             .unwrap_or(0);
-        let custom_standard_count = fs::read_dir(path.join("standards"))
+        let custom_standard_count = fs::read_dir(probed_dir.join("standards"))
             .map(|d| d.flatten().filter(|e| e.path().is_file()).count())
             .unwrap_or(0);
         ("folder", manifest_bytes, blob_count, custom_standard_count)
@@ -144,10 +154,32 @@ pub(super) fn replace_local_profile_with_restored(
                 old_folder, e
             ))
         })?;
-    let seal_matches = old_storage
+    let recorded_uid_opt = user_ids_from_metadata_dir(wallet_data_dir)
+        .get(old_folder)
+        .and_then(|u| u.clone());
+    if recorded_uid_opt
+        .as_deref()
+        .is_some_and(|uid| uid != restored_identity.user_id)
+    {
+        return Err(FrontendError::from(format!(
+            "Refusing to replace folder '{}' because recorded user_id belongs to a different subaccount",
+            old_folder
+        )));
+    }
+    let old_seal_opt = old_storage
         .load_seal(&AuthMethod::RecoveryIdentity(restored_identity))
         .ok()
-        .flatten()
+        .flatten();
+    if old_seal_opt
+        .as_ref()
+        .is_some_and(|rec| rec.seal.payload.user_id != restored_identity.user_id)
+    {
+        return Err(FrontendError::from(format!(
+            "Refusing to replace folder '{}' because its sealed user_id belongs to a different subaccount",
+            old_folder
+        )));
+    }
+    let seal_matches = old_seal_opt
         .is_some_and(|rec| rec.seal.payload.user_id == restored_identity.user_id);
     let integrity_matches =
         human_money_core::crypto::get_prefix_from_user_id(&restored_identity.user_id).is_none()
@@ -511,6 +543,7 @@ pub(super) fn recover_local_profile_with_mnemonic(
     wallet_data_dir: &Path,
     state: &AppState,
     app_opt: Option<&tauri::AppHandle>,
+    expected_user_id: Option<&str>,
 ) -> Result<crate::session::SessionToken, FrontendError> {
     let pending_lock = state.acquire_profile_lock(target_folder_name)?;
     let mut service = state.lock_service()?;
@@ -522,6 +555,7 @@ pub(super) fn recover_local_profile_with_mnemonic(
             new_password,
             core_lang,
             local_instance_id,
+            expected_user_id,
         )
         .map_err(FrontendError::from)?;
     if let Some(app) = app_opt {
@@ -608,6 +642,7 @@ pub(crate) fn reset_local_password_via_backup_impl(
             wallet_data_dir,
             state,
             app_opt,
+            None,
         )?
     } else if credential_mode == "password" {
         let pwd = backup_password
@@ -619,9 +654,14 @@ pub(crate) fn reset_local_password_via_backup_impl(
         fs::create_dir_all(&temp_dir).map_err(|e| FrontendError::from(e.to_string()))?;
         let _guard_dir = TempDirGuard(temp_dir.clone());
 
-        let parts = read_backup_parts(source_path)?;
         let temp_local_pw = format!("tmp_{}", uuid::Uuid::new_v4());
         let mut temp_service = AppService::new(&temp_dir).map_err(FrontendError::from)?;
+        let resolved_path = resolve_backup_dir_for_restore(
+            source_path,
+            &temp_service,
+            &BackupRestoreCredentials::BackupPassword(pwd),
+        )?;
+        let parts = read_backup_parts(&resolved_path)?;
         temp_service
             .restore_backup(
                 &parts.manifest_bytes,
@@ -649,6 +689,7 @@ pub(crate) fn reset_local_password_via_backup_impl(
                 wallet_data_dir,
                 state,
                 app_opt,
+                Some(backup_identity.user_id.as_str()),
             )?
         } else {
             let local_dir = wallet_data_dir.join(target_folder_name);

@@ -168,6 +168,7 @@ export interface FrontendSyncReplacementTarget {
 
 export interface SyncRevocationNotice {
     dropPub: string;
+    writeUrl: string;
     issuedAt: number;
     effectiveAt: number;
     reason?: string | null;
@@ -252,6 +253,7 @@ export interface FrontendMemberPolicyDto {
 
 export interface FrontendSyncSetupDraft {
     descriptor: FrontendSyncDescriptor;
+    syncIndex: number;
     dataDir: string;
     adminPubkey: string;
     maxMembers: number;

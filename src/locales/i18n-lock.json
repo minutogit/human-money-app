@@ -5056,6 +5056,16 @@
       "en": "ai-translated"
     }
   },
+  "error.sync.ownServerAlreadyActive": {
+    "source_text": "An own sync service is already active at this URL for this root key. Connect as a member or explicitly confirm admin takeover.",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated",
+      "en": "ai-translated"
+    }
+  },
   "error.transfer.bundleAlreadySpentOnL2": {
     "source_text": "Transaction rejected: This voucher was already spent online (Layer-2) before this recovery.",
     "status": {
@@ -9903,6 +9913,46 @@
       "en": "ai-translated"
     }
   },
+  "profile.copyContactsFromSiblingHint": {
+    "source_text": "Optional: copies your saved contacts into the new sub-account (leave unchecked for separate work accounts).",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated",
+      "en": "ai-translated"
+    }
+  },
+  "profile.copyContactsFromSiblingLabel": {
+    "source_text": "Copy address book from existing profile",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated",
+      "en": "ai-translated"
+    }
+  },
+  "profile.copySyncsFromSiblingHint": {
+    "source_text": "Recommended: automatically connects this sub-account to sync services already set up for this key.",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated",
+      "en": "ai-translated"
+    }
+  },
+  "profile.copySyncsFromSiblingLabel": {
+    "source_text": "Inherit sync services from existing profile",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated",
+      "en": "ai-translated"
+    }
+  },
   "profile.country": {
     "source_text": "Country",
     "status": {
@@ -11461,6 +11511,16 @@
       "de": "ai-translated",
       "fr": "ai-translated",
       "es": "ai-translated",
+      "it": "ai-translated",
+      "en": "ai-translated"
+    }
+  },
+  "profile.subAccountBadge": {
+    "source_text": "Prefix: {{prefix}}",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
       "it": "ai-translated",
       "en": "ai-translated"
     }
@@ -13350,6 +13410,16 @@
       "en": "ai-translated"
     }
   },
+  "settings.syncHostAlreadyActiveConflictDesc": {
+    "source_text": "An own sync service for this root key is already active at this URL. Connect this profile as a member or explicitly take over admin management?",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated",
+      "en": "ai-translated"
+    }
+  },
   "settings.syncHostCommunityDesc": {
     "source_text": "Offer encrypted sync storage for your community and friends so they can exchange trust ratings and business cards without commercial cloud servers.",
     "ai_hint": "Description of running an encrypted sync drop as community service",
@@ -13372,8 +13442,88 @@
       "en": "ai-translated"
     }
   },
+  "settings.syncHostConnectAsMemberBtn": {
+    "source_text": "Connect as member",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated",
+      "en": "ai-translated"
+    }
+  },
+  "settings.syncHostIndexHint": {
+    "source_text": "Default 0. Pick another index if you host multiple own sync services under the same root key.",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated",
+      "en": "ai-translated"
+    }
+  },
+  "settings.syncHostIndexLabel": {
+    "source_text": "Instance index (0–15)",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated",
+      "en": "ai-translated"
+    }
+  },
+  "settings.syncHostTakeoverAdminBtn": {
+    "source_text": "Take over admin management",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated",
+      "en": "ai-translated"
+    }
+  },
   "settings.syncNow": {
     "source_text": "Sync Now",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated",
+      "en": "ai-translated"
+    }
+  },
+  "settings.syncPublicAccountDeletedSuccess": {
+    "source_text": "Public sync account deleted across all sub-accounts.",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated",
+      "en": "ai-translated"
+    }
+  },
+  "settings.syncPublicDangerZoneDesc": {
+    "source_text": "Permanently deletes your account on this sync service across all sub-accounts, including the shared trust list and all stored data.",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated",
+      "en": "ai-translated"
+    }
+  },
+  "settings.syncPublicDangerZoneTitle": {
+    "source_text": "Danger zone: delete entire sync account",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated",
+      "en": "ai-translated"
+    }
+  },
+  "settings.syncPublicDeleteAccountBtn": {
+    "source_text": "Delete account across all sub-accounts",
     "status": {
       "de": "ai-translated",
       "es": "ai-translated",

@@ -73,6 +73,162 @@ pub fn list_profiles(
         })
 }
 
+#[allow(clippy::too_many_arguments)]
+pub fn inherit_sibling_profile_data(
+    wallet_data_dir: &std::path::Path,
+    created_folder: &str,
+    new_identity: &human_money_core::UserIdentity,
+    copy_syncs: bool,
+    copy_contacts: bool,
+) -> (
+    SecurityPolicy,
+    Option<crate::models::FrontendAddressBook>,
+) {
+    let mut policy = SecurityPolicy::default();
+    let mut merged_contacts: std::collections::HashMap<String, crate::models::FrontendContact> =
+        std::collections::HashMap::new();
+
+    if !copy_syncs && !copy_contacts {
+        return (policy, None);
+    }
+
+    let Ok(entries) = std::fs::read_dir(wallet_data_dir) else {
+        return (policy, None);
+    };
+
+    let mut seen_public_urls: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut seen_selected_urls: std::collections::HashSet<String> =
+        std::collections::HashSet::new();
+    let own_can_did = crate::state::canonicalize_did(&new_identity.user_id).ok();
+    let recovery_auth = human_money_core::AuthMethod::RecoveryIdentity(new_identity);
+
+    let mut candidate_folders: Vec<String> = entries
+        .flatten()
+        .filter_map(|e| {
+            let ft = e.file_type().ok()?;
+            if ft.is_symlink() || !ft.is_dir() {
+                return None;
+            }
+            let name = e.file_name().to_str()?.to_string();
+            if name == created_folder
+                || !crate::services::backup_service::is_safe_folder_name(&name)
+            {
+                return None;
+            }
+            Some(name)
+        })
+        .collect();
+    candidate_folders.sort();
+
+    for folder in candidate_folders {
+        let storage = human_money_core::FileStorage::new(wallet_data_dir.join(&folder));
+        let is_sibling = storage
+            .load_seal(&recovery_auth)
+            .ok()
+            .flatten()
+            .is_some_and(|rec| {
+                human_money_core::crypto::get_pubkey_from_user_id(&rec.seal.payload.user_id)
+                    .ok()
+                    .as_ref()
+                    == Some(&new_identity.public_key)
+            });
+        if !is_sibling {
+            continue;
+        }
+
+        if copy_syncs {
+            if let Ok(bytes) = storage.load_blob(
+                STORE_SECURITY_POLICY.tier,
+                &recovery_auth,
+                STORE_SECURITY_POLICY.key,
+            ) {
+                if let Ok(sib_policy) = serde_json::from_slice::<SecurityPolicy>(&bytes) {
+                    for ps in sib_policy.public_syncs {
+                        let norm = crate::services::common::normalize_sync_url(&ps.write_url);
+                        if !norm.is_empty() && seen_public_urls.insert(norm) {
+                            policy.public_syncs.push(ps);
+                        }
+                    }
+                    for desc in sib_policy.market_selected_syncs {
+                        if policy.market_selected_syncs.len() >= humoco_market::MAX_CARD_DROPS {
+                            break;
+                        }
+                        let norm = crate::services::common::normalize_sync_url(&desc.write_url);
+                        if !norm.is_empty() && seen_selected_urls.insert(norm) {
+                            policy.market_selected_syncs.push(desc);
+                        }
+                    }
+                }
+            }
+
+            if let Ok(bytes) = storage.load_blob(
+                crate::state::STORE_SYNC_ADMIN.tier,
+                &recovery_auth,
+                crate::state::STORE_SYNC_ADMIN.key,
+            ) {
+                if let Ok(Some(sib_admin)) =
+                    serde_json::from_slice::<Option<crate::state::StoredSyncAdmin>>(&bytes)
+                {
+                    if sib_admin.revocation.is_none()
+                        && !sib_admin.descriptor.write_url.trim().is_empty()
+                        && policy.market_selected_syncs.len() < humoco_market::MAX_CARD_DROPS
+                    {
+                        let norm = crate::services::common::normalize_sync_url(
+                            &sib_admin.descriptor.write_url,
+                        );
+                        if !norm.is_empty() && seen_selected_urls.insert(norm) {
+                            policy.market_selected_syncs.push(
+                                crate::models::FrontendSyncDescriptor {
+                                    write_url: sib_admin.descriptor.write_url,
+                                    read_url: sib_admin.descriptor.read_url,
+                                    slot_id: None,
+                                    drop_pub: sib_admin.descriptor.drop_pub,
+                                    status: "active".to_string(),
+                                    ..Default::default()
+                                },
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        if copy_contacts {
+            if let Ok(bytes) = storage.load_blob(
+                crate::state::STORE_ADDRESS_BOOK.tier,
+                &recovery_auth,
+                crate::state::STORE_ADDRESS_BOOK.key,
+            ) {
+                if let Ok(sib_book) =
+                    serde_json::from_slice::<crate::models::FrontendAddressBook>(&bytes)
+                {
+                    for (k, contact) in sib_book.contacts {
+                        if contact.did == new_identity.user_id {
+                            continue;
+                        }
+                        if own_can_did.as_ref().is_some_and(|own| {
+                            crate::state::canonicalize_did(&contact.did).ok().as_ref() == Some(own)
+                        }) {
+                            continue;
+                        }
+                        merged_contacts.entry(k).or_insert(contact);
+                    }
+                }
+            }
+        }
+    }
+
+    let inherited_book = if copy_contacts && !merged_contacts.is_empty() {
+        Some(crate::models::FrontendAddressBook {
+            contacts: merged_contacts,
+        })
+    } else {
+        None
+    };
+
+    (policy, inherited_book)
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn create_profile(
@@ -87,6 +243,8 @@ pub async fn create_profile(
     is_seed_recovery: Option<bool>,
     initial_reach_preset: Option<String>,
     initial_sync_targets: Option<Vec<crate::models::ResolvedSyncTargetDto>>,
+    copy_syncs_from_sibling: Option<bool>,
+    copy_contacts_from_sibling: Option<bool>,
     state: tauri::State<'_, AppState>,
     app: tauri::AppHandle,
 ) -> Result<String, FrontendError> {
@@ -135,15 +293,33 @@ pub async fn create_profile(
                         } else {
                             PendingProfileLock::None
                         };
-                        let user_id = service
-                            .with_wallet_and_identity(|_, id| id.user_id.clone())
+                        let new_identity = service
+                            .with_wallet_and_identity(|_, id| id.clone())
                             .ok();
+                        let user_id = new_identity.as_ref().map(|id| id.user_id.clone());
 
                         if let Some(ref folder) = created_folder {
                             if let Err(e) = record_profile_metadata(&app, folder, user_id) {
                                 error!("Failed to update profile metadata: {}", e);
                             }
                         }
+
+                        let (initial_policy, inherited_book) = match (
+                            created_folder.as_deref(),
+                            new_identity.as_ref(),
+                            crate::services::fs_helpers::get_wallet_data_dir(&app).ok(),
+                        ) {
+                            (Some(folder), Some(id), Some(wallet_dir)) => {
+                                inherit_sibling_profile_data(
+                                    &wallet_dir,
+                                    folder,
+                                    id,
+                                    copy_syncs_from_sibling.unwrap_or(true),
+                                    copy_contacts_from_sibling.unwrap_or(false),
+                                )
+                            }
+                            _ => (SecurityPolicy::default(), None),
+                        };
 
                         // 1. Initialize and save split default configuration stores for the new profile
                         save_store(
@@ -161,7 +337,7 @@ pub async fn create_profile(
                         save_store(
                             &mut service,
                             STORE_SECURITY_POLICY,
-                            &SecurityPolicy::default(),
+                            &initial_policy,
                             Some(&password),
                         )
                         .map_err(|e| {
@@ -170,6 +346,20 @@ pub async fn create_profile(
                                 e
                             ))
                         })?;
+                        if let Some(ref address_book) = inherited_book {
+                            save_store(
+                                &mut service,
+                                crate::state::STORE_ADDRESS_BOOK,
+                                address_book,
+                                Some(&password),
+                            )
+                            .map_err(|e| {
+                                FrontendError::from(format!(
+                                    "Failed to save inherited addressBook: {}",
+                                    e
+                                ))
+                            })?;
+                        }
                         save_store(
                             &mut service,
                             STORE_INTERNAL_LIFECYCLE,
@@ -2449,5 +2639,127 @@ mod tests {
             archive_dir.join("archive.bin").exists(),
             "voucher_archives/<hash> must be preserved when metadata_wallet_dir is None"
         );
+    }
+
+    #[test]
+    fn inherit_sibling_profile_data_converts_own_server_to_member_and_gates_contacts() {
+        let dir_guard = TempDirGuard::new("inherit_sibling_data");
+        let wallet_dir = dir_guard.path().join("wallet_data");
+        let pw = "StrongPassword123!";
+
+        let mut svc = human_money_core::app_service::AppService::new(&wallet_dir).unwrap();
+        svc.create_profile(
+            "Root",
+            crate::test_support::ALICE_PHRASE,
+            None,
+            None,
+            pw,
+            human_money_core::MnemonicLanguage::English,
+            "inst-1".to_string(),
+            true,
+            human_money_core::ProfileCreationOrigin::Fresh,
+        )
+        .unwrap();
+
+        let root_policy = SecurityPolicy {
+            public_syncs: vec![crate::settings::StoredPublicSync {
+                write_url: "https://pub.example.org/sync.php".to_string(),
+                read_url: "https://pub.example.org/d".to_string(),
+                drop_pub: "11".repeat(32),
+                register_url: None,
+                access_pubkey: "22".repeat(32),
+                enabled: true,
+                authorized_channels: vec!["card".to_string()],
+                status: "active".to_string(),
+                sunset_at: None,
+                revocation_reason: None,
+                replacement: None,
+            }],
+            ..Default::default()
+        };
+        save_store(&mut svc, STORE_SECURITY_POLICY, &root_policy, Some(pw)).unwrap();
+
+        let own_admin = crate::state::StoredSyncAdmin {
+            descriptor: humoco_market::DropDescriptor {
+                write_url: "https://own.example.org/sync.php".to_string(),
+                read_url: "https://own.example.org/d".to_string(),
+                slot_id: None,
+                drop_pub: "33".repeat(32),
+            },
+            sync_index: 0,
+            data_dir: "d".to_string(),
+            max_members: 100,
+            max_total_storage_mb: 1024,
+            max_user_storage_mb: 25,
+            policies: std::collections::BTreeMap::new(),
+            allow: Vec::new(),
+            last_members_hash: std::collections::BTreeMap::new(),
+            revocation: None,
+        };
+        save_store(&mut svc, crate::state::STORE_SYNC_ADMIN, &Some(own_admin), Some(pw)).unwrap();
+
+        let bob_did = human_money_core::crypto::create_user_id(
+            &ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]).verifying_key(),
+            None,
+        )
+        .unwrap();
+        let mut book = crate::models::FrontendAddressBook::default();
+        book.contacts.insert(
+            bob_did.clone(),
+            crate::models::FrontendContact {
+                did: bob_did.clone(),
+                profile: human_money_core::models::profile::PublicProfile::default().into(),
+                tags: Vec::new(),
+                added_at: "2026-01-01T00:00:00Z".to_string(),
+                notes: None,
+                trust_level: Some(2),
+                desired_hops: None,
+                has_peer_list: false,
+                peer_list_updated_at: None,
+                syncs: Vec::new(),
+                cosigner_veto_pub: None,
+            },
+        );
+        save_store(&mut svc, crate::state::STORE_ADDRESS_BOOK, &book, Some(pw)).unwrap();
+        svc.logout();
+
+        svc.create_profile(
+            "Firma",
+            crate::test_support::ALICE_PHRASE,
+            None,
+            Some("firma"),
+            pw,
+            human_money_core::MnemonicLanguage::English,
+            "inst-1".to_string(),
+            true,
+            human_money_core::ProfileCreationOrigin::Fresh,
+        )
+        .unwrap();
+        let firma_folder = svc.active_profile_folder_name().unwrap();
+        let firma_id = svc.with_wallet_and_identity(|_, id| id.clone()).unwrap();
+
+        // 1. Syncs only (contacts disabled): inherits public_syncs + converts own admin into member
+        let (pol_no_contacts, book_none) =
+            inherit_sibling_profile_data(&wallet_dir, &firma_folder, &firma_id, true, false);
+        assert!(book_none.is_none());
+        assert_eq!(pol_no_contacts.public_syncs.len(), 1);
+        assert_eq!(
+            pol_no_contacts.public_syncs[0].write_url,
+            "https://pub.example.org/sync.php"
+        );
+        assert_eq!(pol_no_contacts.market_selected_syncs.len(), 1);
+        assert_eq!(
+            pol_no_contacts.market_selected_syncs[0].write_url,
+            "https://own.example.org/sync.php"
+        );
+        assert_eq!(pol_no_contacts.market_selected_syncs[0].slot_id, None);
+        assert_eq!(pol_no_contacts.market_selected_syncs[0].status, "active");
+
+        // 2. Contacts enabled: copies non-self contacts cleanly
+        let (_pol2, book_some) =
+            inherit_sibling_profile_data(&wallet_dir, &firma_folder, &firma_id, false, true);
+        let copied_book = book_some.expect("contacts must be inherited when copy_contacts=true");
+        assert_eq!(copied_book.contacts.len(), 1);
+        assert!(copied_book.contacts.contains_key(&bob_did));
     }
 }

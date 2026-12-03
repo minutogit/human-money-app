@@ -163,6 +163,40 @@ pub struct StoredSyncState {
     pub wot_tombstone_fp_by_write_url: std::collections::BTreeMap<String, String>,
     #[serde(default)]
     pub card_shared_readers_until: std::collections::BTreeMap<String, u64>,
+    #[serde(default)]
+    pub wot_self_tombstones: std::collections::BTreeMap<String, u64>,
+    #[serde(default)]
+    pub wot_slot_etags_by_write_url: std::collections::BTreeMap<String, String>,
+}
+
+pub const MAX_WOT_SELF_TOMBSTONES: usize = 500;
+
+impl StoredSyncState {
+    pub fn record_wot_self_tombstone(&mut self, root_did: String, ts: u64) {
+        let replace = self
+            .wot_self_tombstones
+            .get(&root_did)
+            .is_none_or(|&prev| ts >= prev);
+        if replace {
+            self.wot_self_tombstones.insert(root_did, ts);
+            while self.wot_self_tombstones.len() > MAX_WOT_SELF_TOMBSTONES {
+                if let Some(oldest_key) = self
+                    .wot_self_tombstones
+                    .iter()
+                    .min_by_key(|(k, &v)| (v, (*k).clone()))
+                    .map(|(k, _)| k.clone())
+                {
+                    self.wot_self_tombstones.remove(&oldest_key);
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+
+    pub fn clear_wot_self_tombstone(&mut self, root_did: &str) -> bool {
+        self.wot_self_tombstones.remove(root_did).is_some()
+    }
 }
 
 pub(crate) fn merge_btree_map_3way<K: Ord + Clone, V: Eq + Clone>(
@@ -272,6 +306,16 @@ pub(crate) fn merge_sync_state_3way(
         &baseline.card_shared_readers_until,
         &mut working.card_shared_readers_until,
         &latest.card_shared_readers_until,
+    );
+    merge_btree_map_3way(
+        &baseline.wot_self_tombstones,
+        &mut working.wot_self_tombstones,
+        &latest.wot_self_tombstones,
+    );
+    merge_btree_map_3way(
+        &baseline.wot_slot_etags_by_write_url,
+        &mut working.wot_slot_etags_by_write_url,
+        &latest.wot_slot_etags_by_write_url,
     );
     let all_blobs: std::collections::HashSet<String> = baseline
         .uploaded_media_blobs

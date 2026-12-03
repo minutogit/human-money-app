@@ -31,10 +31,22 @@ export interface HostSyncSetupWizardProps {
     hostWebspaceUrl: string;
     onHostWebspaceUrlChange: (val: string) => void;
     isCopyingRustConfig: boolean;
-    onCopyRustConfig: (useWizardPolicy: boolean) => void;
+    onCopyRustConfig: (useWizardPolicy: boolean, syncIndex?: number) => void;
+    onConnectAsMember?: (writeUrl: string) => Promise<boolean>;
     onFeedback: (feedback: SyncFeedback | null) => void;
     onActivated: (admin: FrontendSyncAdminStatus) => void;
 }
+
+const isOwnServerAlreadyActiveErr = (err: unknown): boolean => {
+    if (!err || typeof err !== 'object') {
+        return typeof err === 'string' && err.includes('error.sync.ownServerAlreadyActive');
+    }
+    const obj = err as { code?: string; message?: string };
+    return (
+        obj.code === 'error.sync.ownServerAlreadyActive' ||
+        (typeof obj.message === 'string' && obj.message.includes('error.sync.ownServerAlreadyActive'))
+    );
+};
 
 /**
  * Two-step wizard for generating setup artifacts (PHP ZIP / Rust config.toml) and verifying a new hosted sync endpoint.
@@ -48,6 +60,7 @@ export const HostSyncSetupWizard: React.FC<HostSyncSetupWizardProps> = ({
     onHostWebspaceUrlChange,
     isCopyingRustConfig,
     onCopyRustConfig,
+    onConnectAsMember,
     onFeedback,
     onActivated,
 }) => {
@@ -55,6 +68,9 @@ export const HostSyncSetupWizard: React.FC<HostSyncSetupWizardProps> = ({
     const { protectAction } = useSession();
     const [isDownloadingZip, setIsDownloadingZip] = useState(false);
     const [isTestingHost, setIsTestingHost] = useState(false);
+    const [syncIndex, setSyncIndex] = useState<number>(0);
+    const [ownServerConflictUrl, setOwnServerConflictUrl] = useState<string | null>(null);
+    const [isConnectingMember, setIsConnectingMember] = useState(false);
 
     const handleDownloadZip = async () => {
         setIsDownloadingZip(true);
@@ -62,7 +78,7 @@ export const HostSyncSetupWizard: React.FC<HostSyncSetupWizardProps> = ({
         try {
             const draft = await protectAction(async (pwd) => {
                 return await marketService.prepareSyncSetup(
-                    { policy: hostPolicy, ...normalizeHostQuotas(hostQuotas) },
+                    { policy: hostPolicy, syncIndex, ...normalizeHostQuotas(hostQuotas) },
                     pwd || undefined
                 );
             }, protectCommandOptions('prepare_sync_setup'));
@@ -88,10 +104,11 @@ export const HostSyncSetupWizard: React.FC<HostSyncSetupWizardProps> = ({
         }
     };
 
-    const handleTestAndActivateHost = async () => {
+    const handleTestAndActivateHost = async (takeoverAdmin = false) => {
         const targetUrl = resolveNormalizedSyncUrl(hostWebspaceUrl, onHostWebspaceUrlChange);
         if (!targetUrl) return;
         setIsTestingHost(true);
+        if (!takeoverAdmin) setOwnServerConflictUrl(null);
         onFeedback(null);
         try {
             await protectAction(async (pwd) => {
@@ -99,7 +116,12 @@ export const HostSyncSetupWizard: React.FC<HostSyncSetupWizardProps> = ({
                 if (!testRes.success || !testRes.writeOk || !testRes.readOk) {
                     throw new Error(testRes.message || 'Verbindung zum Webspace konnte nicht verifiziert werden.');
                 }
-                const admin = await marketService.finalizeSyncSetup(targetUrl, pwd || undefined);
+                const admin = await marketService.finalizeSyncSetup(
+                    targetUrl,
+                    pwd || undefined,
+                    takeoverAdmin ? true : undefined
+                );
+                setOwnServerConflictUrl(null);
                 onActivated(admin);
                 setSessionDraft(HOST_SYNC_DRAFT_KEY, '');
                 notifySyncStatusUpdated();
@@ -109,9 +131,53 @@ export const HostSyncSetupWizard: React.FC<HostSyncSetupWizardProps> = ({
                 onFeedback({ type: 'success', message: t('settings.syncHostActivatedSuccess') });
             }, protectCommandOptions('finalize_sync_setup'));
         } catch (err) {
+            if (!takeoverAdmin && isOwnServerAlreadyActiveErr(err)) {
+                setOwnServerConflictUrl(targetUrl);
+            }
             onFeedback({ type: 'error', message: translateError(err, t) });
         } finally {
             setIsTestingHost(false);
+        }
+    };
+
+    const handleConnectAsMemberClick = async () => {
+        if (!ownServerConflictUrl) return;
+        setIsConnectingMember(true);
+        try {
+            if (onConnectAsMember) {
+                const ok = await onConnectAsMember(ownServerConflictUrl);
+                if (ok) {
+                    setOwnServerConflictUrl(null);
+                    setSessionDraft(HOST_SYNC_DRAFT_KEY, '');
+                }
+            } else {
+                await protectAction(async (pwd) => {
+                    const info = await marketService.probePublicSync(
+                        ownServerConflictUrl,
+                        pwd || undefined
+                    );
+                    if (info) {
+                        const hasAuth = (info.authorizedChannels || []).length > 0;
+                        await marketService.savePublicSync(
+                            {
+                                writeUrl: info.writeUrl,
+                                readUrl: info.readUrl,
+                                dropPub: info.dropPub,
+                                registerUrl: info.registerUrl ?? null,
+                                enabled: hasAuth,
+                            },
+                            pwd || undefined
+                        );
+                    }
+                }, protectCommandOptions('save_public_sync'));
+                setOwnServerConflictUrl(null);
+                setSessionDraft(HOST_SYNC_DRAFT_KEY, '');
+                onFeedback({ type: 'success', message: t('settings.syncProbeSuccess') });
+            }
+        } catch (err) {
+            onFeedback({ type: 'error', message: translateError(err, t) });
+        } finally {
+            setIsConnectingMember(false);
         }
     };
 
@@ -152,6 +218,37 @@ export const HostSyncSetupWizard: React.FC<HostSyncSetupWizardProps> = ({
                     idPrefix="setup"
                 />
 
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-theme-subtle/50">
+                    <div>
+                        <label
+                            htmlFor="setup-sync-index"
+                            className="text-xs font-bold text-theme-secondary block"
+                        >
+                            {t('settings.syncHostIndexLabel')}
+                        </label>
+                        <p className="text-[11px] text-theme-light">
+                            {t('settings.syncHostIndexHint')}
+                        </p>
+                    </div>
+                    <Input
+                        id="setup-sync-index"
+                        data-testid="host-sync-index-input"
+                        type="number"
+                        min={0}
+                        max={15}
+                        value={syncIndex}
+                        onChange={(e) => {
+                            const parsed = Number.parseInt(e.target.value, 10);
+                            if (Number.isNaN(parsed)) {
+                                setSyncIndex(0);
+                            } else {
+                                setSyncIndex(Math.min(15, Math.max(0, parsed)));
+                            }
+                        }}
+                        className="w-20 text-xs font-mono text-center"
+                    />
+                </div>
+
                 <div className="pt-2 flex flex-wrap items-center gap-2">
                     <Button
                         type="button"
@@ -169,7 +266,7 @@ export const HostSyncSetupWizard: React.FC<HostSyncSetupWizardProps> = ({
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={() => onCopyRustConfig(true)}
+                        onClick={() => onCopyRustConfig(true, syncIndex)}
                         disabled={isCopyingRustConfig}
                         className="gap-2"
                     >
@@ -244,7 +341,7 @@ export const HostSyncSetupWizard: React.FC<HostSyncSetupWizardProps> = ({
                             type="button"
                             variant="primary"
                             size="sm"
-                            onClick={handleTestAndActivateHost}
+                            onClick={() => handleTestAndActivateHost(false)}
                             disabled={isTestingHost || !hostWebspaceUrl.trim()}
                             className="gap-1.5 shrink-0"
                         >
@@ -252,6 +349,39 @@ export const HostSyncSetupWizard: React.FC<HostSyncSetupWizardProps> = ({
                             <span>{isTestingHost ? t('common.testing') : t('settings.syncHostTestActivate')}</span>
                         </Button>
                     </div>
+
+                    {ownServerConflictUrl && (
+                        <div
+                            data-testid="host-own-server-conflict-banner"
+                            className="p-3 bg-amber-50 border border-amber-200 rounded-xl space-y-2.5 text-xs text-amber-900"
+                        >
+                            <p className="font-semibold leading-snug">
+                                {t('settings.syncHostAlreadyActiveConflictDesc')}
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                                <Button
+                                    type="button"
+                                    variant="primary"
+                                    size="sm"
+                                    data-testid="host-conflict-connect-member-btn"
+                                    disabled={isConnectingMember || isTestingHost}
+                                    onClick={() => void handleConnectAsMemberClick()}
+                                >
+                                    {t('settings.syncHostConnectAsMemberBtn')}
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    data-testid="host-conflict-takeover-admin-btn"
+                                    disabled={isConnectingMember || isTestingHost}
+                                    onClick={() => void handleTestAndActivateHost(true)}
+                                >
+                                    {t('settings.syncHostTakeoverAdminBtn')}
+                                </Button>
+                            </div>
+                        </div>
+                    )}
 
                     {hostWebspaceUrl.trim() && (
                         <div className="flex items-center gap-1.5 text-[11px] text-theme-light pl-1">

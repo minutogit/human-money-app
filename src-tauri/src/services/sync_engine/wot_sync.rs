@@ -18,10 +18,156 @@ use super::channel_reader::{
     channel_max_bytes_key, collect_upload_targets_for_channel, ensure_cached_channel_max_bytes,
 };
 
+pub(crate) const WOT_SELF_SYNC_KIND: &str = "hmc_wot_self_sync_v1";
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WotSelfSyncSnapshot {
+    pub kind: String,
+    #[serde(default)]
+    pub own_contacts: std::collections::BTreeMap<String, humoco_wot::OwnTrustEntry>,
+    #[serde(default)]
+    pub tombstones: std::collections::BTreeMap<String, u64>,
+    pub own_list_max_hops: u8,
+    #[serde(default)]
+    pub max_hops_updated_at: u64,
+}
+
+pub(crate) fn merge_remote_wot_self_snapshot(
+    reg: &mut humoco_wot::TrustRegister,
+    sync_state: &mut StoredSyncState,
+    snapshot: &WotSelfSyncSnapshot,
+) -> bool {
+    if snapshot.kind != WOT_SELF_SYNC_KIND {
+        return false;
+    }
+    let mut changed = false;
+
+    let local_max_hops_ts = reg.own_signed_list.as_ref().map(|l| l.iat).unwrap_or(0);
+    if (1..=3).contains(&snapshot.own_list_max_hops)
+        && snapshot.max_hops_updated_at > local_max_hops_ts
+        && snapshot.own_list_max_hops != reg.policy.own_list_max_hops
+    {
+        reg.policy.own_list_max_hops = snapshot.own_list_max_hops;
+        reg.own_list_dirty = true;
+        changed = true;
+    }
+
+    let mut target_dids: BTreeSet<String> = BTreeSet::new();
+    for raw in snapshot.own_contacts.keys().chain(snapshot.tombstones.keys()) {
+        if let Ok(can) = canonicalize_did(raw) {
+            if can != reg.self_did {
+                target_dids.insert(can);
+            }
+        }
+    }
+
+    for can_did in target_dids {
+        let mut remote_entry: Option<(u64, u8, u8)> = None;
+        for (raw, entry) in &snapshot.own_contacts {
+            if canonicalize_did(raw).ok().as_deref() == Some(can_did.as_str())
+                && entry.level <= 3
+            {
+                let clean_hops = if entry.level == 0 {
+                    0
+                } else {
+                    entry.desired_hops.clamp(1, 3)
+                };
+                let take = match remote_entry {
+                    None => true,
+                    Some((pts, plvl, phops)) => {
+                        entry.updated_at > pts
+                            || (entry.updated_at == pts
+                                && (entry.level, clean_hops) > (plvl, phops))
+                    }
+                };
+                if take {
+                    remote_entry = Some((entry.updated_at, entry.level, clean_hops));
+                }
+            }
+        }
+        let mut remote_tomb_ts: Option<u64> = None;
+        for (raw, &ts) in &snapshot.tombstones {
+            if canonicalize_did(raw).ok().as_deref() == Some(can_did.as_str()) {
+                remote_tomb_ts = Some(remote_tomb_ts.map_or(ts, |prev| prev.max(ts)));
+            }
+        }
+
+        // Resolve remote state (tombstone wins equal-timestamp tie against active entry)
+        let remote_is_tomb = match (remote_tomb_ts, remote_entry) {
+            (Some(tts), Some((ets, _, _))) => tts >= ets,
+            (Some(_), None) => true,
+            _ => false,
+        };
+        let remote_ts = if remote_is_tomb {
+            remote_tomb_ts.unwrap_or(0)
+        } else {
+            remote_entry.map(|(ets, _, _)| ets).unwrap_or(0)
+        };
+
+        let local_entry = reg.own_contacts.get(&can_did).cloned();
+        let local_tomb_ts = sync_state.wot_self_tombstones.get(&can_did).copied();
+        let local_is_tomb = match (local_tomb_ts, &local_entry) {
+            (Some(tts), Some(le)) => tts >= le.updated_at,
+            (Some(_), None) => true,
+            _ => false,
+        };
+        let local_ts = if local_is_tomb {
+            local_tomb_ts.unwrap_or(0)
+        } else {
+            local_entry.as_ref().map(|e| e.updated_at).unwrap_or(0)
+        };
+
+        let remote_wins = if remote_ts != local_ts {
+            remote_ts > local_ts
+        } else if remote_is_tomb != local_is_tomb {
+            remote_is_tomb
+        } else if !remote_is_tomb {
+            match (remote_entry, &local_entry) {
+                (Some((_, rl, rh)), Some(le)) => (rl, rh) > (le.level, le.desired_hops),
+                (Some(_), None) => true,
+                _ => false,
+            }
+        } else {
+            false
+        };
+
+        if !remote_wins {
+            continue;
+        }
+
+        if remote_is_tomb {
+            if reg.own_contacts.remove(&can_did).is_some() {
+                reg.own_list_dirty = true;
+                reg.invalidate_graph_cache();
+                reg.prune_unreachable_lists();
+                changed = true;
+            }
+            let prev = sync_state.wot_self_tombstones.get(&can_did).copied();
+            if prev.is_none_or(|p| remote_ts > p) {
+                sync_state.record_wot_self_tombstone(can_did, remote_ts);
+            }
+        } else if let Some((ets, lvl, hops)) = remote_entry {
+            let needs_update = local_entry.as_ref().is_none_or(|le| {
+                le.level != lvl || le.desired_hops != hops || le.updated_at != ets
+            });
+            if needs_update
+                && reg.set_contact_trust(&can_did, lvl, hops, ets).is_ok()
+            {
+                changed = true;
+            }
+            sync_state.clear_wot_self_tombstone(&can_did);
+        }
+    }
+
+    changed
+}
+
 #[derive(Default)]
 pub(crate) struct WotSyncUploadOutcome {
     pub committed_receipts: Vec<humoco_wot::DropSyncReceipt>,
     pub cleared_drop_urls: Vec<String>,
+    pub merged_self_snapshots: Vec<WotSelfSyncSnapshot>,
 }
 
 struct WotUploadContext {
@@ -225,6 +371,95 @@ fn build_wot_tombstone_bundle(
     }
 }
 
+fn self_snapshot_fp_key(norm_write_url: &str) -> String {
+    format!("self::{}", norm_write_url)
+}
+
+fn build_wot_self_snapshot_bytes(
+    reg: &humoco_wot::TrustRegister,
+    sync_state: &StoredSyncState,
+) -> Option<(WotSelfSyncSnapshot, Vec<u8>, String)> {
+    let snapshot = WotSelfSyncSnapshot {
+        kind: WOT_SELF_SYNC_KIND.to_string(),
+        own_contacts: reg.own_contacts.clone(),
+        tombstones: sync_state.wot_self_tombstones.clone(),
+        own_list_max_hops: reg.policy.own_list_max_hops,
+        max_hops_updated_at: reg.own_signed_list.as_ref().map(|l| l.iat).unwrap_or(0),
+    };
+    let bytes = serde_json::to_vec(&snapshot).ok()?;
+    let mut hasher = Sha256::new();
+    hasher.update(&bytes);
+    let fp = hex::encode(hasher.finalize());
+    Some((snapshot, bytes, fp))
+}
+
+async fn pull_and_merge_wot_self_on_412(
+    ctx: &mut WotUploadState<'_>,
+    reg: &mut humoco_wot::TrustRegister,
+    drop_desc: &humoco_market::DropDescriptor,
+    norm_write_url: &str,
+) -> bool {
+    let Ok(stealth_pk) =
+        humoco_market::derive_member_stealth_pubkey(&ctx.id_ctx.my_ed_sk, &drop_desc.drop_pub)
+    else {
+        return false;
+    };
+    match sync_client::get_slot(
+        ctx.client,
+        &drop_desc.read_url,
+        &stealth_pk,
+        None,
+        "wot",
+        None,
+    )
+    .await
+    {
+        Ok(sync_client::SlotFetchResult::Modified { bytes, etag }) => {
+            if let Some(et) = etag {
+                ctx.sync_state
+                    .wot_slot_etags_by_write_url
+                    .insert(norm_write_url.to_string(), et);
+            } else {
+                ctx.sync_state
+                    .wot_slot_etags_by_write_url
+                    .remove(norm_write_url);
+            }
+            let my_x_sk = human_money_core::crypto::ed25519_sk_to_x25519_sk(&ctx.id_ctx.my_ed_sk);
+            let Ok(payloads) = humoco_market::open_all_multi_class_slot_blobs(&bytes, &my_x_sk)
+            else {
+                return false;
+            };
+            let mut merged_any = false;
+            for payload in payloads {
+                if let Ok(snap) = serde_json::from_slice::<WotSelfSyncSnapshot>(&payload) {
+                    if snap.kind == WOT_SELF_SYNC_KIND {
+                        if merge_remote_wot_self_snapshot(reg, ctx.sync_state, &snap) {
+                            merged_any = true;
+                        }
+                        ctx.merged_self_snapshots.push(snap);
+                    }
+                }
+            }
+            if merged_any && reg.own_list_dirty {
+                let _ = ctx.state.with_session(ctx.session, |service| {
+                    ctx.state
+                        .ensure_wot_list_signed(service, reg)
+                        .map_err(FrontendError::from)
+                });
+            }
+            true
+        }
+        Ok(sync_client::SlotFetchResult::NotFound) => {
+            ctx.sync_state
+                .wot_slot_etags_by_write_url
+                .remove(norm_write_url);
+            true
+        }
+        Ok(sync_client::SlotFetchResult::NotModified) => false,
+        Err(_) => false,
+    }
+}
+
 struct WotUploadState<'a> {
     client: &'a reqwest::Client,
     state: &'a AppState,
@@ -237,6 +472,7 @@ struct WotUploadState<'a> {
     errors: &'a mut super::SyncErrorTracker,
     committed_receipts: Vec<humoco_wot::DropSyncReceipt>,
     cleared_drop_urls: Vec<String>,
+    merged_self_snapshots: Vec<WotSelfSyncSnapshot>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -277,23 +513,42 @@ async fn upload_wot_subpackages_to_target(
     }
 
     let norm_write_url = normalize_sync_url(&drop_desc.write_url);
+    let my_vk = ctx.id_ctx.my_ed_sk.verifying_key();
+    let self_key = self_snapshot_fp_key(&norm_write_url);
+    let initial_self = build_wot_self_snapshot_bytes(reg, ctx.sync_state);
+    let self_changed = initial_self
+        .as_ref()
+        .is_some_and(|(_, _, fp)| ctx.sync_state.wot_tombstone_fp_by_write_url.get(&self_key) != Some(fp));
     let tomb_changed = ctx
         .sync_state
         .wot_tombstone_fp_by_write_url
         .get(&norm_write_url)
         != tombstone.fingerprint.as_ref();
-    let force_wot = ctx.force_upload || tomb_changed;
+    let force_wot = ctx.force_upload || tomb_changed || self_changed;
 
     let mut reg_modified = false;
-    for attempt in 0..2 {
+    let mut attempt = 0usize;
+    let mut conflict_retries = 0usize;
+    while attempt < 2 {
         if !ctx.state.is_generation_current(ctx.session.generation) {
             ctx.errors
                 .push("Active wallet session changed during WoT upload retry".to_string());
             break;
         }
+        let self_bundle = build_wot_self_snapshot_bytes(reg, ctx.sync_state);
+        let self_overhead = self_bundle
+            .as_ref()
+            .map(|(_, b, _)| {
+                humoco_market::slot_overhead_bytes(1)
+                    .unwrap_or(160)
+                    .saturating_add(b.len())
+                    .saturating_add(32)
+            })
+            .unwrap_or(0);
         let initial_class_budget = effective_wot_max_bytes
             .saturating_sub(total_overhead)
             .saturating_sub(tomb_overhead)
+            .saturating_sub(self_overhead)
             / active_classes;
         let class_budget = if attempt == 0 {
             initial_class_budget
@@ -307,14 +562,15 @@ async fn upload_wot_subpackages_to_target(
             &drop_desc.write_url,
             Some(readers_refs),
             Some(class_budget),
-            force_wot,
+            force_wot || conflict_retries > 0,
         ) {
             Ok(Some((subpackages, receipt))) => {
-                if subpackages.is_empty() && tombstone.pkg_bytes.is_none() {
+                if subpackages.is_empty() && tombstone.pkg_bytes.is_none() && self_bundle.is_none()
+                {
                     break;
                 }
 
-                let mut class_payloads = Vec::with_capacity(subpackages.len() + 1);
+                let mut class_payloads = Vec::with_capacity(subpackages.len() + 2);
                 for sub in &subpackages {
                     match serde_json::to_vec(&sub.package) {
                         Ok(pkg_bytes) => {
@@ -339,6 +595,9 @@ async fn upload_wot_subpackages_to_target(
                         class_payloads.push((tomb_bytes.clone(), tombstone.reader_vks.clone()));
                     }
                 }
+                if let Some((_, ref self_bytes, _)) = self_bundle {
+                    class_payloads.push((self_bytes.clone(), vec![my_vk]));
+                }
 
                 let class_slices: Vec<(&[u8], &[ed25519_dalek::VerifyingKey])> = class_payloads
                     .iter()
@@ -362,6 +621,12 @@ async fn upload_wot_subpackages_to_target(
                             drop_desc,
                         };
                         let mut retry_after_413 = false;
+                        let mut retry_after_412 = false;
+                        let expected_etag = ctx
+                            .sync_state
+                            .wot_slot_etags_by_write_url
+                            .get(&norm_write_url)
+                            .map(|s| s.as_str());
                         match signer.sign_request(
                             "PUT",
                             "wot",
@@ -377,13 +642,18 @@ async fn upload_wot_subpackages_to_target(
                                     &signed,
                                     "wot",
                                     &blob,
-                                    None,
+                                    expected_etag,
                                 )
                                 .await
                                 {
-                                    Ok(PutSlotOutcome::Saved { .. }) => {
+                                    Ok(PutSlotOutcome::Saved { etag, .. }) => {
                                         *ctx.uploaded_to += 1;
                                         ctx.sync_state.last_upload_at = Some(ctx.now_secs);
+                                        if let Some(et) = etag {
+                                            ctx.sync_state
+                                                .wot_slot_etags_by_write_url
+                                                .insert(norm_write_url.clone(), et);
+                                        }
                                         ctx.committed_receipts.push(receipt.clone());
                                         reg.commit_drop_sync_receipt(receipt, ctx.now_secs);
                                         reg_modified = true;
@@ -399,12 +669,30 @@ async fn upload_wot_subpackages_to_target(
                                                     .remove(&norm_write_url);
                                             }
                                         }
+                                        if let Some((_, _, ref fp)) = self_bundle {
+                                            ctx.sync_state
+                                                .wot_tombstone_fp_by_write_url
+                                                .insert(self_key.clone(), fp.clone());
+                                        }
                                     }
                                     Ok(PutSlotOutcome::PreconditionFailed { .. }) => {
-                                        ctx.errors.push(format!(
-                                            "Upload wot to {}: Precondition failed (ETag)",
-                                            drop_desc.write_url
-                                        ));
+                                        if conflict_retries < 2
+                                            && pull_and_merge_wot_self_on_412(
+                                                ctx,
+                                                reg,
+                                                drop_desc,
+                                                &norm_write_url,
+                                            )
+                                            .await
+                                        {
+                                            conflict_retries += 1;
+                                            retry_after_412 = true;
+                                        } else {
+                                            ctx.errors.push(format!(
+                                                "Upload wot to {}: Precondition failed (ETag)",
+                                                drop_desc.write_url
+                                            ));
+                                        }
                                     }
                                     Err(e) => {
                                         ctx.state.record_origin_cooldown_for_sync_error(
@@ -458,12 +746,17 @@ async fn upload_wot_subpackages_to_target(
                                 ));
                             }
                         }
+                        if retry_after_412 {
+                            continue;
+                        }
                         if retry_after_413 {
+                            attempt += 1;
                             continue;
                         }
                         break;
                     }
                     Err(humoco_market::MarketError::PayloadTooLarge(_)) if attempt == 0 => {
+                        attempt += 1;
                         continue;
                     }
                     Err(e) => {
@@ -490,15 +783,17 @@ async fn upload_wot_subpackages_to_target(
     reg_modified
 }
 
-async fn upload_wot_tombstones_only(
+async fn upload_wot_self_or_tombstones(
     ctx: &mut WotUploadState<'_>,
     reg: &mut humoco_wot::TrustRegister,
     wot_upload_targets: &[humoco_market::DropDescriptor],
-    tomb_bytes: &[u8],
-    tomb_fp: &str,
+    tomb_bytes_opt: Option<&[u8]>,
+    tomb_fp_opt: Option<&str>,
     tombstone_reader_vks: &[ed25519_dalek::VerifyingKey],
+    include_self_snapshot: bool,
 ) -> bool {
     let mut reg_modified = false;
+    let my_vk = ctx.id_ctx.my_ed_sk.verifying_key();
     for drop_desc in wot_upload_targets {
         if !ctx.state.is_generation_current(ctx.session.generation) {
             break;
@@ -512,19 +807,33 @@ async fn upload_wot_tombstones_only(
             .is_origin_cooling_down(&drop_desc.write_url, std::time::Instant::now())
         {
             ctx.errors.push(format!(
-                "WoT tombstone upload to {} deferred: server origin cooling down after HTTP 429",
+                "WoT upload to {} deferred: server origin cooling down after HTTP 429",
                 drop_desc.write_url
             ));
             continue;
         }
-        let tomb_changed = ctx
-            .sync_state
-            .wot_tombstone_fp_by_write_url
-            .get(&norm_write_url)
-            .map(|s| s.as_str())
-            != Some(tomb_fp);
+
+        let self_key = self_snapshot_fp_key(&norm_write_url);
+        let initial_self = if include_self_snapshot {
+            build_wot_self_snapshot_bytes(reg, ctx.sync_state)
+        } else {
+            None
+        };
+        let self_changed = match (&initial_self, ctx.sync_state.wot_tombstone_fp_by_write_url.get(&self_key)) {
+            (Some((_, _, fp)), cached) => cached != Some(fp),
+            (None, Some(_)) => true,
+            (None, None) => false,
+        };
+        let tomb_changed = tomb_fp_opt.is_some_and(|fp| {
+            ctx.sync_state
+                .wot_tombstone_fp_by_write_url
+                .get(&norm_write_url)
+                .map(|s| s.as_str())
+                != Some(fp)
+        });
         if !ctx.force_upload
             && !tomb_changed
+            && !self_changed
             && !reg.drop_sent_log.contains_key(&drop_desc.write_url)
         {
             continue;
@@ -544,83 +853,154 @@ async fn upload_wot_tombstones_only(
             break;
         }
 
-        match humoco_market::seal_slot_payload(
-            tomb_bytes,
-            tombstone_reader_vks,
-            effective_wot_max_bytes,
-        ) {
-            Ok(blob) => {
-                let signer = DropChannelSigner {
-                    is_public: false,
-                    master_seed: &ctx.id_ctx.master_seed,
-                    my_ed_sk: &ctx.id_ctx.my_ed_sk,
-                    drop_desc,
-                };
-                match signer.sign_request(
-                    "PUT",
-                    "wot",
-                    None,
-                    ctx.now_secs,
-                    &sync_client::generate_sync_nonce(),
-                    &blob,
-                ) {
-                    Ok(signed) => {
-                        match sync_client::put_slot(
-                            ctx.client,
-                            &drop_desc.write_url,
-                            &signed,
-                            "wot",
-                            &blob,
-                            None,
-                        )
-                        .await
-                        {
-                            Ok(PutSlotOutcome::Saved { .. }) => {
-                                *ctx.uploaded_to += 1;
-                                ctx.sync_state.last_upload_at = Some(ctx.now_secs);
-                                if reg.drop_sent_log.remove(&drop_desc.write_url).is_some() {
-                                    ctx.cleared_drop_urls.push(drop_desc.write_url.clone());
-                                    reg_modified = true;
-                                }
-                                ctx.sync_state
-                                    .wot_tombstone_fp_by_write_url
-                                    .insert(norm_write_url, tomb_fp.to_string());
-                            }
-                            Ok(PutSlotOutcome::PreconditionFailed { .. }) => {
-                                ctx.errors.push(format!(
-                                    "Upload wot tombstone to {}: Precondition failed (ETag)",
-                                    drop_desc.write_url
-                                ));
-                            }
-                            Err(e) => {
-                                if e.http_status() == Some(413) {
-                                    ctx.sync_state.channel_max_bytes_by_write_url.remove(
-                                        &channel_max_bytes_key(&drop_desc.write_url, "wot"),
-                                    );
-                                }
-                                ctx.errors.record_sync_error(
-                                    ctx.state,
-                                    &drop_desc.write_url,
-                                    &e,
-                                    format!(
-                                        "Upload wot tombstone to {}: {}",
-                                        drop_desc.write_url, e
-                                    ),
-                                );
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        ctx.errors.push(format!(
-                            "Signing error for wot tombstone on {}: {}",
-                            drop_desc.write_url, e
-                        ));
-                    }
+        for conflict_retries in 0..=2usize {
+            let mut class_payloads: Vec<(Vec<u8>, Vec<ed25519_dalek::VerifyingKey>)> = Vec::new();
+            if let Some(tomb_bytes) = tomb_bytes_opt {
+                if !tombstone_reader_vks.is_empty() {
+                    class_payloads.push((tomb_bytes.to_vec(), tombstone_reader_vks.to_vec()));
                 }
             }
-            Err(e) => {
-                ctx.errors
-                    .push(format!("Failed to seal wot tombstone blob: {}", e));
+            let current_self = if include_self_snapshot {
+                build_wot_self_snapshot_bytes(reg, ctx.sync_state)
+            } else {
+                None
+            };
+            if let Some((_, ref self_bytes, _)) = current_self {
+                class_payloads.push((self_bytes.clone(), vec![my_vk]));
+            }
+            let class_slices: Vec<(&[u8], &[ed25519_dalek::VerifyingKey])> = class_payloads
+                .iter()
+                .map(|(b, v)| (b.as_slice(), v.as_slice()))
+                .filter(|(_, v)| !v.is_empty())
+                .collect();
+            if class_slices.is_empty() {
+                break;
+            }
+
+            let blob = match humoco_market::seal_multi_class_slot_blob(
+                &class_slices,
+                effective_wot_max_bytes,
+            ) {
+                Ok(b) => b,
+                Err(e) => {
+                    ctx.errors
+                        .push(format!("Failed to seal wot self/tombstone blob: {}", e));
+                    break;
+                }
+            };
+
+            let signer = DropChannelSigner {
+                is_public: false,
+                master_seed: &ctx.id_ctx.master_seed,
+                my_ed_sk: &ctx.id_ctx.my_ed_sk,
+                drop_desc,
+            };
+            let expected_etag = ctx
+                .sync_state
+                .wot_slot_etags_by_write_url
+                .get(&norm_write_url)
+                .map(|s| s.as_str());
+            let signed = match signer.sign_request(
+                "PUT",
+                "wot",
+                None,
+                ctx.now_secs,
+                &sync_client::generate_sync_nonce(),
+                &blob,
+            ) {
+                Ok(s) => s,
+                Err(e) => {
+                    ctx.errors.push(format!(
+                        "Signing error for wot self/tombstone on {}: {}",
+                        drop_desc.write_url, e
+                    ));
+                    break;
+                }
+            };
+
+            match sync_client::put_slot(
+                ctx.client,
+                &drop_desc.write_url,
+                &signed,
+                "wot",
+                &blob,
+                expected_etag,
+            )
+            .await
+            {
+                Ok(PutSlotOutcome::Saved { etag, .. }) => {
+                    *ctx.uploaded_to += 1;
+                    ctx.sync_state.last_upload_at = Some(ctx.now_secs);
+                    if let Some(et) = etag {
+                        ctx.sync_state
+                            .wot_slot_etags_by_write_url
+                            .insert(norm_write_url.clone(), et);
+                    }
+                    if reg.drop_sent_log.remove(&drop_desc.write_url).is_some() {
+                        ctx.cleared_drop_urls.push(drop_desc.write_url.clone());
+                        reg_modified = true;
+                    }
+                    if let Some(fp) = tomb_fp_opt {
+                        ctx.sync_state
+                            .wot_tombstone_fp_by_write_url
+                            .insert(norm_write_url.clone(), fp.to_string());
+                    } else {
+                        ctx.sync_state
+                            .wot_tombstone_fp_by_write_url
+                            .remove(&norm_write_url);
+                        ctx.sync_state
+                            .wot_tombstone_fp_by_write_url
+                            .remove(&self_snapshot_fp_key(&norm_write_url));
+                        ctx.sync_state
+                            .wot_slot_etags_by_write_url
+                            .remove(&norm_write_url);
+                    }
+                    if let Some((_, _, ref sfp)) = current_self {
+                        ctx.sync_state
+                            .wot_tombstone_fp_by_write_url
+                            .insert(self_key.clone(), sfp.clone());
+                    } else {
+                        ctx.sync_state
+                            .wot_tombstone_fp_by_write_url
+                            .remove(&self_key);
+                    }
+                    break;
+                }
+                Ok(PutSlotOutcome::PreconditionFailed { .. }) => {
+                    if conflict_retries < 2
+                        && pull_and_merge_wot_self_on_412(
+                            ctx,
+                            reg,
+                            drop_desc,
+                            &norm_write_url,
+                        )
+                        .await
+                    {
+                        continue;
+                    }
+                    ctx.errors.push(format!(
+                        "Upload wot self/tombstone to {}: Precondition failed (ETag)",
+                        drop_desc.write_url
+                    ));
+                    break;
+                }
+                Err(e) => {
+                    if e.http_status() == Some(413) {
+                        ctx.sync_state.channel_max_bytes_by_write_url.remove(
+                            &channel_max_bytes_key(&drop_desc.write_url, "wot"),
+                        );
+                    }
+                    ctx.errors.record_sync_error(
+                        ctx.state,
+                        &drop_desc.write_url,
+                        &e,
+                        format!(
+                            "Upload wot self/tombstone to {}: {}",
+                            drop_desc.write_url, e
+                        ),
+                    );
+                    break;
+                }
             }
         }
     }
@@ -657,6 +1037,10 @@ async fn delete_unshared_wot_slots(
                 .sync_state
                 .wot_tombstone_fp_by_write_url
                 .contains_key(&norm_write_url)
+            && !ctx
+                .sync_state
+                .wot_tombstone_fp_by_write_url
+                .contains_key(&self_snapshot_fp_key(&norm_write_url))
         {
             continue;
         }
@@ -686,6 +1070,12 @@ async fn delete_unshared_wot_slots(
                         }
                         ctx.sync_state
                             .wot_tombstone_fp_by_write_url
+                            .remove(&norm_write_url);
+                        ctx.sync_state
+                            .wot_tombstone_fp_by_write_url
+                            .remove(&self_snapshot_fp_key(&norm_write_url));
+                        ctx.sync_state
+                            .wot_slot_etags_by_write_url
                             .remove(&norm_write_url);
                     }
                     Err(e) => {
@@ -749,7 +1139,9 @@ pub(crate) async fn sync_wot_upload_channel(
         return WotSyncUploadOutcome::default();
     };
 
-    let mut delete_unshared = !ui_prefs.wot_share_via_sync;
+    let has_self_data =
+        !reg.own_contacts.is_empty() || !sync_state.wot_self_tombstones.is_empty();
+    let mut delete_unshared = false;
 
     let mut upload_state = WotUploadState {
         client,
@@ -763,6 +1155,7 @@ pub(crate) async fn sync_wot_upload_channel(
         errors,
         committed_receipts: Vec::new(),
         cleared_drop_urls: Vec::new(),
+        merged_self_snapshots: Vec::new(),
     };
 
     if ui_prefs.wot_share_via_sync {
@@ -866,25 +1259,33 @@ pub(crate) async fn sync_wot_upload_channel(
                 )
                 .await;
             }
-        } else if !tombstone.reader_vks.is_empty() {
-            if let (Some(ref tomb_bytes), Some(ref tomb_fp)) =
-                (&tombstone.pkg_bytes, &tombstone.fingerprint)
-            {
-                let _ = upload_wot_tombstones_only(
-                    &mut upload_state,
-                    &mut reg,
-                    &wot_upload_targets,
-                    tomb_bytes,
-                    tomb_fp,
-                    &tombstone.reader_vks,
-                )
-                .await;
-            } else {
-                delete_unshared = true;
-            }
+        } else if !tombstone.reader_vks.is_empty() || has_self_data {
+            let _ = upload_wot_self_or_tombstones(
+                &mut upload_state,
+                &mut reg,
+                &wot_upload_targets,
+                tombstone.pkg_bytes.as_deref(),
+                tombstone.fingerprint.as_deref(),
+                &tombstone.reader_vks,
+                has_self_data,
+            )
+            .await;
         } else {
             delete_unshared = true;
         }
+    } else if has_self_data {
+        let _ = upload_wot_self_or_tombstones(
+            &mut upload_state,
+            &mut reg,
+            &wot_upload_targets,
+            None,
+            None,
+            &[],
+            true,
+        )
+        .await;
+    } else {
+        delete_unshared = true;
     }
 
     if delete_unshared {
@@ -894,6 +1295,7 @@ pub(crate) async fn sync_wot_upload_channel(
     WotSyncUploadOutcome {
         committed_receipts: upload_state.committed_receipts,
         cleared_drop_urls: upload_state.cleared_drop_urls,
+        merged_self_snapshots: upload_state.merged_self_snapshots,
     }
 }
 
@@ -997,4 +1399,651 @@ pub fn preview_contact_trust_change_impl(
         can_send_me_post_before,
         can_send_me_post_after,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::fs_helpers::TempDirGuard;
+    use std::collections::BTreeMap;
+    use std::sync::{Arc, Mutex};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    fn make_test_did(seed: u8) -> String {
+        let vk = ed25519_dalek::SigningKey::from_bytes(&[seed; 32]).verifying_key();
+        human_money_core::crypto::create_user_id(&vk, None).unwrap()
+    }
+
+    fn make_test_reg(self_did: &str) -> humoco_wot::TrustRegister {
+        humoco_wot::TrustRegister::new(self_did, humoco_wot::WotPolicy::default()).unwrap()
+    }
+
+    #[test]
+    fn merge_self_snapshot_lww_and_tiebreakers() {
+        let alice = make_test_did(1);
+        let bob = make_test_did(2);
+        let carol = make_test_did(3);
+        let dave = make_test_did(4);
+        let erin = make_test_did(5);
+
+        let mut reg = make_test_reg(&alice);
+        reg.own_contacts.insert(
+            bob.clone(),
+            humoco_wot::OwnTrustEntry {
+                level: 1,
+                desired_hops: 2,
+                updated_at: 100,
+            },
+        );
+        reg.own_contacts.insert(
+            carol.clone(),
+            humoco_wot::OwnTrustEntry {
+                level: 3,
+                desired_hops: 2,
+                updated_at: 300,
+            },
+        );
+        reg.own_contacts.insert(
+            dave.clone(),
+            humoco_wot::OwnTrustEntry {
+                level: 2,
+                desired_hops: 2,
+                updated_at: 200,
+            },
+        );
+        reg.own_contacts.insert(
+            erin.clone(),
+            humoco_wot::OwnTrustEntry {
+                level: 1,
+                desired_hops: 1,
+                updated_at: 250,
+            },
+        );
+
+        let mut sync_state = StoredSyncState::default();
+        let snapshot = WotSelfSyncSnapshot {
+            kind: WOT_SELF_SYNC_KIND.to_string(),
+            own_contacts: BTreeMap::from([
+                // Newer remote wins over older local
+                (
+                    bob.clone(),
+                    humoco_wot::OwnTrustEntry {
+                        level: 2,
+                        desired_hops: 3,
+                        updated_at: 150,
+                    },
+                ),
+                // Older remote must NOT overwrite newer local
+                (
+                    carol.clone(),
+                    humoco_wot::OwnTrustEntry {
+                        level: 1,
+                        desired_hops: 1,
+                        updated_at: 250,
+                    },
+                ),
+                // Equal timestamp higher trust level wins
+                (
+                    erin.clone(),
+                    humoco_wot::OwnTrustEntry {
+                        level: 3,
+                        desired_hops: 2,
+                        updated_at: 250,
+                    },
+                ),
+            ]),
+            // Equal timestamp tombstone removes live contact
+            tombstones: BTreeMap::from([(dave.clone(), 200)]),
+            own_list_max_hops: 2,
+            max_hops_updated_at: 0,
+        };
+
+        assert!(merge_remote_wot_self_snapshot(
+            &mut reg,
+            &mut sync_state,
+            &snapshot
+        ));
+        assert!(reg.own_list_dirty);
+        assert_eq!(reg.own_contacts.get(&bob).unwrap().level, 2);
+        assert_eq!(reg.own_contacts.get(&carol).unwrap().level, 3);
+        assert!(!reg.own_contacts.contains_key(&dave));
+        assert_eq!(sync_state.wot_self_tombstones.get(&dave), Some(&200));
+        assert_eq!(reg.own_contacts.get(&erin).unwrap().level, 3);
+    }
+
+    #[test]
+    fn merge_self_snapshot_skips_self_malformed_and_bad_kind() {
+        let alice = make_test_did(1);
+        let bob = make_test_did(2);
+        let mut reg = make_test_reg(&alice);
+        let mut sync_state = StoredSyncState::default();
+
+        let bad_kind = WotSelfSyncSnapshot {
+            kind: "wrong_kind".to_string(),
+            own_contacts: BTreeMap::from([(
+                bob.clone(),
+                humoco_wot::OwnTrustEntry {
+                    level: 2,
+                    desired_hops: 2,
+                    updated_at: 100,
+                },
+            )]),
+            tombstones: BTreeMap::new(),
+            own_list_max_hops: 2,
+            max_hops_updated_at: 100,
+        };
+        assert!(!merge_remote_wot_self_snapshot(
+            &mut reg,
+            &mut sync_state,
+            &bad_kind
+        ));
+        assert!(!reg.own_contacts.contains_key(&bob));
+
+        let with_bad_entries = WotSelfSyncSnapshot {
+            kind: WOT_SELF_SYNC_KIND.to_string(),
+            own_contacts: BTreeMap::from([
+                (
+                    alice.clone(),
+                    humoco_wot::OwnTrustEntry {
+                        level: 3,
+                        desired_hops: 3,
+                        updated_at: 500,
+                    },
+                ),
+                (
+                    "not-a-did".to_string(),
+                    humoco_wot::OwnTrustEntry {
+                        level: 2,
+                        desired_hops: 2,
+                        updated_at: 500,
+                    },
+                ),
+                (
+                    bob.clone(),
+                    humoco_wot::OwnTrustEntry {
+                        level: 2,
+                        desired_hops: 2,
+                        updated_at: 500,
+                    },
+                ),
+            ]),
+            tombstones: BTreeMap::from([("bad-did".to_string(), 600), (alice.clone(), 600)]),
+            own_list_max_hops: 2,
+            max_hops_updated_at: 0,
+        };
+        assert!(merge_remote_wot_self_snapshot(
+            &mut reg,
+            &mut sync_state,
+            &with_bad_entries
+        ));
+        assert!(!reg.own_contacts.contains_key(&alice));
+        assert!(!reg.own_contacts.contains_key("not-a-did"));
+        assert!(!sync_state.wot_self_tombstones.contains_key("bad-did"));
+        assert!(!sync_state.wot_self_tombstones.contains_key(&alice));
+        assert_eq!(reg.own_contacts.get(&bob).unwrap().level, 2);
+    }
+
+    #[test]
+    fn merge_self_snapshot_updates_max_hops_only_when_newer_and_valid() {
+        let alice = make_test_did(1);
+        let mut reg = make_test_reg(&alice);
+        reg.policy.own_list_max_hops = 2;
+        reg.own_signed_list = Some(humoco_wot::StoredSdJwt {
+            jws_compact: "stub".to_string(),
+            v: 1,
+            iat: 200,
+            max_hops: 2,
+            disclosures: BTreeMap::new(),
+        });
+        let mut sync_state = StoredSyncState::default();
+
+        let older = WotSelfSyncSnapshot {
+            kind: WOT_SELF_SYNC_KIND.to_string(),
+            own_contacts: BTreeMap::new(),
+            tombstones: BTreeMap::new(),
+            own_list_max_hops: 3,
+            max_hops_updated_at: 200,
+        };
+        assert!(!merge_remote_wot_self_snapshot(
+            &mut reg,
+            &mut sync_state,
+            &older
+        ));
+        assert_eq!(reg.policy.own_list_max_hops, 2);
+
+        let out_of_range = WotSelfSyncSnapshot {
+            kind: WOT_SELF_SYNC_KIND.to_string(),
+            own_contacts: BTreeMap::new(),
+            tombstones: BTreeMap::new(),
+            own_list_max_hops: 4,
+            max_hops_updated_at: 300,
+        };
+        assert!(!merge_remote_wot_self_snapshot(
+            &mut reg,
+            &mut sync_state,
+            &out_of_range
+        ));
+        assert_eq!(reg.policy.own_list_max_hops, 2);
+
+        let newer = WotSelfSyncSnapshot {
+            kind: WOT_SELF_SYNC_KIND.to_string(),
+            own_contacts: BTreeMap::new(),
+            tombstones: BTreeMap::new(),
+            own_list_max_hops: 3,
+            max_hops_updated_at: 300,
+        };
+        assert!(merge_remote_wot_self_snapshot(
+            &mut reg,
+            &mut sync_state,
+            &newer
+        ));
+        assert_eq!(reg.policy.own_list_max_hops, 3);
+        assert!(reg.own_list_dirty);
+    }
+
+    #[derive(Default)]
+    struct MockWotServerState {
+        wot_blob: Option<Vec<u8>>,
+        etag: Option<String>,
+        put_calls: usize,
+        delete_calls: usize,
+        force_next_put_412: bool,
+    }
+
+    async fn read_http_req(stream: &mut tokio::net::TcpStream) -> Option<(String, Vec<u8>)> {
+        let mut buf = Vec::new();
+        let mut tmp = [0u8; 4096];
+        let header_end;
+        loop {
+            let n = stream.read(&mut tmp).await.ok()?;
+            if n == 0 {
+                return None;
+            }
+            buf.extend_from_slice(&tmp[..n]);
+            if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                header_end = pos + 4;
+                break;
+            }
+        }
+        let head = String::from_utf8_lossy(&buf[..header_end]).into_owned();
+        let content_len: usize = head
+            .lines()
+            .find_map(|l| {
+                let lower = l.to_ascii_lowercase();
+                lower
+                    .strip_prefix("content-length:")
+                    .and_then(|v| v.trim().parse().ok())
+            })
+            .unwrap_or(0);
+        while buf.len() < header_end + content_len {
+            let n = stream.read(&mut tmp).await.ok()?;
+            if n == 0 {
+                break;
+            }
+            buf.extend_from_slice(&tmp[..n]);
+        }
+        let body = buf[header_end..header_end + content_len].to_vec();
+        Some((head, body))
+    }
+
+    async fn write_http_bytes(
+        stream: &mut tokio::net::TcpStream,
+        status: &str,
+        extra_headers: &str,
+        content_type: &str,
+        body: &[u8],
+    ) {
+        let head = format!(
+            "HTTP/1.1 {status}\r\n{extra_headers}Content-Type: {content_type}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        );
+        stream.write_all(head.as_bytes()).await.unwrap();
+        stream.write_all(body).await.unwrap();
+    }
+
+    async fn spawn_wot_slot_mock_server(
+        server_state: Arc<Mutex<MockWotServerState>>,
+        drop_pub: String,
+    ) -> (
+        String,
+        String,
+        tokio::sync::oneshot::Sender<()>,
+        tokio::task::JoinHandle<()>,
+    ) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let write_url = format!("http://127.0.0.1:{}/sync.php", port);
+        let read_url = format!("http://127.0.0.1:{}/d", port);
+        let write_url_srv = write_url.clone();
+        let read_url_srv = read_url.clone();
+        let (shutdown_tx, mut shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+
+        let srv = tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    sig = &mut shutdown_rx => {
+                        sig.expect("wot mock shutdown");
+                        break;
+                    }
+                    accepted = listener.accept() => {
+                        let (mut stream, peer_addr) = accepted.expect("accept client");
+                        assert!(peer_addr.ip().is_loopback());
+                        let st = Arc::clone(&server_state);
+                        let dp = drop_pub.clone();
+                        let wu = write_url_srv.clone();
+                        let ru = read_url_srv.clone();
+                        tokio::spawn(async move {
+                            let Some((head, body)) = read_http_req(&mut stream).await else {
+                                return;
+                            };
+                            let first_line = head.lines().next().unwrap_or("");
+                            if first_line.starts_with("GET ") && first_line.contains("?info") {
+                                let info = serde_json::json!({
+                                    "drop_pub": dp,
+                                    "write_url": wu,
+                                    "read_url": ru,
+                                    "max_user_bytes": 1_048_576,
+                                    "slot_caps": { "wot": 262_144 }
+                                })
+                                .to_string();
+                                write_http_bytes(&mut stream, "200 OK", "", "application/json", info.as_bytes()).await;
+                                return;
+                            }
+                            if first_line.starts_with("PUT ") {
+                                let (status, extra) = {
+                                    let mut guard = st.lock().unwrap();
+                                    guard.put_calls += 1;
+                                    if guard.force_next_put_412 {
+                                        guard.force_next_put_412 = false;
+                                        ("412 Precondition Failed", String::new())
+                                    } else {
+                                        let next_tag = format!("\"wot-etag-{}\"", guard.put_calls);
+                                        guard.wot_blob = Some(body);
+                                        guard.etag = Some(next_tag.clone());
+                                        ("200 OK", format!("ETag: {next_tag}\r\n"))
+                                    }
+                                };
+                                write_http_bytes(&mut stream, status, &extra, "application/json", b"{}").await;
+                                return;
+                            }
+                            if first_line.starts_with("DELETE ") {
+                                {
+                                    let mut guard = st.lock().unwrap();
+                                    guard.delete_calls += 1;
+                                    guard.wot_blob = None;
+                                    guard.etag = None;
+                                }
+                                write_http_bytes(&mut stream, "200 OK", "", "application/json", b"{}").await;
+                                return;
+                            }
+                            if first_line.starts_with("GET ") {
+                                let (blob_opt, etag_opt) = {
+                                    let guard = st.lock().unwrap();
+                                    (guard.wot_blob.clone(), guard.etag.clone())
+                                };
+                                if let Some(blob) = blob_opt {
+                                    let extra = etag_opt
+                                        .map(|e| format!("ETag: {e}\r\n"))
+                                        .unwrap_or_default();
+                                    write_http_bytes(&mut stream, "200 OK", &extra, "application/octet-stream", &blob).await;
+                                } else {
+                                    write_http_bytes(&mut stream, "404 Not Found", "", "text/plain", b"").await;
+                                }
+                            }
+                        });
+                    }
+                }
+            }
+        });
+
+        (write_url, read_url, shutdown_tx, srv)
+    }
+
+    #[tokio::test]
+    async fn unshared_wot_sync_uploads_self_snapshot_and_deletes_only_when_empty() {
+        let dir_guard = TempDirGuard(crate::test_support::temp_test_dir("wot_unshared_self"));
+        let pw = "StrongPassword123!";
+        let svc = crate::test_support::setup_test_app(
+            &dir_guard.0,
+            "Alice",
+            crate::test_support::ALICE_PHRASE,
+            pw,
+        );
+        let state = crate::test_support::create_test_state(svc);
+        let auth = state
+            .authorize_session(crate::state::RequiredAccess::Unlocked, Some(pw))
+            .unwrap();
+        let id_ctx = {
+            let s = state.lock_service().unwrap();
+            SyncIdentityContext::from_service(&s, Some(pw)).unwrap()
+        };
+        let my_x_sk = human_money_core::crypto::ed25519_sk_to_x25519_sk(&id_ctx.my_ed_sk);
+        let bob = make_test_did(2);
+
+        let srv_state = Arc::new(Mutex::new(MockWotServerState::default()));
+        let drop_pub = hex::encode([0x22u8; 32]);
+        let (write_url, read_url, shutdown_tx, srv_task) =
+            spawn_wot_slot_mock_server(Arc::clone(&srv_state), drop_pub.clone()).await;
+
+        let ui_prefs = UiPreferences {
+            wot_share_via_sync: false,
+            ..Default::default()
+        };
+        let security_policy = SecurityPolicy {
+            market_selected_syncs: vec![FrontendSyncDescriptor {
+                write_url: write_url.clone(),
+                read_url: read_url.clone(),
+                slot_id: None,
+                drop_pub,
+                status: "active".to_string(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        {
+            let mut s = state.lock_service().unwrap();
+            let mut reg = make_test_reg(&id_ctx.my_did);
+            reg.own_contacts.insert(
+                bob.clone(),
+                humoco_wot::OwnTrustEntry {
+                    level: 2,
+                    desired_hops: 2,
+                    updated_at: 100,
+                },
+            );
+            state.save_wot_register(&mut s, &reg, Some(pw)).unwrap();
+        }
+
+        let mut sync_state = StoredSyncState::default();
+        let mut uploaded_to: usize = 0;
+        let mut err_tracker = super::super::SyncErrorTracker::default();
+        let client = sync_client::create_sync_http_client();
+        sync_wot_upload_channel(
+            &client,
+            &state,
+            &auth.token,
+            &ui_prefs,
+            &security_policy,
+            None,
+            &id_ctx,
+            Some(false),
+            crate::sync_client::current_unix_timestamp(),
+            Some(pw),
+            &mut sync_state,
+            &mut uploaded_to,
+            &mut err_tracker,
+        )
+        .await;
+        assert!(err_tracker.errors.is_empty(), "unexpected errors: {:?}", err_tracker.errors);
+        {
+            let guard = srv_state.lock().unwrap();
+            assert_eq!(guard.put_calls, 1);
+            assert_eq!(guard.delete_calls, 0);
+            let raw = guard.wot_blob.as_ref().expect("uploaded self snapshot");
+            let entries =
+                humoco_market::open_all_multi_class_slot_blobs(raw, &my_x_sk).unwrap();
+            assert_eq!(entries.len(), 1);
+            let snap: WotSelfSyncSnapshot = serde_json::from_slice(&entries[0]).unwrap();
+            assert_eq!(snap.own_contacts.get(&bob).unwrap().level, 2);
+        }
+
+        // Clearing own contacts triggers DELETE wot
+        {
+            let mut s = state.lock_service().unwrap();
+            let reg = make_test_reg(&id_ctx.my_did);
+            state.save_wot_register(&mut s, &reg, Some(pw)).unwrap();
+        }
+        uploaded_to = 0;
+        sync_wot_upload_channel(
+            &client,
+            &state,
+            &auth.token,
+            &ui_prefs,
+            &security_policy,
+            None,
+            &id_ctx,
+            Some(false),
+            crate::sync_client::current_unix_timestamp(),
+            Some(pw),
+            &mut sync_state,
+            &mut uploaded_to,
+            &mut err_tracker,
+        )
+        .await;
+        assert!(err_tracker.errors.is_empty(), "unexpected delete errors: {:?}", err_tracker.errors);
+        {
+            let guard = srv_state.lock().unwrap();
+            assert_eq!(guard.delete_calls, 1);
+            assert!(guard.wot_blob.is_none());
+        }
+
+        shutdown_tx.send(()).expect("wot mock shutdown signal");
+        srv_task.await.expect("wot mock server join");
+    }
+
+    #[tokio::test]
+    async fn wot_put_412_triggers_pull_merge_retry_preserving_sibling_contact() {
+        let dir_guard = TempDirGuard(crate::test_support::temp_test_dir("wot_412_merge"));
+        let pw = "StrongPassword123!";
+        let svc = crate::test_support::setup_test_app(
+            &dir_guard.0,
+            "Alice",
+            crate::test_support::ALICE_PHRASE,
+            pw,
+        );
+        let state = crate::test_support::create_test_state(svc);
+        let auth = state
+            .authorize_session(crate::state::RequiredAccess::Unlocked, Some(pw))
+            .unwrap();
+        let id_ctx = {
+            let s = state.lock_service().unwrap();
+            SyncIdentityContext::from_service(&s, Some(pw)).unwrap()
+        };
+        let alice_vk = id_ctx.my_ed_sk.verifying_key();
+        let my_x_sk = human_money_core::crypto::ed25519_sk_to_x25519_sk(&id_ctx.my_ed_sk);
+        let bob = make_test_did(2);
+        let carol = make_test_did(3);
+
+        // Pre-seed remote wot slot with sibling snapshot containing bob
+        let sibling_snap = WotSelfSyncSnapshot {
+            kind: WOT_SELF_SYNC_KIND.to_string(),
+            own_contacts: BTreeMap::from([(
+                bob.clone(),
+                humoco_wot::OwnTrustEntry {
+                    level: 2,
+                    desired_hops: 2,
+                    updated_at: 200,
+                },
+            )]),
+            tombstones: BTreeMap::new(),
+            own_list_max_hops: 2,
+            max_hops_updated_at: 0,
+        };
+        let sibling_bytes = serde_json::to_vec(&sibling_snap).unwrap();
+        let remote_blob = humoco_market::seal_multi_class_slot_blob(
+            &[(sibling_bytes.as_slice(), &[alice_vk])],
+            262_144,
+        )
+        .unwrap();
+
+        let srv_state = Arc::new(Mutex::new(MockWotServerState {
+            wot_blob: Some(remote_blob),
+            etag: Some("\"etag-initial\"".to_string()),
+            put_calls: 0,
+            delete_calls: 0,
+            force_next_put_412: true,
+        }));
+        let drop_pub = hex::encode([0x33u8; 32]);
+        let (write_url, read_url, shutdown_tx, srv_task) =
+            spawn_wot_slot_mock_server(Arc::clone(&srv_state), drop_pub.clone()).await;
+
+        let ui_prefs = UiPreferences {
+            wot_share_via_sync: false,
+            ..Default::default()
+        };
+        let security_policy = SecurityPolicy {
+            market_selected_syncs: vec![FrontendSyncDescriptor {
+                write_url: write_url.clone(),
+                read_url: read_url.clone(),
+                slot_id: None,
+                drop_pub,
+                status: "active".to_string(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        {
+            let mut s = state.lock_service().unwrap();
+            let mut reg = make_test_reg(&id_ctx.my_did);
+            reg.own_contacts.insert(
+                carol.clone(),
+                humoco_wot::OwnTrustEntry {
+                    level: 3,
+                    desired_hops: 2,
+                    updated_at: 300,
+                },
+            );
+            state.save_wot_register(&mut s, &reg, Some(pw)).unwrap();
+        }
+
+        let mut sync_state = StoredSyncState::default();
+        let mut uploaded_to: usize = 0;
+        let mut err_tracker = super::super::SyncErrorTracker::default();
+        let client = sync_client::create_sync_http_client();
+        let outcome = sync_wot_upload_channel(
+            &client,
+            &state,
+            &auth.token,
+            &ui_prefs,
+            &security_policy,
+            None,
+            &id_ctx,
+            Some(false),
+            crate::sync_client::current_unix_timestamp(),
+            Some(pw),
+            &mut sync_state,
+            &mut uploaded_to,
+            &mut err_tracker,
+        )
+        .await;
+        assert!(err_tracker.errors.is_empty(), "unexpected errors: {:?}", err_tracker.errors);
+        assert_eq!(outcome.merged_self_snapshots.len(), 1);
+        assert!(outcome.merged_self_snapshots[0].own_contacts.contains_key(&bob));
+        assert!(!outcome.merged_self_snapshots[0].own_contacts.contains_key(&carol));
+
+        {
+            let guard = srv_state.lock().unwrap();
+            assert_eq!(guard.put_calls, 2, "must pull-merge and retry PUT after 412");
+            let raw = guard.wot_blob.as_ref().unwrap();
+            let entries =
+                humoco_market::open_all_multi_class_slot_blobs(raw, &my_x_sk).unwrap();
+            let uploaded_snap: WotSelfSyncSnapshot = serde_json::from_slice(&entries[0]).unwrap();
+            assert_eq!(uploaded_snap.own_contacts.get(&bob).unwrap().level, 2);
+            assert_eq!(uploaded_snap.own_contacts.get(&carol).unwrap().level, 3);
+        }
+
+        shutdown_tx.send(()).expect("wot 412 mock shutdown signal");
+        srv_task.await.expect("wot 412 mock server join");
+    }
 }

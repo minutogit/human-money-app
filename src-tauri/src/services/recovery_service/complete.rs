@@ -187,6 +187,7 @@ fn complete_local_password_reset(
                 new_password,
                 lang,
                 local_instance_id,
+                Some(master_payload.target_did.as_str()),
             )
             .map_err(FrontendError::from)?;
 

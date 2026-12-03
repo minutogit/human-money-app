@@ -318,7 +318,7 @@ pub async fn probe_lock_server(
             })
             .unwrap_or_else(|| failed.drop_pub.clone());
         if !rev_admin.is_empty()
-            && verify_revocation_notice(rev, &rev_admin).is_ok()
+            && verify_revocation_notice(rev, &rev_admin, &clean_write_url).is_ok()
             && rev.effective_at <= now_secs
         {
             failed.admin_pub = rev_admin;

@@ -273,7 +273,7 @@ pub(super) async fn verify_and_cache_static_read_locator(
             }
         }
         let now_secs = sync_client::current_unix_timestamp();
-        if sync_client::verify_revocation_notice(rev, &admin_hex).is_ok()
+        if sync_client::verify_revocation_notice(rev, &admin_hex, &srv.write_url).is_ok()
             && rev.effective_at <= now_secs
         {
             return None;

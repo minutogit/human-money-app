@@ -30,10 +30,11 @@ pub(crate) fn classify_server_probe_info(
     info: &sync_client::SyncServerInfo,
     expected_lock_hex: &str,
     expected_admin_hex: &str,
+    expected_write_url: &str,
     now_secs: u64,
 ) -> ServerProbeOutcome {
     let revoked = info.revocation.as_ref().is_some_and(|rev| {
-        sync_client::verify_revocation_notice(rev, expected_admin_hex).is_ok()
+        sync_client::verify_revocation_notice(rev, expected_admin_hex, expected_write_url).is_ok()
             && rev.effective_at <= now_secs
     });
     if revoked {
@@ -62,7 +63,7 @@ pub(crate) fn try_apply_relocation_from_notice(
 ) -> Option<FrontendLockServerProbeResult> {
     let admin_hex = hex::encode(expected_srv.admin_pub);
     let lock_hex = hex::encode(expected_srv.lock_pub);
-    if sync_client::verify_revocation_notice(notice, &admin_hex).is_err() {
+    if sync_client::verify_revocation_notice(notice, &admin_hex, &expected_srv.write_url).is_err() {
         return None;
     }
     let rep = notice.replacement.as_ref()?;
@@ -124,7 +125,7 @@ pub(crate) async fn try_follow_relocation_notice(
 ) -> Option<FrontendLockServerProbeResult> {
     let admin_hex = hex::encode(expected_srv.admin_pub);
     let lock_hex = hex::encode(expected_srv.lock_pub);
-    if sync_client::verify_revocation_notice(notice, &admin_hex).is_err() {
+    if sync_client::verify_revocation_notice(notice, &admin_hex, &expected_srv.write_url).is_err() {
         return None;
     }
     let rep = notice.replacement.as_ref()?;
@@ -179,7 +180,7 @@ pub(crate) fn apply_revocation_notices_to_health(
             continue;
         };
         let expected_admin = hex::encode(srv.admin_pub);
-        if sync_client::verify_revocation_notice(notice, &expected_admin).is_ok()
+        if sync_client::verify_revocation_notice(notice, &expected_admin, &srv.write_url).is_ok()
             && notice.effective_at <= now_secs
         {
             health.revoked_lock_pubs.insert(lock_hex);

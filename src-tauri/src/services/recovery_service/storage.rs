@@ -189,17 +189,18 @@ pub(super) fn enqueue_recovery_container_to_outbox(
     reply_drops: &[DropDescriptor],
 ) -> Result<(), FrontendError> {
     let msg_id = uuid::Uuid::new_v4().to_string();
+    let validated_recipient = ValidatedUserId::parse(recipient_did)
+        .map_err(|e| FrontendError::from(format!("Invalid guardian DID: {}", e)))?;
+    let recipient_did = validated_recipient.as_str();
+    let recipient_pk = validated_recipient.public_key();
     let envelope = PostEnvelope::new(
         msg_id.clone(),
         my_user_id,
         now_secs,
         reply_drops.to_vec(),
         container_bytes,
-    );
-    let validated_recipient = ValidatedUserId::parse(recipient_did)
-        .map_err(|e| FrontendError::from(format!("Invalid guardian DID: {}", e)))?;
-    let recipient_did = validated_recipient.as_str();
-    let recipient_pk = validated_recipient.public_key();
+    )
+    .with_recipient_did(recipient_did);
     let box_entry =
         seal_post_box(my_signing_key, recipient_pk, &envelope).map_err(FrontendError::from)?;
 

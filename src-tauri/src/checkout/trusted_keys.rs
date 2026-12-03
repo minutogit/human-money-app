@@ -296,7 +296,7 @@ pub(super) async fn resolve_trusted_lock_keys(
                         return None;
                     }
                     if let Some(ref rev) = info.revocation {
-                        if sync_client::verify_revocation_notice(rev, &exp_admin_hex).is_ok()
+                        if sync_client::verify_revocation_notice(rev, &exp_admin_hex, &norm_target).is_ok()
                             && rev.effective_at <= now_secs
                         {
                             return None;

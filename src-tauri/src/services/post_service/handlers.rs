@@ -31,6 +31,7 @@ use super::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PostDispatchOutcome {
     Handled,
+    IgnoredForeignSubaccount,
     RetryLater,
     UnsupportedPayload { payload_type: String },
 }
@@ -562,7 +563,7 @@ async fn handle_transaction_bundle(
                 queue_ack_receipt(ctx, post_state, None);
                 PostDispatchOutcome::Handled
             } else if is_sibling_subaccount {
-                PostDispatchOutcome::Handled
+                PostDispatchOutcome::IgnoredForeignSubaccount
             } else {
                 stats
                     .errors

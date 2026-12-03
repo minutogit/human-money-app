@@ -821,14 +821,17 @@ fn test_decoy_padding_always_32() {
 #[test]
 fn test_sent_log_and_versioning() {
     let mut store = CardStore::default();
-    let peer_key = [42u8; 32];
+    let peer_a = "privat:abc@did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
+    let peer_b = "firma:xyz@did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
 
-    assert!(should_attach_card(&store, &peer_key, 1));
-    mark_sent(&mut store, peer_key, 100);
+    assert!(should_attach_card(&store, peer_a, 1));
+    assert!(should_attach_card(&store, peer_b, 1));
+    mark_sent(&mut store, peer_a, 100);
 
-    assert!(!should_attach_card(&store, &peer_key, 50));
-    assert!(!should_attach_card(&store, &peer_key, 100));
-    assert!(should_attach_card(&store, &peer_key, 101));
+    assert!(!should_attach_card(&store, peer_a, 50));
+    assert!(!should_attach_card(&store, peer_a, 100));
+    assert!(should_attach_card(&store, peer_a, 101));
+    assert!(should_attach_card(&store, peer_b, 1));
 
     assert_eq!(next_card_version(None, 500), 500);
     assert_eq!(next_card_version(Some(100), 50), 101);
