@@ -84,9 +84,12 @@ export const UiModeToggle: React.FC<UiModeToggleProps> = ({
         );
     }
 
+    const simpleTitle = `${t('common.uiModeSimple')}: ${t('common.uiModeSimpleDesc')}`;
+    const expertTitle = `${t('common.uiModeExpert')}: ${t('common.uiModeExpertDesc')}`;
+
     return (
         <div
-            className={`inline-flex items-center p-0.5 rounded-xl bg-theme-subtle/30 border border-theme-subtle/60 ${className}`}
+            className={`inline-flex items-center p-0.5 rounded-xl bg-theme-subtle/30 border border-theme-subtle/60 shrink-0 ${className}`}
             data-testid="ui-mode-toggle"
             role="group"
             aria-label={t('settings.viewModeTitle')}
@@ -95,27 +98,31 @@ export const UiModeToggle: React.FC<UiModeToggleProps> = ({
                 type="button"
                 onClick={() => setMode('simple')}
                 aria-pressed={mode === 'simple'}
+                aria-label={t('common.uiModeSimple')}
+                title={simpleTitle}
                 data-testid="ui-mode-simple"
-                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                className={`p-1.5 rounded-lg transition-all cursor-pointer ${
                     mode === 'simple'
-                        ? 'bg-white text-theme-primary shadow-sm'
+                        ? 'bg-white text-theme-primary shadow-sm ring-1 ring-theme-primary/20'
                         : 'text-theme-light hover:text-theme-secondary'
                 }`}
             >
-                {t('common.uiModeSimple')}
+                <Sparkles size={14} aria-hidden="true" />
             </button>
             <button
                 type="button"
                 onClick={() => setMode('expert')}
                 aria-pressed={mode === 'expert'}
+                aria-label={t('common.uiModeExpert')}
+                title={expertTitle}
                 data-testid="ui-mode-expert"
-                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                className={`p-1.5 rounded-lg transition-all cursor-pointer ${
                     mode === 'expert'
-                        ? 'bg-white text-theme-primary shadow-sm'
+                        ? 'bg-white text-theme-primary shadow-sm ring-1 ring-theme-primary/20'
                         : 'text-theme-light hover:text-theme-secondary'
                 }`}
             >
-                {t('common.uiModeExpert')}
+                <Wrench size={14} aria-hidden="true" />
             </button>
         </div>
     );

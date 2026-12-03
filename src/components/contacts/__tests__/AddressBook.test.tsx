@@ -963,8 +963,18 @@ describe('AddressBook Component', () => {
     render(<AddressBook onBack={mockOnBack} />);
 
     expect(await screen.findByTestId('wot-trust-circle-card')).toBeInTheDocument();
-    expect(screen.getByTestId('wot-mini-graphic')).toBeInTheDocument();
     expect(screen.getByTestId('wot-trust-circle-total')).toHaveTextContent(/7/);
+    // Collapsed by default: breakdown pills & orbit SVG are hidden until toggled
+    expect(screen.queryByTestId('wot-mini-graphic')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('wot-trust-circle-direct')).not.toBeInTheDocument();
+
+    const toggle = screen.getByTestId('wot-trust-circle-toggle');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAttribute('title', expect.stringMatching(/2.*\+5/));
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('wot-mini-graphic')).toBeInTheDocument();
     expect(screen.getByTestId('wot-trust-circle-direct')).toHaveTextContent(/2/);
     expect(screen.getByTestId('wot-trust-circle-extended')).toHaveTextContent(/\+5/);
   });
@@ -996,6 +1006,9 @@ describe('AddressBook Component', () => {
 
     expect(await screen.findByTestId('wot-trust-circle-card')).toBeInTheDocument();
     expect(screen.getByTestId('wot-trust-circle-total')).toHaveTextContent(/14/);
+    expect(screen.queryByTestId('wot-trust-circle-direct')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('wot-trust-circle-toggle'));
     expect(screen.getByTestId('wot-trust-circle-direct')).toHaveTextContent(/3/);
     expect(screen.getByTestId('wot-trust-circle-hop2')).toHaveTextContent(/\+7/);
     expect(screen.getByTestId('wot-trust-circle-hop3')).toHaveTextContent(/\+4/);

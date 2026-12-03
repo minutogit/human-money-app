@@ -518,11 +518,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ openClaimsCount }) => {
             <span className="text-sm">{t('auth.logout')}</span>
           </button>
 
-          <div className="pt-1.5 flex flex-col items-center gap-1.5">
-            <UiModeToggle variant="compact" />
-            <span className="text-[10px] font-medium text-theme-placeholder bg-theme-subtle/30 px-2 py-1 rounded-full">
+          <div className="pt-1.5 px-1 flex items-center justify-between gap-2">
+            <span className="text-[10px] font-medium text-theme-placeholder bg-theme-subtle/30 px-2 py-1 rounded-full truncate">
               {t('common.version', { version: appVersion })}
             </span>
+            <UiModeToggle variant="compact" />
           </div>
         </div>
       </aside>

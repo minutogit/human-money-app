@@ -1168,11 +1168,22 @@ describe('MarketplaceView Component', () => {
 
     render(<MarketplaceView />);
 
-    const bar = await screen.findByTestId('wot-trust-circle-compact');
-    expect(within(bar).getByTestId('wot-trust-circle-total')).toHaveTextContent(/19/);
-    expect(within(bar).getByTestId('wot-trust-circle-direct')).toHaveTextContent(/4/);
-    expect(within(bar).getByTestId('wot-trust-circle-hop2')).toHaveTextContent(/\+9/);
-    expect(within(bar).getByTestId('wot-trust-circle-hop3')).toHaveTextContent(/\+6/);
+    const pill = await screen.findByTestId('wot-trust-circle-compact');
+    expect(within(pill).getByTestId('wot-trust-circle-total')).toHaveTextContent(/19/);
+    expect(pill).toHaveAttribute('aria-expanded', 'false');
+    expect(pill).toHaveAttribute('title', expect.stringMatching(/4.*\+9.*\+6/));
+    expect(screen.queryByTestId('wot-trust-circle-details')).not.toBeInTheDocument();
+
+    fireEvent.click(pill);
+    expect(pill).toHaveAttribute('aria-expanded', 'true');
+    const details = screen.getByTestId('wot-trust-circle-details');
+    expect(within(details).getByTestId('wot-trust-circle-direct')).toHaveTextContent(/4/);
+    expect(within(details).getByTestId('wot-trust-circle-hop2')).toHaveTextContent(/\+9/);
+    expect(within(details).getByTestId('wot-trust-circle-hop3')).toHaveTextContent(/\+6/);
+    expect(within(details).getByTestId('wot-mini-graphic')).toBeInTheDocument();
+
+    fireEvent.click(pill);
+    expect(screen.queryByTestId('wot-trust-circle-details')).not.toBeInTheDocument();
   });
 
   it('MarketplaceOptionsPanel forwards protectAction to ReachPresetSelector on preset selection', async () => {

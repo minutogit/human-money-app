@@ -1,13 +1,26 @@
 // src/components/wot/WotTrustCircleCard.tsx
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Users } from 'lucide-react';
+import { ChevronDown, Users } from 'lucide-react';
 import type { WotSummaryDto } from '../../types';
 
 export interface WotTrustCircleCardProps {
     wotSummary: WotSummaryDto | null;
     contactsCount: number;
-    compact?: boolean;
+    defaultOpen?: boolean;
+}
+
+export interface WotNetworkPillProps {
+    wotSummary: WotSummaryDto | null;
+    contactsCount: number;
+    isOpen: boolean;
+    onToggle: () => void;
+}
+
+export interface WotTrustCircleDetailsProps {
+    wotSummary: WotSummaryDto | null;
+    contactsCount: number;
+    className?: string;
 }
 
 interface OrbitNode {
@@ -37,11 +50,7 @@ function buildOrbitNodes(
     return nodes;
 }
 
-export const WotTrustCircleCard: React.FC<WotTrustCircleCardProps> = ({
-    wotSummary,
-    contactsCount,
-    compact = false,
-}) => {
+function useTrustCircleData(wotSummary: WotSummaryDto | null, contactsCount: number) {
     const { t } = useTranslation();
 
     const directTrusted = wotSummary?.ratedContactsCount ?? 0;
@@ -61,6 +70,8 @@ export const WotTrustCircleCard: React.FC<WotTrustCircleCardProps> = ({
         wotSummary?.acquaintancesCount ??
         Math.max(0, directTrusted - closeCount - friendsCount);
 
+    const isHidden = contactsCount === 0 && totalReachable === 0;
+
     const innerColors = useMemo(() => {
         const list: string[] = [];
         const maxInner = 12;
@@ -69,9 +80,9 @@ export const WotTrustCircleCard: React.FC<WotTrustCircleCardProps> = ({
                 list.push(color);
             }
         };
-        pushTier(closeCount, '#059669'); // close confidant: emerald-600
-        pushTier(friendsCount, '#0d9488'); // friend: teal-600
-        pushTier(acquaintancesCount, '#0284c7'); // acquaintance: sky-600
+        pushTier(closeCount, '#059669');
+        pushTier(friendsCount, '#0d9488');
+        pushTier(acquaintancesCount, '#0284c7');
         return list;
     }, [closeCount, friendsCount, acquaintancesCount]);
 
@@ -94,122 +105,143 @@ export const WotTrustCircleCard: React.FC<WotTrustCircleCardProps> = ({
         [outerDotCount],
     );
 
-    if (contactsCount === 0 && totalReachable === 0) {
-        return null;
-    }
+    const totalLabel = t('contacts.trustCircleTotalPeople', {
+        count: totalReachable,
+        defaultValue: `${totalReachable} erreichbare Menschen`,
+    });
 
-    const tierPills = (
-        <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span
-                data-testid="wot-trust-circle-direct"
-                className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200/70 font-semibold"
-            >
-                {t('contacts.trustCircleDirect', {
-                    count: directTrusted,
-                    defaultValue: `${directTrusted} direkt vertraut`,
-                })}
-            </span>
-            {hasTierSplit && extendedReachable > 0 ? (
-                <>
-                    {friendsOfFriends > 0 && (
-                        <span
-                            data-testid="wot-trust-circle-hop2"
-                            className="inline-flex items-center px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200/80 font-semibold"
-                        >
-                            {t('contacts.trustCircleFriendsOfFriends', {
-                                count: friendsOfFriends,
-                                defaultValue: `+${friendsOfFriends} Freundesfreunde`,
-                            })}
-                        </span>
-                    )}
-                    {furtherReachable > 0 && (
-                        <span
-                            data-testid="wot-trust-circle-hop3"
-                            className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-semibold"
-                        >
-                            {t('contacts.trustCircleFurtherReach', {
-                                count: furtherReachable,
-                                defaultValue: `+${furtherReachable} 3.+ Stufe`,
-                            })}
-                        </span>
-                    )}
-                </>
-            ) : extendedReachable > 0 ? (
-                <span
-                    data-testid="wot-trust-circle-extended"
-                    className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-semibold"
-                >
-                    {t('contacts.trustCircleExtended', {
-                        count: extendedReachable,
-                        defaultValue: `+${extendedReachable} über Kontakte erreichbar`,
-                    })}
-                </span>
-            ) : !compact ? (
-                <span className="text-[11px] text-theme-light">
-                    {t(
-                        'contacts.trustCircleBuildHint',
-                        'Bewerte Kontakte ab Bekannt, damit weitere Menschen über dein Netz erreichbar werden.',
-                    )}
-                </span>
-            ) : null}
-        </div>
-    );
+    const directLabel = t('contacts.trustCircleDirect', {
+        count: directTrusted,
+        defaultValue: `${directTrusted} direkt vertraut`,
+    });
 
-    if (compact) {
-        return (
-            <div
-                data-testid="wot-trust-circle-compact"
-                className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-white/80 border border-theme-subtle shadow-xs"
-            >
-                <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    <span className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-emerald-50 border border-emerald-200/70 text-emerald-700 shrink-0">
-                        <Users size={13} />
-                    </span>
-                    <span className="text-[11px] font-black uppercase tracking-wider text-theme-light">
-                        {t('contacts.trustCircleCompactTitle', 'Dein Netzwerk')}
-                    </span>
-                    <span
-                        data-testid="wot-trust-circle-total"
-                        className="text-xs font-extrabold text-theme-secondary"
-                    >
-                        {t('contacts.trustCircleTotalPeople', {
-                            count: totalReachable,
-                            defaultValue: `${totalReachable} erreichbare Menschen`,
-                        })}
-                    </span>
-                </div>
-                {tierPills}
-            </div>
-        );
-    }
+    const summaryTooltip = useMemo(() => {
+        const parts = [directLabel];
+        if (hasTierSplit && extendedReachable > 0) {
+            if (friendsOfFriends > 0) {
+                parts.push(
+                    t('contacts.trustCircleFriendsOfFriends', {
+                        count: friendsOfFriends,
+                        defaultValue: `+${friendsOfFriends} Freundesfreunde`,
+                    }),
+                );
+            }
+            if (furtherReachable > 0) {
+                parts.push(
+                    t('contacts.trustCircleFurtherReach', {
+                        count: furtherReachable,
+                        defaultValue: `+${furtherReachable} 3.+ Stufe`,
+                    }),
+                );
+            }
+        } else if (extendedReachable > 0) {
+            parts.push(
+                t('contacts.trustCircleExtended', {
+                    count: extendedReachable,
+                    defaultValue: `+${extendedReachable} über Kontakte erreichbar`,
+                }),
+            );
+        } else {
+            parts.push(
+                t(
+                    'contacts.trustCircleBuildHint',
+                    'Bewerte Kontakte ab Bekannt, damit weitere Menschen über dein Netz erreichbar werden.',
+                ),
+            );
+        }
+        return `${totalLabel}: ${parts.join(' · ')}`;
+    }, [
+        directLabel,
+        extendedReachable,
+        friendsOfFriends,
+        furtherReachable,
+        hasTierSplit,
+        t,
+        totalLabel,
+    ]);
+
+    return {
+        isHidden,
+        directTrusted,
+        hasTierSplit,
+        friendsOfFriends,
+        furtherReachable,
+        extendedReachable,
+        totalReachable,
+        totalLabel,
+        directLabel,
+        summaryTooltip,
+        innerNodes,
+        outerNodes,
+    };
+}
+
+const TrustCircleBody: React.FC<{
+    data: ReturnType<typeof useTrustCircleData>;
+}> = ({ data }) => {
+    const { t } = useTranslation();
+    const {
+        hasTierSplit,
+        friendsOfFriends,
+        furtherReachable,
+        extendedReachable,
+        directLabel,
+        innerNodes,
+        outerNodes,
+    } = data;
 
     return (
-        <div
-            data-testid="wot-trust-circle-card"
-            className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-4 py-3.5 rounded-2xl bg-white/80 border border-theme-subtle shadow-xs"
-        >
-            <div className="flex items-center gap-3.5 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200/70 text-emerald-700 flex items-center justify-center shrink-0">
-                    <Users size={18} />
-                </div>
-                <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-baseline gap-2">
-                        <span className="text-xs font-black uppercase tracking-wider text-theme-light">
-                            {t('contacts.trustCircleTitle', 'Dein Vertrauenskreis')}
-                        </span>
-                        <span
-                            data-testid="wot-trust-circle-total"
-                            className="text-sm font-extrabold text-theme-secondary"
-                        >
-                            {t('contacts.trustCircleTotalPeople', {
-                                count: totalReachable,
-                                defaultValue: `${totalReachable} erreichbare Menschen`,
-                            })}
-                        </span>
-                    </div>
-
-                    {tierPills}
-                </div>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs min-w-0">
+                <span
+                    data-testid="wot-trust-circle-direct"
+                    className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200/70 font-semibold"
+                >
+                    {directLabel}
+                </span>
+                {hasTierSplit && extendedReachable > 0 ? (
+                    <>
+                        {friendsOfFriends > 0 && (
+                            <span
+                                data-testid="wot-trust-circle-hop2"
+                                className="inline-flex items-center px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200/80 font-semibold"
+                            >
+                                {t('contacts.trustCircleFriendsOfFriends', {
+                                    count: friendsOfFriends,
+                                    defaultValue: `+${friendsOfFriends} Freundesfreunde`,
+                                })}
+                            </span>
+                        )}
+                        {furtherReachable > 0 && (
+                            <span
+                                data-testid="wot-trust-circle-hop3"
+                                className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-semibold"
+                            >
+                                {t('contacts.trustCircleFurtherReach', {
+                                    count: furtherReachable,
+                                    defaultValue: `+${furtherReachable} 3.+ Stufe`,
+                                })}
+                            </span>
+                        )}
+                    </>
+                ) : extendedReachable > 0 ? (
+                    <span
+                        data-testid="wot-trust-circle-extended"
+                        className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-semibold"
+                    >
+                        {t('contacts.trustCircleExtended', {
+                            count: extendedReachable,
+                            defaultValue: `+${extendedReachable} über Kontakte erreichbar`,
+                        })}
+                    </span>
+                ) : (
+                    <span className="text-[11px] text-theme-light">
+                        {t(
+                            'contacts.trustCircleBuildHint',
+                            'Bewerte Kontakte ab Bekannt, damit weitere Menschen über dein Netz erreichbar werden.',
+                        )}
+                    </span>
+                )}
             </div>
 
             <div className="shrink-0 self-center sm:self-auto">
@@ -287,6 +319,142 @@ export const WotTrustCircleCard: React.FC<WotTrustCircleCardProps> = ({
                     />
                 </svg>
             </div>
+        </div>
+    );
+};
+
+/**
+ * Ultra-compact inline pill for the Marketplace tab row.
+ */
+export const WotNetworkPill: React.FC<WotNetworkPillProps> = ({
+    wotSummary,
+    contactsCount,
+    isOpen,
+    onToggle,
+}) => {
+    const { t } = useTranslation();
+    const data = useTrustCircleData(wotSummary, contactsCount);
+    if (data.isHidden) return null;
+
+    return (
+        <button
+            type="button"
+            onClick={onToggle}
+            aria-expanded={isOpen}
+            title={data.summaryTooltip}
+            aria-label={`${t('contacts.trustCircleCompactTitle', 'Dein Netzwerk')}: ${data.summaryTooltip}`}
+            data-testid="wot-trust-circle-compact"
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${
+                isOpen
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-800 shadow-xs'
+                    : 'bg-white/80 border-theme-subtle text-theme-secondary hover:border-emerald-300 hover:bg-emerald-50/50'
+            }`}
+        >
+            <Users size={12} className="text-emerald-700 shrink-0" />
+            <span data-testid="wot-trust-circle-total" className="tabular-nums">
+                {data.totalReachable}
+            </span>
+            <ChevronDown
+                size={12}
+                className={`text-theme-light transition-transform duration-200 ${
+                    isOpen ? 'rotate-180' : ''
+                }`}
+            />
+        </button>
+    );
+};
+
+/**
+ * Expandable breakdown panel paired with `WotNetworkPill` in the Marketplace view.
+ */
+export const WotTrustCircleDetails: React.FC<WotTrustCircleDetailsProps> = ({
+    wotSummary,
+    contactsCount,
+    className = '',
+}) => {
+    const { t } = useTranslation();
+    const data = useTrustCircleData(wotSummary, contactsCount);
+    if (data.isHidden) return null;
+
+    return (
+        <div
+            data-testid="wot-trust-circle-details"
+            className={`px-4 py-3 rounded-2xl bg-white/80 border border-theme-subtle shadow-xs space-y-2 ${className}`}
+        >
+            <div className="flex flex-wrap items-baseline gap-2">
+                <span className="text-[11px] font-black uppercase tracking-wider text-theme-light">
+                    {t('contacts.trustCircleCompactTitle', 'Dein Netzwerk')}
+                </span>
+                <span className="text-xs font-extrabold text-theme-secondary">
+                    {data.totalLabel}
+                </span>
+            </div>
+            <TrustCircleBody data={data} />
+        </div>
+    );
+};
+
+/**
+ * Collapsible Trust Circle summary card (collapsed by default so contact lists stay front-and-center).
+ */
+export const WotTrustCircleCard: React.FC<WotTrustCircleCardProps> = ({
+    wotSummary,
+    contactsCount,
+    defaultOpen = false,
+}) => {
+    const { t } = useTranslation();
+    const [isOpen, setIsOpen] = useState(defaultOpen);
+    const data = useTrustCircleData(wotSummary, contactsCount);
+
+    if (data.isHidden) {
+        return null;
+    }
+
+    return (
+        <div
+            data-testid="wot-trust-circle-card"
+            className="rounded-2xl bg-white/80 border border-theme-subtle shadow-xs overflow-hidden"
+        >
+            <button
+                type="button"
+                onClick={() => setIsOpen((prev) => !prev)}
+                aria-expanded={isOpen}
+                title={data.summaryTooltip}
+                data-testid="wot-trust-circle-toggle"
+                className="w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left hover:bg-bg-app/40 transition-colors cursor-pointer"
+            >
+                <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-7 h-7 rounded-lg bg-emerald-50 border border-emerald-200/70 text-emerald-700 flex items-center justify-center shrink-0">
+                        <Users size={15} />
+                    </span>
+                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
+                        <span className="text-[11px] font-black uppercase tracking-wider text-theme-light">
+                            {t('contacts.trustCircleTitle', 'Dein Vertrauenskreis')}
+                        </span>
+                        <span
+                            data-testid="wot-trust-circle-total"
+                            className="text-xs font-extrabold text-theme-secondary"
+                        >
+                            {data.totalLabel}
+                        </span>
+                    </div>
+                </div>
+                <ChevronDown
+                    size={16}
+                    className={`text-theme-light shrink-0 transition-transform duration-200 ${
+                        isOpen ? 'rotate-180' : ''
+                    }`}
+                />
+            </button>
+
+            {isOpen && (
+                <div
+                    data-testid="wot-trust-circle-details"
+                    className="px-4 pb-3.5 pt-2 border-t border-theme-subtle/60"
+                >
+                    <TrustCircleBody data={data} />
+                </div>
+            )}
         </div>
     );
 };

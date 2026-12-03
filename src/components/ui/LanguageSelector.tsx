@@ -4,9 +4,13 @@ import { Globe, ChevronDown, Check } from 'lucide-react';
 
 interface LanguageSelectorProps {
     variant?: 'compact' | 'card' | 'select';
+    dropdownPosition?: 'down' | 'up';
 }
 
-export function LanguageSelector({ variant = 'compact' }: LanguageSelectorProps) {
+export function LanguageSelector({
+    variant = 'compact',
+    dropdownPosition = 'down',
+}: LanguageSelectorProps) {
     const { t, i18n } = useTranslation();
     const [isOpen, setIsOpen] = useState(false);
     const dropdownRef = useRef<HTMLDivElement>(null);
@@ -23,16 +27,27 @@ export function LanguageSelector({ variant = 'compact' }: LanguageSelectorProps)
     const currentLang = languages.find(l => l.code === currentLangCode) || languages[0];
 
     useEffect(() => {
+        if (!isOpen) return;
+
         function handleClickOutside(event: MouseEvent) {
             if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
                 setIsOpen(false);
             }
         }
+        function handleKeyDown(event: KeyboardEvent) {
+            if (event.key === 'Escape') {
+                setIsOpen(false);
+            }
+        }
         document.addEventListener('mousedown', handleClickOutside);
+        document.addEventListener('click', handleClickOutside);
+        window.addEventListener('keydown', handleKeyDown);
         return () => {
             document.removeEventListener('mousedown', handleClickOutside);
+            document.removeEventListener('click', handleClickOutside);
+            window.removeEventListener('keydown', handleKeyDown);
         };
-    }, []);
+    }, [isOpen]);
 
     const handleLanguageChange = (code: string) => {
         i18n.changeLanguage(code);
@@ -96,16 +111,29 @@ export function LanguageSelector({ variant = 'compact' }: LanguageSelectorProps)
             <button
                 type="button"
                 onClick={() => setIsOpen(!isOpen)}
-                className="flex items-center gap-2 px-3 py-2 bg-white/85 hover:bg-white border border-theme-subtle hover:border-theme-primary/30 rounded-xl shadow-sm transition-all text-xs font-bold text-theme-secondary cursor-pointer"
+                aria-expanded={isOpen}
+                aria-haspopup="listbox"
+                aria-label={t('settings.languageTitle')}
+                data-testid="language-selector-compact"
+                className="flex items-center gap-1.5 px-2.5 py-1 bg-white/75 hover:bg-white border border-theme-subtle/80 hover:border-theme-primary/30 rounded-lg shadow-xs transition-all text-[11px] font-bold text-theme-light hover:text-theme-secondary cursor-pointer"
             >
-                <Globe size={14} className="text-theme-primary" />
+                <Globe size={12} className="text-theme-primary" />
                 <span>{currentLang.flag}</span>
-                <span className="hidden sm:inline font-bold">{currentLang.label}</span>
-                <ChevronDown size={12} className={`transition-transform duration-200 text-theme-light ${isOpen ? 'rotate-180' : ''}`} />
+                <span className="uppercase">{currentLang.code}</span>
+                <ChevronDown size={11} className={`transition-transform duration-200 text-theme-light ${isOpen ? 'rotate-180' : ''}`} />
             </button>
 
             {isOpen && (
-                <div className="absolute right-0 mt-1.5 w-40 rounded-xl bg-white border border-theme-subtle shadow-premium z-50 py-1 overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
+                <div
+                    role="listbox"
+                    aria-label={t('settings.languageTitle')}
+                    data-testid="language-selector-menu"
+                    className={`absolute right-0 w-40 rounded-xl bg-white border border-theme-subtle shadow-premium z-50 py-1 overflow-hidden animate-in fade-in duration-150 ${
+                        dropdownPosition === 'up'
+                            ? 'bottom-full mb-1.5 slide-in-from-bottom-2'
+                            : 'mt-1.5 slide-in-from-top-2'
+                    }`}
+                >
                     {languages.map((lang) => {
                         const isSelected = currentLangCode === lang.code;
                         return (

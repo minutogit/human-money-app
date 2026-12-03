@@ -6,6 +6,7 @@ import { AD_CATEGORIES, AD_CATEGORY_LABEL_KEYS, Ad, AdCategory, AdKind, Frontend
 import { ModalShell } from '../ui/ModalShell';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
+import { DatePickerInput } from '../ui/DatePickerInput';
 import { SegmentedTabs } from '../ui/SegmentedTabs';
 import { Advanced } from '../ui/Advanced';
 import { AdvancedDisclosure } from '../ui/AdvancedDisclosure';
@@ -458,13 +459,12 @@ export const AdEditorModal: React.FC<AdEditorModalProps> = ({
                                 >
                                     {t('marketplace.adEventDateLabel', 'Datum')}
                                 </label>
-                                <Input
+                                <DatePickerInput
                                     id="ad-event-date"
-                                    type="date"
                                     value={eventDate}
                                     min={offsetDaysDateInputValue(0)}
                                     max={offsetDaysDateInputValue(180)}
-                                    onChange={(e) => setEventDate(e.target.value)}
+                                    onChange={setEventDate}
                                     required
                                     data-testid="ad-event-date-input"
                                 />

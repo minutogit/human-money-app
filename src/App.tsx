@@ -532,6 +532,12 @@ function AppContent() {
         return () => window.removeEventListener('humoco:navigate-help-center', handleHelpCenterNav);
     }, [navigate, appState]);
 
+    const isAuthLayoutView =
+        appState.view === 'needs_login' ||
+        appState.view === 'needs_profile' ||
+        appState.view === 'needs_recovery' ||
+        appState.view === 'restore_backup';
+
     return (
         <div className="flex h-dvh w-full bg-bg-app font-sans text-theme-secondary overflow-hidden pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]">
                 <GlobalFileDropZone>
@@ -547,9 +553,16 @@ function AppContent() {
                         >
                         <div className="flex flex-1 flex-col min-w-0 h-full overflow-hidden">
                             <Header />
-                            <main ref={mainRef} className="w-full flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 lg:px-8 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))]">
+                            <main
+                                ref={mainRef}
+                                className={`w-full flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 lg:px-8 ${
+                                    isAuthLayoutView
+                                        ? 'flex flex-col pb-[env(safe-area-inset-bottom,0px)]'
+                                        : 'pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))]'
+                                }`}
+                            >
                                 {!isLoggedIn && (hasDeferredLink || hasDeferredFile || pendingDroppedFile || launchQueue.length > 0) && (
-                                    <div className="max-w-xl mx-auto mt-3 mb-2" data-testid="pending-deeplink-banner">
+                                    <div className="w-full max-w-xl mx-auto mt-3 mb-2 shrink-0" data-testid="pending-deeplink-banner">
                                         <AlertBanner
                                             variant="info"
                                             onDismiss={() => {
@@ -569,14 +582,14 @@ function AppContent() {
                                     </div>
                                 )}
                                 {deepLinkFeedback && (
-                                    <div className="max-w-xl mx-auto mt-3 mb-2" data-testid="deeplink-feedback-banner">
+                                    <div className="w-full max-w-xl mx-auto mt-3 mb-2 shrink-0" data-testid="deeplink-feedback-banner">
                                         <AlertBanner variant="warning" onDismiss={() => setDeepLinkFeedback(null)}>
                                             {deepLinkFeedback}
                                         </AlertBanner>
                                     </div>
                                 )}
                                 {autoUpdateStatus?.updateAvailable && !updateBannerDismissed && (
-                                    <div className="max-w-xl mx-auto mt-3 mb-2">
+                                    <div className="w-full max-w-xl mx-auto mt-3 mb-2 shrink-0">
                                         <UpdateBanner
                                             status={autoUpdateStatus}
                                             onDismiss={() => setUpdateBannerDismissed(true)}

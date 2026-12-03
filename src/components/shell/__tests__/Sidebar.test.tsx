@@ -276,7 +276,13 @@ describe('Sidebar Component', () => {
         const idNode = screen.getByTestId('tech-id-value');
         expect(idNode).toHaveTextContent('did:key:z6Mk…OpQrSt');
         expect(idNode).toHaveAttribute('title', longDid);
-        expect(screen.getByTestId('ui-mode-toggle')).toBeInTheDocument();
+        const toggle = screen.getByTestId('ui-mode-toggle');
+        expect(toggle).toBeInTheDocument();
+        expect(screen.getByTestId('ui-mode-simple')).toHaveAttribute('title');
+        expect(screen.getByTestId('ui-mode-expert')).toHaveAttribute('title');
+        // Version badge and compact mode switcher share the single horizontal footer row
+        expect(toggle.parentElement?.className).toContain('justify-between');
+        expect(toggle.parentElement?.textContent).toContain('common.version');
     });
 
     it('shows unread messages badge on Messages nav item and navigates to messages view', async () => {

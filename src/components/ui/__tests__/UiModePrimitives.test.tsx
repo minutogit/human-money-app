@@ -35,8 +35,14 @@ describe('UI Mode Primitives', () => {
         );
 
         expect(screen.getByTestId('mode-reader')).toHaveTextContent('simple:false');
-        expect(screen.getByTestId('ui-mode-simple')).toHaveAttribute('aria-pressed', 'true');
-        expect(screen.getByTestId('ui-mode-expert')).toHaveAttribute('aria-pressed', 'false');
+        const simpleBtn = screen.getByTestId('ui-mode-simple');
+        const expertBtn = screen.getByTestId('ui-mode-expert');
+        expect(simpleBtn).toHaveAttribute('aria-pressed', 'true');
+        expect(expertBtn).toHaveAttribute('aria-pressed', 'false');
+        expect(simpleBtn).toHaveAttribute('aria-label');
+        expect(simpleBtn.getAttribute('title')).toMatch(/.+:.+/);
+        expect(expertBtn).toHaveAttribute('aria-label');
+        expect(expertBtn.getAttribute('title')).toMatch(/.+:.+/);
 
         fireEvent.click(screen.getByTestId('ui-mode-card-expert'));
 

@@ -18,7 +18,7 @@ import { ConfirmationModal } from '../ui/ConfirmationModal';
 import { PageLayout } from '../ui/PageLayout';
 import { PageLoadingState } from '../ui/PageState';
 import { SegmentedTabs } from '../ui/SegmentedTabs';
-import { WotTrustCircleCard } from '../wot/WotTrustCircleCard';
+import { WotNetworkPill, WotTrustCircleDetails } from '../wot/WotTrustCircleCard';
 import { BoardTab } from './BoardTab';
 import { MarketplaceModals } from './MarketplaceModals';
 import { MarketplaceOptionsPanel } from './MarketplaceOptionsPanel';
@@ -51,6 +51,7 @@ export function MarketplaceView({
     });
     const [muteTarget, setMuteTarget] = useState<{ did: string; name: string } | null>(null);
     const [isMuting, setIsMuting] = useState(false);
+    const [isNetworkOpen, setIsNetworkOpen] = useState(false);
 
     const requestMutePerson = (did: string, name: string) => {
         setMuteTarget({ did, name });
@@ -242,22 +243,31 @@ export function MarketplaceView({
                             },
                         ]}
                     />
-                    {view.lastSyncAt && (
-                        <span
-                            className="text-[11px] text-theme-light self-center sm:self-auto"
-                            data-testid="marketplace-last-sync"
-                        >
-                            {t('common.lastUpdatedPrefix', 'Zuletzt aktualisiert:')}{' '}
-                            {formatLastSyncLabel(view.lastSyncAt, t)}
-                        </span>
-                    )}
+                    <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2.5">
+                        {view.lastSyncAt && (
+                            <span
+                                className="text-[11px] text-theme-light"
+                                data-testid="marketplace-last-sync"
+                            >
+                                {t('common.lastUpdatedPrefix', 'Zuletzt aktualisiert:')}{' '}
+                                {formatLastSyncLabel(view.lastSyncAt, t)}
+                            </span>
+                        )}
+                        <WotNetworkPill
+                            wotSummary={view.wotSummary}
+                            contactsCount={view.wotSummary?.ratedContactsCount ?? 0}
+                            isOpen={isNetworkOpen}
+                            onToggle={() => setIsNetworkOpen((prev) => !prev)}
+                        />
+                    </div>
                 </div>
 
-                <WotTrustCircleCard
-                    wotSummary={view.wotSummary}
-                    contactsCount={view.wotSummary?.ratedContactsCount ?? 0}
-                    compact
-                />
+                {isNetworkOpen && (
+                    <WotTrustCircleDetails
+                        wotSummary={view.wotSummary}
+                        contactsCount={view.wotSummary?.ratedContactsCount ?? 0}
+                    />
+                )}
 
                 {/* Tab content */}
                 <div>
