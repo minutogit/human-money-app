@@ -291,7 +291,14 @@ fn test_sign_and_verify_revocation_notice() {
 
     // Newline injection in reason rejected
     assert_local_validation_contains(
-        sign_revocation_notice(&sk, old_write, 100, 200, Some("bad\nline".to_string()), None),
+        sign_revocation_notice(
+            &sk,
+            old_write,
+            100,
+            200,
+            Some("bad\nline".to_string()),
+            None,
+        ),
         "Invalid revocation reason",
         "newline in reason",
     );
@@ -1633,27 +1640,14 @@ fn test_s08_f5_revocation_notice_strict_signing_and_verification() {
     assert_eq!(blank_reason_notice.reason, None);
     verify_revocation_notice(&blank_reason_notice, &admin_pub, old_write).unwrap();
 
-    let max_reason_notice = sign_revocation_notice(
-        &admin_sk,
-        old_write,
-        100,
-        200,
-        Some("r".repeat(200)),
-        None,
-    )
-    .expect("200-char reason must succeed on sign");
+    let max_reason_notice =
+        sign_revocation_notice(&admin_sk, old_write, 100, 200, Some("r".repeat(200)), None)
+            .expect("200-char reason must succeed on sign");
     verify_revocation_notice(&max_reason_notice, &admin_pub, old_write)
         .expect("200-char reason must succeed on verify");
 
     assert_local_validation_contains(
-        sign_revocation_notice(
-            &admin_sk,
-            old_write,
-            100,
-            200,
-            Some("r".repeat(201)),
-            None,
-        ),
+        sign_revocation_notice(&admin_sk, old_write, 100, 200, Some("r".repeat(201)), None),
         "Invalid revocation reason",
         "201-char reason on sign",
     );
@@ -1726,15 +1720,9 @@ fn test_s08_f5_revocation_notice_verification_gates() {
     let rep_sk = SigningKey::from_bytes(&[17u8; 32]);
     let rep_pub = hex::encode(rep_sk.verifying_key().as_bytes());
     let old_write = "https://old.example.org/sync.php";
-    let max_reason_notice = sign_revocation_notice(
-        &admin_sk,
-        old_write,
-        100,
-        200,
-        Some("r".repeat(200)),
-        None,
-    )
-    .expect("200-char reason must sign cleanly");
+    let max_reason_notice =
+        sign_revocation_notice(&admin_sk, old_write, 100, 200, Some("r".repeat(200)), None)
+            .expect("200-char reason must sign cleanly");
     assert_eq!(max_reason_notice.drop_pub, admin_pub);
 
     let mut bad_drop_ws = max_reason_notice.clone();
@@ -1803,14 +1791,8 @@ fn test_s08_f5_revocation_notice_verification_gates() {
             },
         ),
     ] {
-        let padded_msg = canonical_revocation_message(
-            &admin_pub,
-            old_write,
-            100,
-            200,
-            Some(&padded_rep),
-            None,
-        );
+        let padded_msg =
+            canonical_revocation_message(&admin_pub, old_write, 100, 200, Some(&padded_rep), None);
         let padded_notice = SyncRevocationNotice {
             drop_pub: admin_pub.clone(),
             write_url: old_write.to_string(),

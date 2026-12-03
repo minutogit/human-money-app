@@ -5535,8 +5535,8 @@ fn plan06_seed_recovery_initializes_epoch_one_vs_fresh_epoch_zero() {
     let dir_guard = TempDirGuard(temp_test_dir("plan06_epoch_origin"));
     let pw = "MasterPass123!";
 
-    let mut fresh = human_money_core::app_service::AppService::new(&dir_guard.0.join("fresh"))
-        .unwrap();
+    let mut fresh =
+        human_money_core::app_service::AppService::new(&dir_guard.0.join("fresh")).unwrap();
     fresh
         .create_profile(
             "Bob Fresh",
@@ -5635,12 +5635,8 @@ async fn plan06_force_accept_tolerance_requires_full_mode_in_post_and_transfer()
     let pin = "654321";
 
     let mut svc = setup_test_app(&dir_guard.0.join("bob"), "Bob", BOB_PHRASE, master_pw);
-    svc.enable_secondary_auth(
-        master_pw,
-        pin,
-        human_money_core::SecondaryScope::DailyPay,
-    )
-    .unwrap();
+    svc.enable_secondary_auth(master_pw, pin, human_money_core::SecondaryScope::DailyPay)
+        .unwrap();
     let folder = svc.list_profiles().unwrap()[0].folder_name.clone();
     svc.logout();
     svc.login_with_secondary(&folder, pin, false, "device-drops-test".into())
@@ -5743,9 +5739,12 @@ async fn post_inbox_silently_skips_envelope_addressed_to_sibling_recipient_did()
     let box_entry = humoco_market::seal_post_box(&bob_sk, &alice_vk, &envelope).unwrap();
     let drop_pk = crate::test_support::test_ed25519_pub_hex(0x61);
     let slot_id = humoco_market::derive_member_stealth_pubkey(&bob_sk, &drop_pk).unwrap();
-    let slot_blob =
-        humoco_market::encode_post_slot(&bob_seed, &[box_entry], humoco_market::DROP_POST_MAX_BYTES)
-            .unwrap();
+    let slot_blob = humoco_market::encode_post_slot(
+        &bob_seed,
+        &[box_entry],
+        humoco_market::DROP_POST_MAX_BYTES,
+    )
+    .unwrap();
     let srv = spawn_counting_post_server(slot_id, slot_blob).await;
 
     let alice_sync = FrontendSyncDescriptor {
@@ -5828,3 +5827,127 @@ fn collect_authorized_post_senders_includes_own_root_vk_for_sibling_delivery() {
     );
 }
 
+#[tokio::test]
+async fn pending_auth_public_sync_with_empty_access_pubkey_is_skipped_without_poll_errors() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let dir_guard = TempDirGuard(temp_test_dir("post_skip_pending_auth"));
+    let password = "TestPassword123!";
+    let alice_state = create_test_state(setup_test_app(
+        &dir_guard.0.join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    ));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let srv = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut buf = Vec::new();
+            let mut tmp = [0u8; 8192];
+            let mut expected_total = None;
+            loop {
+                let n = stream.read(&mut tmp).await.unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&tmp[..n]);
+                if expected_total.is_none() {
+                    if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                        let head = String::from_utf8_lossy(&buf[..pos]);
+                        let cl = head
+                            .lines()
+                            .find_map(|l| {
+                                let (k, v) = l.split_once(':')?;
+                                k.trim()
+                                    .eq_ignore_ascii_case("content-length")
+                                    .then(|| v.trim().parse::<usize>().ok())?
+                            })
+                            .unwrap_or(0);
+                        expected_total = Some(pos + 4 + cl);
+                    }
+                }
+                if let Some(tot) = expected_total {
+                    if buf.len() >= tot {
+                        break;
+                    }
+                }
+            }
+            let req = String::from_utf8_lossy(&buf);
+            let first = req.lines().next().unwrap_or("");
+            let resp = if first.starts_with("PUT ") || first.starts_with("POST ") {
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nETag: \"post-v1\"\r\nContent-Length: 15\r\n\r\n{\"status\":\"ok\"}"
+            } else {
+                "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"
+            };
+            stream.write_all(resp.as_bytes()).await.unwrap();
+        }
+    });
+
+    let base_url = format!("http://127.0.0.1:{port}");
+    let drop_pk = crate::test_support::test_ed25519_pub_hex(0x62);
+    let active_sync = crate::settings::StoredPublicSync {
+        write_url: format!("{base_url}/sync.php"),
+        read_url: format!("{base_url}/d"),
+        drop_pub: drop_pk.clone(),
+        register_url: None,
+        access_pubkey: "c".repeat(64),
+        enabled: true,
+        authorized_channels: vec!["post".to_string()],
+        status: "active".to_string(),
+        sunset_at: None,
+        revocation_reason: None,
+        replacement: None,
+    };
+    let pending_empty_pk = crate::settings::StoredPublicSync {
+        write_url: "https://pending-empty.example/sync.php".to_string(),
+        read_url: "https://pending-empty.example/d".to_string(),
+        drop_pub: drop_pk.clone(),
+        register_url: None,
+        access_pubkey: String::new(),
+        enabled: true,
+        authorized_channels: vec!["post".to_string()],
+        status: "pending_auth".to_string(),
+        sunset_at: None,
+        revocation_reason: None,
+        replacement: None,
+    };
+    let pending_with_pk = crate::settings::StoredPublicSync {
+        write_url: "https://pending-pk.example/sync.php".to_string(),
+        read_url: "https://pending-pk.example/d".to_string(),
+        drop_pub: drop_pk,
+        register_url: None,
+        access_pubkey: "d".repeat(64),
+        enabled: true,
+        authorized_channels: vec!["post".to_string()],
+        status: "pending_auth".to_string(),
+        sunset_at: None,
+        revocation_reason: None,
+        replacement: None,
+    };
+    {
+        let mut s = alice_state.lock_service().unwrap();
+        let policy = crate::settings::SecurityPolicy {
+            public_syncs: vec![active_sync, pending_empty_pk, pending_with_pk],
+            ..Default::default()
+        };
+        alice_state
+            .save_security_policy(&mut s, policy, Some(password))
+            .unwrap();
+    }
+
+    let summary =
+        sync_post_channels_impl(None, None, None, Some(password.to_string()), &alice_state)
+            .await
+            .unwrap();
+    srv.abort();
+    assert!(
+        summary.errors.is_empty(),
+        "pending_auth syncs must be skipped without invalid-slot poll errors: {:?}",
+        summary.errors
+    );
+    assert_eq!(
+        summary.polled_syncs, 1,
+        "only the 1 active public sync should be polled"
+    );
+}

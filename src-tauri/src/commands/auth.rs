@@ -80,10 +80,7 @@ pub fn inherit_sibling_profile_data(
     new_identity: &human_money_core::UserIdentity,
     copy_syncs: bool,
     copy_contacts: bool,
-) -> (
-    SecurityPolicy,
-    Option<crate::models::FrontendAddressBook>,
-) {
+) -> (SecurityPolicy, Option<crate::models::FrontendAddressBook>) {
     let mut policy = SecurityPolicy::default();
     let mut merged_contacts: std::collections::HashMap<String, crate::models::FrontendContact> =
         std::collections::HashMap::new();
@@ -293,9 +290,8 @@ pub async fn create_profile(
                         } else {
                             PendingProfileLock::None
                         };
-                        let new_identity = service
-                            .with_wallet_and_identity(|_, id| id.clone())
-                            .ok();
+                        let new_identity =
+                            service.with_wallet_and_identity(|_, id| id.clone()).ok();
                         let user_id = new_identity.as_ref().map(|id| id.user_id.clone());
 
                         if let Some(ref folder) = created_folder {
@@ -2696,7 +2692,13 @@ mod tests {
             last_members_hash: std::collections::BTreeMap::new(),
             revocation: None,
         };
-        save_store(&mut svc, crate::state::STORE_SYNC_ADMIN, &Some(own_admin), Some(pw)).unwrap();
+        save_store(
+            &mut svc,
+            crate::state::STORE_SYNC_ADMIN,
+            &Some(own_admin),
+            Some(pw),
+        )
+        .unwrap();
 
         let bob_did = human_money_core::crypto::create_user_id(
             &ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]).verifying_key(),

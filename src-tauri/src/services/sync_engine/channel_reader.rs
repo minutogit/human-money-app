@@ -197,7 +197,8 @@ pub(crate) async fn check_revocations(
             let w = normalize_sync_url(write_url.trim());
             if let Ok(p) = canonical_drop_pub_hex(drop_pub) {
                 let norm = normalize_sync_url(r);
-                if !norm.is_empty() && !w.is_empty() && seen_pairs.insert((norm.clone(), p.clone())) {
+                if !norm.is_empty() && !w.is_empty() && seen_pairs.insert((norm.clone(), p.clone()))
+                {
                     list.push((norm, w, p));
                 }
             }
@@ -237,13 +238,8 @@ pub(crate) async fn check_revocations(
             continue;
         }
 
-        match sync_client::fetch_revocation_notice(
-            client,
-            &norm_target,
-            &rev_drop_pub,
-            &norm_write,
-        )
-        .await
+        match sync_client::fetch_revocation_notice(client, &norm_target, &rev_drop_pub, &norm_write)
+            .await
         {
             Ok(Some(notice)) => {
                 sync_state
@@ -539,9 +535,10 @@ pub(super) fn collect_poll_targets(
                 0
             };
             if lvl >= ui_prefs.share_min_level {
-                let sc_prefix =
-                    human_money_core::crypto::get_prefix_from_user_id(sc.card.payload.recipient_id())
-                        .map(str::to_string);
+                let sc_prefix = human_money_core::crypto::get_prefix_from_user_id(
+                    sc.card.payload.recipient_id(),
+                )
+                .map(str::to_string);
                 for d in sanitize_untrusted_sync_descriptors(
                     &sc.card.payload.drops,
                     humoco_market::MAX_CARD_DROPS,
@@ -1897,101 +1894,104 @@ async fn finalize_public_sync_local_removal(
     canonical_url: &str,
     pw: Option<&str>,
 ) -> Result<(), FrontendError> {
-    let _backup_guard = state.backup_op_lock.lock().await;
-    let _post_guard = state.post_op_lock.lock().await;
-    let _market_guard = state.market_op_lock.lock().await;
+    {
+        let _backup_guard = state.backup_op_lock.lock().await;
+        let _post_guard = state.post_op_lock.lock().await;
+        let _market_guard = state.market_op_lock.lock().await;
 
-    state.with_session_required(
-        &auth.token,
-        "Active wallet changed before public sync could be removed",
-        |service| {
-            let mut removed_urls = vec![canonical_url.to_string(), normalize_sync_url(write_url)];
-            let mut policy = state
-                .get_or_load_security_policy(service, pw)
-                .map_err(FrontendError::from)?;
-            for d in &policy.public_syncs {
-                if normalize_sync_url(&d.write_url) == canonical_url && !d.read_url.is_empty() {
-                    removed_urls.push(normalize_sync_url(&d.read_url));
+        state.with_session_required(
+            &auth.token,
+            "Active wallet changed before public sync could be removed",
+            |service| {
+                let mut removed_urls =
+                    vec![canonical_url.to_string(), normalize_sync_url(write_url)];
+                let mut policy = state
+                    .get_or_load_security_policy(service, pw)
+                    .map_err(FrontendError::from)?;
+                for d in &policy.public_syncs {
+                    if normalize_sync_url(&d.write_url) == canonical_url && !d.read_url.is_empty() {
+                        removed_urls.push(normalize_sync_url(&d.read_url));
+                    }
                 }
-            }
-            policy
-                .public_syncs
-                .retain(|d| normalize_sync_url(&d.write_url) != canonical_url);
-            let removed_norms: HashSet<String> = removed_urls
-                .iter()
-                .map(|u| normalize_sync_url(u))
-                .filter(|u| !u.is_empty())
-                .collect();
+                policy
+                    .public_syncs
+                    .retain(|d| normalize_sync_url(&d.write_url) != canonical_url);
+                let removed_norms: HashSet<String> = removed_urls
+                    .iter()
+                    .map(|u| normalize_sync_url(u))
+                    .filter(|u| !u.is_empty())
+                    .collect();
 
-            let updated_profile = super::admin::build_resigned_own_card_profile_for_policy(
-                state, service, &policy, pw,
-            );
+                let updated_profile = super::admin::build_resigned_own_card_profile_for_policy(
+                    state, service, &policy, pw,
+                );
 
-            let updated_reg = if let Ok(mut reg) = state.get_or_load_wot_register(service, pw) {
-                reg.clear_drop_sent_log(Some(canonical_url));
-                if normalize_sync_url(write_url) != canonical_url {
-                    reg.clear_drop_sent_log(Some(write_url));
+                let updated_reg = if let Ok(mut reg) = state.get_or_load_wot_register(service, pw) {
+                    reg.clear_drop_sent_log(Some(canonical_url));
+                    if normalize_sync_url(write_url) != canonical_url {
+                        reg.clear_drop_sent_log(Some(write_url));
+                    }
+                    Some(reg)
+                } else {
+                    None
+                };
+
+                let updated_sync_state = load_store_opt(service, STORE_MARKET_SYNC, pw)
+                    .map_err(FrontendError::from)?
+                    .map(|mut sync_state| {
+                        purge_urls_from_sync_state(&mut sync_state, &removed_urls);
+                        sync_state
+                    });
+
+                let updated_poll_cache = load_store_opt(service, STORE_POST_POLL_CACHE, pw)
+                    .map_err(FrontendError::from)?
+                    .map(|mut poll_cache| {
+                        poll_cache
+                            .slot_etags_by_write_url
+                            .retain(|k, _| !removed_norms.contains(&normalize_sync_url(k)));
+                        poll_cache
+                    });
+
+                let policy_for_reachability = policy.clone();
+                let mut batch = ProfileBatchCommit::new();
+                batch.security_policy(policy);
+                if let Some(prof) = updated_profile {
+                    batch.own_market_profile(prof);
                 }
-                Some(reg)
-            } else {
-                None
-            };
+                if let Some(reg) = updated_reg {
+                    batch.wot(reg);
+                }
+                if let Some(sync_state) = updated_sync_state {
+                    batch.sync_state(sync_state);
+                }
+                if let Some(poll_cache) = updated_poll_cache {
+                    batch.post_poll_cache(poll_cache);
+                }
+                batch
+                    .commit(state, service, pw)
+                    .map_err(FrontendError::from)?;
+                state.update_public_sync_reachability(
+                    service,
+                    &[(canonical_url.to_string(), false)],
+                    Some(&policy_for_reachability),
+                );
 
-            let updated_sync_state = load_store_opt(service, STORE_MARKET_SYNC, pw)
-                .map_err(FrontendError::from)?
-                .map(|mut sync_state| {
-                    purge_urls_from_sync_state(&mut sync_state, &removed_urls);
-                    sync_state
-                });
-
-            let updated_poll_cache = load_store_opt(service, STORE_POST_POLL_CACHE, pw)
-                .map_err(FrontendError::from)?
-                .map(|mut poll_cache| {
-                    poll_cache
-                        .slot_etags_by_write_url
+                if let Some(mut backup_state) = load_store_opt(service, STORE_BACKUP_SYNC_STATE, pw)
+                    .map_err(FrontendError::from)?
+                {
+                    let prev_len = backup_state.mirrors_by_write_url.len();
+                    backup_state
+                        .mirrors_by_write_url
                         .retain(|k, _| !removed_norms.contains(&normalize_sync_url(k)));
-                    poll_cache
-                });
-
-            let policy_for_reachability = policy.clone();
-            let mut batch = ProfileBatchCommit::new();
-            batch.security_policy(policy);
-            if let Some(prof) = updated_profile {
-                batch.own_market_profile(prof);
-            }
-            if let Some(reg) = updated_reg {
-                batch.wot(reg);
-            }
-            if let Some(sync_state) = updated_sync_state {
-                batch.sync_state(sync_state);
-            }
-            if let Some(poll_cache) = updated_poll_cache {
-                batch.post_poll_cache(poll_cache);
-            }
-            batch
-                .commit(state, service, pw)
-                .map_err(FrontendError::from)?;
-            state.update_public_sync_reachability(
-                service,
-                &[(canonical_url.to_string(), false)],
-                Some(&policy_for_reachability),
-            );
-
-            if let Some(mut backup_state) =
-                load_store_opt(service, STORE_BACKUP_SYNC_STATE, pw).map_err(FrontendError::from)?
-            {
-                let prev_len = backup_state.mirrors_by_write_url.len();
-                backup_state
-                    .mirrors_by_write_url
-                    .retain(|k, _| !removed_norms.contains(&normalize_sync_url(k)));
-                if backup_state.mirrors_by_write_url.len() != prev_len {
-                    save_store(service, STORE_BACKUP_SYNC_STATE, &backup_state, pw)
-                        .map_err(FrontendError::from)?;
+                    if backup_state.mirrors_by_write_url.len() != prev_len {
+                        save_store(service, STORE_BACKUP_SYNC_STATE, &backup_state, pw)
+                            .map_err(FrontendError::from)?;
+                    }
                 }
-            }
-            Ok(())
-        },
-    )?;
+                Ok(())
+            },
+        )?;
+    }
 
     if state.is_generation_current(auth.generation()) {
         let _ = enqueue_guardian_locator_updates_if_configured(state, &auth.token, pw).await;
@@ -2035,15 +2035,19 @@ pub async fn remove_public_sync_impl(
                 .iter()
                 .find(|d| normalize_sync_url(&d.write_url) == canonical_url)
                 .is_some_and(|d| !d.access_pubkey.trim().is_empty());
-            let sync_state: StoredSyncState =
-                load_store_or_default(service, STORE_MARKET_SYNC, pw).map_err(FrontendError::from)?;
+            let sync_state: StoredSyncState = load_store_or_default(service, STORE_MARKET_SYNC, pw)
+                .map_err(FrontendError::from)?;
             let prefix_needle = format!("{}::", normalize_sync_url(&canonical_url));
             let blobs: Vec<String> = sync_state
                 .uploaded_media_blobs
                 .iter()
                 .filter_map(|entry| entry.strip_prefix(&prefix_needle).map(str::to_string))
                 .collect();
-            Ok((SyncIdentityContext::from_service(service, pw)?, has_key, blobs))
+            Ok((
+                SyncIdentityContext::from_service(service, pw)?,
+                has_key,
+                blobs,
+            ))
         },
     )?;
 
@@ -2066,13 +2070,7 @@ pub async fn remove_public_sync_impl(
         for (channel, pfx) in slot_targets {
             let nonce = sync_client::generate_sync_nonce();
             let signed = humoco_market::sign_member_request_direct(
-                &r_sk,
-                "DELETE",
-                channel,
-                pfx,
-                now,
-                &nonce,
-                b"",
+                &r_sk, "DELETE", channel, pfx, now, &nonce, b"",
             )
             .map_err(|e| FrontendError::from(e.to_string()))?;
             sync_client::delete_slot(&client, &canonical_url, &signed, channel)
@@ -2083,13 +2081,7 @@ pub async fn remove_public_sync_impl(
             let media_ch = format!("media:{}", blob_id);
             let nonce = sync_client::generate_sync_nonce();
             let signed = humoco_market::sign_member_request_direct(
-                &r_sk,
-                "DELETE",
-                &media_ch,
-                None,
-                now,
-                &nonce,
-                b"",
+                &r_sk, "DELETE", &media_ch, None, now, &nonce, b"",
             )
             .map_err(|e| FrontendError::from(e.to_string()))?;
             sync_client::delete_media_blob(&client, &canonical_url, &signed, Some(blob_id))
@@ -3658,7 +3650,9 @@ mod tests {
                 public_syncs: vec![pub_sync],
                 ..Default::default()
             };
-            state.save_security_policy(&mut s, policy, Some(pw)).unwrap();
+            state
+                .save_security_policy(&mut s, policy, Some(pw))
+                .unwrap();
         }
 
         remove_public_sync_impl(write_url, true, Some(pw.to_string()), &state)
@@ -3668,9 +3662,13 @@ mod tests {
         let deletes = recorded.lock().unwrap().clone();
         assert_eq!(deletes.len(), 5);
         assert!(deletes.iter().any(|d| d.contains("ch=card|pfx=firma")));
-        assert!(deletes.iter().any(|d| d.contains("ch=card|pfx=firma-delta")));
+        assert!(deletes
+            .iter()
+            .any(|d| d.contains("ch=card|pfx=firma-delta")));
         assert!(deletes.iter().any(|d| d.contains("ch=backup|pfx=firma")));
-        assert!(deletes.iter().any(|d| d.contains("ch=backup|pfx=firma-delta")));
+        assert!(deletes
+            .iter()
+            .any(|d| d.contains("ch=backup|pfx=firma-delta")));
         assert!(deletes.iter().any(|d| d.contains("ch=post|pfx=firma")));
         assert!(!deletes.iter().any(|d| d.contains("ch=wot")));
         assert!(!deletes.iter().any(|d| d.contains("?account")));
@@ -3681,7 +3679,9 @@ mod tests {
             assert!(after.public_syncs.is_empty());
         }
 
-        shutdown_tx.send(()).expect("delete tracking shutdown signal");
+        shutdown_tx
+            .send(())
+            .expect("delete tracking shutdown signal");
         srv_task.await.expect("delete tracking server join");
     }
 
@@ -3709,7 +3709,9 @@ mod tests {
                 public_syncs: vec![pub_sync],
                 ..Default::default()
             };
-            state.save_security_policy(&mut s, policy, Some(pw)).unwrap();
+            state
+                .save_security_policy(&mut s, policy, Some(pw))
+                .unwrap();
         }
 
         delete_public_sync_account_impl(write_url, Some(pw.to_string()), &state)
@@ -3726,7 +3728,205 @@ mod tests {
             assert!(after.public_syncs.is_empty());
         }
 
-        shutdown_tx.send(()).expect("delete account shutdown signal");
+        shutdown_tx
+            .send(())
+            .expect("delete account shutdown signal");
         srv_task.await.expect("delete account server join");
+    }
+
+    fn seed_test_recovery_guardian(state: &AppState, pw: &str) {
+        use crate::models::recovery::{
+            GuardianAssignmentRecord, GuardianAssignmentStatus, RecoveryOwnerState,
+        };
+        let owner_did = state
+            .lock_service()
+            .unwrap()
+            .with_wallet(|w| w.get_user_id().to_string())
+            .unwrap();
+        let bob_did = human_money_core::crypto::create_user_id(
+            &ed25519_dalek::SigningKey::from_bytes(&[0xBB; 32]).verifying_key(),
+            None,
+        )
+        .unwrap();
+        let sealed_entry = humoco_market::GuardianVaultEntry {
+            owner_did,
+            owner_display_name: "Alice".to_string(),
+            rotation_epoch: 1,
+            threshold_m: 2,
+            total_n: 2,
+            share: humoco_market::ShamirShare {
+                index: 1,
+                y: [0x11; 32],
+            },
+            share_commitments: vec![[0x22; 16], [0x33; 16]],
+            r_enc: vec![0x44; 32],
+            kdf_params: humoco_market::RecoveryKdfParams {
+                m_kib: 1024,
+                t_cost: 1,
+                p_cost: 1,
+                salt: [0x55; 16],
+            },
+            question_ids: [1, 2, 3],
+            owner_sig: [0x66; 64],
+            backup_sync_descriptors: Vec::new(),
+            updated_at: 1_760_000_000,
+        };
+        let owner_state = RecoveryOwnerState {
+            rotation_epoch: 1,
+            threshold_m: 2,
+            question_ids: [1, 2, 3],
+            guardians: vec![GuardianAssignmentRecord {
+                user_id: bob_did,
+                display_name: "Bob".to_string(),
+                share_index: 1,
+                status: GuardianAssignmentStatus::Confirmed {
+                    acked_at: 1_760_000_000,
+                },
+                assigned_at: 1_760_000_000,
+                sealed_entry,
+            }],
+            ..Default::default()
+        };
+        let mut s = state.lock_service().unwrap();
+        crate::state::save_store(
+            &mut s,
+            crate::state::STORE_RECOVERY_OWNER,
+            &owner_state,
+            Some(pw),
+        )
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn remove_public_sync_with_configured_guardian_does_not_self_deadlock_and_enqueues_locator(
+    ) {
+        let dir_guard = TempDirGuard(crate::test_support::temp_test_dir("rem_pub_guardian_dl"));
+        let pw = "StrongPassword123!";
+        let svc = crate::test_support::setup_test_app(
+            &dir_guard.0,
+            "Alice",
+            crate::test_support::ALICE_PHRASE,
+            pw,
+        );
+        let state = crate::test_support::create_test_state(svc);
+        seed_test_recovery_guardian(&state, pw);
+        let write_url = "https://sync-remove.example.org/sync.php".to_string();
+        let read_url = "https://sync-remove.example.org/d";
+        let drop_pub = hex::encode([0x66u8; 32]);
+        {
+            let mut s = state.lock_service().unwrap();
+            let policy = SecurityPolicy {
+                public_syncs: vec![make_active_public_sync(
+                    &write_url, read_url, &drop_pub, 0x66,
+                )],
+                ..Default::default()
+            };
+            state
+                .save_security_policy(&mut s, policy, Some(pw))
+                .unwrap();
+        }
+
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            remove_public_sync_impl(write_url, false, Some(pw.to_string()), &state),
+        )
+        .await
+        .expect("remove_public_sync_impl with guardian must not self-deadlock on post_op_lock")
+        .unwrap();
+
+        let mut s = state.lock_service().unwrap();
+        let after = state.get_or_load_security_policy(&mut s, Some(pw)).unwrap();
+        assert!(after.public_syncs.is_empty());
+        let ps =
+            crate::services::post_service::load_post_state_with_service(&mut s, Some(pw)).unwrap();
+        assert_eq!(
+            ps.outbox_entries.len(),
+            1,
+            "must enqueue exactly 1 GuardianLocatorUpdate after public_sync removal"
+        );
+    }
+
+    #[tokio::test]
+    async fn remove_public_sync_releases_all_op_locks_before_guardian_locator_enqueue() {
+        let dir_guard = TempDirGuard(crate::test_support::temp_test_dir("rem_pub_op_locks"));
+        let pw = "StrongPassword123!";
+        let svc = crate::test_support::setup_test_app(
+            &dir_guard.0,
+            "Alice",
+            crate::test_support::ALICE_PHRASE,
+            pw,
+        );
+        let state = Arc::new(crate::test_support::create_test_state(svc));
+        seed_test_recovery_guardian(&state, pw);
+        let write_url = "https://sync-locks.example.org/sync.php".to_string();
+        let read_url = "https://sync-locks.example.org/d";
+        let drop_pub = hex::encode([0x77u8; 32]);
+        {
+            let mut s = state.lock_service().unwrap();
+            let policy = SecurityPolicy {
+                public_syncs: vec![make_active_public_sync(
+                    &write_url, read_url, &drop_pub, 0x77,
+                )],
+                ..Default::default()
+            };
+            state
+                .save_security_policy(&mut s, policy, Some(pw))
+                .unwrap();
+        }
+
+        // Hold recovery_op_lock so enqueue_guardian_locator_updates_if_configured pauses at its entry.
+        let rec_guard = state.recovery_op_lock.lock().await;
+        let state_bg = Arc::clone(&state);
+        let pw_bg = pw.to_string();
+        let wu_bg = write_url.clone();
+        let handle = tokio::spawn(async move {
+            remove_public_sync_impl(wu_bg, false, Some(pw_bg), &state_bg).await
+        });
+
+        let state_poll = Arc::clone(&state);
+        let pw_poll = pw.to_string();
+        tokio::time::timeout(std::time::Duration::from_secs(2), async move {
+            loop {
+                {
+                    let mut s = state_poll.lock_service().unwrap();
+                    if state_poll
+                        .get_or_load_security_policy(&mut s, Some(&pw_poll))
+                        .unwrap()
+                        .public_syncs
+                        .is_empty()
+                    {
+                        break;
+                    }
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("local public_sync removal should commit cleanly");
+
+        // All three lower op locks must already be dropped while recovery_op_lock is still held.
+        let b_try = state.backup_op_lock.try_lock();
+        let p_try = state.post_op_lock.try_lock();
+        let m_try = state.market_op_lock.try_lock();
+        assert!(
+            b_try.is_ok(),
+            "backup_op_lock must be dropped before recovery enqueue"
+        );
+        assert!(
+            p_try.is_ok(),
+            "post_op_lock must be dropped before recovery enqueue"
+        );
+        assert!(
+            m_try.is_ok(),
+            "market_op_lock must be dropped before recovery enqueue"
+        );
+        drop((b_try, p_try, m_try));
+
+        drop(rec_guard);
+        tokio::time::timeout(std::time::Duration::from_secs(2), handle)
+            .await
+            .expect("task must complete once recovery_op_lock releases")
+            .unwrap()
+            .unwrap();
     }
 }

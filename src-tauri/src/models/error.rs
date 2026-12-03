@@ -1280,7 +1280,10 @@ mod tests {
         };
         let mapped = FrontendError::from(facade_err);
         assert_eq!(mapped.code, "error.transfer.bundleAlreadySpentOnL2");
-        assert_eq!(mapped.details.get("voucherId").map(String::as_str), Some("v-123"));
+        assert_eq!(
+            mapped.details.get("voucherId").map(String::as_str),
+            Some("v-123")
+        );
         assert_eq!(
             mapped.details.get("successorTId").map(String::as_str),
             Some("tx-succ-456")

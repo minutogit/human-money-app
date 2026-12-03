@@ -19,7 +19,10 @@ fn normalize_revocation_write_url(raw: &str) -> Option<String> {
     }
     let port_part = parsed.port().map(|p| format!(":{}", p)).unwrap_or_default();
     let path = parsed.path().trim_end_matches('/');
-    let query = parsed.query().map(|q| format!("?{}", q)).unwrap_or_default();
+    let query = parsed
+        .query()
+        .map(|q| format!("?{}", q))
+        .unwrap_or_default();
     Some(format!(
         "{}://{}{}{}{}",
         scheme,

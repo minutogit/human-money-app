@@ -153,6 +153,7 @@ pub struct AppState {
     pub sync_control: Mutex<SyncCoordinatorControl>,
     pub sync_coordinator_wake: std::sync::Arc<tokio::sync::Notify>,
     pub intent_reconciliation_wake: std::sync::Arc<tokio::sync::Notify>,
+    pub intent_reconciliation_in_flight: std::sync::Arc<Mutex<std::collections::HashSet<String>>>,
     pub pending_checkout_catchups: std::sync::Arc<Mutex<Vec<PendingCheckoutCatchup>>>,
     pub(in crate::state) session_lock_dir: Option<std::path::PathBuf>,
     pub(in crate::state) active_profile_lock: Mutex<Option<ProfileSessionLock>>,
@@ -182,6 +183,9 @@ impl AppState {
             sync_control: Mutex::new(SyncCoordinatorControl::default()),
             sync_coordinator_wake: std::sync::Arc::new(tokio::sync::Notify::new()),
             intent_reconciliation_wake: std::sync::Arc::new(tokio::sync::Notify::new()),
+            intent_reconciliation_in_flight: std::sync::Arc::new(Mutex::new(
+                std::collections::HashSet::new(),
+            )),
             pending_checkout_catchups: std::sync::Arc::new(Mutex::new(Vec::new())),
             session_lock_dir: None,
             active_profile_lock: Mutex::new(None),
@@ -195,13 +199,18 @@ impl AppState {
         expected_generation: u64,
         password: Option<&str>,
     ) -> usize {
+        if !self.is_generation_current(expected_generation)
+            || (password.is_none() && !service.is_session_active())
+        {
+            return 0;
+        }
         let items: Vec<PendingCheckoutCatchup> = {
             let Ok(mut guard) = self.pending_checkout_catchups.lock() else {
                 return 0;
             };
             std::mem::take(&mut *guard)
         };
-        if items.is_empty() || !self.is_generation_current(expected_generation) {
+        if items.is_empty() {
             return 0;
         }
         let mut processed_count = 0usize;

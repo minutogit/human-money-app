@@ -290,11 +290,13 @@ impl AppState {
             let now_secs = Utc::now().timestamp().max(0) as u64;
             let prev_entry = reg.own_contacts.get(&can_did).cloned();
             let prev_level = prev_entry.as_ref().map(|e| e.level).unwrap_or(0);
-            let prev_ts = prev_entry
-                .as_ref()
-                .map(|e| e.updated_at)
-                .unwrap_or(0)
-                .max(sync_state.wot_self_tombstones.get(&can_did).copied().unwrap_or(0));
+            let prev_ts = prev_entry.as_ref().map(|e| e.updated_at).unwrap_or(0).max(
+                sync_state
+                    .wot_self_tombstones
+                    .get(&can_did)
+                    .copied()
+                    .unwrap_or(0),
+            );
             let lamport_ts = now_secs.max(prev_ts.saturating_add(1));
             if !is_existing && contact.trust_level.is_none() {
                 if let Some(ref existing_entry) = prev_entry {
@@ -480,17 +482,13 @@ impl AppState {
                 let mut sync_state: super::StoredSyncState =
                     load_store_or_default(service, super::STORE_MARKET_SYNC, password)?;
                 let now_secs = Utc::now().timestamp().max(0) as u64;
-                let prev_ts = prev_entry
-                    .as_ref()
-                    .map(|e| e.updated_at)
-                    .unwrap_or(0)
-                    .max(
-                        sync_state
-                            .wot_self_tombstones
-                            .get(target_key)
-                            .copied()
-                            .unwrap_or(0),
-                    );
+                let prev_ts = prev_entry.as_ref().map(|e| e.updated_at).unwrap_or(0).max(
+                    sync_state
+                        .wot_self_tombstones
+                        .get(target_key)
+                        .copied()
+                        .unwrap_or(0),
+                );
                 let lamport_ts = now_secs.max(prev_ts.saturating_add(1));
                 sync_state.record_wot_self_tombstone(target_key.to_string(), lamport_ts);
                 self.prune_local_data_on_trust_withdrawal(

@@ -138,32 +138,62 @@ pub(crate) async fn create_guarantor_claim_bundle_impl(
         .map(|(def, _)| def.immutable.features.balances_are_summable)
         .unwrap_or(true);
     let (res, intents, pow_bits, session, resolved_pw) = {
-        let (mut service, resolved_pw) =
-            state.authorize_and_lock_secret(RequiredAccess::DailyPay, password.as_deref())?;
-        let pw = resolved_pw.as_deref().map(String::as_str);
-        let session = state.session_token_for_service(&service)?;
+        let mut reconciled_pw: Option<zeroize::Zeroizing<String>> = None;
+        let mut expected_session: Option<crate::session::SessionToken> = None;
+        let mut attempted_reconcile = false;
+        loop {
+            let step = {
+                let pw_lookup = reconciled_pw
+                    .as_deref()
+                    .map(String::as_str)
+                    .or(password.as_deref());
+                let (mut service, fresh_pw) =
+                    state.authorize_and_lock_secret(RequiredAccess::DailyPay, pw_lookup)?;
+                if let Some(ref prev_session) = expected_session {
+                    if !state.is_session_current(prev_session, &service) {
+                        return Err(FrontendError::from(
+                            "Wallet session changed before guarantor claim could complete"
+                                .to_string(),
+                        ));
+                    }
+                }
+                let resolved_pw = fresh_pw.or_else(|| reconciled_pw.take());
+                let session = state.session_token_for_service(&service)?;
+                let blocking_intent_ids = if attempted_reconcile {
+                    std::collections::HashSet::new()
+                } else {
+                    crate::intent_reconciliation::collect_blocking_unresolved_intent_ids(
+                        &service,
+                        &[local_instance_id.as_str()],
+                    )
+                };
+                if !blocking_intent_ids.is_empty() {
+                    attempted_reconcile = true;
+                    Err((session, resolved_pw, blocking_intent_ids))
+                } else {
+                    let pw = resolved_pw.as_deref().map(String::as_str);
 
-        let preflight = crate::services::preflight::ValueOutflowPreflight {
-            require_restore_reconciled: true,
-            check_known_offender_dids: &[guarantor_id.as_str()],
-            check_blocking_intent_local_ids: &[local_instance_id.as_str()],
-            check_anchor_id_quorum_health: None,
-            preverified_anchor_manifest: None,
-        };
-        crate::services::preflight::run_value_outflow_preflight(
-            state,
-            &mut service,
-            pw,
-            &preflight,
-        )?;
+                    let preflight = crate::services::preflight::ValueOutflowPreflight {
+                        require_restore_reconciled: true,
+                        check_known_offender_dids: &[guarantor_id.as_str()],
+                        check_blocking_intent_local_ids: &[local_instance_id.as_str()],
+                        check_anchor_id_quorum_health: None,
+                        preverified_anchor_manifest: None,
+                    };
+                    crate::services::preflight::run_value_outflow_preflight(
+                        state,
+                        &mut service,
+                        pw,
+                        &preflight,
+                    )?;
 
-        let lifecycle = state
-            .get_or_load_internal_lifecycle(&mut service, pw)
-            .map_err(FrontendError::from)?;
+                    let lifecycle = state
+                        .get_or_load_internal_lifecycle(&mut service, pw)
+                        .map_err(FrontendError::from)?;
 
-        let pow_bits = service
-            .with_wallet(|w| {
-                w.get_voucher_instance(&local_instance_id)
+                    let pow_bits = service
+                        .with_wallet(|w| {
+                            w.get_voucher_instance(&local_instance_id)
                     .and_then(|inst| inst.voucher.layer2_anchor)
                     .and_then(|aid| w.profile.l2_anchor_manifests.get(&hex::encode(aid)))
                     .map(|m| {
@@ -173,98 +203,103 @@ pub(crate) async fn create_guarantor_claim_bundle_impl(
                         )
                     })
                     .unwrap_or(human_money_core::humoco_proto::crypto::DEFAULT_LOCK_POW_BASE_BITS)
-            })
-            .map_err(FrontendError::from)?;
+                        })
+                        .map_err(FrontendError::from)?;
 
-        let baseline_history = state
-            .load_history_from_disk(&mut service, pw)
-            .map_err(FrontendError::from)?;
-        let baseline_outgoing = crate::state::load_outgoing_bundles(&mut service, pw)?;
-        let next_history_cell = std::cell::RefCell::new(None::<Vec<TransactionRecord>>);
-        let next_outgoing_cell =
-            std::cell::RefCell::new(None::<crate::models::StoredOutgoingBundles>);
+                    let baseline_history = state
+                        .load_history_from_disk(&mut service, pw)
+                        .map_err(FrontendError::from)?;
+                    let baseline_outgoing = crate::state::load_outgoing_bundles(&mut service, pw)?;
+                    let next_history_cell = std::cell::RefCell::new(None::<Vec<TransactionRecord>>);
+                    let next_outgoing_cell =
+                        std::cell::RefCell::new(None::<crate::models::StoredOutgoingBundles>);
 
-        let (res, intent_opt) = service
-            .create_guarantor_claim_bundle_with_companions(
-                &local_instance_id,
-                &guarantor_id,
-                &normalized_amount,
-                &standard_toml,
-                None,
-                notes.clone(),
-                human_money_core::L2TransferMode::DurableIntent(pow_bits),
-                pw,
-                |(claim_res, _intent_opt), wallet| {
-                    use crate::services::balance_service::{format_fixed_point, parse_fixed_point};
-                    let mut summable_sums: std::collections::HashMap<String, i128> =
-                        std::collections::HashMap::new();
-                    let mut countable_items = std::collections::HashMap::new();
-                    if claim_res.involved_sources_details.is_empty() {
-                        countable_items.insert("Claim".to_string(), 1);
-                    } else {
-                        for detail in &claim_res.involved_sources_details {
-                            if balances_are_summable {
-                                if let Some(amt) = parse_fixed_point(&detail.amount) {
-                                    *summable_sums
-                                        .entry(detail.display_currency.clone())
-                                        .or_default() += amt;
+                    let (res, intent_opt) = service
+                        .create_guarantor_claim_bundle_with_companions(
+                            &local_instance_id,
+                            &guarantor_id,
+                            &normalized_amount,
+                            &standard_toml,
+                            None,
+                            notes.clone(),
+                            human_money_core::L2TransferMode::DurableIntent(pow_bits),
+                            pw,
+                            |(claim_res, _intent_opt), wallet| {
+                                use crate::services::balance_service::{
+                                    format_fixed_point, parse_fixed_point,
+                                };
+                                let mut summable_sums: std::collections::HashMap<String, i128> =
+                                    std::collections::HashMap::new();
+                                let mut countable_items = std::collections::HashMap::new();
+                                if claim_res.involved_sources_details.is_empty() {
+                                    countable_items.insert("Claim".to_string(), 1);
+                                } else {
+                                    for detail in &claim_res.involved_sources_details {
+                                        if balances_are_summable {
+                                            if let Some(amt) = parse_fixed_point(&detail.amount) {
+                                                *summable_sums
+                                                    .entry(detail.display_currency.clone())
+                                                    .or_default() += amt;
+                                            }
+                                        } else {
+                                            *countable_items
+                                                .entry(detail.display_currency.clone())
+                                                .or_default() += 1;
+                                        }
+                                    }
                                 }
-                            } else {
-                                *countable_items
-                                    .entry(detail.display_currency.clone())
-                                    .or_default() += 1;
-                            }
-                        }
-                    }
-                    let summable_amounts = summable_sums
-                        .into_iter()
-                        .map(|(k, v)| (k, format_fixed_point(v)))
-                        .collect();
+                                let summable_amounts = summable_sums
+                                    .into_iter()
+                                    .map(|(k, v)| (k, format_fixed_point(v)))
+                                    .collect();
 
-                    let record = TransactionRecord {
-                        id: Uuid::new_v4().to_string(),
-                        direction: "sent".to_string(),
-                        recipient_id: guarantor_id.clone(),
-                        sender_id: wallet.get_user_id().to_string(),
-                        timestamp: Utc::now().to_rfc3339(),
-                        summable_amounts,
-                        countable_items,
-                        involved_vouchers: vec![local_instance_id.clone()],
-                        involved_sources_details: Some(
-                            claim_res
-                                .involved_sources_details
-                                .iter()
-                                .cloned()
-                                .map(Into::into)
-                                .collect(),
-                        ),
-                        bundle_data: Vec::new(),
-                        bundle_id: claim_res.bundle_id.clone(),
-                        notes: notes.clone(),
-                        sender_profile_name: None,
-                        acknowledged_at: None,
-                    };
-                    let batch = crate::state::prepare_outgoing_history_and_bundle_companions(
-                        &baseline_history,
-                        &baseline_outgoing,
-                        vec![(record, claim_res.bundle_bytes.clone())],
-                    )
-                    .map_err(|e| {
-                        human_money_core::Error::Storage(
-                            human_money_core::StorageError::InvalidFormat(e.message),
+                                let record = TransactionRecord {
+                                    id: Uuid::new_v4().to_string(),
+                                    direction: "sent".to_string(),
+                                    recipient_id: guarantor_id.clone(),
+                                    sender_id: wallet.get_user_id().to_string(),
+                                    timestamp: Utc::now().to_rfc3339(),
+                                    summable_amounts,
+                                    countable_items,
+                                    involved_vouchers: vec![local_instance_id.clone()],
+                                    involved_sources_details: Some(
+                                        claim_res
+                                            .involved_sources_details
+                                            .iter()
+                                            .cloned()
+                                            .map(Into::into)
+                                            .collect(),
+                                    ),
+                                    bundle_data: Vec::new(),
+                                    bundle_id: claim_res.bundle_id.clone(),
+                                    notes: notes.clone(),
+                                    sender_profile_name: None,
+                                    acknowledged_at: None,
+                                };
+                                let batch =
+                                    crate::state::prepare_outgoing_history_and_bundle_companions(
+                                        &baseline_history,
+                                        &baseline_outgoing,
+                                        vec![(record, claim_res.bundle_bytes.clone())],
+                                    )
+                                    .map_err(|e| {
+                                        human_money_core::Error::Storage(
+                                            human_money_core::StorageError::InvalidFormat(
+                                                e.message,
+                                            ),
+                                        )
+                                    })?;
+                                *next_history_cell.borrow_mut() = Some(batch.history);
+                                *next_outgoing_cell.borrow_mut() = Some(batch.outgoing);
+                                Ok(batch.blobs)
+                            },
                         )
-                    })?;
-                    *next_history_cell.borrow_mut() = Some(batch.history);
-                    *next_outgoing_cell.borrow_mut() = Some(batch.outgoing);
-                    Ok(batch.blobs)
-                },
-            )
-            .map_err(FrontendError::from)?;
+                        .map_err(FrontendError::from)?;
 
-        if let Some(archive) =
-            app.and_then(|a| crate::services::common::open_wallet_archive(a, &service))
-        {
-            if let Ok((std_def, _)) =
+                    if let Some(archive) =
+                        app.and_then(|a| crate::services::common::open_wallet_archive(a, &service))
+                    {
+                        if let Ok((std_def, _)) =
                 human_money_core::models::voucher_standard_definition::VoucherStandardDefinition::from_toml(
                     &standard_toml,
                 )
@@ -302,27 +337,48 @@ pub(crate) async fn create_guarantor_claim_bundle_impl(
                     }
                 });
             }
-        }
+                    }
 
-        if let Some(next_hist) = next_history_cell.into_inner() {
-            state.write_cache_slot_for_service(&service, |c| &mut c.history, Some(next_hist));
-        }
-        if let Some(next_out) = next_outgoing_cell.into_inner() {
-            state.write_cache_slot_for_service(
-                &service,
-                |c| &mut c.outgoing_bundles,
-                Some(next_out),
-            );
-        }
-        if let Err(e) = state.refresh_events_cache(&mut service, pw) {
-            log::warn!(
-                "Guarantor claim committed; event cache refresh failed: {}",
-                e
-            );
-        }
+                    if let Some(next_hist) = next_history_cell.into_inner() {
+                        state.write_cache_slot_for_service(
+                            &service,
+                            |c| &mut c.history,
+                            Some(next_hist),
+                        );
+                    }
+                    if let Some(next_out) = next_outgoing_cell.into_inner() {
+                        state.write_cache_slot_for_service(
+                            &service,
+                            |c| &mut c.outgoing_bundles,
+                            Some(next_out),
+                        );
+                    }
+                    if let Err(e) = state.refresh_events_cache(&mut service, pw) {
+                        log::warn!(
+                            "Guarantor claim committed; event cache refresh failed: {}",
+                            e
+                        );
+                    }
 
-        let intents = intent_opt.into_iter().collect::<Vec<_>>();
-        (res, intents, pow_bits, session, resolved_pw)
+                    let intents = intent_opt.into_iter().collect::<Vec<_>>();
+                    Ok((res, intents, pow_bits, session, resolved_pw))
+                }
+            };
+            match step {
+                Ok(done) => break done,
+                Err((session, resolved_pw, blocking_intent_ids)) => {
+                    expected_session = Some(session.clone());
+                    let _ = crate::intent_reconciliation::reconcile_blocking_intents_for_ids(
+                        state,
+                        &session,
+                        resolved_pw.as_deref().map(String::as_str),
+                        &blocking_intent_ids,
+                    )
+                    .await;
+                    reconciled_pw = resolved_pw;
+                }
+            }
+        }
     };
 
     if !intents.is_empty() {
@@ -831,5 +887,264 @@ mod tests {
             "summable standard claim must record exact claimed sum '100', got: {:?}",
             claim_rec.summable_amounts
         );
+    }
+
+    struct GuarantorOutageFixture {
+        _dir: TempDirGuard,
+        alice_state: AppState,
+        change_id: String,
+        bob_id: String,
+        std_toml: String,
+        online: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        srv: tokio::task::JoinHandle<()>,
+    }
+
+    async fn setup_guarantor_outage_claim_fixture(pw: &str) -> GuarantorOutageFixture {
+        use ed25519_dalek::{Signer, SigningKey};
+        use human_money_core::humoco_proto::{
+            decode_hex_fixed, encode_quarter,
+            manifest::{AnchorAuthority, AnchorManifest, GenesisTicket, NominatedBy},
+            types::{LockReceipt, LockReceiptKind},
+        };
+        use human_money_core::services::l2_gateway;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let dir_guard = TempDirGuard::new("l2_claim_timeout_zero");
+        let mut svc_alice =
+            setup_test_app(&dir_guard.path().join("alice"), "Alice", ALICE_PHRASE, pw);
+        let mut svc_bob = setup_test_app(&dir_guard.path().join("bob"), "Bob", BOB_PHRASE, pw);
+        let alice_id = svc_alice
+            .with_wallet(|w| w.get_user_id().to_string())
+            .unwrap();
+        let bob_id = svc_bob
+            .with_wallet(|w| w.get_user_id().to_string())
+            .unwrap();
+
+        let std_toml = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
+        let (std_def, _) = VoucherStandardDefinition::from_toml(&std_toml).unwrap();
+        let std_map = std::collections::HashMap::from([(
+            std_def.immutable.identity.uuid.clone(),
+            std_toml.clone(),
+        )]);
+
+        let retain_q = encode_quarter(2035, 4).unwrap();
+        let sk1 = SigningKey::from_bytes(&[89u8; 32]);
+        let sk1_srv = sk1.clone();
+        let l1 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let p1 = l1.local_addr().unwrap().port();
+        let online = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let online_srv = std::sync::Arc::clone(&online);
+        let srv = tokio::spawn(async move {
+            let mut seq = 0u64;
+            while let Ok((mut stream, _)) = l1.accept().await {
+                let mut buf = [0u8; 65_536];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                if n == 0 {
+                    continue;
+                }
+                if !online_srv.load(std::sync::atomic::Ordering::SeqCst) {
+                    let body = r#"{"error":"unavailable"}"#;
+                    let http = format!(
+                        "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    stream.write_all(http.as_bytes()).await.unwrap();
+                    continue;
+                }
+                let raw = String::from_utf8_lossy(&buf[..n]);
+                let body_str = raw.split("\r\n\r\n").nth(1).unwrap_or("");
+                let req: human_money_core::models::layer2_api::SyncLockBatchRequest =
+                    serde_json::from_str(body_str).unwrap();
+                let mut receipts = Vec::with_capacity(req.entries.len());
+                for h in &req.entries {
+                    seq += 1;
+                    let wire = decode_hex_fixed::<
+                        { human_money_core::humoco_proto::causal::LOCK_ENTRY_WIRE_LEN },
+                    >(h)
+                    .unwrap();
+                    let entry =
+                        human_money_core::humoco_proto::causal::LockEntry::from_wire_bytes(&wire)
+                            .unwrap();
+                    let mut r = LockReceipt {
+                        kind: LockReceiptKind::FirstWrite,
+                        lock_pub: sk1_srv.verifying_key().to_bytes(),
+                        bucket: req.bucket,
+                        slot: entry.slot,
+                        child_lock: entry.child_lock,
+                        entry_hash: entry.entry_hash().unwrap(),
+                        retain_until_quarter: retain_q,
+                        manifest_revision: 1,
+                        write_seq: seq,
+                        bucket_head: [0x44; 32],
+                        recipient_nonce: req.recipient_nonce,
+                        sig: [0; 64],
+                    };
+                    r.sig = sk1_srv.sign(&r.digest()).to_bytes();
+                    receipts.push(r);
+                }
+                let resp = serde_json::json!({
+                    "status": "ok",
+                    "bucket": hex::encode(req.bucket),
+                    "retain_until_quarter": retain_q,
+                    "receipts": receipts,
+                    "conflict": null,
+                })
+                .to_string();
+                let http = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                    resp.len(),
+                    resp
+                );
+                stream.write_all(http.as_bytes()).await.unwrap();
+            }
+        });
+
+        let anchor_nonce = [41u8; 32];
+        let mig_pub = svc_alice
+            .with_wallet_and_identity(|_, id| {
+                l2_gateway::derive_anchor_mig_signing_key(id, &anchor_nonce)
+                    .map(|k| k.verifying_key().to_bytes())
+            })
+            .unwrap()
+            .unwrap();
+        let manifest = AnchorManifest {
+            revision: 1,
+            threshold: 1,
+            servers: vec![crate::sync_client::signed_server_entry_for_test(
+                format!("http://127.0.0.1:{p1}/sync.php"),
+                format!("http://127.0.0.1:{p1}/d"),
+                &sk1,
+                sk1.verifying_key().to_bytes(),
+                NominatedBy::Creator,
+            )],
+            successors: vec![],
+            authority: AnchorAuthority {
+                creator_mig_pub: mig_pub,
+                cosigner_mig_pubs: vec![],
+            },
+            migration_chain: vec![],
+            issued_at_ms: 1_760_000_000_000,
+            retain_until_quarter: retain_q,
+        };
+        let aid = manifest.rev1_anchor_id().unwrap();
+        let mut ticket = GenesisTicket {
+            anchor_id: aid,
+            retain_until_quarter: retain_q,
+            issued_at: 1_760_000_000,
+            lock_pub: sk1.verifying_key().to_bytes(),
+            bound_root_slot: None,
+            sig: [0; 64],
+        };
+        ticket.sig = sk1.sign(&ticket.digest()).to_bytes();
+        svc_alice
+            .register_l2_anchor_template_with_nonce(
+                manifest,
+                vec![ticket],
+                Some(&anchor_nonce),
+                Some(pw),
+            )
+            .unwrap();
+
+        let voucher = svc_alice
+            .create_new_voucher(
+                &std_toml,
+                NewVoucherData {
+                    creator_profile: PublicProfile {
+                        id: Some(alice_id.clone()),
+                        ..Default::default()
+                    },
+                    nominal_value: ValueDefinition {
+                        amount: "100".into(),
+                        ..Default::default()
+                    },
+                    layer2_anchor: Some(aid),
+                    ..Default::default()
+                },
+                Some(pw),
+            )
+            .unwrap();
+        let bob_sig_bundle = svc_bob
+            .create_detached_signature_response_bundle(
+                &voucher,
+                "guarantor",
+                None,
+                None,
+                human_money_core::ContainerConfig::TargetDid(
+                    alice_id.clone(),
+                    human_money_core::PrivacyMode::TrialDecryption,
+                ),
+                Some(pw),
+            )
+            .unwrap();
+        svc_alice
+            .process_and_attach_signature(&bob_sig_bundle, &std_map, None, Some(pw))
+            .unwrap();
+        let root_lid = Wallet::calculate_local_instance_id(&voucher, &alice_id).unwrap();
+
+        let alice_state = create_test_state(svc_alice);
+        {
+            let mut s = alice_state.service.lock().unwrap();
+            s.lock_session();
+            assert!(!s.is_session_active());
+        }
+        let res1 = crate::services::transfer_service::create_transfer_bundle_impl(
+            None,
+            bob_id.clone(),
+            vec![crate::models::FrontendSourceTransfer {
+                local_instance_id: root_lid,
+                amount_to_send: "30".into(),
+            }],
+            None,
+            None,
+            std_map,
+            None,
+            Some(false),
+            None,
+            Some(pw.into()),
+            &alice_state,
+        )
+        .await
+        .unwrap();
+        assert_ne!(res1.l2_dispatch[0].status, "confirmed");
+        let change_id = {
+            let s = alice_state.service.lock().unwrap();
+            let u = s.unresolved_l2_send_intents().unwrap();
+            assert_eq!(u.len(), 1);
+            u[0].created_change_local_id.clone().unwrap()
+        };
+        GuarantorOutageFixture {
+            _dir: dir_guard,
+            alice_state,
+            change_id,
+            bob_id,
+            std_toml,
+            online,
+            srv,
+        }
+    }
+
+    #[tokio::test]
+    async fn guarantor_claim_reconciles_blocking_parent_intent_on_demand_under_timeout_zero() {
+        let pw = "StrongTestPassword123!";
+        let f = setup_guarantor_outage_claim_fixture(pw).await;
+        f.online.store(true, std::sync::atomic::Ordering::SeqCst);
+        let dto = create_guarantor_claim_bundle_impl(
+            None,
+            f.change_id,
+            f.bob_id,
+            "70".into(),
+            f.std_toml,
+            None,
+            Some(false),
+            Some(pw.into()),
+            &f.alice_state,
+        )
+        .await
+        .expect(
+            "guarantor claim under timeout == 0 must reconcile blocking parent intent on demand",
+        );
+        assert!(!dto.bundle_data.is_empty());
+        f.srv.abort();
     }
 }

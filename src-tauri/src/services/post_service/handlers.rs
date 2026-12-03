@@ -200,9 +200,11 @@ fn park_pending_manual_review_payment(
     error_message: String,
     l2_evidence: Option<crate::state::StoredPrecommitL2Evidence>,
 ) -> PostDispatchOutcome {
-    if post_state.pending_tolerance_payments.iter().any(|p| {
-        p.msg_id == ctx.envelope.msg_id && are_dids_equal(&p.sender_did, ctx.sender_did)
-    }) {
+    if post_state
+        .pending_tolerance_payments
+        .iter()
+        .any(|p| p.msg_id == ctx.envelope.msg_id && are_dids_equal(&p.sender_did, ctx.sender_did))
+    {
         return PostDispatchOutcome::Handled;
     }
     use base64::Engine as _;
@@ -223,12 +225,8 @@ fn park_pending_manual_review_payment(
         );
         return PostDispatchOutcome::RetryLater;
     }
-    let (sender_name, _, _) = resolve_counterparty_info_for_session(
-        ctx.state,
-        ctx.session,
-        ctx.sender_did,
-        ctx.password,
-    );
+    let (sender_name, _, _) =
+        resolve_counterparty_info_for_session(ctx.state, ctx.session, ctx.sender_did, ctx.password);
     post_state
         .pending_tolerance_payments
         .push(crate::state::StoredPendingTolerancePayment {

@@ -54,7 +54,11 @@ pub(crate) fn merge_remote_wot_self_snapshot(
     }
 
     let mut target_dids: BTreeSet<String> = BTreeSet::new();
-    for raw in snapshot.own_contacts.keys().chain(snapshot.tombstones.keys()) {
+    for raw in snapshot
+        .own_contacts
+        .keys()
+        .chain(snapshot.tombstones.keys())
+    {
         if let Ok(can) = canonicalize_did(raw) {
             if can != reg.self_did {
                 target_dids.insert(can);
@@ -65,9 +69,7 @@ pub(crate) fn merge_remote_wot_self_snapshot(
     for can_did in target_dids {
         let mut remote_entry: Option<(u64, u8, u8)> = None;
         for (raw, entry) in &snapshot.own_contacts {
-            if canonicalize_did(raw).ok().as_deref() == Some(can_did.as_str())
-                && entry.level <= 3
-            {
+            if canonicalize_did(raw).ok().as_deref() == Some(can_did.as_str()) && entry.level <= 3 {
                 let clean_hops = if entry.level == 0 {
                     0
                 } else {
@@ -151,9 +153,7 @@ pub(crate) fn merge_remote_wot_self_snapshot(
             let needs_update = local_entry.as_ref().is_none_or(|le| {
                 le.level != lvl || le.desired_hops != hops || le.updated_at != ets
             });
-            if needs_update
-                && reg.set_contact_trust(&can_did, lvl, hops, ets).is_ok()
-            {
+            if needs_update && reg.set_contact_trust(&can_did, lvl, hops, ets).is_ok() {
                 changed = true;
             }
             sync_state.clear_wot_self_tombstone(&can_did);
@@ -516,9 +516,9 @@ async fn upload_wot_subpackages_to_target(
     let my_vk = ctx.id_ctx.my_ed_sk.verifying_key();
     let self_key = self_snapshot_fp_key(&norm_write_url);
     let initial_self = build_wot_self_snapshot_bytes(reg, ctx.sync_state);
-    let self_changed = initial_self
-        .as_ref()
-        .is_some_and(|(_, _, fp)| ctx.sync_state.wot_tombstone_fp_by_write_url.get(&self_key) != Some(fp));
+    let self_changed = initial_self.as_ref().is_some_and(|(_, _, fp)| {
+        ctx.sync_state.wot_tombstone_fp_by_write_url.get(&self_key) != Some(fp)
+    });
     let tomb_changed = ctx
         .sync_state
         .wot_tombstone_fp_by_write_url
@@ -819,7 +819,10 @@ async fn upload_wot_self_or_tombstones(
         } else {
             None
         };
-        let self_changed = match (&initial_self, ctx.sync_state.wot_tombstone_fp_by_write_url.get(&self_key)) {
+        let self_changed = match (
+            &initial_self,
+            ctx.sync_state.wot_tombstone_fp_by_write_url.get(&self_key),
+        ) {
             (Some((_, _, fp)), cached) => cached != Some(fp),
             (None, Some(_)) => true,
             (None, None) => false,
@@ -968,13 +971,8 @@ async fn upload_wot_self_or_tombstones(
                 }
                 Ok(PutSlotOutcome::PreconditionFailed { .. }) => {
                     if conflict_retries < 2
-                        && pull_and_merge_wot_self_on_412(
-                            ctx,
-                            reg,
-                            drop_desc,
-                            &norm_write_url,
-                        )
-                        .await
+                        && pull_and_merge_wot_self_on_412(ctx, reg, drop_desc, &norm_write_url)
+                            .await
                     {
                         continue;
                     }
@@ -986,9 +984,9 @@ async fn upload_wot_self_or_tombstones(
                 }
                 Err(e) => {
                     if e.http_status() == Some(413) {
-                        ctx.sync_state.channel_max_bytes_by_write_url.remove(
-                            &channel_max_bytes_key(&drop_desc.write_url, "wot"),
-                        );
+                        ctx.sync_state
+                            .channel_max_bytes_by_write_url
+                            .remove(&channel_max_bytes_key(&drop_desc.write_url, "wot"));
                     }
                     ctx.errors.record_sync_error(
                         ctx.state,
@@ -1139,8 +1137,7 @@ pub(crate) async fn sync_wot_upload_channel(
         return WotSyncUploadOutcome::default();
     };
 
-    let has_self_data =
-        !reg.own_contacts.is_empty() || !sync_state.wot_self_tombstones.is_empty();
+    let has_self_data = !reg.own_contacts.is_empty() || !sync_state.wot_self_tombstones.is_empty();
     let mut delete_unshared = false;
 
     let mut upload_state = WotUploadState {
@@ -1875,14 +1872,17 @@ mod tests {
             &mut err_tracker,
         )
         .await;
-        assert!(err_tracker.errors.is_empty(), "unexpected errors: {:?}", err_tracker.errors);
+        assert!(
+            err_tracker.errors.is_empty(),
+            "unexpected errors: {:?}",
+            err_tracker.errors
+        );
         {
             let guard = srv_state.lock().unwrap();
             assert_eq!(guard.put_calls, 1);
             assert_eq!(guard.delete_calls, 0);
             let raw = guard.wot_blob.as_ref().expect("uploaded self snapshot");
-            let entries =
-                humoco_market::open_all_multi_class_slot_blobs(raw, &my_x_sk).unwrap();
+            let entries = humoco_market::open_all_multi_class_slot_blobs(raw, &my_x_sk).unwrap();
             assert_eq!(entries.len(), 1);
             let snap: WotSelfSyncSnapshot = serde_json::from_slice(&entries[0]).unwrap();
             assert_eq!(snap.own_contacts.get(&bob).unwrap().level, 2);
@@ -1911,7 +1911,11 @@ mod tests {
             &mut err_tracker,
         )
         .await;
-        assert!(err_tracker.errors.is_empty(), "unexpected delete errors: {:?}", err_tracker.errors);
+        assert!(
+            err_tracker.errors.is_empty(),
+            "unexpected delete errors: {:?}",
+            err_tracker.errors
+        );
         {
             let guard = srv_state.lock().unwrap();
             assert_eq!(guard.delete_calls, 1);
@@ -2027,17 +2031,27 @@ mod tests {
             &mut err_tracker,
         )
         .await;
-        assert!(err_tracker.errors.is_empty(), "unexpected errors: {:?}", err_tracker.errors);
+        assert!(
+            err_tracker.errors.is_empty(),
+            "unexpected errors: {:?}",
+            err_tracker.errors
+        );
         assert_eq!(outcome.merged_self_snapshots.len(), 1);
-        assert!(outcome.merged_self_snapshots[0].own_contacts.contains_key(&bob));
-        assert!(!outcome.merged_self_snapshots[0].own_contacts.contains_key(&carol));
+        assert!(outcome.merged_self_snapshots[0]
+            .own_contacts
+            .contains_key(&bob));
+        assert!(!outcome.merged_self_snapshots[0]
+            .own_contacts
+            .contains_key(&carol));
 
         {
             let guard = srv_state.lock().unwrap();
-            assert_eq!(guard.put_calls, 2, "must pull-merge and retry PUT after 412");
+            assert_eq!(
+                guard.put_calls, 2,
+                "must pull-merge and retry PUT after 412"
+            );
             let raw = guard.wot_blob.as_ref().unwrap();
-            let entries =
-                humoco_market::open_all_multi_class_slot_blobs(raw, &my_x_sk).unwrap();
+            let entries = humoco_market::open_all_multi_class_slot_blobs(raw, &my_x_sk).unwrap();
             let uploaded_snap: WotSelfSyncSnapshot = serde_json::from_slice(&entries[0]).unwrap();
             assert_eq!(uploaded_snap.own_contacts.get(&bob).unwrap().level, 2);
             assert_eq!(uploaded_snap.own_contacts.get(&carol).unwrap().level, 3);

@@ -341,7 +341,10 @@ pub(crate) fn inspect_backup_with_collision_impl(
 ) -> Result<FrontendBackupInspectionDto, FrontendError> {
     let resolved_path = resolve_backup_dir_for_restore(source_path, service, credentials)?;
     let source_meta = fs::symlink_metadata(&resolved_path).map_err(|_| {
-        FrontendError::from(format!("Backup path not found: {}", resolved_path.display()))
+        FrontendError::from(format!(
+            "Backup path not found: {}",
+            resolved_path.display()
+        ))
     })?;
     let (manifest_bytes, blob_count, custom_standard_count) = if source_meta.file_type().is_file() {
         let bytes = read_regular_file_bounded(&resolved_path, MAX_DROPPED_BACKUP_BYTES)?;

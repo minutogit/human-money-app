@@ -4461,3 +4461,275 @@ async fn ws2_creator_vetoes_cosigner_takeover_and_partial_healthy_standby() {
         "active creator must always auto-veto Cosigner takeover proposals"
     );
 }
+
+#[tokio::test]
+async fn test_background_lifecycle_tick_creator_auto_vetoes_standby_partial_committee_and_is_idempotent(
+) {
+    let dir = TempDirGuard::new("bg_tick_creator_veto");
+    let pw = "pw-bg-creator";
+    let (mut svc, _) = test_utils::setup_service_with_profile(&dir.0, &ACTORS.alice, "Alice", pw);
+    svc.unlock_session(pw, 600).unwrap();
+
+    let l1 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let l2 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base1 = format!("http://127.0.0.1:{}", l1.local_addr().unwrap().port());
+    let base2 = format!("http://127.0.0.1:{}", l2.local_addr().unwrap().port());
+
+    let s1_sk = SigningKey::from_bytes(&[101u8; 32]);
+    let s2_sk = SigningKey::from_bytes(&[102u8; 32]);
+    let creator_nonce = vec![0x71u8; 32];
+    let creator_mig_sk = svc
+        .with_authorized_identity(human_money_core::AccessMode::Full, Some(pw), |_, id| {
+            Ok::<_, FrontendError>(
+                l2_gateway::derive_anchor_mig_signing_key(id, &creator_nonce).unwrap(),
+            )
+        })
+        .unwrap()
+        .unwrap();
+
+    let retain_q = encode_quarter(2035, 4).unwrap();
+    let p2 = make_signed_probe_result(
+        &s2_sk,
+        &s2_sk,
+        &format!("{base2}/sync.php"),
+        &format!("{base2}/d"),
+        1_760_000_000,
+        retain_q,
+    );
+    let info2 = serde_json::json!({
+        "version": 1, "drop_pub": p2.admin_pub, "read_url": format!("{base2}/d"),
+        "channels": ["lock"], "revocation": serde_json::Value::Null,
+        "lock": {
+            "lock_pub": p2.lock_pub, "max_retention_quarter": retain_q, "pow_base_bits": 0,
+            "allow_pow_tickets": true, "ticket_pow_bits": 0, "delegation": p2.delegation.unwrap(),
+        }
+    })
+    .to_string();
+    let s1 = make_server_entry(&s1_sk, &base1, NominatedBy::Creator);
+    let s2 = make_server_entry(&s2_sk, &base2, NominatedBy::Creator);
+    let s3_sk = SigningKey::from_bytes(&[103u8; 32]);
+    let s3 = make_server_entry(&s3_sk, "https://s3-bg.example", NominatedBy::Creator);
+    let manifest = AnchorManifest {
+        revision: 1,
+        threshold: 2,
+        servers: vec![s1, s2.clone()],
+        successors: vec![s3],
+        authority: AnchorAuthority {
+            creator_mig_pub: creator_mig_sk.verifying_key().to_bytes(),
+            cosigner_mig_pubs: vec![],
+        },
+        migration_chain: vec![],
+        issued_at_ms: 1_760_000_000_000,
+        retain_until_quarter: retain_q,
+    };
+    let anchor_id = manifest.rev1_anchor_id().unwrap();
+    let tickets = make_genesis_tickets(anchor_id, retain_q, 1_760_000_000, &[&s1_sk, &s2_sk]);
+    svc.register_l2_anchor_template_with_nonce(
+        manifest.clone(),
+        tickets,
+        Some(&creator_nonce),
+        Some(pw),
+    )
+    .unwrap();
+
+    // HolderStandby removing healthy S2; S1 returns 404 on ?lock_freeze while S2 holds voted_proposal.
+    let prop_standby = l2_rotation::build_holder_standby_proposal(
+        anchor_id,
+        &manifest,
+        &[s2.lock_pub],
+        1_760_000_000,
+    )
+    .unwrap();
+    let prop_hash = prop_standby.core_digest().unwrap();
+    let body2 = serde_json::json!({
+        "anchor_id": hex::encode(anchor_id), "bucket": "00".repeat(32),
+        "active_manifest": serde_json::Value::Null, "last_creator_activity_secs": 1_760_000_000u64,
+        "bucket_freeze_state": {}, "voted_proposal": prop_standby, "snapshot_export": serde_json::Value::Null,
+    })
+    .to_string();
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let (_v1, h1) = spawn_mock_veto_committee_endpoint(
+        l1,
+        String::new(),
+        String::new(),
+        Arc::new(AtomicBool::new(false)),
+        Arc::clone(&stop),
+    );
+    let (vetos2, h2) = spawn_mock_veto_committee_endpoint(
+        l2,
+        body2,
+        info2,
+        Arc::new(AtomicBool::new(true)),
+        Arc::clone(&stop),
+    );
+
+    // 1. Locked/inactive session must skip without sending vetoes.
+    svc.lock_session();
+    let state = AppState::new(svc);
+    maybe_run_background_lifecycle_tick(&state).await;
+    assert!(vetos2.lock().unwrap().is_empty());
+
+    // 2. Active session must detect HolderStandby on Server B and send creator veto.
+    state
+        .lock_service()
+        .unwrap()
+        .unlock_session(pw, 600)
+        .unwrap();
+    state.set_cached_internal_lifecycle(Some(crate::settings::InternalLifecycleState::default()));
+    maybe_run_background_lifecycle_tick(&state).await;
+    assert_eq!(vetos2.lock().unwrap().len(), 1);
+    assert_eq!(vetos2.lock().unwrap()[0].1, prop_hash);
+    assert_eq!(
+        load_lifecycle_state(&mut state.lock_service().unwrap(), None)
+            .unwrap()
+            .auto_vetoes_sent,
+        1
+    );
+
+    // 3. Back-to-back background tick must remain idempotent via tick cooldown (zero duplicate vetoes).
+    maybe_run_background_lifecycle_tick(&state).await;
+    assert_eq!(vetos2.lock().unwrap().len(), 1);
+    assert_eq!(
+        load_lifecycle_state(&mut state.lock_service().unwrap(), None)
+            .unwrap()
+            .auto_vetoes_sent,
+        1
+    );
+    stop_and_join_mocks(stop, vec![h1, h2]).await;
+}
+
+#[tokio::test]
+async fn test_background_lifecycle_tick_cosigner_auto_vetoes_standby_under_dailypay_pin_session() {
+    let dir = TempDirGuard::new("bg_tick_cosigner_dailypay");
+    let pw = "pw-bg-cosigner";
+    let pin = "123456";
+    let (mut svc, _) = test_utils::setup_service_with_profile(&dir.0, &ACTORS.bob, "Bob", pw);
+    svc.unlock_session(pw, 600).unwrap();
+
+    let mut lc = load_lifecycle_state(&mut svc, Some(pw)).unwrap();
+    let v_pub = svc
+        .with_authorized_identity(human_money_core::AccessMode::Full, Some(pw), |_, id| {
+            Ok::<_, FrontendError>(
+                ensure_active_cosigner_veto_keypair(&mut lc, id)
+                    .unwrap()
+                    .0
+                    .verifying_key()
+                    .to_bytes(),
+            )
+        })
+        .unwrap()
+        .unwrap();
+    save_lifecycle_state(&mut svc, &lc, Some(pw)).unwrap();
+
+    svc.enable_secondary_auth(pw, pin, human_money_core::SecondaryScope::DailyPay)
+        .unwrap();
+    let folder = svc.list_profiles().unwrap()[0].folder_name.clone();
+    svc.logout();
+    let mode = svc
+        .login_with_secondary(&folder, pin, false, "test-id".into())
+        .unwrap();
+    assert_eq!(mode, human_money_core::AccessMode::DailyPay);
+    svc.unlock_secondary_session(pin, 600).unwrap();
+
+    let l1 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let l2 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base1 = format!("http://127.0.0.1:{}", l1.local_addr().unwrap().port());
+    let base2 = format!("http://127.0.0.1:{}", l2.local_addr().unwrap().port());
+
+    let s1_sk = SigningKey::from_bytes(&[111u8; 32]);
+    let s2_sk = SigningKey::from_bytes(&[112u8; 32]);
+    let creator_sk = SigningKey::from_bytes(&[113u8; 32]);
+    let retain_q = encode_quarter(2035, 4).unwrap();
+    let p2 = make_signed_probe_result(
+        &s2_sk,
+        &s2_sk,
+        &format!("{base2}/sync.php"),
+        &format!("{base2}/d"),
+        1_760_000_000,
+        retain_q,
+    );
+    let info2 = serde_json::json!({
+        "version": 1, "drop_pub": p2.admin_pub, "read_url": format!("{base2}/d"),
+        "channels": ["lock"], "revocation": serde_json::Value::Null,
+        "lock": {
+            "lock_pub": p2.lock_pub, "max_retention_quarter": retain_q, "pow_base_bits": 0,
+            "allow_pow_tickets": true, "ticket_pow_bits": 0, "delegation": p2.delegation.unwrap(),
+        }
+    })
+    .to_string();
+    let s3_sk = SigningKey::from_bytes(&[114u8; 32]);
+    let s3 = make_server_entry(
+        &s3_sk,
+        "https://s3-bg-cosigner.example",
+        NominatedBy::Cosigner(0),
+    );
+    let mut manifest = make_test_manifest(
+        &s1_sk,
+        &s2_sk,
+        &base1,
+        &base2,
+        Some(s3),
+        creator_sk.verifying_key().to_bytes(),
+        vec![v_pub],
+    );
+    manifest.servers[1].nominated_by = NominatedBy::Cosigner(0);
+    let anchor_id = manifest.rev1_anchor_id().unwrap();
+    svc.update_l2_anchor_manifest(manifest.clone(), Some(pw))
+        .unwrap();
+
+    let prop = l2_rotation::build_holder_standby_proposal(
+        anchor_id,
+        &manifest,
+        &[manifest.servers[1].lock_pub],
+        1_760_000_000,
+    )
+    .unwrap();
+    let prop_hash = prop.core_digest().unwrap();
+    let status_body = serde_json::json!({
+        "anchor_id": hex::encode(anchor_id), "bucket": "00".repeat(32),
+        "active_manifest": serde_json::Value::Null, "last_creator_activity_secs": 1_760_000_000u64,
+        "bucket_freeze_state": {}, "voted_proposal": prop, "snapshot_export": serde_json::Value::Null,
+    })
+    .to_string();
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let (vetos1, h1) = spawn_mock_veto_committee_endpoint(
+        l1,
+        status_body.clone(),
+        String::new(),
+        Arc::new(AtomicBool::new(true)),
+        Arc::clone(&stop),
+    );
+    let (_v2, h2) = spawn_mock_veto_committee_endpoint(
+        l2,
+        status_body,
+        info2,
+        Arc::new(AtomicBool::new(true)),
+        Arc::clone(&stop),
+    );
+
+    let state = AppState::new(svc);
+    // Warm up session cache before switching to DailyPay timeout / active session check.
+    state.set_cached_internal_lifecycle(Some(crate::settings::InternalLifecycleState::default()));
+    // Under DailyPay unlocked session (password = None), background tick must send cosigner veto and stay idempotent.
+    maybe_run_background_lifecycle_tick(&state).await;
+    assert_eq!(vetos1.lock().unwrap().len(), 1);
+    assert_eq!(vetos1.lock().unwrap()[0].1, prop_hash);
+    assert_eq!(
+        load_lifecycle_state(&mut state.lock_service().unwrap(), None)
+            .unwrap()
+            .auto_vetoes_sent,
+        1
+    );
+
+    maybe_run_background_lifecycle_tick(&state).await;
+    assert_eq!(vetos1.lock().unwrap().len(), 1);
+    assert_eq!(
+        load_lifecycle_state(&mut state.lock_service().unwrap(), None)
+            .unwrap()
+            .auto_vetoes_sent,
+        1
+    );
+    stop_and_join_mocks(stop, vec![h1, h2]).await;
+}

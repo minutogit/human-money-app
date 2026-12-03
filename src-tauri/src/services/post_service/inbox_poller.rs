@@ -614,7 +614,9 @@ fn collect_candidate_slot_sources(
             let is_public_enabled = |pd: &crate::settings::StoredPublicSync| -> bool {
                 if !pd.enabled
                     || is_endpoint_revoked(&pd.status)
-                    || pd.read_url.is_empty()
+                    || pd.status.trim().eq_ignore_ascii_case("pending_auth")
+                    || pd.access_pubkey.trim().is_empty()
+                    || pd.read_url.trim().is_empty()
                     || (!pd.authorized_channels.is_empty()
                         && !pd.authorized_channels.iter().any(|c| c == "post"))
                 {

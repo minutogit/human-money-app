@@ -3054,3 +3054,680 @@ fn test_checkout_hop0_catchup_prioritizes_verified_profile_qc_over_forged_bundle
         "verified profile QC must not be shadowed by forged bundle QC"
     );
 }
+
+#[allow(clippy::type_complexity)]
+async fn spawn_mock_signed_lock_server(
+    sk: SigningKey,
+    retain_q: u16,
+    mode_410: bool,
+) -> (
+    u16,
+    std::sync::Arc<std::sync::Mutex<Vec<usize>>>,
+    MockServerHandle,
+) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let seen_entry_counts = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen_srv = std::sync::Arc::clone(&seen_entry_counts);
+    let handle = tokio::spawn(async move {
+        let mut write_seq = 0u64;
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut buf = Vec::new();
+            let mut tmp = [0u8; 4096];
+            let mut expected_total = None;
+            loop {
+                let n = stream.read(&mut tmp).await.unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&tmp[..n]);
+                if expected_total.is_none() {
+                    if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                        let head = String::from_utf8_lossy(&buf[..pos]);
+                        let cl = head
+                            .lines()
+                            .find_map(|l| {
+                                let (k, v) = l.split_once(':')?;
+                                k.trim()
+                                    .eq_ignore_ascii_case("content-length")
+                                    .then(|| v.trim().parse::<usize>().ok())?
+                            })
+                            .unwrap_or(0);
+                        expected_total = Some(pos + 4 + cl);
+                    }
+                }
+                if let Some(tot) = expected_total {
+                    if buf.len() >= tot {
+                        break;
+                    }
+                }
+            }
+            let raw = String::from_utf8_lossy(&buf);
+            let body_str = raw.split("\r\n\r\n").nth(1).unwrap_or("");
+            if mode_410 {
+                let body = r#"{"error":"retention_expired"}"#;
+                let http = format!(
+                    "HTTP/1.1 410 Gone\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(http.as_bytes()).await;
+                continue;
+            }
+            let Ok(req) = serde_json::from_str::<SyncLockBatchRequest>(body_str) else {
+                continue;
+            };
+            seen_srv.lock().unwrap().push(req.entries.len());
+            let mut receipts = Vec::with_capacity(req.entries.len());
+            for h in &req.entries {
+                write_seq += 1;
+                let wire = decode_hex_fixed::<
+                    { human_money_core::humoco_proto::causal::LOCK_ENTRY_WIRE_LEN },
+                >(h)
+                .unwrap();
+                let entry = LockEntry::from_wire_bytes(&wire).unwrap();
+                let mut r = LockReceipt {
+                    kind: LockReceiptKind::FirstWrite,
+                    lock_pub: sk.verifying_key().to_bytes(),
+                    bucket: req.bucket,
+                    slot: entry.slot,
+                    child_lock: entry.child_lock,
+                    entry_hash: entry.entry_hash().unwrap(),
+                    retain_until_quarter: retain_q,
+                    manifest_revision: 1,
+                    write_seq,
+                    bucket_head: [0x11; 32],
+                    recipient_nonce: req.recipient_nonce,
+                    sig: [0; 64],
+                };
+                r.sig = sk.sign(&r.digest()).to_bytes();
+                receipts.push(r);
+            }
+            let body = serde_json::json!({
+                "status": "ok",
+                "bucket": hex::encode(req.bucket),
+                "retain_until_quarter": retain_q,
+                "receipts": receipts,
+                "conflict": null,
+            })
+            .to_string();
+            let http = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = stream.write_all(http.as_bytes()).await;
+        }
+    });
+    (port, seen_entry_counts, MockServerHandle { port, handle })
+}
+
+#[allow(clippy::type_complexity)]
+fn make_redeem_bundle_for_manifest(
+    env: &mut TwoPartyEnv,
+    manifest: &AnchorManifest,
+    anchor_nonce: &[u8],
+    signer_sks: &[(&SigningKey, usize)],
+    confirmed_up_to_hop: usize,
+) -> (
+    Vec<u8>,
+    Voucher,
+    [u8; 32],
+    String,
+    Vec<human_money_core::humoco_proto::types::QuorumCertificate>,
+) {
+    let anchor_id = manifest.rev1_anchor_id().unwrap();
+    let mut tickets = Vec::new();
+    for (sk, idx) in signer_sks {
+        let mut t = GenesisTicket {
+            anchor_id,
+            retain_until_quarter: manifest.retain_until_quarter,
+            issued_at: 1_760_000_000,
+            lock_pub: sk.verifying_key().to_bytes(),
+            bound_root_slot: None,
+            sig: [0; 64],
+        };
+        t.sig = sk.sign(&t.digest()).to_bytes();
+        let _ = idx;
+        tickets.push(t);
+    }
+    env.svc_alice
+        .register_l2_anchor_template_with_nonce(
+            manifest.clone(),
+            tickets.clone(),
+            Some(anchor_nonce),
+            Some(env.pw),
+        )
+        .unwrap();
+
+    let (_, lid) = env.issue_voucher("60", Some(anchor_id));
+    let to_bob = env.send_sources_to(&env.bob_id.clone(), &[(&lid, "60")]);
+    {
+        let mut s = env.state_bob.service.lock().unwrap();
+        s.receive_bundle(&to_bob, &env.standards, None, Some(env.pw), true)
+            .unwrap();
+    }
+    let alice_id = env.alice_id.clone();
+    let (redeem_bytes, redeem_v, causal_all, root_mig_opt) = env
+        .state_bob
+        .service
+        .lock()
+        .unwrap()
+        .with_wallet_and_identity(|w, bob_id_ref| {
+            let v_bob = w
+                .voucher_store
+                .vouchers
+                .values()
+                .next()
+                .unwrap()
+                .voucher
+                .clone();
+            let bob_eph = w.rederive_secret_seed(&v_bob, bob_id_ref).unwrap();
+            let (redeemed_v, _) = v_bob
+                .create_redeem_transaction(
+                    &human_money_core::test_utils::REGULAR_TEST_STANDARD.0,
+                    &bob_id_ref.user_id,
+                    &bob_id_ref.signing_key,
+                    &bob_eph,
+                    &alice_id,
+                    "60",
+                    Some(false),
+                )
+                .unwrap();
+            let mut causal = std::collections::BTreeMap::new();
+            let tx = redeemed_v.transactions.last().unwrap();
+            causal.insert(
+                tx.t_id.clone(),
+                human_money_core::services::l2_causality::create_output_proof(
+                    &redeemed_v,
+                    &bob_eph,
+                )
+                .unwrap(),
+            );
+            let opened_to_bob =
+                bundle_processor::open_and_verify_bundle(bob_id_ref, &to_bob).unwrap();
+            for (k, v) in &opened_to_bob.causal_outputs {
+                causal.entry(k.clone()).or_insert_with(|| v.clone());
+            }
+            let init_tid_inner = redeemed_v.transactions[0].t_id.clone();
+            let root_mig_opt = opened_to_bob
+                .root_mig_sigs
+                .get(&init_tid_inner)
+                .map(|h| decode_hex_fixed::<64>(h).unwrap());
+            let (bytes, _) = bundle_processor::create_and_encrypt_bundle_with_sync_locks(
+                bob_id_ref,
+                vec![redeemed_v.clone()],
+                &alice_id,
+                None,
+                vec![],
+                vec![],
+                None,
+                causal.clone(),
+                opened_to_bob.anchor_manifests.clone(),
+                opened_to_bob.genesis_tickets.clone(),
+                opened_to_bob.root_mig_sigs.clone(),
+                opened_to_bob.quorum_certificates.clone(),
+                None,
+                None,
+            )
+            .unwrap();
+            (bytes, redeemed_v, causal, root_mig_opt)
+        })
+        .unwrap();
+
+    let init_t_id = redeem_v.transactions[0].t_id.clone();
+    let batch = l2_gateway::build_voucher_lock_batch_prefer_hop0(
+        &redeem_v,
+        0,
+        &causal_all,
+        root_mig_opt,
+        0,
+    )
+    .unwrap();
+    let mut cached_qcs = Vec::new();
+    for entry in batch.iter().take(confirmed_up_to_hop) {
+        let mut receipts = Vec::new();
+        for (sk, max_hop) in signer_sks {
+            if batch.iter().position(|e| e.slot == entry.slot).unwrap() < *max_hop {
+                let lp = sk.verifying_key().to_bytes();
+                let mut r = LockReceipt {
+                    kind: LockReceiptKind::FirstWrite,
+                    lock_pub: lp,
+                    bucket: human_money_core::humoco_proto::derive_bucket(&anchor_id, &lp),
+                    slot: entry.slot,
+                    child_lock: entry.child_lock,
+                    entry_hash: entry.entry_hash().unwrap(),
+                    retain_until_quarter: manifest.retain_until_quarter,
+                    manifest_revision: 1,
+                    write_seq: 1,
+                    bucket_head: [0x22; 32],
+                    recipient_nonce: [0x33; 32],
+                    sig: [0; 64],
+                };
+                r.sig = sk.sign(&r.digest()).to_bytes();
+                receipts.push(r);
+            }
+        }
+        cached_qcs.push(human_money_core::humoco_proto::types::QuorumCertificate {
+            slot: entry.slot,
+            child_lock: entry.child_lock,
+            receipts,
+        });
+    }
+    (redeem_bytes, redeem_v, anchor_id, init_t_id, cached_qcs)
+}
+
+#[tokio::test]
+async fn b3_3_precommit_active_creator_redeem_succeeds_when_ancestor_qc_cached() {
+    let mut env = TwoPartyEnv::new("b3-3-creator-redeem");
+    let sk1 = SigningKey::from_bytes(&[151u8; 32]);
+    let retain_q = encode_quarter(2035, 4).unwrap();
+    let (port, seen_counts, _srv) =
+        spawn_mock_signed_lock_server(sk1.clone(), retain_q, false).await;
+
+    let anchor_nonce = b"b3-3-active-anchor";
+    let creator_mig_pub = env
+        .svc_alice
+        .with_wallet_and_identity(|_, id| {
+            l2_gateway::derive_anchor_mig_signing_key(id, anchor_nonce)
+        })
+        .unwrap()
+        .unwrap()
+        .verifying_key()
+        .to_bytes();
+    let manifest = AnchorManifest {
+        revision: 1,
+        threshold: 1,
+        servers: vec![test_utils::signed_server_entry(
+            format!("http://127.0.0.1:{port}/sync.php"),
+            format!("http://127.0.0.1:{port}/d"),
+            &sk1,
+            sk1.verifying_key().to_bytes(),
+            NominatedBy::Creator,
+        )],
+        successors: vec![],
+        authority: AnchorAuthority {
+            creator_mig_pub,
+            cosigner_mig_pubs: vec![],
+        },
+        migration_chain: vec![],
+        issued_at_ms: 1_760_000_000_000,
+        retain_until_quarter: retain_q,
+    };
+    let (redeem_bytes, redeem_v, _anchor_id, init_t_id, cached_qcs) =
+        make_redeem_bundle_for_manifest(&mut env, &manifest, anchor_nonce, &[(&sk1, 2)], 2);
+    assert_eq!(redeem_v.transactions.len(), 3);
+
+    let alice_dir = TempDirGuard::new("b3-3-alice-recv");
+    let mut svc_alice = test_utils::setup_service_with_profile(
+        alice_dir.path(),
+        &ACTORS.alice,
+        "AliceRecv",
+        env.pw,
+    )
+    .0;
+    svc_alice.unlock_session(env.pw, 600).unwrap();
+    svc_alice
+        .update_l2_anchor_manifest(manifest, Some(env.pw))
+        .unwrap();
+    {
+        let (w, _) = svc_alice.get_unlocked_mut_for_test();
+        w.profile
+            .l2_quorum_certificates
+            .insert(init_t_id.clone(), cached_qcs);
+    }
+    let state_alice = AppState::new(svc_alice);
+    state_alice.set_cached_internal_lifecycle(Some(InternalLifecycleState::default()));
+    let alice_session = state_alice
+        .session_token_for_service(&state_alice.lock_service().unwrap())
+        .unwrap();
+
+    let res = verify_bundle_l2_precommit(&state_alice, &alice_session, &redeem_bytes, Some(env.pw))
+        .await
+        .expect("precommit must succeed");
+    assert_eq!(
+        seen_counts.lock().unwrap().as_slice(),
+        &[1],
+        "only unconfirmed terminal hop 2 should be transmitted when hop 0/1 QCs are cached"
+    );
+    match res {
+        PrecommitL2Verification::CleanQuorum {
+            quorum_certificates,
+        } => {
+            assert_eq!(quorum_certificates.len(), 1);
+            assert_eq!(quorum_certificates[0].0, init_t_id);
+            assert_eq!(
+                quorum_certificates[0].1.len(),
+                3,
+                "must preserve hop 0/1 QCs and add hop 2 QC"
+            );
+        }
+        other => panic!("expected CleanQuorum after ancestor QC catchup, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn b3_3_precommit_2of3_quorum_with_prior_ancestor_qc_merges_lagging_server_receipts() {
+    let mut env = TwoPartyEnv::new("b3-3-2of3-lagging");
+    let sk1 = SigningKey::from_bytes(&[161u8; 32]);
+    let sk2 = SigningKey::from_bytes(&[162u8; 32]);
+    let sk3 = SigningKey::from_bytes(&[163u8; 32]);
+    let retain_q = encode_quarter(2035, 4).unwrap();
+    let (p1, c1, _s1) = spawn_mock_signed_lock_server(sk1.clone(), retain_q, false).await;
+    let (p2, c2, _s2) = spawn_mock_signed_lock_server(sk2.clone(), retain_q, false).await;
+    let (p3, c3, _s3) = spawn_mock_signed_lock_server(sk3.clone(), retain_q, false).await;
+
+    let anchor_nonce = b"b3-3-2of3-anchor";
+    let creator_mig_pub = env
+        .svc_alice
+        .with_wallet_and_identity(|_, id| {
+            l2_gateway::derive_anchor_mig_signing_key(id, anchor_nonce)
+        })
+        .unwrap()
+        .unwrap()
+        .verifying_key()
+        .to_bytes();
+    let manifest = AnchorManifest {
+        revision: 1,
+        threshold: 2,
+        servers: vec![
+            test_utils::signed_server_entry(
+                format!("http://127.0.0.1:{p1}/sync.php"),
+                format!("http://127.0.0.1:{p1}/d"),
+                &sk1,
+                sk1.verifying_key().to_bytes(),
+                NominatedBy::Creator,
+            ),
+            test_utils::signed_server_entry(
+                format!("http://127.0.0.1:{p2}/sync.php"),
+                format!("http://127.0.0.1:{p2}/d"),
+                &sk2,
+                sk2.verifying_key().to_bytes(),
+                NominatedBy::Creator,
+            ),
+            test_utils::signed_server_entry(
+                format!("http://127.0.0.1:{p3}/sync.php"),
+                format!("http://127.0.0.1:{p3}/d"),
+                &sk3,
+                sk3.verifying_key().to_bytes(),
+                NominatedBy::Creator,
+            ),
+        ],
+        successors: vec![],
+        authority: AnchorAuthority {
+            creator_mig_pub,
+            cosigner_mig_pubs: vec![],
+        },
+        migration_chain: vec![],
+        issued_at_ms: 1_760_000_000_000,
+        retain_until_quarter: retain_q,
+    };
+    // S1 & S2 already confirmed hop 0 and hop 1; lagging S3 only had hop 0 (missing hop 1).
+    let (redeem_bytes, redeem_v, _aid, init_t_id, cached_qcs) = make_redeem_bundle_for_manifest(
+        &mut env,
+        &manifest,
+        anchor_nonce,
+        &[(&sk1, 2), (&sk2, 2), (&sk3, 1)],
+        2,
+    );
+    let target_child = decode_hex_fixed::<32>(&hex::encode(
+        human_money_core::crypto::decode_bs58_fixed::<32>(
+            &redeem_v.transactions.last().unwrap().t_id,
+            "t_id",
+        )
+        .unwrap(),
+    ))
+    .unwrap();
+    let hop1_child =
+        human_money_core::crypto::decode_bs58_fixed::<32>(&redeem_v.transactions[1].t_id, "t_id")
+            .unwrap();
+
+    let alice_dir = TempDirGuard::new("b3-3-2of3-recv");
+    let mut svc_alice = test_utils::setup_service_with_profile(
+        alice_dir.path(),
+        &ACTORS.alice,
+        "Alice2of3",
+        env.pw,
+    )
+    .0;
+    svc_alice.unlock_session(env.pw, 600).unwrap();
+    svc_alice
+        .update_l2_anchor_manifest(manifest, Some(env.pw))
+        .unwrap();
+    {
+        let (w, _) = svc_alice.get_unlocked_mut_for_test();
+        w.profile
+            .l2_quorum_certificates
+            .insert(init_t_id.clone(), cached_qcs);
+    }
+    let state_alice = AppState::new(svc_alice);
+    state_alice.set_cached_internal_lifecycle(Some(InternalLifecycleState::default()));
+    let alice_session = state_alice
+        .session_token_for_service(&state_alice.lock_service().unwrap())
+        .unwrap();
+
+    let res = verify_bundle_l2_precommit(&state_alice, &alice_session, &redeem_bytes, Some(env.pw))
+        .await
+        .expect("2/3 precommit with lagging S3 must succeed");
+    assert_eq!(c1.lock().unwrap().as_slice(), &[1]);
+    assert_eq!(c2.lock().unwrap().as_slice(), &[1]);
+    assert_eq!(
+        c3.lock().unwrap().as_slice(),
+        &[2],
+        "lagging S3 must send [entry_1, entry_2]"
+    );
+
+    match res {
+        PrecommitL2Verification::CleanQuorum {
+            quorum_certificates,
+        } => {
+            let qcs = &quorum_certificates[0].1;
+            let hop2_qc = qcs.iter().find(|q| q.child_lock == target_child).unwrap();
+            let hop1_qc = qcs.iter().find(|q| q.child_lock == hop1_child).unwrap();
+            assert_eq!(
+                hop2_qc.receipts.len(),
+                3,
+                "target hop 2 QC must merge all 3 receipts"
+            );
+            assert_eq!(
+                hop1_qc.receipts.len(),
+                3,
+                "lagging S3 ancestor receipt for hop 1 must enrich hop 1 QC to 3 receipts"
+            );
+        }
+        other => panic!("expected CleanQuorum for 2/3 lagging committee, got {other:?}"),
+    }
+}
+
+struct MixedPhaseAbFixture {
+    _env: TwoPartyEnv,
+    _alice_dir: TempDirGuard,
+    _srv_410: MockServerHandle,
+    _srv_ok: MockServerHandle,
+    state_alice: AppState,
+    alice_session: crate::session::SessionToken,
+    mixed_bytes: Vec<u8>,
+    standards: HashMap<String, String>,
+    pw: &'static str,
+}
+
+async fn setup_mixed_phase_ab_redeem_fixture() -> MixedPhaseAbFixture {
+    let mut env = TwoPartyEnv::new("b3-2-mixed-phase-ab");
+    let sk_410 = SigningKey::from_bytes(&[171u8; 32]);
+    let sk_ok = SigningKey::from_bytes(&[172u8; 32]);
+    let retain_q = encode_quarter(2035, 4).unwrap();
+    let (p_410, _, srv_410) = spawn_mock_signed_lock_server(sk_410.clone(), retain_q, true).await;
+    let (p_ok, _, srv_ok) = spawn_mock_signed_lock_server(sk_ok.clone(), retain_q, false).await;
+
+    let alice_creator_pk = |env: &TwoPartyEnv, nonce: &[u8]| {
+        env.svc_alice
+            .with_wallet_and_identity(|_, id| l2_gateway::derive_anchor_mig_signing_key(id, nonce))
+            .unwrap()
+            .unwrap()
+            .verifying_key()
+            .to_bytes()
+    };
+    let nonce_a: &[u8] = b"b3-2-410-anchor";
+    let nonce_b: &[u8] = b"b3-2-ok-anchor";
+    let mk_manifest = |port: u16, sk: &SigningKey, creator_mig_pub: [u8; 32]| AnchorManifest {
+        revision: 1,
+        threshold: 1,
+        servers: vec![test_utils::signed_server_entry(
+            format!("http://127.0.0.1:{port}/sync.php"),
+            format!("http://127.0.0.1:{port}/d"),
+            sk,
+            sk.verifying_key().to_bytes(),
+            NominatedBy::Creator,
+        )],
+        successors: vec![],
+        authority: AnchorAuthority {
+            creator_mig_pub,
+            cosigner_mig_pubs: vec![],
+        },
+        migration_chain: vec![],
+        issued_at_ms: 1_760_000_000_000,
+        retain_until_quarter: retain_q,
+    };
+    let m_410 = mk_manifest(p_410, &sk_410, alice_creator_pk(&env, nonce_a));
+    let m_ok = mk_manifest(p_ok, &sk_ok, alice_creator_pk(&env, nonce_b));
+    let aid_410 = m_410.rev1_anchor_id().unwrap();
+    let aid_ok = m_ok.rev1_anchor_id().unwrap();
+    for (m, sk, nonce) in [(&m_410, &sk_410, nonce_a), (&m_ok, &sk_ok, nonce_b)] {
+        let mut t = GenesisTicket {
+            anchor_id: m.rev1_anchor_id().unwrap(),
+            retain_until_quarter: retain_q,
+            issued_at: 1_760_000_000,
+            lock_pub: sk.verifying_key().to_bytes(),
+            bound_root_slot: None,
+            sig: [0; 64],
+        };
+        t.sig = sk.sign(&t.digest()).to_bytes();
+        env.svc_alice
+            .register_l2_anchor_template_with_nonce(m.clone(), vec![t], Some(nonce), Some(env.pw))
+            .unwrap();
+    }
+
+    let (_, lid_410) = env.issue_voucher("40", Some(aid_410));
+    let (_, lid_ok) = env.issue_voucher("60", Some(aid_ok));
+    let to_bob = env.send_sources_to(&env.bob_id.clone(), &[(&lid_410, "40"), (&lid_ok, "60")]);
+    {
+        let mut s = env.state_bob.service.lock().unwrap();
+        s.receive_bundle(&to_bob, &env.standards, None, Some(env.pw), true)
+            .unwrap();
+    }
+    let alice_id = env.alice_id.clone();
+    let mixed_bytes = env
+        .state_bob
+        .service
+        .lock()
+        .unwrap()
+        .with_wallet_and_identity(|w, bob_id_ref| {
+            let opened_to_bob =
+                bundle_processor::open_and_verify_bundle(bob_id_ref, &to_bob).unwrap();
+            let mut redeemed_vs = Vec::new();
+            let mut causal = opened_to_bob.causal_outputs.clone();
+            for inst in w.voucher_store.vouchers.values() {
+                if matches!(inst.status, VoucherStatus::Active) {
+                    let eph = w.rederive_secret_seed(&inst.voucher, bob_id_ref).unwrap();
+                    let (rv, _) = inst
+                        .voucher
+                        .create_redeem_transaction(
+                            &human_money_core::test_utils::REGULAR_TEST_STANDARD.0,
+                            &bob_id_ref.user_id,
+                            &bob_id_ref.signing_key,
+                            &eph,
+                            &alice_id,
+                            inst.voucher.nominal_value.amount.as_str(),
+                            Some(false),
+                        )
+                        .unwrap();
+                    let tx = rv.transactions.last().unwrap();
+                    causal.insert(
+                        tx.t_id.clone(),
+                        human_money_core::services::l2_causality::create_output_proof(&rv, &eph)
+                            .unwrap(),
+                    );
+                    redeemed_vs.push(rv);
+                }
+            }
+            bundle_processor::create_and_encrypt_bundle_with_sync_locks(
+                bob_id_ref,
+                redeemed_vs,
+                &alice_id,
+                None,
+                vec![],
+                vec![],
+                None,
+                causal,
+                opened_to_bob.anchor_manifests,
+                opened_to_bob.genesis_tickets,
+                opened_to_bob.root_mig_sigs,
+                opened_to_bob.quorum_certificates,
+                None,
+                None,
+            )
+            .unwrap()
+            .0
+        })
+        .unwrap();
+
+    let alice_dir = TempDirGuard::new("b3-2-alice-recv");
+    let mut svc_alice =
+        test_utils::setup_service_with_profile(alice_dir.path(), &ACTORS.alice, "AliceMix", env.pw)
+            .0;
+    svc_alice.unlock_session(env.pw, 600).unwrap();
+    svc_alice
+        .update_l2_anchor_manifest(m_410, Some(env.pw))
+        .unwrap();
+    svc_alice
+        .update_l2_anchor_manifest(m_ok, Some(env.pw))
+        .unwrap();
+    let state_alice = AppState::new(svc_alice);
+    state_alice.set_cached_internal_lifecycle(Some(InternalLifecycleState::default()));
+    let alice_session = state_alice
+        .session_token_for_service(&state_alice.lock_service().unwrap())
+        .unwrap();
+    let standards = env.standards.clone();
+    let pw = env.pw;
+    MixedPhaseAbFixture {
+        _env: env,
+        _alice_dir: alice_dir,
+        _srv_410: srv_410,
+        _srv_ok: srv_ok,
+        state_alice,
+        alice_session,
+        mixed_bytes,
+        standards,
+        pw,
+    }
+}
+
+#[tokio::test]
+async fn b3_2_b3_3_mixed_phase_ab_bundle_precommit_manual_review_and_checkout_multi_voucher_yellow()
+{
+    let f = setup_mixed_phase_ab_redeem_fixture().await;
+
+    let pre =
+        verify_bundle_l2_precommit(&f.state_alice, &f.alice_session, &f.mixed_bytes, Some(f.pw))
+            .await
+            .expect("mixed bundle precommit must succeed");
+    assert!(
+        matches!(pre, PrecommitL2Verification::PastRetentionNeedsManualReview { .. }),
+        "mixed [410, active] creator redeem precommit must yield PastRetentionNeedsManualReview, got {pre:?}"
+    );
+
+    let comp = checkout_bundle(
+        &f.state_alice,
+        &f.alice_session,
+        "p-mixed-b3-2",
+        &f.mixed_bytes,
+        &f.standards,
+        false,
+        Some(f.pw),
+    )
+    .await
+    .expect("mixed multi-voucher checkout must return Yellow");
+    assert!(!comp.newly_committed);
+    assert_eq!(comp.verdict.outcome, "Yellow:MultiVoucherManualApproval");
+    assert!(!comp.verdict.is_goods_release_authorized);
+}

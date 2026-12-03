@@ -2706,9 +2706,16 @@ pub(crate) mod tests {
         );
 
         // Preparing setup (copying config.toml / generating ZIP) must NOT mark service as active
-        let draft =
-            prepare_sync_setup_impl(None, None, None, None, None, Some(password.to_string()), &state)
-                .unwrap();
+        let draft = prepare_sync_setup_impl(
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(password.to_string()),
+            &state,
+        )
+        .unwrap();
         let toml_cfg = get_rust_sync_config_impl(Some(password.to_string()), &state).unwrap();
         assert!(toml_cfg.contains(&draft.admin_pubkey));
         assert!(toml_cfg.contains(&draft.data_dir));
@@ -2753,15 +2760,14 @@ pub(crate) mod tests {
         // Finalizing against a live, valid server succeeds and activates admin status
         let server =
             MockSyncServer::start(draft.data_dir.clone(), draft.admin_pubkey.clone()).await;
-        let finalized =
-            finalize_sync_setup_impl(
-                server.base_url.clone(),
-                None,
-                Some(password.to_string()),
-                &state,
-            )
-            .await
-            .unwrap();
+        let finalized = finalize_sync_setup_impl(
+            server.base_url.clone(),
+            None,
+            Some(password.to_string()),
+            &state,
+        )
+        .await
+        .unwrap();
         let expected_write_url = format!("{}/sync.php", server.base_url);
         assert_eq!(finalized.descriptor.write_url, expected_write_url);
 
@@ -2865,15 +2871,14 @@ pub(crate) mod tests {
         assert!(conn_res.write_ok);
         assert!(!conn_res.read_ok);
 
-        let fin_err =
-            finalize_sync_setup_impl(
-                server_url.clone(),
-                None,
-                Some(password.to_string()),
-                &alice_state,
-            )
-            .await
-            .expect_err("finalize must reject invalid read_url reported by ?info");
+        let fin_err = finalize_sync_setup_impl(
+            server_url.clone(),
+            None,
+            Some(password.to_string()),
+            &alice_state,
+        )
+        .await
+        .expect_err("finalize must reject invalid read_url reported by ?info");
         assert!(fin_err.message.contains("read_url"));
 
         // 2. Fix read_url on server; Bob probes while HEAD returns 405 Method Not Allowed.

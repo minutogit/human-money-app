@@ -1377,4 +1377,29 @@ mod tests {
         assert_eq!(updated.muted_market_dids, vec![peer1_can, peer2_can]);
         assert!(state.sync_control_snapshot().pending_wake.market);
     }
+
+    #[tokio::test]
+    async fn clear_local_cache_serializes_behind_market_op_lock_and_completes_concurrent_syncs_without_deadlock(
+    ) {
+        let (_dir_guard, state, pw, _before) =
+            seed_three_tier_cache_fixture("clear_cache_concurrent_syncs");
+        let market_guard = state.market_op_lock.lock().await;
+        let state_bg = std::sync::Arc::clone(&state);
+        let mut handle =
+            tokio::spawn(async move { clear_local_cache_impl(Some(pw), &state_bg).await });
+        for _ in 0..4 {
+            tokio::task::yield_now().await;
+        }
+        assert!(
+            !handle.is_finished(),
+            "clear_local_cache_impl must wait for market_op_lock before deleting cache blobs"
+        );
+        drop(market_guard);
+        let removed = tokio::time::timeout(std::time::Duration::from_secs(5), &mut handle)
+            .await
+            .expect("clear_local_cache_impl must complete promptly once market_op_lock releases")
+            .unwrap()
+            .unwrap();
+        assert_eq!(removed, 5);
+    }
 }

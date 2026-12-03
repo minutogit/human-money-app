@@ -491,6 +491,9 @@ pub(crate) async fn refresh_lock_servers_with_session(
     let client = sync_client::create_sync_probe_client();
     probe_known_sync_sources_into_cache(state, session, &client, &sources, password).await?;
     prewarm_offline_anchor_if_missing(state, session, &client, password).await;
+    let _ =
+        crate::intent_reconciliation::reconcile_due_intents_with_password(state, password, true)
+            .await;
 
     state.with_session_required(
         session,

@@ -25,12 +25,44 @@ fn now_ms() -> Result<u64, FrontendError> {
         .map_err(|_| FrontendError::from("Invalid verification time".to_string()))
 }
 
+struct InFlightGuard {
+    in_flight: Arc<Mutex<HashSet<String>>>,
+    local_id: String,
+}
+
+impl InFlightGuard {
+    fn try_acquire(
+        in_flight: &Arc<Mutex<HashSet<String>>>,
+        local_id: &str,
+    ) -> Result<Option<Self>, FrontendError> {
+        let mut guard = in_flight.lock().map_err(|_| {
+            FrontendError::from("Intent reconciliation state unavailable".to_string())
+        })?;
+        if !guard.insert(local_id.to_string()) {
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            in_flight: Arc::clone(in_flight),
+            local_id: local_id.to_string(),
+        }))
+    }
+}
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.in_flight.lock() {
+            guard.remove(&self.local_id);
+        }
+    }
+}
+
 async fn reconcile_due_intent(
     state: &AppState,
     session: &crate::session::SessionToken,
     lifecycle: &mut InternalLifecycleState,
     intent: &L2SendIntent,
     now: u64,
+    password: Option<&str>,
 ) -> Result<(), FrontendError> {
     let local_id = &intent.local_instance_id;
     let mut active_nonce = crate::checkout::random_non_zero_nonce();
@@ -44,7 +76,7 @@ async fn reconcile_due_intent(
             let known_heads = crate::state::load_known_head_receipts_for_anchor(
                 service,
                 &intent.anchor_id,
-                None,
+                password,
             )?;
             let reqs = service
                 .build_intent_committee_request_chunks(
@@ -121,7 +153,7 @@ async fn reconcile_due_intent(
         lifecycle,
         &intent.manifest,
         &dispatch,
-        None,
+        password,
     )
     .await?;
 
@@ -131,13 +163,13 @@ async fn reconcile_due_intent(
             let next_nonce = crate::checkout::random_non_zero_nonce();
             let upgraded_step = state.with_session(session, |service| {
                 let updated_reqs = if service
-                    .update_l2_anchor_manifest(newer_manifest.clone(), None)
+                    .update_l2_anchor_manifest(newer_manifest.clone(), password)
                     .is_ok()
                 {
                     let known_heads = crate::state::load_known_head_receipts_for_anchor(
                         service,
                         &intent.anchor_id,
-                        None,
+                        password,
                     )?;
                     service
                         .build_intent_committee_request_chunks(
@@ -152,7 +184,7 @@ async fn reconcile_due_intent(
                     None
                 };
                 let fresh_lc = state
-                    .get_or_load_internal_lifecycle(service, None)
+                    .get_or_load_internal_lifecycle(service, password)
                     .map_err(FrontendError::from)?;
                 Ok((fresh_lc, updated_reqs))
             })?;
@@ -196,7 +228,7 @@ async fn reconcile_due_intent(
         } else {
             if let Some(fresh_lc) = state.with_session(session, |service| {
                 state
-                    .get_or_load_internal_lifecycle(service, None)
+                    .get_or_load_internal_lifecycle(service, password)
                     .map_err(FrontendError::from)
             })? {
                 *lifecycle = fresh_lc;
@@ -263,8 +295,8 @@ async fn reconcile_due_intent(
         && dispatch.receipts.is_empty()
     {
         let _ = state.with_session(session, |service| {
-            let _ = service.expire_intent_if_overdue(local_id, now, None);
-            let _ = service.cleanup_terminal_intents(TERMINAL_RETENTION_MS, now, None);
+            let _ = service.expire_intent_if_overdue(local_id, now, password);
+            let _ = service.cleanup_terminal_intents(TERMINAL_RETENTION_MS, now, password);
             Ok(())
         });
         return Ok(());
@@ -289,13 +321,13 @@ async fn reconcile_due_intent(
         &mut service,
         intent,
         &dispatch,
-        None,
+        password,
     );
     crate::state::record_known_head_receipts(
         &mut service,
         &intent.anchor_id,
         &all_receipts_for_equiv,
-        None,
+        password,
     )?;
 
     if let Some(proof) =
@@ -317,14 +349,14 @@ async fn reconcile_due_intent(
                 &lifecycle.l2_probe_cache,
                 proof,
                 now_secs,
-                None,
+                password,
             ) {
                 log::warn!("Failed to record server equivocation proof: {}", e.message);
             }
         }
     }
 
-    let offenders = state.get_or_load_server_offender_list(&mut service, None)?;
+    let offenders = state.get_or_load_server_offender_list(&mut service, password)?;
     let Ok(current_intent) = service.pending_l2_send_intent(local_id) else {
         return Ok(());
     };
@@ -460,7 +492,7 @@ async fn reconcile_due_intent(
             chosen_competing.as_ref(),
             DEFAULT_LOCK_POW_BASE_BITS,
             now,
-            None,
+            password,
         )
         .map_err(FrontendError::from)?;
 
@@ -477,7 +509,7 @@ async fn reconcile_due_intent(
             &lifecycle.l2_probe_cache,
             &proof,
             now_secs,
-            None,
+            password,
         ) {
             log::warn!("Failed to record server equivocation proof: {}", e.message);
         }
@@ -492,7 +524,7 @@ async fn reconcile_due_intent(
                 &mut service,
                 &hex::encode(intent.anchor_id),
                 u32::try_from(intent.entries.len().max(1)).unwrap_or(1),
-                None,
+                password,
             );
         }
         log::info!(
@@ -501,14 +533,80 @@ async fn reconcile_due_intent(
             res
         );
     }
-    let _ = service.cleanup_terminal_intents(TERMINAL_RETENTION_MS, now, None);
+    let _ = service.cleanup_terminal_intents(TERMINAL_RETENTION_MS, now, password);
 
     Ok(())
 }
 
-pub async fn reconcile_due_intents(
+pub(crate) fn collect_blocking_unresolved_intent_ids(
+    service: &human_money_core::app_service::AppService,
+    local_ids: &[&str],
+) -> HashSet<String> {
+    if local_ids.is_empty() {
+        return HashSet::new();
+    }
+    service
+        .with_wallet(|wallet| {
+            let mut ids = HashSet::new();
+            for intent in wallet.profile.l2_send_intents.values() {
+                if intent.terminal_resolution.is_some() {
+                    continue;
+                }
+                let blocks_direct = local_ids.contains(&intent.local_instance_id.as_str());
+                let blocks_change = intent
+                    .created_change_local_id
+                    .as_deref()
+                    .is_some_and(|cid| local_ids.contains(&cid))
+                    && !intent.has_target_slot_quorum();
+                if blocks_direct || blocks_change {
+                    ids.insert(intent.local_instance_id.clone());
+                }
+            }
+            ids
+        })
+        .unwrap_or_default()
+}
+
+pub(crate) async fn reconcile_blocking_intents_for_ids(
+    state: &AppState,
+    _session: &crate::session::SessionToken,
+    password: Option<&str>,
+    intent_ids: &HashSet<String>,
+) -> Result<usize, FrontendError> {
+    if intent_ids.is_empty() {
+        return Ok(0);
+    }
+    reconcile_due_intents_with_options(
+        state,
+        &state.intent_reconciliation_in_flight,
+        password,
+        Some(intent_ids),
+        true,
+    )
+    .await
+}
+
+pub async fn reconcile_due_intents_with_password(
+    state: &AppState,
+    password: Option<&str>,
+    ignore_delay: bool,
+) -> Result<usize, FrontendError> {
+    reconcile_due_intents_with_options(
+        state,
+        &state.intent_reconciliation_in_flight,
+        password,
+        None,
+        ignore_delay,
+    )
+    .await
+}
+
+async fn reconcile_due_intents_with_options(
     state: &AppState,
     in_flight: &Arc<Mutex<HashSet<String>>>,
+    password: Option<&str>,
+    only_intent_ids: Option<&HashSet<String>>,
+    ignore_delay: bool,
 ) -> Result<usize, FrontendError> {
     let now = now_ms()?;
 
@@ -518,13 +616,19 @@ pub async fn reconcile_due_intents(
             Ok(session) => session,
             Err(_) => return Ok(0),
         };
-        state.drain_pending_checkout_catchups(&mut service, session.generation, None);
-        if let Err(error) = service.cleanup_terminal_intents(TERMINAL_RETENTION_MS, now, None) {
+        if password.is_none() && !service.is_session_active() {
+            return Ok(0);
+        }
+        state.drain_pending_checkout_catchups(&mut service, session.generation, password);
+        if let Err(error) = service.cleanup_terminal_intents(TERMINAL_RETENTION_MS, now, password) {
             log::debug!("Failed to clean up terminal L2 send intents: {}", error);
         }
-        let intents = service
+        let mut intents = service
             .unresolved_l2_send_intents()
             .map_err(FrontendError::from)?;
+        if let Some(allowed) = only_intent_ids {
+            intents.retain(|i| allowed.contains(&i.local_instance_id));
+        }
         (session, intents)
     };
 
@@ -547,11 +651,11 @@ pub async fn reconcile_due_intents(
             .max(intent.root_valid_until_ms);
         if now >= deadline_ms {
             let expired = state.with_session(&session, |service| {
-                if let Err(error) = service.expire_intent_if_overdue(&local_id, now, None) {
+                if let Err(error) = service.expire_intent_if_overdue(&local_id, now, password) {
                     log::debug!("Failed to expire L2 send intent {}: {}", local_id, error);
                 }
                 if let Err(error) =
-                    service.cleanup_terminal_intents(TERMINAL_RETENTION_MS, now, None)
+                    service.cleanup_terminal_intents(TERMINAL_RETENTION_MS, now, password)
                 {
                     log::debug!("Failed to clean up terminal L2 send intents: {}", error);
                 }
@@ -564,14 +668,14 @@ pub async fn reconcile_due_intents(
             continue;
         }
 
-        if now < intent.created_at_ms.saturating_add(RECONCILIATION_DELAY_MS) {
+        if !ignore_delay && now < intent.created_at_ms.saturating_add(RECONCILIATION_DELAY_MS) {
             continue;
         }
 
         if lifecycle_opt.is_none() {
             let loaded = state.with_session(&session, |service| {
                 state
-                    .get_or_load_internal_lifecycle(service, None)
+                    .get_or_load_internal_lifecycle(service, password)
                     .map_err(FrontendError::from)
             })?;
             let Some(lc) = loaded else {
@@ -583,20 +687,11 @@ pub async fn reconcile_due_intents(
             .as_mut()
             .expect("lifecycle initialized before dispatch");
 
-        {
-            let mut in_flight_guard = in_flight.lock().map_err(|_| {
-                FrontendError::from("Intent reconciliation state unavailable".to_string())
-            })?;
-            if !in_flight_guard.insert(local_id.clone()) {
-                continue;
-            }
-        }
+        let Some(_in_flight_guard) = InFlightGuard::try_acquire(in_flight, &local_id)? else {
+            continue;
+        };
 
-        let result = reconcile_due_intent(state, &session, lifecycle, &intent, now).await;
-
-        if let Ok(mut in_flight_guard) = in_flight.lock() {
-            in_flight_guard.remove(&local_id);
-        }
+        let result = reconcile_due_intent(state, &session, lifecycle, &intent, now, password).await;
 
         match result {
             Ok(()) => handled += 1,
@@ -609,6 +704,13 @@ pub async fn reconcile_due_intents(
     }
 
     Ok(handled)
+}
+
+pub async fn reconcile_due_intents(
+    state: &AppState,
+    in_flight: &Arc<Mutex<HashSet<String>>>,
+) -> Result<usize, FrontendError> {
+    reconcile_due_intents_with_options(state, in_flight, None, None, false).await
 }
 
 pub(crate) fn drain_pending_checkout_catchups_now(state: &AppState) -> usize {
@@ -645,7 +747,7 @@ async fn run_reconciliation_tick_or_wake(
 
 pub fn spawn_intent_reconciliation_worker(app: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
-        let in_flight = Arc::new(Mutex::new(HashSet::new()));
+        let in_flight = Arc::clone(&app.state::<AppState>().intent_reconciliation_in_flight);
         let mut interval =
             tokio::time::interval(std::time::Duration::from_secs(RECONCILIATION_INTERVAL_SECS));
         interval.tick().await;
@@ -1572,5 +1674,349 @@ mod tests {
             pending_wake.seal,
             "catchup wallet persistence must wake sync coordinator seal/backup check"
         );
+    }
+
+    #[test]
+    fn drain_pending_checkout_catchups_preserves_queue_when_session_cache_inactive() {
+        let dir = temp_guard();
+        let pw = "StrongPassword123!";
+        let (state, init_t_id) = unlocked_fixture(&dir.0, pw);
+        let session_gen = state
+            .session_generation
+            .load(std::sync::atomic::Ordering::SeqCst);
+
+        let anchor_sk = SigningKey::from_bytes(&[0x5A; 32]);
+        let lp = anchor_sk.verifying_key().to_bytes();
+        let retain_q = encode_quarter(2035, 4).unwrap();
+        let manifest = AnchorManifest {
+            revision: 1,
+            threshold: 1,
+            servers: vec![crate::sync_client::signed_server_entry_for_test(
+                "https://catchup-preserve.example/sync.php",
+                "https://catchup-preserve.example/d",
+                &anchor_sk,
+                lp,
+                NominatedBy::Creator,
+            )],
+            successors: vec![],
+            authority: AnchorAuthority {
+                creator_mig_pub: [0x11; 32],
+                cosigner_mig_pubs: vec![],
+            },
+            migration_chain: vec![],
+            issued_at_ms: 1_760_000_000_000,
+            retain_until_quarter: retain_q,
+        };
+        let anchor_id = manifest.rev1_anchor_id().unwrap();
+        {
+            let mut s = state.service.lock().unwrap();
+            s.update_l2_anchor_manifest(manifest.clone(), Some(pw))
+                .unwrap();
+            s.lock_session();
+            assert!(!s.is_session_active());
+        }
+
+        let mut receipt = human_money_core::humoco_proto::types::LockReceipt {
+            kind: LockReceiptKind::FirstWrite,
+            lock_pub: lp,
+            bucket: human_money_core::humoco_proto::derive_bucket(&anchor_id, &lp),
+            slot: [0xAB; 32],
+            child_lock: [0xCD; 32],
+            entry_hash: [0xEF; 32],
+            retain_until_quarter: retain_q,
+            manifest_revision: 1,
+            write_seq: 42,
+            bucket_head: [0x22; 32],
+            recipient_nonce: [0x33; 32],
+            sig: [0; 64],
+        };
+        receipt.sig = anchor_sk.sign(&receipt.digest()).to_bytes();
+
+        state.pending_checkout_catchups.lock().unwrap().push(
+            crate::state::PendingCheckoutCatchup {
+                session_generation: session_gen,
+                anchor_id,
+                manifest,
+                init_t_id: Some(init_t_id),
+                probe_cache: std::collections::BTreeMap::new(),
+                dispatch: crate::gateway_resolver::CommitteeDispatchResult {
+                    receipts: vec![receipt],
+                    ..Default::default()
+                },
+            },
+        );
+
+        // 1. Inactive session + password = None MUST leave queued items untouched (0 processed, len == 1).
+        let processed_no_pw = {
+            let mut s = state.lock_service().unwrap();
+            state.drain_pending_checkout_catchups(&mut s, session_gen, None)
+        };
+        assert_eq!(processed_no_pw, 0);
+        assert_eq!(
+            state.pending_checkout_catchups.lock().unwrap().len(),
+            1,
+            "pending_checkout_catchups must NOT be silently dropped when session cache is inactive"
+        );
+
+        // 2. Subsequent drain with Some(pw) processes the preserved item and persists known_head_receipts.
+        let processed_with_pw = {
+            let mut s = state.lock_service().unwrap();
+            state.drain_pending_checkout_catchups(&mut s, session_gen, Some(pw))
+        };
+        assert_eq!(processed_with_pw, 1);
+        assert!(state.pending_checkout_catchups.lock().unwrap().is_empty());
+        let heads = {
+            let mut s = state.lock_service().unwrap();
+            crate::state::load_known_head_receipts_for_anchor(&mut s, &anchor_id, Some(pw)).unwrap()
+        };
+        assert_eq!(heads.get(&lp).map(|r| r.write_seq), Some(42));
+    }
+
+    #[test]
+    fn in_flight_guard_releases_slot_on_drop() {
+        let set = Arc::new(Mutex::new(HashSet::new()));
+        {
+            let g = InFlightGuard::try_acquire(&set, "slot-a")
+                .unwrap()
+                .expect("first acquire must succeed");
+            assert!(
+                InFlightGuard::try_acquire(&set, "slot-a")
+                    .unwrap()
+                    .is_none(),
+                "concurrent acquire for same local_id must return None"
+            );
+            drop(g);
+        }
+        let g2 = InFlightGuard::try_acquire(&set, "slot-a")
+            .unwrap()
+            .expect("slot must be released when guard drops");
+        assert_eq!(g2.local_id, "slot-a");
+    }
+
+    struct CredentialedReconcileFixture {
+        _dir: TempDirGuard,
+        state: AppState,
+        srv: tokio::task::JoinHandle<()>,
+    }
+
+    async fn setup_credentialed_reconcile_fixture(pw: &str) -> CredentialedReconcileFixture {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let dir = temp_guard();
+        let (mut svc, _) =
+            test_utils::setup_service_with_profile(&dir.0, &ACTORS.test_user, "CredReconcile", pw);
+        svc.unlock_session(pw, 600).unwrap();
+        let state = state_with(svc, Some(InternalLifecycleState::default()));
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let sk1 = SigningKey::from_bytes(&[0x6A; 32]);
+        let sk1_pub = sk1.verifying_key().to_bytes();
+        let retain_q = encode_quarter(2035, 4).unwrap();
+        let anchor_nonce = [56u8; 32];
+        let creator_mig_pub = state
+            .lock_service()
+            .unwrap()
+            .with_wallet_and_identity(|_, id| {
+                l2_gateway::derive_anchor_mig_signing_key(id, &anchor_nonce)
+                    .map(|k| k.verifying_key().to_bytes())
+            })
+            .unwrap()
+            .unwrap();
+        let manifest = AnchorManifest {
+            revision: 1,
+            threshold: 1,
+            servers: vec![crate::sync_client::signed_server_entry_for_test(
+                format!("http://127.0.0.1:{port}/sync.php"),
+                format!("http://127.0.0.1:{port}/d"),
+                &sk1,
+                sk1_pub,
+                NominatedBy::Creator,
+            )],
+            successors: vec![],
+            authority: AnchorAuthority {
+                creator_mig_pub,
+                cosigner_mig_pubs: vec![],
+            },
+            migration_chain: vec![],
+            issued_at_ms: 1_760_000_000_000,
+            retain_until_quarter: retain_q,
+        };
+        let aid = manifest.rev1_anchor_id().unwrap();
+        let mut ticket = GenesisTicket {
+            anchor_id: aid,
+            retain_until_quarter: retain_q,
+            issued_at: 1_760_000_000,
+            lock_pub: sk1_pub,
+            bound_root_slot: None,
+            sig: [0; 64],
+        };
+        ticket.sig = sk1.sign(&ticket.digest()).to_bytes();
+
+        let root_lid = {
+            let mut s = state.lock_service().unwrap();
+            s.register_l2_anchor_template_with_nonce(
+                manifest,
+                vec![ticket],
+                Some(&anchor_nonce),
+                Some(pw),
+            )
+            .unwrap();
+            let uid = s.with_wallet(|w| w.get_user_id().to_string()).unwrap();
+            let voucher = s
+                .create_new_voucher(
+                    &test_utils::REGULAR_TEST_STANDARD_TOML,
+                    NewVoucherData {
+                        creator_profile: PublicProfile {
+                            id: Some(uid),
+                            ..Default::default()
+                        },
+                        nominal_value: ValueDefinition {
+                            amount: "100".into(),
+                            ..Default::default()
+                        },
+                        layer2_anchor: Some(aid),
+                        ..Default::default()
+                    },
+                    Some(pw),
+                )
+                .unwrap();
+            s.with_wallet(|w| {
+                w.voucher_store
+                    .vouchers
+                    .values()
+                    .find(|v| v.voucher.voucher_id == voucher.voucher_id)
+                    .unwrap()
+                    .local_instance_id
+                    .clone()
+            })
+            .unwrap()
+        };
+        let bob_did = human_money_core::crypto::create_user_id(
+            &SigningKey::from_bytes(&[0xBB; 32]).verifying_key(),
+            None,
+        )
+        .unwrap();
+        {
+            let mut s = state.lock_service().unwrap();
+            s.create_transfer_bundle_with_l2_intents_and_companions(
+                human_money_core::wallet::MultiTransferRequest {
+                    recipient_id: bob_did,
+                    sources: vec![human_money_core::wallet::SourceTransfer {
+                        local_instance_id: root_lid,
+                        amount_to_send: "30".into(),
+                    }],
+                    notes: None,
+                    sender_profile_name: None,
+                    use_privacy_mode: None,
+                    wot_sync_json: None,
+                    contact_card_json: None,
+                },
+                &HashMap::from([(
+                    test_utils::REGULAR_TEST_STANDARD
+                        .0
+                        .immutable
+                        .identity
+                        .uuid
+                        .clone(),
+                    test_utils::REGULAR_TEST_STANDARD_TOML.clone(),
+                )]),
+                None,
+                Some(pw),
+                0,
+                |_, _| Ok(Vec::new()),
+            )
+            .unwrap();
+            s.lock_session();
+            assert!(!s.is_session_active());
+        }
+        state.set_cached_internal_lifecycle(None);
+
+        let srv = tokio::spawn(async move {
+            let mut seq = 0u64;
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let mut buf = [0u8; 65_536];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                if n == 0 {
+                    continue;
+                }
+                let raw = String::from_utf8_lossy(&buf[..n]);
+                let body_str = raw.split("\r\n\r\n").nth(1).unwrap_or("");
+                let req: human_money_core::models::layer2_api::SyncLockBatchRequest =
+                    serde_json::from_str(body_str).unwrap();
+                let mut receipts = Vec::with_capacity(req.entries.len());
+                for h in &req.entries {
+                    seq += 1;
+                    let wire = human_money_core::humoco_proto::decode_hex_fixed::<
+                        { human_money_core::humoco_proto::causal::LOCK_ENTRY_WIRE_LEN },
+                    >(h)
+                    .unwrap();
+                    let entry = LockEntry::from_wire_bytes(&wire).unwrap();
+                    let mut r = human_money_core::humoco_proto::types::LockReceipt {
+                        kind: LockReceiptKind::FirstWrite,
+                        lock_pub: sk1_pub,
+                        bucket: req.bucket,
+                        slot: entry.slot,
+                        child_lock: entry.child_lock,
+                        entry_hash: entry.entry_hash().unwrap(),
+                        retain_until_quarter: retain_q,
+                        manifest_revision: 1,
+                        write_seq: seq,
+                        bucket_head: [0x55; 32],
+                        recipient_nonce: req.recipient_nonce,
+                        sig: [0; 64],
+                    };
+                    r.sig = sk1.sign(&r.digest()).to_bytes();
+                    receipts.push(r);
+                }
+                let resp = serde_json::json!({
+                    "status": "ok",
+                    "bucket": hex::encode(req.bucket),
+                    "retain_until_quarter": retain_q,
+                    "receipts": receipts,
+                    "conflict": null,
+                })
+                .to_string();
+                let http = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                    resp.len(),
+                    resp
+                );
+                stream.write_all(http.as_bytes()).await.unwrap();
+            }
+        });
+        CredentialedReconcileFixture {
+            _dir: dir,
+            state,
+            srv,
+        }
+    }
+
+    #[tokio::test]
+    async fn reconcile_due_intents_with_password_resolves_split_intent_when_session_cache_inactive()
+    {
+        let pw = "StrongPassword123!";
+        let f = setup_credentialed_reconcile_fixture(pw).await;
+
+        // 1. Background tick with password = None + inactive session + empty RAM cache returns Ok(0) (no Err(SessionNotActive)).
+        let in_flight = Arc::new(Mutex::new(HashSet::new()));
+        let bg_res = reconcile_due_intents(&f.state, &in_flight)
+            .await
+            .expect("reconcile_due_intents with inactive session must return Ok(0), not Err");
+        assert_eq!(bg_res, 0);
+
+        // 2. Credentialed reconciliation resolves the blocking intent and unblocks split change.
+        let handled = reconcile_due_intents_with_password(&f.state, Some(pw), true)
+            .await
+            .expect("credentialed reconciliation must succeed");
+        assert_eq!(handled, 1);
+        let unresolved = f
+            .state
+            .lock_service()
+            .unwrap()
+            .unresolved_l2_send_intents()
+            .unwrap();
+        assert!(unresolved.is_empty(), "split intent must now be Confirmed");
+        f.srv.abort();
     }
 }

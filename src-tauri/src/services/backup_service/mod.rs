@@ -150,25 +150,23 @@ pub(super) fn resolve_backup_dir_for_restore(
     let mut best: Option<((u64, u64), PathBuf)> = None;
     let mut first_err: Option<FrontendError> = None;
     for cand in candidates {
-        let m_bytes = match read_regular_file_bounded(&cand.join("manifest.enc"), MAX_DROPPED_BACKUP_BYTES) {
-            Ok(b) => b,
-            Err(e) => {
-                if first_err.is_none() {
-                    first_err = Some(e);
+        let m_bytes =
+            match read_regular_file_bounded(&cand.join("manifest.enc"), MAX_DROPPED_BACKUP_BYTES) {
+                Ok(b) => b,
+                Err(e) => {
+                    if first_err.is_none() {
+                        first_err = Some(e);
+                    }
+                    continue;
                 }
-                continue;
-            }
-        };
+            };
         match service.inspect_backup(&m_bytes, credentials) {
             Ok(report) => {
                 let rank = (
                     report.manifest.seal.payload.epoch as u64,
                     report.manifest.seal.payload.tx_nonce,
                 );
-                if best
-                    .as_ref()
-                    .is_none_or(|(best_rank, _)| rank > *best_rank)
-                {
+                if best.as_ref().is_none_or(|(best_rank, _)| rank > *best_rank) {
                     best = Some((rank, cand));
                 }
             }

@@ -41,77 +41,113 @@ pub async fn create_transfer_bundle_impl(
             amount_to_send: s.amount_to_send.trim().replace(',', "."),
         })
         .collect();
-    let blocking_ids: Vec<&str> = source_transfers
-        .iter()
-        .map(|s| s.local_instance_id.as_str())
-        .collect();
+    let mut req_payload = Some((recipient_id, source_transfers, notes, sender_profile_name));
 
     let (session, resolved_pw, result, intents, pow_base_bits) = {
-        let (mut service_guard, resolved_pw) = state.authorize_and_lock_secret(
-            crate::state::RequiredAccess::DailyPay,
-            password.as_deref(),
-        )?;
-        let service = &mut *service_guard;
-        let pw = resolved_pw.as_deref().map(String::as_str);
-        let own_user_id = service
-            .with_wallet(|w| w.get_user_id().to_string())
-            .map_err(FrontendError::from)?;
-        if recipient_id == own_user_id {
-            return Err(FrontendError::from(
-                human_money_core::app_service::AppFacadeError::Wallet(
-                    human_money_core::error::WalletError::SelfTransferNotAllowed,
-                ),
-            ));
-        }
-        let session = state.session_token_for_service(service)?;
-        let preflight = crate::services::preflight::ValueOutflowPreflight {
-            require_restore_reconciled: true,
-            check_known_offender_dids: &[recipient_id.as_str()],
-            check_blocking_intent_local_ids: &blocking_ids,
-            check_anchor_id_quorum_health: None,
-            preverified_anchor_manifest: None,
-        };
-        crate::services::preflight::run_value_outflow_preflight(state, service, pw, &preflight)?;
+        let mut reconciled_pw: Option<zeroize::Zeroizing<String>> = None;
+        let mut expected_session: Option<crate::session::SessionToken> = None;
+        let mut attempted_reconcile = false;
+        loop {
+            let step = {
+                let pw_lookup = reconciled_pw
+                    .as_deref()
+                    .map(String::as_str)
+                    .or(password.as_deref());
+                let (mut service_guard, fresh_pw) = state
+                    .authorize_and_lock_secret(crate::state::RequiredAccess::DailyPay, pw_lookup)?;
+                if let Some(ref prev_session) = expected_session {
+                    if !state.is_session_current(prev_session, &service_guard) {
+                        return Err(FrontendError::from(
+                            "Wallet session changed before transfer bundle could complete"
+                                .to_string(),
+                        ));
+                    }
+                }
+                let resolved_pw = fresh_pw.or_else(|| reconciled_pw.take());
+                let session = state.session_token_for_service(&service_guard)?;
+                let (recipient_id, source_transfers, notes, sender_profile_name) = req_payload
+                    .as_ref()
+                    .expect("transfer payload initialized before loop");
+                let blocking_ids: Vec<&str> = source_transfers
+                    .iter()
+                    .map(|s| s.local_instance_id.as_str())
+                    .collect();
+                let blocking_intent_ids = if attempted_reconcile {
+                    std::collections::HashSet::new()
+                } else {
+                    crate::intent_reconciliation::collect_blocking_unresolved_intent_ids(
+                        &service_guard,
+                        &blocking_ids,
+                    )
+                };
+                if !blocking_intent_ids.is_empty() {
+                    attempted_reconcile = true;
+                    Err((session, resolved_pw, blocking_intent_ids))
+                } else {
+                    let service = &mut *service_guard;
+                    let pw = resolved_pw.as_deref().map(String::as_str);
+                    let own_user_id = service
+                        .with_wallet(|w| w.get_user_id().to_string())
+                        .map_err(FrontendError::from)?;
+                    if *recipient_id == own_user_id {
+                        return Err(FrontendError::from(
+                            human_money_core::app_service::AppFacadeError::Wallet(
+                                human_money_core::error::WalletError::SelfTransferNotAllowed,
+                            ),
+                        ));
+                    }
+                    let preflight = crate::services::preflight::ValueOutflowPreflight {
+                        require_restore_reconciled: true,
+                        check_known_offender_dids: &[recipient_id.as_str()],
+                        check_blocking_intent_local_ids: &blocking_ids,
+                        check_anchor_id_quorum_health: None,
+                        preverified_anchor_manifest: None,
+                    };
+                    crate::services::preflight::run_value_outflow_preflight(
+                        state, service, pw, &preflight,
+                    )?;
 
-        let mut wot_sync_json: Option<String> = None;
-        let mut pending_receipt: Option<humoco_wot::SyncReceipt> = None;
+                    let mut wot_sync_json: Option<String> = None;
+                    let mut pending_receipt: Option<humoco_wot::SyncReceipt> = None;
 
-        let mut contact_card_json: Option<String> = None;
-        let mut pending_card_sent: Option<(String, u64)> = None;
+                    let mut contact_card_json: Option<String> = None;
+                    let mut pending_card_sent: Option<(String, u64)> = None;
 
-        let loaded_ui_prefs = state
-            .get_or_load_ui_preferences(service, pw)
-            .map_err(FrontendError::from)?;
-        let loaded_lifecycle = state
-            .get_or_load_internal_lifecycle(service, pw)
-            .map_err(FrontendError::from)?;
+                    let loaded_ui_prefs = state
+                        .get_or_load_ui_preferences(service, pw)
+                        .map_err(FrontendError::from)?;
+                    let loaded_lifecycle = state
+                        .get_or_load_internal_lifecycle(service, pw)
+                        .map_err(FrontendError::from)?;
 
-        let should_send_card =
-            send_card_override.unwrap_or(loaded_ui_prefs.market_send_card_on_payment);
-        if should_send_card {
-            let now_secs = chrono::Utc::now().timestamp().max(0) as u64;
-            let own_profile_opt: Option<crate::models::StoredOwnMarketProfile> =
-                crate::services::market_service::load_own_market_profile_state(state, service, pw)
-                    .ok();
+                    let should_send_card =
+                        send_card_override.unwrap_or(loaded_ui_prefs.market_send_card_on_payment);
+                    if should_send_card {
+                        let now_secs = chrono::Utc::now().timestamp().max(0) as u64;
+                        let own_profile_opt: Option<crate::models::StoredOwnMarketProfile> =
+                            crate::services::market_service::load_own_market_profile_state(
+                                state, service, pw,
+                            )
+                            .ok();
 
-            if let Some(own_profile) = own_profile_opt {
-                if own_profile.published {
-                    if let Some(card) = own_profile.last_card {
-                        if now_secs < card.payload.valid_until {
-                            {
-                                let store_res = crate::state::load_store_or_default(
-                                    service,
-                                    crate::state::STORE_MARKET_CARDS,
-                                    pw,
-                                );
-                                match store_res {
-                                    Ok(store) => {
-                                        if humoco_market::should_attach_card(
-                                            &store,
-                                            &recipient_id,
-                                            card.payload.v,
-                                        ) {
-                                            let wire_opt = match humoco_market::render_wire(
+                        if let Some(own_profile) = own_profile_opt {
+                            if own_profile.published {
+                                if let Some(card) = own_profile.last_card {
+                                    if now_secs < card.payload.valid_until {
+                                        {
+                                            let store_res = crate::state::load_store_or_default(
+                                                service,
+                                                crate::state::STORE_MARKET_CARDS,
+                                                pw,
+                                            );
+                                            match store_res {
+                                                Ok(store) => {
+                                                    if humoco_market::should_attach_card(
+                                                        &store,
+                                                        recipient_id,
+                                                        card.payload.v,
+                                                    ) {
+                                                        let wire_opt = match humoco_market::render_wire(
                                                 &card,
                                                 1,
                                                 humoco_market::WireFilter::NoAds,
@@ -130,149 +166,159 @@ pub async fn create_transfer_bundle_impl(
                                                     ),
                                                 ),
                                             };
-                                            if let Some(wire) = wire_opt {
-                                                let env = humoco_market::own_envelope(wire);
-                                                if let Ok(json) = serde_json::to_string(&env) {
-                                                    contact_card_json = Some(json);
-                                                    pending_card_sent = Some((
-                                                        recipient_id.clone(),
-                                                        card.payload.v,
-                                                    ));
+                                                        if let Some(wire) = wire_opt {
+                                                            let env =
+                                                                humoco_market::own_envelope(wire);
+                                                            if let Ok(json) =
+                                                                serde_json::to_string(&env)
+                                                            {
+                                                                contact_card_json = Some(json);
+                                                                pending_card_sent = Some((
+                                                                    recipient_id.clone(),
+                                                                    card.payload.v,
+                                                                ));
+                                                            }
+                                                        }
+                                                    }
                                                 }
-                                            }
-                                        }
-                                    }
-                                    Err(e) => {
-                                        log::warn!(
+                                                Err(e) => {
+                                                    log::warn!(
                                             "Failed to load CardStore before attaching card: {}",
                                             e
                                         );
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                }
-            }
-        }
 
-        if let Ok(can_recipient) = crate::state::canonicalize_did(&recipient_id) {
-            if let Ok(mut reg) = state.get_or_load_wot_register(service, pw) {
-                if reg
-                    .own_contacts
-                    .get(&can_recipient)
-                    .is_some_and(|e| e.level >= 1)
-                {
-                    if let Ok(changed) = state.ensure_wot_list_signed(service, &mut reg) {
-                        if changed {
-                            let _ = state.save_wot_register(service, &reg, pw);
-                        }
-                    }
-                    if let Ok((pkg, receipt)) = reg.prepare_sync_package(
-                        Some(&can_recipient),
-                        Some(48_000),
-                        false,
-                        humoco_wot::SyncScope::WithThirdParty,
-                    ) {
-                        if !pkg.lists.is_empty() {
-                            if let Ok(json) = serde_json::to_string(&pkg) {
-                                wot_sync_json = Some(json);
-                                pending_receipt = Some(receipt);
+                    if let Ok(can_recipient) = crate::state::canonicalize_did(recipient_id) {
+                        if let Ok(mut reg) = state.get_or_load_wot_register(service, pw) {
+                            if reg
+                                .own_contacts
+                                .get(&can_recipient)
+                                .is_some_and(|e| e.level >= 1)
+                            {
+                                if let Ok(changed) = state.ensure_wot_list_signed(service, &mut reg)
+                                {
+                                    if changed {
+                                        let _ = state.save_wot_register(service, &reg, pw);
+                                    }
+                                }
+                                if let Ok((pkg, receipt)) = reg.prepare_sync_package(
+                                    Some(&can_recipient),
+                                    Some(48_000),
+                                    false,
+                                    humoco_wot::SyncScope::WithThirdParty,
+                                ) {
+                                    if !pkg.lists.is_empty() {
+                                        if let Ok(json) = serde_json::to_string(&pkg) {
+                                            wot_sync_json = Some(json);
+                                            pending_receipt = Some(receipt);
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
-                }
-            }
-        }
 
-        let (pow_bits, all_anchored_have_manifest) = service
-            .with_wallet(|wallet| {
-                let mut lock_pubs: Vec<[u8; 32]> = Vec::new();
-                let mut all_have_manifest = true;
-                for src in &source_transfers {
-                    if let Some(anchor_id) = wallet
-                        .get_voucher_instance(&src.local_instance_id)
-                        .and_then(|inst| inst.voucher.layer2_anchor)
-                    {
-                        let anchor_hex = hex::encode(anchor_id);
-                        if let Some(manifest) = wallet.profile.l2_anchor_manifests.get(&anchor_hex)
-                        {
-                            lock_pubs.extend(manifest.servers.iter().map(|s| s.lock_pub));
-                        } else {
-                            all_have_manifest = false;
-                        }
-                    }
-                }
-                (
-                    crate::services::common::max_pow_base_bits_for_servers(
-                        &loaded_lifecycle,
-                        lock_pubs,
-                    ),
-                    all_have_manifest,
-                )
-            })
-            .unwrap_or((DEFAULT_LOCK_POW_BASE_BITS, true));
-        let source_count = source_transfers.len();
-        let record_recipient_id = recipient_id.clone();
-        let record_notes = notes.clone();
-        let record_sender_profile_name = sender_profile_name.clone();
-        let mut summable_by_uuid: HashMap<String, bool> = HashMap::new();
-        let mut summable_by_name: HashMap<String, bool> = HashMap::new();
-        for toml in standard_definitions_toml.values() {
-            if let Ok((def, _)) =
+                    let (pow_bits, all_anchored_have_manifest) = service
+                        .with_wallet(|wallet| {
+                            let mut lock_pubs: Vec<[u8; 32]> = Vec::new();
+                            let mut all_have_manifest = true;
+                            for src in source_transfers {
+                                if let Some(anchor_id) = wallet
+                                    .get_voucher_instance(&src.local_instance_id)
+                                    .and_then(|inst| inst.voucher.layer2_anchor)
+                                {
+                                    let anchor_hex = hex::encode(anchor_id);
+                                    if let Some(manifest) =
+                                        wallet.profile.l2_anchor_manifests.get(&anchor_hex)
+                                    {
+                                        lock_pubs
+                                            .extend(manifest.servers.iter().map(|s| s.lock_pub));
+                                    } else {
+                                        all_have_manifest = false;
+                                    }
+                                }
+                            }
+                            (
+                                crate::services::common::max_pow_base_bits_for_servers(
+                                    &loaded_lifecycle,
+                                    lock_pubs,
+                                ),
+                                all_have_manifest,
+                            )
+                        })
+                        .unwrap_or((DEFAULT_LOCK_POW_BASE_BITS, true));
+                    let source_count = source_transfers.len();
+                    let record_recipient_id = recipient_id.clone();
+                    let record_notes = notes.clone();
+                    let record_sender_profile_name = sender_profile_name.clone();
+                    let mut summable_by_uuid: HashMap<String, bool> = HashMap::new();
+                    let mut summable_by_name: HashMap<String, bool> = HashMap::new();
+                    for toml in standard_definitions_toml.values() {
+                        if let Ok((def, _)) =
                 human_money_core::models::voucher_standard_definition::VoucherStandardDefinition::from_toml(toml)
             {
                 let summable = def.immutable.features.balances_are_summable;
                 summable_by_uuid.insert(def.immutable.identity.uuid, summable);
                 summable_by_name.insert(def.immutable.identity.name, summable);
             }
-        }
-        let baseline_history = state
-            .load_history_from_disk(service, pw)
-            .map_err(FrontendError::from)?;
-        let baseline_outgoing = crate::state::load_outgoing_bundles(service, pw)?;
-        let next_history_cell = std::cell::RefCell::new(None::<Vec<TransactionRecord>>);
-        let next_outgoing_cell =
-            std::cell::RefCell::new(None::<crate::models::StoredOutgoingBundles>);
-        let request = MultiTransferRequest {
-            recipient_id,
-            sources: source_transfers,
-            notes,
-            sender_profile_name,
-            use_privacy_mode,
-            wot_sync_json,
-            contact_card_json,
-        };
+                    }
+                    let baseline_history = state
+                        .load_history_from_disk(service, pw)
+                        .map_err(FrontendError::from)?;
+                    let baseline_outgoing = crate::state::load_outgoing_bundles(service, pw)?;
+                    let next_history_cell = std::cell::RefCell::new(None::<Vec<TransactionRecord>>);
+                    let next_outgoing_cell =
+                        std::cell::RefCell::new(None::<crate::models::StoredOutgoingBundles>);
+                    let (req_recipient_id, req_sources, req_notes, req_sender_profile_name) =
+                        req_payload.take().expect("one transfer commit pass");
+                    let request = MultiTransferRequest {
+                        recipient_id: req_recipient_id,
+                        sources: req_sources,
+                        notes: req_notes,
+                        sender_profile_name: req_sender_profile_name,
+                        use_privacy_mode,
+                        wot_sync_json,
+                        contact_card_json,
+                    };
 
-        let archive = app.and_then(|a| crate::services::common::open_wallet_archive(a, service));
-        let build_companions =
-            |res: &human_money_core::wallet::CreateBundleResult,
-             wallet: &human_money_core::wallet::Wallet| {
-                let record = build_sent_transaction_record(
-                    wallet,
-                    wallet.get_user_id().to_string(),
-                    record_recipient_id.clone(),
-                    res,
-                    &summable_by_uuid,
-                    &summable_by_name,
-                    record_notes.clone(),
-                    record_sender_profile_name.clone(),
-                );
-                let batch = crate::state::prepare_outgoing_history_and_bundle_companions(
-                    &baseline_history,
-                    &baseline_outgoing,
-                    vec![(record, res.bundle_bytes.clone())],
-                )
-                .map_err(|e| {
-                    human_money_core::Error::Storage(human_money_core::StorageError::InvalidFormat(
-                        e.message,
-                    ))
-                })?;
-                *next_history_cell.borrow_mut() = Some(batch.history);
-                *next_outgoing_cell.borrow_mut() = Some(batch.outgoing);
-                Ok(batch.blobs)
-            };
-        let result = if all_anchored_have_manifest {
+                    let archive =
+                        app.and_then(|a| crate::services::common::open_wallet_archive(a, service));
+                    let build_companions =
+                        |res: &human_money_core::wallet::CreateBundleResult,
+                         wallet: &human_money_core::wallet::Wallet| {
+                            let record = build_sent_transaction_record(
+                                wallet,
+                                wallet.get_user_id().to_string(),
+                                record_recipient_id.clone(),
+                                res,
+                                &summable_by_uuid,
+                                &summable_by_name,
+                                record_notes.clone(),
+                                record_sender_profile_name.clone(),
+                            );
+                            let batch =
+                                crate::state::prepare_outgoing_history_and_bundle_companions(
+                                    &baseline_history,
+                                    &baseline_outgoing,
+                                    vec![(record, res.bundle_bytes.clone())],
+                                )
+                                .map_err(|e| {
+                                    human_money_core::Error::Storage(
+                                        human_money_core::StorageError::InvalidFormat(e.message),
+                                    )
+                                })?;
+                            *next_history_cell.borrow_mut() = Some(batch.history);
+                            *next_outgoing_cell.borrow_mut() = Some(batch.outgoing);
+                            Ok(batch.blobs)
+                        };
+                    let result = if all_anchored_have_manifest {
             service.create_transfer_bundle_with_l2_intents_and_companions(
                 request,
                 &standard_definitions_toml,
@@ -302,59 +348,85 @@ pub async fn create_transfer_bundle_impl(
             FrontendError::from(e)
         })?;
 
-        if let Some(next_hist) = next_history_cell.into_inner() {
-            state.write_cache_slot_for_service(service, |c| &mut c.history, Some(next_hist));
-        }
-        if let Some(next_out) = next_outgoing_cell.into_inner() {
-            state.write_cache_slot_for_service(
-                service,
-                |c| &mut c.outgoing_bundles,
-                Some(next_out),
-            );
-        }
-
-        let mut intents = Vec::with_capacity(result.involved_sources_details.len());
-        for source in &result.involved_sources_details {
-            if let Ok(intent) = service.pending_l2_send_intent(&source.local_instance_id) {
-                intents.push(intent);
-            }
-        }
-
-        if let Some((peer_user_id, own_v)) = pending_card_sent {
-            match state.load_card_store_or_cached(service, pw) {
-                Ok(mut store) => {
-                    humoco_market::mark_sent(&mut store, &peer_user_id, own_v);
-                    if let Err(e) = state.save_card_store(service, &store, pw) {
-                        log::warn!("Failed to save CardStore after sending card: {}", e);
+                    if let Some(next_hist) = next_history_cell.into_inner() {
+                        state.write_cache_slot_for_service(
+                            service,
+                            |c| &mut c.history,
+                            Some(next_hist),
+                        );
                     }
-                }
-                Err(e) => {
-                    log::warn!(
+                    if let Some(next_out) = next_outgoing_cell.into_inner() {
+                        state.write_cache_slot_for_service(
+                            service,
+                            |c| &mut c.outgoing_bundles,
+                            Some(next_out),
+                        );
+                    }
+
+                    let mut intents = Vec::with_capacity(result.involved_sources_details.len());
+                    for source in &result.involved_sources_details {
+                        if let Ok(intent) =
+                            service.pending_l2_send_intent(&source.local_instance_id)
+                        {
+                            intents.push(intent);
+                        }
+                    }
+
+                    if let Some((peer_user_id, own_v)) = pending_card_sent {
+                        match state.load_card_store_or_cached(service, pw) {
+                            Ok(mut store) => {
+                                humoco_market::mark_sent(&mut store, &peer_user_id, own_v);
+                                if let Err(e) = state.save_card_store(service, &store, pw) {
+                                    log::warn!(
+                                        "Failed to save CardStore after sending card: {}",
+                                        e
+                                    );
+                                }
+                            }
+                            Err(e) => {
+                                log::warn!(
                         "Skipping CardStore mark_sent after transfer because load failed: {}",
                         e
                     );
+                            }
+                        }
+                    }
+
+                    if let Some(receipt) = pending_receipt {
+                        if let Ok(mut reg) = state.get_or_load_wot_register(service, pw) {
+                            let now_secs = crate::sync_client::current_unix_timestamp();
+                            reg.commit_sync_receipt(receipt, now_secs);
+                            if let Err(e) = state.save_wot_register(service, &reg, pw) {
+                                log::warn!(
+                                    "Failed to save WoT register after committing sync receipt: {}",
+                                    e
+                                );
+                            }
+                        }
+                    }
+
+                    if let Err(error) = state.refresh_events_cache(service, pw) {
+                        error!("Failed to refresh events after transfer commit: {}", error);
+                    }
+
+                    Ok((session, resolved_pw, result, intents, pow_bits))
+                }
+            };
+            match step {
+                Ok(done) => break done,
+                Err((session, resolved_pw, blocking_intent_ids)) => {
+                    expected_session = Some(session.clone());
+                    let _ = crate::intent_reconciliation::reconcile_blocking_intents_for_ids(
+                        state,
+                        &session,
+                        resolved_pw.as_deref().map(String::as_str),
+                        &blocking_intent_ids,
+                    )
+                    .await;
+                    reconciled_pw = resolved_pw;
                 }
             }
         }
-
-        if let Some(receipt) = pending_receipt {
-            if let Ok(mut reg) = state.get_or_load_wot_register(service, pw) {
-                let now_secs = crate::sync_client::current_unix_timestamp();
-                reg.commit_sync_receipt(receipt, now_secs);
-                if let Err(e) = state.save_wot_register(service, &reg, pw) {
-                    log::warn!(
-                        "Failed to save WoT register after committing sync receipt: {}",
-                        e
-                    );
-                }
-            }
-        }
-
-        if let Err(error) = state.refresh_events_cache(service, pw) {
-            error!("Failed to refresh events after transfer commit: {}", error);
-        }
-
-        (session, resolved_pw, result, intents, pow_bits)
     };
     let pw = resolved_pw.as_deref().map(String::as_str);
 
@@ -2975,5 +3047,262 @@ mod offline_and_degraded_transfer_tests {
                 .is_goods_release_authorized,
             "local_override = true must lift goods release block"
         );
+    }
+
+    async fn setup_split_outage_fixture(
+        label: &str,
+        password: &str,
+    ) -> (
+        TempDirGuard,
+        AppState,
+        String,
+        String,
+        String,
+        HashMap<String, String>,
+        std::sync::Arc<std::sync::atomic::AtomicBool>,
+        tokio::task::JoinHandle<()>,
+    ) {
+        let dir_guard = TempDirGuard(temp_test_dir(label));
+        let alice_state = create_test_state(setup_test_app(
+            &dir_guard.0.join("alice"),
+            "Alice",
+            ALICE_PHRASE,
+            password,
+        ));
+        let bob_state = create_test_state(setup_test_app(
+            &dir_guard.0.join("bob"),
+            "Bob",
+            BOB_PHRASE,
+            password,
+        ));
+        let bob_did = wallet_did(&bob_state);
+        let (std_map, _) = std_map();
+        let retain_q = encode_quarter(2035, 4).unwrap();
+        let sk1 = SigningKey::from_bytes(&[79u8; 32]);
+        let l1 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let p1 = l1.local_addr().unwrap().port();
+        register_single_server_anchor_and_voucher(
+            &alice_state,
+            p1,
+            &sk1,
+            &[91u8; 32],
+            "100",
+            password,
+        );
+        {
+            let mut s = alice_state.service.lock().unwrap();
+            s.lock_session();
+            assert!(!s.is_session_active());
+        }
+
+        let online = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let online_srv = std::sync::Arc::clone(&online);
+        let srv = tokio::spawn(async move {
+            let mut seq = 0u64;
+            loop {
+                let Ok((mut stream, _)) = l1.accept().await else {
+                    break;
+                };
+                let mut buf = [0u8; 65_536];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                if n == 0 {
+                    continue;
+                }
+                if !online_srv.load(std::sync::atomic::Ordering::SeqCst) {
+                    let body = r#"{"error":"unavailable"}"#;
+                    let http = format!(
+                        "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = stream.write_all(http.as_bytes()).await;
+                    continue;
+                }
+                let raw = String::from_utf8_lossy(&buf[..n]);
+                let body_str = raw.split("\r\n\r\n").nth(1).unwrap_or("");
+                let req: human_money_core::models::layer2_api::SyncLockBatchRequest =
+                    serde_json::from_str(body_str).unwrap();
+                let mut receipts = Vec::with_capacity(req.entries.len());
+                for h in &req.entries {
+                    seq += 1;
+                    let wire = decode_hex_fixed::<
+                        { human_money_core::humoco_proto::causal::LOCK_ENTRY_WIRE_LEN },
+                    >(h)
+                    .unwrap();
+                    let entry =
+                        human_money_core::humoco_proto::causal::LockEntry::from_wire_bytes(&wire)
+                            .unwrap();
+                    let mut r = LockReceipt {
+                        kind: LockReceiptKind::FirstWrite,
+                        lock_pub: sk1.verifying_key().to_bytes(),
+                        bucket: req.bucket,
+                        slot: entry.slot,
+                        child_lock: entry.child_lock,
+                        entry_hash: entry.entry_hash().unwrap(),
+                        retain_until_quarter: retain_q,
+                        manifest_revision: 1,
+                        write_seq: seq,
+                        bucket_head: [0x33; 32],
+                        recipient_nonce: req.recipient_nonce,
+                        sig: [0; 64],
+                    };
+                    r.sig = sk1.sign(&r.digest()).to_bytes();
+                    receipts.push(r);
+                }
+                let resp = serde_json::json!({
+                    "status": "ok",
+                    "bucket": hex::encode(req.bucket),
+                    "retain_until_quarter": retain_q,
+                    "receipts": receipts,
+                    "conflict": null,
+                })
+                .to_string();
+                let http = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                    resp.len(),
+                    resp
+                );
+                let _ = stream.write_all(http.as_bytes()).await;
+            }
+        });
+
+        let v1_id = active_voucher_id(&alice_state);
+        // First split while server is down & timeout == 0 (session cache inactive): leaves unresolved L2SendIntent + change voucher.
+        let _res1 =
+            send_simple_transfer(&alice_state, &bob_did, &v1_id, "30", &std_map, password).await;
+        let (parent_id, change_id) = {
+            let s = alice_state.service.lock().unwrap();
+            let unresolved = s.unresolved_l2_send_intents().unwrap();
+            assert_eq!(unresolved.len(), 1);
+            (
+                unresolved[0].local_instance_id.clone(),
+                unresolved[0].created_change_local_id.clone().unwrap(),
+            )
+        };
+        (
+            dir_guard,
+            alice_state,
+            bob_did,
+            parent_id,
+            change_id,
+            std_map,
+            online,
+            srv,
+        )
+    }
+
+    #[tokio::test]
+    async fn split_change_transfer_reconciles_parent_intent_on_demand_under_timeout_zero() {
+        let password = "TestPassword123!";
+        let (_dir, alice_state, bob_did, _parent_id, change_id, std_map, online, srv) =
+            setup_split_outage_fixture("split_timeout_zero_on_demand", password).await;
+
+        // Server recovers, but background session cache is STILL inactive (`timeout == 0`).
+        online.store(true, std::sync::atomic::Ordering::SeqCst);
+
+        // 1. Spend change via one-shot PIN grant (simulating DailyPay PIN auth under timeout == 0).
+        let grant = {
+            let s = alice_state.service.lock().unwrap();
+            alice_state
+                .issue_one_shot_pin_grant(&s, zeroize::Zeroizing::new(password.to_string()))
+                .unwrap()
+        };
+        let res2 = create_transfer_bundle_impl(
+            None,
+            bob_did.clone(),
+            vec![FrontendSourceTransfer {
+                local_instance_id: change_id.clone(),
+                amount_to_send: "20".into(),
+            }],
+            None,
+            None,
+            std_map.clone(),
+            None,
+            Some(false),
+            None,
+            Some(grant),
+            &alice_state,
+        )
+        .await
+        .expect("second split using one-shot PIN grant under timeout == 0 must reconcile parent intent on demand");
+        assert!(!res2.bundle_data.is_empty());
+
+        // 2. Make another outage + recover and verify explicit password also reconciles on demand.
+        let active_50_id = {
+            let s = alice_state.service.lock().unwrap();
+            let list = s
+                .with_wallet_and_identity(|w, id| w.list_vouchers(Some(id), None, None, None))
+                .unwrap();
+            list.into_iter()
+                .find(|v| v.status == VoucherStatus::Active && v.current_amount.starts_with("50"))
+                .unwrap()
+                .local_instance_id
+        };
+        online.store(false, std::sync::atomic::Ordering::SeqCst);
+        let res3 = send_simple_transfer(
+            &alice_state,
+            &bob_did,
+            &active_50_id,
+            "10",
+            &std_map,
+            password,
+        )
+        .await;
+        assert_ne!(res3.l2_dispatch[0].status, "confirmed");
+        let change_id_2 = {
+            let s = alice_state.service.lock().unwrap();
+            let u = s.unresolved_l2_send_intents().unwrap();
+            assert_eq!(u.len(), 1);
+            u[0].created_change_local_id.clone().unwrap()
+        };
+        online.store(true, std::sync::atomic::Ordering::SeqCst);
+        let res4 = create_transfer_bundle_impl(
+            None,
+            bob_did,
+            vec![FrontendSourceTransfer {
+                local_instance_id: change_id_2,
+                amount_to_send: "10".into(),
+            }],
+            None,
+            None,
+            std_map,
+            None,
+            Some(false),
+            None,
+            Some(password.to_string()),
+            &alice_state,
+        )
+        .await
+        .expect("explicit password transfer must also reconcile blocking intent on demand");
+        assert!(!res4.bundle_data.is_empty());
+        srv.abort();
+    }
+
+    #[tokio::test]
+    async fn split_change_transfer_still_blocks_when_server_remains_offline() {
+        let password = "TestPassword123!";
+        let (_dir, alice_state, bob_did, _parent_id, change_id, std_map, _online, srv) =
+            setup_split_outage_fixture("split_timeout_zero_offline", password).await;
+
+        let err = create_transfer_bundle_impl(
+            None,
+            bob_did,
+            vec![FrontendSourceTransfer {
+                local_instance_id: change_id,
+                amount_to_send: "20".into(),
+            }],
+            None,
+            None,
+            std_map,
+            None,
+            Some(false),
+            None,
+            Some(password.to_string()),
+            &alice_state,
+        )
+        .await
+        .expect_err("offline committee must still fail closed with splitChangePendingL2");
+        assert_eq!(err.code, "error.validation.splitChangePendingL2");
+        srv.abort();
     }
 }

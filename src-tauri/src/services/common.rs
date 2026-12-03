@@ -690,6 +690,12 @@ pub(crate) fn spawn_pending_l2_reconciliation(
             Some(owned_secret.as_str()),
         )
         .await;
+        let _ = crate::intent_reconciliation::reconcile_due_intents_with_password(
+            &app_state,
+            Some(owned_secret.as_str()),
+            true,
+        )
+        .await;
     });
 }
 
