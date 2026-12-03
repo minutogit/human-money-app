@@ -114,11 +114,18 @@ pub fn run_value_outflow_preflight(
     Ok(())
 }
 
-/// Builds a full hop-0 catch-up `entries` list from `intent.entries` when it already starts
-/// at hop 0 and a lagging server returned HTTP `422` (`missing_parent`).
+/// Builds a full hop-0 catch-up `entries` list and verified heal QCs from `intent.entries`
+/// (and optional wallet profile `l2_quorum_certificates`) when `intent.entries` already starts at
+/// hop 0 and a lagging server returned HTTP `422` (`missing_parent`).
 pub(crate) fn build_hop0_catchup_for_intent(
     intent: &L2SendIntent,
     pow_base_bits: u32,
+    profile_qcs: Option<
+        &std::collections::BTreeMap<
+            String,
+            Vec<human_money_core::humoco_proto::types::QuorumCertificate>,
+        >,
+    >,
 ) -> Option<(
     Vec<String>,
     Vec<human_money_core::humoco_proto::types::QuorumCertificate>,
@@ -156,7 +163,44 @@ pub(crate) fn build_hop0_catchup_for_intent(
         let wire = entry.to_wire_bytes().ok()?;
         entries_hex.push(hex::encode(wire));
     }
-    Some((entries_hex, Vec::new()))
+    let empty_qcs = std::collections::BTreeMap::new();
+    let qcs = human_money_core::services::l2_gateway::collect_verified_intent_heal_qcs(
+        intent,
+        profile_qcs.unwrap_or(&empty_qcs),
+    );
+    Some((entries_hex, qcs))
+}
+
+/// Lazily loads profile `l2_quorum_certificates` from the unlocked wallet session (if still
+/// active) and builds a hop-0 catch-up payload for `intent`.
+pub(crate) fn build_hop0_catchup_from_session(
+    state: &AppState,
+    session: &crate::session::SessionToken,
+    intent: &L2SendIntent,
+    pow_base_bits: u32,
+) -> Option<(
+    Vec<String>,
+    Vec<human_money_core::humoco_proto::types::QuorumCertificate>,
+)> {
+    if intent.entries.first().map(|e| e.depth) != Some(0) {
+        return None;
+    }
+    state
+        .with_session(session, |service| {
+            service
+                .with_wallet(|w| {
+                    build_hop0_catchup_for_intent(
+                        intent,
+                        pow_base_bits,
+                        Some(&w.profile.l2_quorum_certificates),
+                    )
+                })
+                .map_err(FrontendError::from)
+        })
+        .ok()
+        .flatten()
+        .flatten()
+        .or_else(|| build_hop0_catchup_for_intent(intent, pow_base_bits, None))
 }
 
 /// Checks whether a dispatch observed `507 bucket_entry_limit_reached` or series anchor usage,
@@ -228,7 +272,7 @@ pub async fn dispatch_l2_send_intents(
                             &nonce,
                             &known_heads,
                             true,
-                            0,
+                            pow_base_bits,
                         )
                         .map_err(FrontendError::from);
                     let (creator_id, guarantor_dids) = service
@@ -277,21 +321,15 @@ pub async fn dispatch_l2_send_intents(
         )
         .await;
         if let Some(wave0) = request_chunks.first() {
-            if dispatch.rejected_errors.iter().any(|(_, status, err)| {
-                crate::gateway_resolver::is_missing_parent_422(*status, err)
-            }) {
-                if let Some(catchup) = build_hop0_catchup_for_intent(intent, pow_base_bits) {
-                    crate::gateway_resolver::retry_422_missing_parent_from_hop0(
-                        &client,
-                        Duration::from_secs(4),
-                        &lifecycle.l2_probe_cache,
-                        wave0,
-                        &mut dispatch,
-                        || Some(catchup),
-                    )
-                    .await;
-                }
-            }
+            crate::gateway_resolver::retry_422_missing_parent_from_hop0(
+                &client,
+                Duration::from_secs(4),
+                &lifecycle.l2_probe_cache,
+                wave0,
+                &mut dispatch,
+                || build_hop0_catchup_from_session(state, session, intent, pow_base_bits),
+            )
+            .await;
         }
         let mut all_competing_entries = dispatch.competing_entries.clone();
         let mut all_receipts_for_equiv = dispatch.receipts.clone();
@@ -376,23 +414,22 @@ pub async fn dispatch_l2_send_intents(
                             )
                             .await;
                         if let Some(wave0) = next_chunks.first() {
-                            if dispatch2.rejected_errors.iter().any(|(_, status, err)| {
-                                crate::gateway_resolver::is_missing_parent_422(*status, err)
-                            }) {
-                                if let Some(catchup) =
-                                    build_hop0_catchup_for_intent(intent, upgrade_pow_bits)
-                                {
-                                    crate::gateway_resolver::retry_422_missing_parent_from_hop0(
-                                        &client,
-                                        Duration::from_secs(4),
-                                        &lifecycle.l2_probe_cache,
-                                        wave0,
-                                        &mut dispatch2,
-                                        || Some(catchup),
+                            crate::gateway_resolver::retry_422_missing_parent_from_hop0(
+                                &client,
+                                Duration::from_secs(4),
+                                &lifecycle.l2_probe_cache,
+                                wave0,
+                                &mut dispatch2,
+                                || {
+                                    build_hop0_catchup_from_session(
+                                        state,
+                                        session,
+                                        intent,
+                                        upgrade_pow_bits,
                                     )
-                                    .await;
-                                }
-                            }
+                                },
+                            )
+                            .await;
                         }
                         all_competing_entries.extend(dispatch2.competing_entries.iter().cloned());
                         all_receipts_for_equiv.extend(dispatch2.receipts.iter().cloned());
@@ -439,23 +476,22 @@ pub async fn dispatch_l2_send_intents(
                         )
                         .await;
                     if let Some(wave0) = retry_chunks.first() {
-                        if dispatch2.rejected_errors.iter().any(|(_, status, err)| {
-                            crate::gateway_resolver::is_missing_parent_422(*status, err)
-                        }) {
-                            if let Some(catchup) =
-                                build_hop0_catchup_for_intent(intent, pow_base_bits)
-                            {
-                                crate::gateway_resolver::retry_422_missing_parent_from_hop0(
-                                    &client,
-                                    Duration::from_secs(4),
-                                    &lifecycle.l2_probe_cache,
-                                    wave0,
-                                    &mut dispatch2,
-                                    || Some(catchup),
+                        crate::gateway_resolver::retry_422_missing_parent_from_hop0(
+                            &client,
+                            Duration::from_secs(4),
+                            &lifecycle.l2_probe_cache,
+                            wave0,
+                            &mut dispatch2,
+                            || {
+                                build_hop0_catchup_from_session(
+                                    state,
+                                    session,
+                                    intent,
+                                    pow_base_bits,
                                 )
-                                .await;
-                            }
-                        }
+                            },
+                        )
+                        .await;
                     }
                     all_competing_entries.extend(dispatch2.competing_entries.iter().cloned());
                     all_receipts_for_equiv.extend(dispatch2.receipts.iter().cloned());
@@ -1493,7 +1529,7 @@ mod tests {
         // and re-mines `pow_nonce` in-place when `pow_base_bits` increases.
         intent.created_change_local_id = Some("non-existent-change-id".into());
         intent.local_instance_id = "non-existent-orig-id".into();
-        let (entries, _) = build_hop0_catchup_for_intent(&intent, 8)
+        let (entries, _) = build_hop0_catchup_for_intent(&intent, 8, None)
             .expect("hop-0 intent catchup must succeed purely from intent.entries");
         assert!(entries.len() >= 2);
         for hex_entry in &entries {
@@ -1517,8 +1553,48 @@ mod tests {
         let mut non_hop0 = intent.clone();
         non_hop0.entries[0].depth = 1;
         assert!(
-            build_hop0_catchup_for_intent(&non_hop0, 0).is_none(),
+            build_hop0_catchup_for_intent(&non_hop0, 0, None).is_none(),
             "depth > 0 intent entries must not produce a hop-0 catchup batch"
+        );
+
+        // Positive + Negative QC filtering: verified hop-0 QC from profile_qcs MUST be preserved,
+        // while a forged-signature QC MUST be dropped.
+        let e0 = &intent.entries[0];
+        let e0_hash = e0.entry_hash().unwrap();
+        let make_qc_receipt = |sk: &SigningKey, sig_override: Option<[u8; 64]>| {
+            let lp = sk.verifying_key().to_bytes();
+            let mut r = human_money_core::humoco_proto::types::LockReceipt {
+                kind: human_money_core::humoco_proto::types::LockReceiptKind::FirstWrite,
+                lock_pub: lp,
+                bucket: human_money_core::humoco_proto::derive_bucket(&aid, &lp),
+                slot: e0.slot,
+                child_lock: e0.child_lock,
+                entry_hash: e0_hash,
+                retain_until_quarter: retain_q,
+                manifest_revision: manifest.revision,
+                write_seq: 1,
+                bucket_head: [7u8; 32],
+                recipient_nonce: [8u8; 32],
+                sig: [0u8; 64],
+            };
+            r.sig = sig_override.unwrap_or_else(|| sk.sign(&r.digest()).to_bytes());
+            r
+        };
+        let valid_qc = human_money_core::humoco_proto::types::QuorumCertificate {
+            slot: e0.slot,
+            child_lock: e0.child_lock,
+            receipts: vec![make_qc_receipt(&s1_sk, None), make_qc_receipt(&s2_sk, None)],
+        };
+        let mut forged_qc = valid_qc.clone();
+        forged_qc.child_lock = [0x99; 32];
+        let mut profile_qcs = std::collections::BTreeMap::new();
+        profile_qcs.insert(init.t_id.clone(), vec![forged_qc, valid_qc.clone()]);
+        let (_, returned_qcs) = build_hop0_catchup_for_intent(&intent, 8, Some(&profile_qcs))
+            .expect("hop-0 catchup with profile QCs must succeed");
+        assert_eq!(
+            returned_qcs,
+            vec![valid_qc],
+            "hop-0 catchup must preserve verified profile QC and filter forged QC"
         );
     }
 }

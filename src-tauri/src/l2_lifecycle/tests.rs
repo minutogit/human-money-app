@@ -4102,14 +4102,39 @@ fn spawn_mock_veto_committee_endpoint(
             {
                 let mut buf = Vec::new();
                 let mut chunk = [0u8; 4096];
+                let mut header_end_opt = None;
+                let mut content_len = 0usize;
                 loop {
-                    let n = stream.read(&mut chunk).await.unwrap_or(0);
+                    let read_res = tokio::time::timeout(
+                        std::time::Duration::from_millis(200),
+                        stream.read(&mut chunk),
+                    )
+                    .await;
+                    let Ok(Ok(n)) = read_res else {
+                        break;
+                    };
                     if n == 0 {
                         break;
                     }
                     buf.extend_from_slice(&chunk[..n]);
-                    if buf.windows(4).any(|w| w == b"\r\n\r\n") {
-                        break;
+                    if header_end_opt.is_none() {
+                        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                            let h_end = pos + 4;
+                            header_end_opt = Some(h_end);
+                            let headers_str = String::from_utf8_lossy(&buf[..pos]);
+                            for line in headers_str.lines() {
+                                if let Some((name, val)) = line.split_once(':') {
+                                    if name.trim().eq_ignore_ascii_case("content-length") {
+                                        content_len = val.trim().parse::<usize>().unwrap_or(0);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if let Some(h_end) = header_end_opt {
+                        if buf.len() >= h_end.saturating_add(content_len) {
+                            break;
+                        }
                     }
                 }
                 if !healthy.load(Ordering::Relaxed) {

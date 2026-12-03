@@ -34,6 +34,10 @@ async fn reconcile_due_intent(
 ) -> Result<(), FrontendError> {
     let local_id = &intent.local_instance_id;
     let mut active_nonce = crate::checkout::random_non_zero_nonce();
+    let mut pow_bits = crate::services::common::max_pow_base_bits_for_servers(
+        lifecycle,
+        intent.manifest.servers.iter().map(|s| s.lock_pub),
+    );
 
     let Some((request_chunks, creator_id, guarantor_dids)) =
         state.with_session(session, |service| {
@@ -48,7 +52,7 @@ async fn reconcile_due_intent(
                     &active_nonce,
                     &known_heads,
                     true,
-                    0,
+                    pow_bits,
                 )
                 .map_err(FrontendError::from)?;
             let (creator_id, guarantor_dids) = service
@@ -78,10 +82,6 @@ async fn reconcile_due_intent(
         return Ok(());
     }
 
-    let mut pow_bits = crate::services::common::max_pow_base_bits_for_servers(
-        lifecycle,
-        intent.manifest.servers.iter().map(|s| s.lock_pub),
-    );
     let client = sync_client::create_sync_http_client();
     let mut dispatch = crate::gateway_resolver::dispatch_lock_committee_wave_chunks(
         &client,
@@ -91,25 +91,19 @@ async fn reconcile_due_intent(
     )
     .await;
     if let Some(wave0) = request_chunks.first() {
-        if dispatch
-            .rejected_errors
-            .iter()
-            .any(|(_, status, err)| crate::gateway_resolver::is_missing_parent_422(*status, err))
-        {
-            if let Some(catchup) =
-                crate::services::preflight::build_hop0_catchup_for_intent(intent, pow_bits)
-            {
-                crate::gateway_resolver::retry_422_missing_parent_from_hop0(
-                    &client,
-                    INTENT_DISPATCH_TIMEOUT,
-                    &lifecycle.l2_probe_cache,
-                    wave0,
-                    &mut dispatch,
-                    || Some(catchup),
+        crate::gateway_resolver::retry_422_missing_parent_from_hop0(
+            &client,
+            INTENT_DISPATCH_TIMEOUT,
+            &lifecycle.l2_probe_cache,
+            wave0,
+            &mut dispatch,
+            || {
+                crate::services::preflight::build_hop0_catchup_from_session(
+                    state, session, intent, pow_bits,
                 )
-                .await;
-            }
-        }
+            },
+        )
+        .await;
     }
     let mut all_competing_entries = dispatch.competing_entries.clone();
     let mut all_receipts_for_equiv = dispatch.receipts.clone();
@@ -176,25 +170,19 @@ async fn reconcile_due_intent(
                             )
                             .await;
                         if let Some(wave0) = next_chunks.first() {
-                            if dispatch2.rejected_errors.iter().any(|(_, status, err)| {
-                                crate::gateway_resolver::is_missing_parent_422(*status, err)
-                            }) {
-                                if let Some(catchup) =
-                                    crate::services::preflight::build_hop0_catchup_for_intent(
-                                        intent, pow_bits,
+                            crate::gateway_resolver::retry_422_missing_parent_from_hop0(
+                                &client,
+                                INTENT_DISPATCH_TIMEOUT,
+                                &lifecycle.l2_probe_cache,
+                                wave0,
+                                &mut dispatch2,
+                                || {
+                                    crate::services::preflight::build_hop0_catchup_from_session(
+                                        state, session, intent, pow_bits,
                                     )
-                                {
-                                    crate::gateway_resolver::retry_422_missing_parent_from_hop0(
-                                        &client,
-                                        INTENT_DISPATCH_TIMEOUT,
-                                        &lifecycle.l2_probe_cache,
-                                        wave0,
-                                        &mut dispatch2,
-                                        || Some(catchup),
-                                    )
-                                    .await;
-                                }
-                            }
+                                },
+                            )
+                            .await;
                         }
                         all_competing_entries.extend(dispatch2.competing_entries.iter().cloned());
                         all_receipts_for_equiv.extend(dispatch2.receipts.iter().cloned());
@@ -239,25 +227,19 @@ async fn reconcile_due_intent(
                 )
                 .await;
                 if let Some(wave0) = retry_chunks.first() {
-                    if dispatch2.rejected_errors.iter().any(|(_, status, err)| {
-                        crate::gateway_resolver::is_missing_parent_422(*status, err)
-                    }) {
-                        if let Some(catchup) =
-                            crate::services::preflight::build_hop0_catchup_for_intent(
-                                intent, pow_bits,
+                    crate::gateway_resolver::retry_422_missing_parent_from_hop0(
+                        &client,
+                        INTENT_DISPATCH_TIMEOUT,
+                        &lifecycle.l2_probe_cache,
+                        wave0,
+                        &mut dispatch2,
+                        || {
+                            crate::services::preflight::build_hop0_catchup_from_session(
+                                state, session, intent, pow_bits,
                             )
-                        {
-                            crate::gateway_resolver::retry_422_missing_parent_from_hop0(
-                                &client,
-                                INTENT_DISPATCH_TIMEOUT,
-                                &lifecycle.l2_probe_cache,
-                                wave0,
-                                &mut dispatch2,
-                                || Some(catchup),
-                            )
-                            .await;
-                        }
-                    }
+                        },
+                    )
+                    .await;
                 }
                 all_competing_entries.extend(dispatch2.competing_entries.iter().cloned());
                 all_receipts_for_equiv.extend(dispatch2.receipts.iter().cloned());

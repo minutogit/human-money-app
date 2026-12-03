@@ -2921,3 +2921,136 @@ fn ws7_summarize_marks_non_expired_l2_past_retention_without_expired_redeem() {
         "non-expired L2 voucher past retain_until_quarter+30d must set any_past_l2_retention"
     );
 }
+
+#[test]
+fn test_checkout_hop0_catchup_prioritizes_verified_profile_qc_over_forged_bundle_qc() {
+    let mut env = TwoPartyEnv::new("checkout_hop0_profile_qc_priority");
+    let s1_sk = SigningKey::from_bytes(&[93u8; 32]);
+    let creator_mig_sk = SigningKey::from_bytes(&[94u8; 32]);
+    let future_q = encode_quarter(2035, 4).unwrap();
+    let manifest = AnchorManifest {
+        revision: 1,
+        threshold: 1,
+        servers: vec![sync_client::signed_server_entry_for_test(
+            "https://s1.example/sync.php",
+            "https://s1.example/d",
+            &s1_sk,
+            s1_sk.verifying_key().to_bytes(),
+            NominatedBy::Creator,
+        )],
+        successors: vec![],
+        authority: AnchorAuthority {
+            creator_mig_pub: creator_mig_sk.verifying_key().to_bytes(),
+            cosigner_mig_pubs: vec![],
+        },
+        migration_chain: vec![],
+        issued_at_ms: 1_760_000_000_000,
+        retain_until_quarter: future_q,
+    };
+    let aid = manifest.rev1_anchor_id().unwrap();
+    let (_, lid) = env.issue_voucher("50", Some(aid));
+
+    let (init_tid, root_slot) = {
+        let (init_tid, ds, gen_pub) = env
+            .svc_alice
+            .with_wallet(|w| {
+                let inst = w.get_voucher_instance(&lid).unwrap();
+                let init = &inst.voucher.transactions[0];
+                let ds = l2_gateway::derive_challenge_tag_bytes(init).unwrap();
+                let gen_pub = human_money_core::crypto::decode_bs58_fixed::<32>(
+                    init.sender_ephemeral_pub.as_deref().unwrap(),
+                    "gen_pub",
+                )
+                .unwrap();
+                (init.t_id.clone(), ds, gen_pub)
+            })
+            .unwrap();
+        let slot = human_money_core::humoco_proto::derive_slot(&aid, &ds);
+        let root_sig = l2_gateway::sign_root_mig_auth(&creator_mig_sk, &aid, &slot, &gen_pub);
+        env.svc_alice
+            .register_l2_root_mig_sig(&init_tid, root_sig, Some(env.pw))
+            .unwrap();
+        (init_tid, slot)
+    };
+
+    let transfer_bytes = env.send_sources_to(&env.bob_id.clone(), &[(&lid, "10")]);
+    let mut opened = env
+        .state_bob
+        .service
+        .lock()
+        .unwrap()
+        .with_wallet_and_identity(|_, id| {
+            bundle_processor::open_and_verify_bundle(id, &transfer_bytes)
+        })
+        .unwrap()
+        .unwrap();
+    let voucher = opened.vouchers[0].clone();
+    let batch = l2_gateway::build_voucher_lock_batch(
+        &voucher,
+        0,
+        &opened.causal_outputs,
+        opened.root_mig_sig_for(&init_tid),
+        0,
+    )
+    .unwrap();
+    let e0 = &batch[0];
+    assert_eq!(e0.slot, root_slot);
+
+    let lp = s1_sk.verifying_key().to_bytes();
+    let mut valid_rec = LockReceipt {
+        kind: LockReceiptKind::FirstWrite,
+        lock_pub: lp,
+        bucket: human_money_core::humoco_proto::derive_bucket(&aid, &lp),
+        slot: e0.slot,
+        child_lock: e0.child_lock,
+        entry_hash: e0.entry_hash().unwrap(),
+        retain_until_quarter: future_q,
+        manifest_revision: 1,
+        write_seq: 1,
+        bucket_head: [3u8; 32],
+        recipient_nonce: [4u8; 32],
+        sig: [0u8; 64],
+    };
+    valid_rec.sig = s1_sk.sign(&valid_rec.digest()).to_bytes();
+    let valid_profile_qc = human_money_core::humoco_proto::types::QuorumCertificate {
+        slot: e0.slot,
+        child_lock: e0.child_lock,
+        receipts: vec![valid_rec.clone()],
+    };
+
+    // Place a forged bundle QC with the SAME (slot, child_lock) alongside valid profile QC.
+    let mut forged_rec = valid_rec;
+    forged_rec.sig = [0xAA; 64];
+    let forged_bundle_qc = human_money_core::humoco_proto::types::QuorumCertificate {
+        slot: e0.slot,
+        child_lock: e0.child_lock,
+        receipts: vec![forged_rec],
+    };
+    opened.quorum_certificates = vec![forged_bundle_qc];
+
+    {
+        let mut s = env.state_bob.service.lock().unwrap();
+        let (wallet, _) = s.get_unlocked_mut_for_test();
+        wallet
+            .profile
+            .l2_quorum_certificates
+            .insert(init_tid, vec![valid_profile_qc.clone()]);
+    }
+
+    let (entries, returned_qcs) = build_checkout_hop0_catchup(
+        &env.state_bob,
+        &env.bob_session,
+        &voucher,
+        &opened,
+        &aid,
+        &manifest,
+        0,
+    )
+    .expect("checkout hop-0 catchup must succeed");
+    assert!(!entries.is_empty());
+    assert_eq!(
+        returned_qcs,
+        vec![valid_profile_qc],
+        "verified profile QC must not be shadowed by forged bundle QC"
+    );
+}

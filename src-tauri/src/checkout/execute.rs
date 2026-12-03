@@ -40,59 +40,43 @@ pub(super) fn build_checkout_hop0_catchup(
     session: &crate::session::SessionToken,
     voucher: &human_money_core::Voucher,
     opened_bundle: &human_money_core::models::profile::TransactionBundle,
+    anchor_id: &[u8; 32],
+    manifest: &AnchorManifest,
     pow_base_bits: u32,
 ) -> Option<(
     Vec<String>,
     Vec<human_money_core::humoco_proto::types::QuorumCertificate>,
 )> {
-    let init_tid = voucher.transactions.first().map(|t| t.t_id.as_str());
-    let (profile_mig_sig, profile_causal, profile_qcs) = state
+    let sidecars = state
         .with_session(session, |service| {
             service
                 .with_wallet(|w| {
-                    let sig = init_tid.and_then(|id| {
-                        w.profile.l2_root_mig_sigs.get(id).and_then(|h| {
-                            human_money_core::humoco_proto::decode_hex_fixed::<64>(h).ok()
-                        })
-                    });
-                    let mut extra_causal = std::collections::BTreeMap::new();
-                    for tx in &voucher.transactions {
-                        if let Some(co) = w.profile.l2_causal_outputs.get(&tx.t_id) {
-                            extra_causal.insert(tx.t_id.clone(), co.clone());
-                        }
-                    }
-                    let qcs = init_tid
-                        .and_then(|id| w.profile.l2_quorum_certificates.get(id))
-                        .cloned()
-                        .unwrap_or_default();
-                    (sig, extra_causal, qcs)
+                    l2_gateway::merge_verified_voucher_l2_sidecars(
+                        voucher,
+                        anchor_id,
+                        manifest,
+                        opened_bundle,
+                        Some(&w.profile),
+                    )
                 })
                 .map_err(FrontendError::from)
         })
         .ok()
         .flatten()
-        .unwrap_or_default();
-    let init_mig_sig = init_tid
-        .and_then(|id| opened_bundle.root_mig_sig_for(id))
-        .or(profile_mig_sig);
-    let mut merged_causal = opened_bundle.causal_outputs.clone();
-    for (k, v) in profile_causal {
-        merged_causal.entry(k).or_insert(v);
-    }
-    let mut merged_qcs = opened_bundle.quorum_certificates.clone();
-    for qc in profile_qcs {
-        if !merged_qcs
-            .iter()
-            .any(|e| e.slot == qc.slot && e.child_lock == qc.child_lock)
-        {
-            merged_qcs.push(qc);
-        }
-    }
+        .unwrap_or_else(|| {
+            l2_gateway::merge_verified_voucher_l2_sidecars(
+                voucher,
+                anchor_id,
+                manifest,
+                opened_bundle,
+                None,
+            )
+        });
     let entries = l2_gateway::build_voucher_lock_batch(
         voucher,
         0,
-        &merged_causal,
-        init_mig_sig,
+        &sidecars.causal_outputs,
+        sidecars.init_mig_sig,
         pow_base_bits,
     )
     .ok()?;
@@ -100,7 +84,7 @@ pub(super) fn build_checkout_hop0_catchup(
     for e in entries {
         entries_hex.push(hex::encode(e.to_wire_bytes().ok()?));
     }
-    Some((entries_hex, merged_qcs))
+    Some((entries_hex, sidecars.quorum_certificates))
 }
 
 enum PreDispatchCheckoutOutcome {
@@ -654,7 +638,17 @@ async fn dispatch_checkout_with_upgrade_and_equivocation(
             &active_lifecycle.l2_probe_cache,
             wave0,
             &mut dispatch,
-            || build_checkout_hop0_catchup(state, session, &voucher, &opened_bundle, pow_base_bits),
+            || {
+                build_checkout_hop0_catchup(
+                    state,
+                    session,
+                    &voucher,
+                    &opened_bundle,
+                    &anchor_id,
+                    &context.manifest,
+                    pow_base_bits,
+                )
+            },
         )
         .await;
     }
@@ -743,6 +737,8 @@ async fn dispatch_checkout_with_upgrade_and_equivocation(
                             session,
                             &voucher,
                             &opened_bundle,
+                            &anchor_id,
+                            &context.manifest,
                             pow_base_bits,
                         )
                     },
@@ -792,6 +788,8 @@ async fn dispatch_checkout_with_upgrade_and_equivocation(
                                 session,
                                 &voucher,
                                 &opened_bundle,
+                                &anchor_id,
+                                &context.manifest,
                                 pow_base_bits,
                             )
                         },
