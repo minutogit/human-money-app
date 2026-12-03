@@ -1,6 +1,5 @@
 use super::overview::probe_known_sync_sources_into_cache;
 use super::sources::*;
-use super::*;
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -72,7 +71,7 @@ pub(crate) async fn fetch_tickets_for_server_subset(
                 let is_auth_reject = matches!(sync_err.http_status(), Some(401 | 403));
                 if is_auth_reject
                     && allow_pow
-                    && pow_bits <= MAX_AUTO_POW_TICKET_BITS
+                    && pow_bits <= human_money_core::humoco_proto::crypto::MAX_LOCK_POW_BITS
                     && !matches!(active_auth, LockTicketAuth::Pow { .. })
                 {
                     let fallback_auth = LockTicketAuth::Pow { pow_bits };

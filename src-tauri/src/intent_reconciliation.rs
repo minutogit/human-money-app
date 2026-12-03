@@ -43,7 +43,13 @@ async fn reconcile_due_intent(
                 None,
             )?;
             let reqs = service
-                .build_intent_committee_request_chunks(local_id, &active_nonce, &known_heads, true)
+                .build_intent_committee_request_chunks(
+                    local_id,
+                    &active_nonce,
+                    &known_heads,
+                    true,
+                    0,
+                )
                 .map_err(FrontendError::from)?;
             let (creator_id, guarantor_dids) = service
                 .with_wallet(|w| {
@@ -90,11 +96,9 @@ async fn reconcile_due_intent(
             .iter()
             .any(|(_, status, err)| crate::gateway_resolver::is_missing_parent_422(*status, err))
         {
-            if let Ok(Some(Some(catchup))) = state.with_session(session, |service| {
-                Ok::<_, FrontendError>(crate::services::preflight::build_hop0_catchup_for_intent(
-                    service, intent, pow_bits,
-                ))
-            }) {
+            if let Some(catchup) =
+                crate::services::preflight::build_hop0_catchup_for_intent(intent, pow_bits)
+            {
                 crate::gateway_resolver::retry_422_missing_parent_from_hop0(
                     &client,
                     INTENT_DISPATCH_TIMEOUT,
@@ -147,6 +151,7 @@ async fn reconcile_due_intent(
                             &next_nonce,
                             &known_heads,
                             true,
+                            pow_bits,
                         )
                         .ok()
                 } else {
@@ -174,14 +179,10 @@ async fn reconcile_due_intent(
                             if dispatch2.rejected_errors.iter().any(|(_, status, err)| {
                                 crate::gateway_resolver::is_missing_parent_422(*status, err)
                             }) {
-                                if let Ok(Some(Some(catchup))) =
-                                    state.with_session(session, |service| {
-                                        Ok::<_, FrontendError>(
-                                            crate::services::preflight::build_hop0_catchup_for_intent(
-                                                service, intent, pow_bits,
-                                            ),
-                                        )
-                                    })
+                                if let Some(catchup) =
+                                    crate::services::preflight::build_hop0_catchup_for_intent(
+                                        intent, pow_bits,
+                                    )
                                 {
                                     crate::gateway_resolver::retry_422_missing_parent_from_hop0(
                                         &client,
@@ -241,13 +242,11 @@ async fn reconcile_due_intent(
                     if dispatch2.rejected_errors.iter().any(|(_, status, err)| {
                         crate::gateway_resolver::is_missing_parent_422(*status, err)
                     }) {
-                        if let Ok(Some(Some(catchup))) = state.with_session(session, |service| {
-                            Ok::<_, FrontendError>(
-                                crate::services::preflight::build_hop0_catchup_for_intent(
-                                    service, intent, pow_bits,
-                                ),
+                        if let Some(catchup) =
+                            crate::services::preflight::build_hop0_catchup_for_intent(
+                                intent, pow_bits,
                             )
-                        }) {
+                        {
                             crate::gateway_resolver::retry_422_missing_parent_from_hop0(
                                 &client,
                                 INTENT_DISPATCH_TIMEOUT,

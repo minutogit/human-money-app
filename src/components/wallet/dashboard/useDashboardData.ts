@@ -409,7 +409,7 @@ export function useDashboardData() {
                         ),
                     );
                 }
-            });
+            }, protectCommandOptions('reconcile_restored_wallet_l2'));
         } catch (err) {
             setFeedbackMsg(translateError(err, t));
         } finally {

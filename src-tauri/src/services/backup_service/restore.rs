@@ -179,8 +179,8 @@ pub(super) fn replace_local_profile_with_restored(
             old_folder
         )));
     }
-    let seal_matches = old_seal_opt
-        .is_some_and(|rec| rec.seal.payload.user_id == restored_identity.user_id);
+    let seal_matches =
+        old_seal_opt.is_some_and(|rec| rec.seal.payload.user_id == restored_identity.user_id);
     let integrity_matches =
         human_money_core::crypto::get_prefix_from_user_id(&restored_identity.user_id).is_none()
             && old_storage
@@ -907,7 +907,7 @@ pub(crate) async fn reconcile_restored_wallet_l2_impl(
     state: &AppState,
 ) -> Result<FrontendRestoreReconcileResultDto, FrontendError> {
     let (session, resolved_pw) = state.authorize_and_begin_session_secret(
-        crate::state::RequiredAccess::DailyPay,
+        crate::state::RequiredAccess::Full,
         password.as_deref(),
     )?;
     let _backup_guard = state.backup_op_lock.lock().await;

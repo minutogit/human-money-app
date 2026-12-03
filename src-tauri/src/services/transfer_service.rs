@@ -134,8 +134,10 @@ pub async fn create_transfer_bundle_impl(
                                                 let env = humoco_market::own_envelope(wire);
                                                 if let Ok(json) = serde_json::to_string(&env) {
                                                     contact_card_json = Some(json);
-                                                    pending_card_sent =
-                                                        Some((recipient_id.clone(), card.payload.v));
+                                                    pending_card_sent = Some((
+                                                        recipient_id.clone(),
+                                                        card.payload.v,
+                                                    ));
                                                 }
                                             }
                                         }
@@ -710,39 +712,13 @@ pub(crate) fn build_receive_success_payload_from_result(
         manifest_revision,
     });
 
-    let now_utc = chrono::Utc::now();
-    let now_ms = now_utc.timestamp_millis().max(0) as u64;
-    let now_rfc3339 = now_utc.to_rfc3339();
-    let mut has_expired_redeem = false;
-    let mut max_expired_days = 0u64;
-    let mut any_past_l2_retention = false;
-    for v in &opened_vouchers {
-        if v.transactions.last().is_some_and(|t| t.t_type == "redeem")
-            && v.is_expired(Some(&now_rfc3339))
-        {
-            has_expired_redeem = true;
-            if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(&v.valid_until) {
-                let d = (now_utc - dt.with_timezone(&chrono::Utc)).num_days().max(0) as u64;
-                max_expired_days = max_expired_days.max(d);
-            }
-            let manifest_opt = v.layer2_anchor.and_then(|aid| {
-                let ahex = hex::encode(aid);
-                service
-                    .with_wallet(|w| w.profile.l2_anchor_manifests.get(&ahex).cloned())
-                    .ok()
-                    .flatten()
-            });
-            if human_money_core::services::l2_gateway::is_past_l2_retention_ms(
-                v,
-                manifest_opt.as_ref(),
-                now_ms,
-            )
-            .unwrap_or(false)
-            {
-                any_past_l2_retention = true;
-            }
-        }
-    }
+    let (has_expired_redeem, max_expired_days, any_past_l2_retention) =
+        crate::checkout::summarize_bundle_redeem_and_retention(
+            service,
+            &opened_vouchers,
+            |_| None,
+            false,
+        );
 
     Ok(ReceiveSuccessPayload {
         sender_id: result.header.sender_id,
@@ -773,7 +749,13 @@ pub(crate) fn build_receive_success_payload_from_result(
 fn authorize_tolerance_force_accept(
     state: &AppState,
     password: Option<&str>,
-) -> Result<(crate::session::SessionToken, Option<zeroize::Zeroizing<String>>), FrontendError> {
+) -> Result<
+    (
+        crate::session::SessionToken,
+        Option<zeroize::Zeroizing<String>>,
+    ),
+    FrontendError,
+> {
     state.authorize_and_begin_session_secret(crate::state::RequiredAccess::Full, password)
 }
 
@@ -2834,7 +2816,8 @@ mod offline_and_degraded_transfer_tests {
 
         let (std_map, standard_toml) = std_map();
         let v_id = issue_100_voucher(&alice_state, &standard_toml, password);
-        let tx = send_simple_transfer(&alice_state, &bob_did, &v_id, "15", &std_map, password).await;
+        let tx =
+            send_simple_transfer(&alice_state, &bob_did, &v_id, "15", &std_map, password).await;
 
         let committed = receive_bundle_impl(
             None,
@@ -2898,15 +2881,12 @@ mod offline_and_degraded_transfer_tests {
         };
 
         // Case A: Quarantined voucher MUST block goods release even with empty proof_store/verifiable_conflicts.
-        bob_svc
-            .get_unlocked_mut_for_test()
-            .0
-            .update_voucher_status(
-                &bob_lid,
-                human_money_core::VoucherStatus::Quarantined {
-                    reason: "PLAN-05 quarantine test".into(),
-                },
-            );
+        bob_svc.get_unlocked_mut_for_test().0.update_voucher_status(
+            &bob_lid,
+            human_money_core::VoucherStatus::Quarantined {
+                reason: "PLAN-05 quarantine test".into(),
+            },
+        );
         let q_payload = build_receive_success_payload_from_result(
             &mut bob_svc,
             &bob_state,

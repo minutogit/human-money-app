@@ -832,4 +832,24 @@ describe('ReceiveSuccessView payment evidence', () => {
     expect(mainEl.scrollTop).toBe(0);
     expect(screen.queryByText(/Profil aktualisiert|Wallet updated/i)).not.toBeInTheDocument();
   });
+
+  it('ws7: renders amber past-retention warning independently without expired-redeem title', () => {
+    render(
+      <UiModeProvider initialMode="simple">
+        <ReceiveSuccessView
+          payload={{
+            ...payload,
+            hasExpiredRedeem: false,
+            anyPastL2Retention: true,
+          }}
+          onDone={vi.fn()}
+        />
+      </UiModeProvider>,
+    );
+
+    const notice = screen.getByTestId('expired-redeem-courtesy-notice');
+    expect(notice).toHaveClass('bg-amber-50');
+    expect(notice).toHaveTextContent(/Online-Prüffenster|online verification window/i);
+    expect(screen.queryByText(/Abgelaufener Gutschein|Expired voucher/i)).not.toBeInTheDocument();
+  });
 });

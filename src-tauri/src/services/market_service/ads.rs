@@ -359,7 +359,7 @@ pub fn upsert_ad_impl(
             super::card_signing::sign_unpublish_tombstone_card(&mut service, &mut stored, now)?;
             stored.published = false;
         } else {
-            rebuild_and_sign_own_card(&mut service, &mut stored, now)?;
+            rebuild_and_sign_own_card(&mut service, &mut stored, now, pw)?;
         }
     }
 
@@ -474,13 +474,13 @@ pub fn set_ad_published_impl(
                 stored.published = false;
                 super::card_signing::sign_unpublish_tombstone_card(&mut service, &mut stored, now)?;
             } else {
-                rebuild_and_sign_own_card(&mut service, &mut stored, now)?;
+                rebuild_and_sign_own_card(&mut service, &mut stored, now, pw)?;
             }
         } else if card_just_published {
             let drops = load_drops_from_settings(state, &mut service, None, pw)?;
-            rebuild_and_sign_own_card_with_drops(&mut service, &mut stored, now, Some(drops))?;
+            rebuild_and_sign_own_card_with_drops(&mut service, &mut stored, now, Some(drops), pw)?;
         } else {
-            rebuild_and_sign_own_card(&mut service, &mut stored, now)?;
+            rebuild_and_sign_own_card(&mut service, &mut stored, now, pw)?;
         }
     }
 
@@ -545,7 +545,7 @@ pub fn renew_ad_impl(
     ad.expires_at = now.saturating_add(duration_days.saturating_mul(86_400));
 
     if stored.published {
-        rebuild_and_sign_own_card(&mut service, &mut stored, now)?;
+        rebuild_and_sign_own_card(&mut service, &mut stored, now, pw)?;
     }
 
     save_own_market_profile_state(state, &mut service, &stored, pw)?;
@@ -583,7 +583,7 @@ pub fn delete_ad_impl(
             stored.published = false;
             super::card_signing::sign_unpublish_tombstone_card(&mut service, &mut stored, now)?;
         } else {
-            rebuild_and_sign_own_card(&mut service, &mut stored, now)?;
+            rebuild_and_sign_own_card(&mut service, &mut stored, now, pw)?;
         }
     }
 

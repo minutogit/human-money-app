@@ -11,9 +11,7 @@ use human_money_core::humoco_proto::{
 };
 use rand::RngCore;
 
-use crate::gateway_resolver::{
-    summarize_intent_dispatch, IntentDispatchObservation,
-};
+use crate::gateway_resolver::{summarize_intent_dispatch, IntentDispatchObservation};
 use crate::l2_lifecycle::{is_server_key_revoked, record_equivocation_and_refresh_cache};
 use crate::models::FrontendError;
 use crate::services::common::ensure_restore_l2_reconciled;
@@ -116,79 +114,49 @@ pub fn run_value_outflow_preflight(
     Ok(())
 }
 
-/// Rebuilds a full hop-0 catch-up `entries` list plus known `QuorumCertificate`s when a lagging
-/// server returned HTTP `422` (`missing_parent`) on a `depth > 0` intent push.
+/// Builds a full hop-0 catch-up `entries` list from `intent.entries` when it already starts
+/// at hop 0 and a lagging server returned HTTP `422` (`missing_parent`).
 pub(crate) fn build_hop0_catchup_for_intent(
-    service: &human_money_core::app_service::AppService,
     intent: &L2SendIntent,
     pow_base_bits: u32,
 ) -> Option<(
     Vec<String>,
     Vec<human_money_core::humoco_proto::types::QuorumCertificate>,
 )> {
-    let target_child_b58 = intent
-        .entries
-        .last()
-        .map(|e| bs58::encode(e.child_lock).into_string());
-    service
-        .with_wallet(|w| {
-            let mut voucher = intent
-                .created_change_local_id
-                .as_deref()
-                .and_then(|cid| w.get_voucher_instance(cid))
-                .or_else(|| w.get_voucher_instance(&intent.local_instance_id))
-                .or_else(|| {
-                    target_child_b58.as_deref().and_then(|t| {
-                        w.voucher_store.vouchers.values().find(|inst| {
-                            inst.voucher
-                                .transactions
-                                .last()
-                                .is_some_and(|tx| tx.t_id == t)
-                        })
-                    })
-                })
-                .map(|inst| inst.voucher.clone())?;
-            if let Ok(intent_tx) = serde_json::from_slice::<
-                human_money_core::models::voucher::Transaction,
-            >(&intent.transaction_bytes)
-            {
-                if !voucher
-                    .transactions
-                    .iter()
-                    .any(|t| t.t_id == intent_tx.t_id)
-                {
-                    voucher.transactions.push(intent_tx);
-                }
-            }
-            let init_t_id = &voucher.transactions.first()?.t_id;
-            let root_mig_sig = w
-                .profile
-                .l2_root_mig_sigs
-                .get(init_t_id)
-                .and_then(|h| human_money_core::humoco_proto::decode_hex_fixed::<64>(h).ok());
-            let entries = human_money_core::services::l2_gateway::build_voucher_lock_batch(
-                &voucher,
-                0,
-                &w.profile.l2_causal_outputs,
-                root_mig_sig,
+    if intent.entries.first().map(|e| e.depth) != Some(0) {
+        return None;
+    }
+    let mut entries = intent.entries.clone();
+    if pow_base_bits > 0 {
+        for entry in &mut entries {
+            let req_bits = human_money_core::humoco_proto::crypto::required_lock_pow_bits(
                 pow_base_bits,
-            )
-            .ok()?;
-            let mut entries_hex = Vec::with_capacity(entries.len());
-            for entry in entries {
-                let wire = entry.to_wire_bytes().ok()?;
-                entries_hex.push(hex::encode(wire));
+                entry.depth,
+            );
+            if !human_money_core::humoco_proto::crypto::verify_lock_pow(
+                &entry.slot,
+                &entry.child_lock,
+                entry.depth,
+                entry.pow_nonce,
+                req_bits,
+            ) {
+                entry.pow_nonce = human_money_core::humoco_proto::crypto::solve_lock_pow(
+                    &entry.slot,
+                    &entry.child_lock,
+                    entry.depth,
+                    req_bits,
+                    entry.pow_nonce,
+                    1u64 << 24,
+                )?;
             }
-            let qcs = w
-                .profile
-                .l2_quorum_certificates
-                .get(init_t_id)
-                .cloned()
-                .unwrap_or_default();
-            Some((entries_hex, qcs))
-        })
-        .ok()
-        .flatten()
+        }
+    }
+    let mut entries_hex = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let wire = entry.to_wire_bytes().ok()?;
+        entries_hex.push(hex::encode(wire));
+    }
+    Some((entries_hex, Vec::new()))
 }
 
 /// Checks whether a dispatch observed `507 bucket_entry_limit_reached` or series anchor usage,
@@ -260,6 +228,7 @@ pub async fn dispatch_l2_send_intents(
                             &nonce,
                             &known_heads,
                             true,
+                            0,
                         )
                         .map_err(FrontendError::from);
                     let (creator_id, guarantor_dids) = service
@@ -308,18 +277,10 @@ pub async fn dispatch_l2_send_intents(
         )
         .await;
         if let Some(wave0) = request_chunks.first() {
-            if dispatch
-                .rejected_errors
-                .iter()
-                .any(|(_, status, err)| crate::gateway_resolver::is_missing_parent_422(*status, err))
-            {
-                if let Ok(Some(Some(catchup))) = state.with_session(session, |service| {
-                    Ok::<_, FrontendError>(build_hop0_catchup_for_intent(
-                        service,
-                        intent,
-                        pow_base_bits,
-                    ))
-                }) {
+            if dispatch.rejected_errors.iter().any(|(_, status, err)| {
+                crate::gateway_resolver::is_missing_parent_422(*status, err)
+            }) {
+                if let Some(catchup) = build_hop0_catchup_for_intent(intent, pow_base_bits) {
                     crate::gateway_resolver::retry_422_missing_parent_from_hop0(
                         &client,
                         Duration::from_secs(4),
@@ -353,8 +314,7 @@ pub async fn dispatch_l2_send_intents(
 
         if upgrade.upgraded_manifest.is_some() || upgrade.relocated {
             if let Some((newer_manifest, upgraded_pow_bits)) = upgrade.upgraded_manifest {
-                let mut upgrade_pow_bits = pow_base_bits.max(upgraded_pow_bits);
-                let _ = &mut upgrade_pow_bits;
+                let upgrade_pow_bits = pow_base_bits.max(upgraded_pow_bits);
                 let next_nonce = random_non_zero_nonce();
                 let (fresh_lc, next_chunks_opt) = state.with_session_required(
                     session,
@@ -375,6 +335,7 @@ pub async fn dispatch_l2_send_intents(
                                     &next_nonce,
                                     &known_heads,
                                     true,
+                                    upgrade_pow_bits,
                                 ) {
                                     Ok(reqs) => Some(reqs),
                                     Err(err) => {
@@ -418,14 +379,8 @@ pub async fn dispatch_l2_send_intents(
                             if dispatch2.rejected_errors.iter().any(|(_, status, err)| {
                                 crate::gateway_resolver::is_missing_parent_422(*status, err)
                             }) {
-                                if let Ok(Some(Some(catchup))) =
-                                    state.with_session(session, |service| {
-                                        Ok::<_, FrontendError>(build_hop0_catchup_for_intent(
-                                            service,
-                                            intent,
-                                            upgrade_pow_bits,
-                                        ))
-                                    })
+                                if let Some(catchup) =
+                                    build_hop0_catchup_for_intent(intent, upgrade_pow_bits)
                                 {
                                     crate::gateway_resolver::retry_422_missing_parent_from_hop0(
                                         &client,
@@ -462,8 +417,7 @@ pub async fn dispatch_l2_send_intents(
                     .iter()
                     .map(|(s, _)| s.lock_pub)
                     .collect();
-                let mut retried_pubs: HashSet<LockPubKey> =
-                    upgrade.relocated_lock_pubs.clone();
+                let mut retried_pubs: HashSet<LockPubKey> = upgrade.relocated_lock_pubs.clone();
                 retried_pubs.extend(pending_retry_pubs);
                 let retry_chunks: Vec<Vec<_>> = request_chunks
                     .iter()
@@ -488,14 +442,8 @@ pub async fn dispatch_l2_send_intents(
                         if dispatch2.rejected_errors.iter().any(|(_, status, err)| {
                             crate::gateway_resolver::is_missing_parent_422(*status, err)
                         }) {
-                            if let Ok(Some(Some(catchup))) =
-                                state.with_session(session, |service| {
-                                    Ok::<_, FrontendError>(build_hop0_catchup_for_intent(
-                                        service,
-                                        intent,
-                                        pow_base_bits,
-                                    ))
-                                })
+                            if let Some(catchup) =
+                                build_hop0_catchup_for_intent(intent, pow_base_bits)
                             {
                                 crate::gateway_resolver::retry_422_missing_parent_from_hop0(
                                     &client,
@@ -1405,8 +1353,9 @@ mod tests {
 
     #[test]
     fn plan04_hop0_catchup_finds_voucher_via_target_child_fallback_on_non_split() {
-        let dir_guard =
-            TempDirGuard(crate::test_support::temp_test_dir("preflight_catchup_fallback"));
+        let dir_guard = TempDirGuard(crate::test_support::temp_test_dir(
+            "preflight_catchup_fallback",
+        ));
         let bob_guard = TempDirGuard(crate::test_support::temp_test_dir(
             "preflight_catchup_fallback_bob",
         ));
@@ -1540,26 +1489,36 @@ mod tests {
             .unwrap();
 
         let mut intent = alice.pending_l2_send_intent(&orig_lid).unwrap();
-        // Force both primary lookups (`created_change_local_id` and `local_instance_id`) to miss,
-        // verifying the 3rd fallback resolves the active change instance by `last.t_id == target_child_b58`.
+        // Force stored voucher lookup IDs to miss, proving hop-0 catchup depends purely on `intent.entries`
+        // and re-mines `pow_nonce` in-place when `pow_base_bits` increases.
         intent.created_change_local_id = Some("non-existent-change-id".into());
         intent.local_instance_id = "non-existent-orig-id".into();
-        let target_b58 = bs58::encode(intent.entries.last().unwrap().child_lock).into_string();
-        assert!(
-            alice
-                .with_wallet(|w| {
-                    w.voucher_store.vouchers.values().any(|inst| {
-                        inst.voucher
-                            .transactions
-                            .last()
-                            .is_some_and(|tx| tx.t_id == target_b58)
-                    })
-                })
-                .unwrap(),
-            "baseline positive: change instance must exist with last.t_id == target_child_b58"
-        );
-        let (entries, _) = build_hop0_catchup_for_intent(&alice, &intent, 0)
-            .expect("3rd fallback must resolve voucher for hop-0 catchup");
+        let (entries, _) = build_hop0_catchup_for_intent(&intent, 8)
+            .expect("hop-0 intent catchup must succeed purely from intent.entries");
         assert!(entries.len() >= 2);
+        for hex_entry in &entries {
+            let wire = hex::decode(hex_entry).unwrap();
+            let entry = human_money_core::humoco_proto::LockEntry::from_wire_bytes(&wire).unwrap();
+            let req_bits =
+                human_money_core::humoco_proto::crypto::required_lock_pow_bits(8, entry.depth);
+            assert!(
+                human_money_core::humoco_proto::crypto::verify_lock_pow(
+                    &entry.slot,
+                    &entry.child_lock,
+                    entry.depth,
+                    entry.pow_nonce,
+                    req_bits,
+                ),
+                "re-mined catchup entry at depth {} must satisfy >= {req_bits} bits PoW",
+                entry.depth
+            );
+        }
+        // Negative boundary: catchup starting at depth > 0 must return None.
+        let mut non_hop0 = intent.clone();
+        non_hop0.entries[0].depth = 1;
+        assert!(
+            build_hop0_catchup_for_intent(&non_hop0, 0).is_none(),
+            "depth > 0 intent entries must not produce a hop-0 catchup batch"
+        );
     }
 }

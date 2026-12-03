@@ -131,7 +131,7 @@ export const COMMAND_ACCESS_POLICY = {
     mark_wallet_backup_exported: "full",
     sync_wallet_backup_folder: "full",
     sync_backup: "dailyPay",
-    reconcile_restored_wallet_l2: "dailyPay",
+    reconcile_restored_wallet_l2: "full",
     confirm_restored_voucher_unspent: "full",
     dismiss_wallet_sync_alert: "dailyPay",
     set_wot_max_hops: "dailyPay",

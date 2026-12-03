@@ -70,6 +70,27 @@ async fn dispatch_signed_veto_to_committee(
     Ok(())
 }
 
+async fn is_server_healthy_and_non_revoked(
+    client: &reqwest::Client,
+    srv: &human_money_core::humoco_proto::ServerEntry,
+    probe_cache: &BTreeMap<String, FrontendLockServerProbeResult>,
+    offenders: &ServerOffenderList,
+    now_secs: u64,
+) -> bool {
+    if crate::l2_lifecycle::is_server_key_revoked(offenders, &srv.lock_pub, Some(&srv.admin_pub)) {
+        return false;
+    }
+    let (write_url, _) = resolve_server_locator(srv, probe_cache);
+    let lock_hex = hex::encode(srv.lock_pub);
+    let admin_hex = hex::encode(srv.admin_pub);
+    matches!(
+        sync_client::fetch_sync_info(client, &write_url).await,
+        Ok(info)
+            if classify_server_probe_info(&info, &lock_hex, &admin_hex, &write_url, now_secs)
+                == ServerProbeOutcome::Healthy
+    )
+}
+
 pub(super) async fn check_cosigner_vetoes(
     state: &AppState,
     session: &crate::session::SessionToken,
@@ -78,9 +99,10 @@ pub(super) async fn check_cosigner_vetoes(
     password: Option<&str>,
 ) -> Result<(), FrontendError> {
     type CosignerVetoEntry = (String, AnchorManifest, u8, Vec<u8>);
-    let (roles_and_manifests, probe_cache): (
+    let (roles_and_manifests, probe_cache, offenders): (
         Vec<CosignerVetoEntry>,
         BTreeMap<String, FrontendLockServerProbeResult>,
+        ServerOffenderList,
     ) = state.with_session_required(
         session,
         "Wallet session changed during cosigner veto scan",
@@ -90,6 +112,7 @@ pub(super) async fn check_cosigner_vetoes(
                 .get_or_load_internal_lifecycle(service, password)
                 .map(|ilc| ilc.l2_probe_cache)
                 .unwrap_or_default();
+            let offenders = state.get_or_load_server_offender_list(service, password)?;
             let mut entries: Vec<(String, AnchorManifest, u8, Vec<u8>)> = Vec::new();
             let mut seen_pairs: BTreeSet<(String, u8)> = BTreeSet::new();
 
@@ -149,7 +172,7 @@ pub(super) async fn check_cosigner_vetoes(
                     }
                 })
                 .map_err(FrontendError::from)?;
-            Ok((entries, probe_cache))
+            Ok((entries, probe_cache, offenders))
         },
     )?;
 
@@ -158,6 +181,7 @@ pub(super) async fn check_cosigner_vetoes(
             continue;
         };
 
+        let mut seen_hashes: HashSet<[u8; 32]> = HashSet::new();
         let mut polled_proposals: Vec<MigrationProposal> = Vec::new();
         for srv in &manifest.servers {
             let (write_url, _) = resolve_server_locator(srv, &probe_cache);
@@ -165,7 +189,72 @@ pub(super) async fn check_cosigner_vetoes(
                 sync_client::get_lock_freeze_status(client, &write_url, &anchor_hex).await
             {
                 if let Some(prop) = status.voted_proposal {
-                    polled_proposals.push(prop);
+                    if prop.anchor_id == anchor_id && prop.from_rev == manifest.revision {
+                        if let Ok(ph) = prop.core_digest() {
+                            if seen_hashes.insert(ph) {
+                                polled_proposals.push(prop);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut decisions = evaluate_polled_proposals_for_veto(&manifest, &polled_proposals, g_idx);
+        let mut vetoed_hashes: HashSet<[u8; 32]> =
+            decisions.iter().map(|d| d.proposal_hash).collect();
+
+        for prop in &polled_proposals {
+            let Ok(ph) = prop.core_digest() else {
+                continue;
+            };
+            if vetoed_hashes.contains(&ph) {
+                continue;
+            }
+            if matches!(
+                prop.initiator,
+                human_money_core::humoco_proto::ProposalInitiator::Cosigner { cosigner_index }
+                    if cosigner_index == g_idx
+            ) || prop
+                .cosigner_cosigs
+                .iter()
+                .any(|c| c.cosigner_index == g_idx)
+            {
+                continue;
+            }
+            let removed_own_cosigner_servers: Vec<&human_money_core::humoco_proto::ServerEntry> =
+                manifest
+                    .servers
+                    .iter()
+                    .filter(|s| {
+                        matches!(
+                            s.nominated_by,
+                            human_money_core::humoco_proto::NominatedBy::Cosigner(idx) if idx == g_idx
+                        ) && !prop.new_servers.iter().any(|n| n.same_identity(s))
+                    })
+                    .collect();
+            if !removed_own_cosigner_servers.is_empty() {
+                let mut any_healthy = false;
+                for rem in removed_own_cosigner_servers {
+                    if is_server_healthy_and_non_revoked(
+                        client,
+                        rem,
+                        &probe_cache,
+                        &offenders,
+                        now_secs,
+                    )
+                    .await
+                    {
+                        any_healthy = true;
+                        break;
+                    }
+                }
+                if any_healthy {
+                    vetoed_hashes.insert(ph);
+                    decisions.push(VetoDecision {
+                        proposal_hash: ph,
+                        reason: "unwarranted_standby_rotation_against_healthy_cosigner_server",
+                    });
                 }
             }
         }
@@ -173,7 +262,7 @@ pub(super) async fn check_cosigner_vetoes(
         for VetoDecision {
             proposal_hash: prop_hash,
             reason,
-        } in evaluate_polled_proposals_for_veto(&manifest, &polled_proposals, g_idx)
+        } in decisions
         {
             let veto_res = state.with_session_required(
                 session,
@@ -218,9 +307,9 @@ pub(super) async fn check_cosigner_vetoes(
     Ok(())
 }
 
-/// Automatically vetoes unwarranted `HolderStandby` rotation proposals against creator-owned
-/// anchors when ALL servers being removed are actually healthy and non-revoked.
-pub(super) async fn check_creator_standby_vetoes(
+/// Automatically vetoes unwarranted `HolderStandby` (when ANY removed server is healthy and
+/// non-revoked) and `Cosigner` takeover proposals against creator-owned anchors.
+pub(super) async fn check_creator_vetoes(
     state: &AppState,
     session: &crate::session::SessionToken,
     client: &reqwest::Client,
@@ -264,20 +353,24 @@ pub(super) async fn check_creator_standby_vetoes(
         };
 
         let mut seen_hashes: HashSet<[u8; 32]> = HashSet::new();
-        let mut standby_props: Vec<(MigrationProposal, [u8; 32])> = Vec::new();
+        let mut veto_candidates: Vec<(MigrationProposal, [u8; 32])> = Vec::new();
         for srv in &manifest.servers {
             let (write_url, _) = resolve_server_locator(srv, &probe_cache);
             if let Ok(Some(status)) =
                 sync_client::get_lock_freeze_status(client, &write_url, &anchor_hex).await
             {
                 if let Some(prop) = status.voted_proposal {
-                    if matches!(
-                        prop.initiator,
-                        human_money_core::humoco_proto::ProposalInitiator::HolderStandby
-                    ) {
+                    if prop.anchor_id == anchor_id
+                        && prop.from_rev == manifest.revision
+                        && matches!(
+                            prop.initiator,
+                            human_money_core::humoco_proto::ProposalInitiator::HolderStandby
+                                | human_money_core::humoco_proto::ProposalInitiator::Cosigner { .. }
+                        )
+                    {
                         if let Ok(ph) = prop.core_digest() {
                             if seen_hashes.insert(ph) {
-                                standby_props.push((prop, ph));
+                                veto_candidates.push((prop, ph));
                             }
                         }
                     }
@@ -285,55 +378,48 @@ pub(super) async fn check_creator_standby_vetoes(
             }
         }
 
-        for (prop, prop_hash) in standby_props {
-            let new_lock_pubs: HashSet<LockPubKey> =
-                prop.new_servers.iter().map(|s| s.lock_pub).collect();
-            let removed_servers: Vec<&human_money_core::humoco_proto::ServerEntry> = manifest
-                .servers
-                .iter()
-                .filter(|s| !new_lock_pubs.contains(&s.lock_pub))
-                .collect();
-            if removed_servers.is_empty() {
-                continue;
-            }
-
-            let mut all_removed_healthy = true;
-            for rem in removed_servers {
-                if crate::l2_lifecycle::is_server_key_revoked(
-                    &offenders,
-                    &rem.lock_pub,
-                    Some(&rem.admin_pub),
-                ) {
-                    all_removed_healthy = false;
-                    break;
+        for (prop, prop_hash) in veto_candidates {
+            let veto_reason: Option<&'static str> = match prop.initiator {
+                human_money_core::humoco_proto::ProposalInitiator::Creator => None,
+                human_money_core::humoco_proto::ProposalInitiator::Cosigner { .. } => {
+                    Some("unwarranted_cosigner_takeover_while_creator_active")
                 }
-                let (write_url, _) = resolve_server_locator(rem, &probe_cache);
-                let lock_hex = hex::encode(rem.lock_pub);
-                let admin_hex = hex::encode(rem.admin_pub);
-                match sync_client::fetch_sync_info(client, &write_url).await {
-                    Ok(info) => {
-                        if classify_server_probe_info(
-                            &info,
-                            &lock_hex,
-                            &admin_hex,
-                            &write_url,
-                            now_secs,
-                        ) != ServerProbeOutcome::Healthy
-                        {
-                            all_removed_healthy = false;
-                            break;
+                human_money_core::humoco_proto::ProposalInitiator::HolderStandby => {
+                    let removed_servers: Vec<&human_money_core::humoco_proto::ServerEntry> =
+                        manifest
+                            .servers
+                            .iter()
+                            .filter(|s| !prop.new_servers.iter().any(|n| n.same_identity(s)))
+                            .collect();
+                    if removed_servers.is_empty() {
+                        None
+                    } else {
+                        let mut any_removed_healthy = false;
+                        for rem in removed_servers {
+                            if is_server_healthy_and_non_revoked(
+                                client,
+                                rem,
+                                &probe_cache,
+                                &offenders,
+                                now_secs,
+                            )
+                            .await
+                            {
+                                any_removed_healthy = true;
+                                break;
+                            }
+                        }
+                        if any_removed_healthy {
+                            Some("unwarranted_holder_standby_against_healthy_server")
+                        } else {
+                            None
                         }
                     }
-                    Err(_) => {
-                        all_removed_healthy = false;
-                        break;
-                    }
                 }
-            }
-
-            if !all_removed_healthy {
+            };
+            let Some(reason) = veto_reason else {
                 continue;
-            }
+            };
 
             let veto_res = state.with_session_required(
                 session,
@@ -367,7 +453,7 @@ pub(super) async fn check_creator_standby_vetoes(
                     &manifest,
                     &probe_cache,
                     veto,
-                    "unwarranted_holder_standby_against_healthy_server",
+                    reason,
                     password,
                 )
                 .await?;
@@ -1418,7 +1504,7 @@ pub(crate) async fn run_lifecycle_tick_core(
 
     // 1. Online Co-Signer & Creator Automatic Veto checks (§5.4 / PLAN-03)
     check_cosigner_vetoes(state, session, client, now_secs, password).await?;
-    check_creator_standby_vetoes(state, session, client, now_secs, password).await?;
+    check_creator_vetoes(state, session, client, now_secs, password).await?;
 
     // 2. Collect tracked anchors
     let Some(ctx) = collect_lifecycle_tick_anchors(

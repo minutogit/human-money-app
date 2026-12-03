@@ -1,4 +1,3 @@
-use super::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use human_money_core::humoco_proto::{
@@ -191,7 +190,8 @@ pub(super) fn has_usable_ticket_auth(
         return Ok(true);
     }
 
-    Ok(probe.allow_pow_tickets && probe.ticket_pow_bits <= MAX_AUTO_POW_TICKET_BITS)
+    Ok(probe.allow_pow_tickets
+        && probe.ticket_pow_bits <= human_money_core::humoco_proto::crypto::MAX_LOCK_POW_BITS)
 }
 
 pub(crate) fn resolve_ticket_auth_for_server(
@@ -280,7 +280,9 @@ pub(crate) fn resolve_ticket_auth_for_server(
     }
 
     // 4. Open PoW fallback ONLY when server advertises `allow_pow_tickets = true` within auto-PoW budget
-    if probe.allow_pow_tickets && probe.ticket_pow_bits <= MAX_AUTO_POW_TICKET_BITS {
+    if probe.allow_pow_tickets
+        && probe.ticket_pow_bits <= human_money_core::humoco_proto::crypto::MAX_LOCK_POW_BITS
+    {
         return Ok(Some(LockTicketAuth::Pow {
             pow_bits: probe.ticket_pow_bits,
         }));

@@ -21,6 +21,7 @@ mod tests;
 
 pub(crate) use execute::{checkout_bundle, resolve_manifest_upgrade_after_dispatch};
 pub(crate) use precommit::{verify_bundle_l2_precommit, PrecommitL2Verification};
+pub(crate) use trusted_keys::summarize_bundle_redeem_and_retention;
 
 const CHECKOUT_BATCH_TIMEOUT: Duration = Duration::from_secs(4);
 

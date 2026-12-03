@@ -770,7 +770,7 @@ async fn test_visibility_rules_and_sd_card_disclosures() {
     let now = chrono::Utc::now().timestamp().max(0) as u64;
     {
         let mut s = alice_state.service.lock().unwrap();
-        rebuild_and_sign_own_card(&mut s, &mut stored, now).unwrap();
+        rebuild_and_sign_own_card(&mut s, &mut stored, now, Some(password)).unwrap();
     }
 
     let card = stored.last_card.unwrap();
@@ -3841,4 +3841,58 @@ fn muted_person_is_hidden_with_resolved_name_and_unmute_restores_offline() {
     assert!(after_unmute.people.iter().any(|p| p.did == bob_did));
     assert!(after_unmute.board.iter().any(|b| b.owner_did == bob_did));
     assert!(after_unmute.muted_people.is_empty());
+}
+
+#[test]
+fn ws3_explicit_password_forwards_to_lifecycle_key_and_rejects_wrong_pw() {
+    let dir = temp_test_dir("ws3_explicit_pw_veto_key");
+    let master_pw = "MasterPwWs3!";
+    let pin = "123456";
+    let (mut svc, _) = human_money_core::test_utils::setup_service_with_profile(
+        dir.path(),
+        &human_money_core::test_utils::ACTORS.alice,
+        "Alice",
+        master_pw,
+    );
+    svc.unlock_session(master_pw, 600).unwrap();
+    let folder = svc.list_profiles().unwrap()[0].folder_name.clone();
+    svc.enable_secondary_auth(master_pw, pin, human_money_core::SecondaryScope::DailyPay)
+        .unwrap();
+    svc.logout();
+    assert_eq!(
+        svc.login_with_secondary(&folder, pin, false, "test-id".into())
+            .unwrap(),
+        human_money_core::AccessMode::DailyPay
+    );
+
+    let mut stored = crate::models::StoredOwnMarketProfile {
+        published: true,
+        skills: vec![humoco_market::Skill {
+            title: "Repair".into(),
+            text: None,
+            pricing: None,
+            is_remote: false,
+        }],
+        ..Default::default()
+    };
+    let now = chrono::Utc::now().timestamp().max(0) as u64;
+
+    let wrong_err = rebuild_and_sign_own_card(&mut svc, &mut stored, now, Some("wrong-pw"))
+        .expect_err("wrong explicit password must fail rather than silently dropping veto key");
+    assert_eq!(wrong_err.code, "error.auth.invalidPassword");
+
+    rebuild_and_sign_own_card(&mut svc, &mut stored, now, Some(master_pw))
+        .expect("explicit master password must persist veto key under DailyPay session");
+    let lc = crate::l2_lifecycle::load_lifecycle_state(&mut svc, Some(master_pw)).unwrap();
+    let persisted_veto_pub = lc
+        .active_cosigner_veto_pub_hex
+        .expect("STORE_L2_LIFECYCLE must persist generated cosigner veto pubkey");
+    assert_eq!(
+        stored
+            .last_card
+            .as_ref()
+            .and_then(|c| c.payload.cosigner_veto_pub.as_deref()),
+        Some(persisted_veto_pub.as_str()),
+        "signed card must carry the persisted cosigner_veto_pub"
+    );
 }

@@ -287,6 +287,7 @@ pub fn save_my_market_profile_impl(
             Some(drops),
             Some(&core_profile),
             Some(sanitized_coordinates.as_deref()),
+            password.as_deref(),
         )?;
     }
 
@@ -354,7 +355,7 @@ pub async fn set_card_published_impl(
         }
         stored.published = true;
         let drops = load_drops_from_settings(state, &mut service, None, pw)?;
-        rebuild_and_sign_own_card_with_drops(&mut service, &mut stored, now, Some(drops))?;
+        rebuild_and_sign_own_card_with_drops(&mut service, &mut stored, now, Some(drops), pw)?;
     } else if stored.published {
         stored.published = false;
         sign_unpublish_tombstone_card(&mut service, &mut stored, now)?;

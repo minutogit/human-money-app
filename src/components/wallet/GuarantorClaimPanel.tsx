@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { X, AlertTriangle, Save, RefreshCw } from 'lucide-react';
 import { voucherService } from '../../services/voucherService';
 import { backupService } from '../../services/backupService';
+import { protectCommandOptions } from '../../services/commandPolicy';
 import { saveBytesToFile, type ProtectActionFn } from '../../utils/fileIo';
 import { translateError } from '../../utils/errorHelper';
 import { evaluateWalletSyncAlert } from '../../utils/walletSyncAlert';
@@ -125,7 +126,7 @@ export function GuarantorClaimPanel({
                         ),
                     });
                 }
-            });
+            }, protectCommandOptions('reconcile_restored_wallet_l2'));
         } catch (err) {
             onFeedback({ type: 'error', msg: translateError(err, t) });
         } finally {

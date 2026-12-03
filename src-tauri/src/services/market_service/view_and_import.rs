@@ -55,7 +55,7 @@ fn auto_renew_own_card_if_needed(
                 stored.published = false;
                 return save_own_market_profile_state(state, service, stored, pw).is_ok();
             }
-        } else if rebuild_and_sign_own_card(service, stored, now).is_ok() {
+        } else if rebuild_and_sign_own_card(service, stored, now, pw).is_ok() {
             return save_own_market_profile_state(state, service, stored, pw).is_ok();
         }
     }

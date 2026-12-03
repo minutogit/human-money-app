@@ -388,7 +388,10 @@ fn test_auto_backup_usb_protection_folder_disconnected() {
         .unwrap()
         .active_profile_folder_name()
         .unwrap();
-    assert!(non_existent_usb.join(&profile_folder).join("manifest.enc").exists());
+    assert!(non_existent_usb
+        .join(&profile_folder)
+        .join("manifest.enc")
+        .exists());
     assert!(connected_dto.changed_blobs.is_some_and(|c| c > 0));
 }
 
@@ -3332,7 +3335,8 @@ fn auto_backup_isolates_sibling_subaccounts_into_subfolders_and_restores_by_cred
     svc.logout();
 
     // Auto-backup Firma first
-    svc.login(&firma_folder, pw, false, "inst-1".to_string()).unwrap();
+    svc.login(&firma_folder, pw, false, "inst-1".to_string())
+        .unwrap();
     svc.unlock_session(pw, 3600).unwrap();
     let firma_state = crate::test_support::create_test_state(svc);
     {
@@ -3350,7 +3354,8 @@ fn auto_backup_isolates_sibling_subaccounts_into_subfolders_and_restores_by_cred
 
     // Re-open root and auto-backup to the same chosen folder
     let mut svc2 = AppService::new(&wallet_dir).unwrap();
-    svc2.login(&root_folder, pw, false, "inst-1".to_string()).unwrap();
+    svc2.login(&root_folder, pw, false, "inst-1".to_string())
+        .unwrap();
     svc2.unlock_session(pw, 3600).unwrap();
     let root_state = crate::test_support::create_test_state(svc2);
     {
@@ -3464,4 +3469,37 @@ fn sibling_subaccount_does_not_collide_or_allow_replacement_on_restore() {
         "expected subaccount mismatch guard, got: {}",
         replace_err.message
     );
+}
+
+#[tokio::test]
+async fn ws6_reconcile_restored_wallet_l2_requires_full_access_and_rejects_dailypay() {
+    let dir = temp_test_dir("ws6_reconcile_full_gate");
+    let master_pw = "MasterSecret99!";
+    let pin = "654321";
+    let (mut svc, _) = human_money_core::test_utils::setup_service_with_profile(
+        &dir,
+        &human_money_core::test_utils::ACTORS.alice,
+        "Alice",
+        master_pw,
+    );
+    svc.unlock_session(master_pw, 600).unwrap();
+    let folder = svc.list_profiles().unwrap()[0].folder_name.clone();
+    svc.enable_secondary_auth(master_pw, pin, human_money_core::SecondaryScope::DailyPay)
+        .unwrap();
+    svc.logout();
+    let mode = svc
+        .login_with_secondary(&folder, pin, false, "test-id".into())
+        .unwrap();
+    assert_eq!(mode, human_money_core::AccessMode::DailyPay);
+
+    let state = crate::test_support::create_test_state(svc);
+    let err = super::reconcile_restored_wallet_l2_impl(None, &state)
+        .await
+        .expect_err("DailyPay PIN session without master password must be rejected");
+    assert_eq!(err.code, "error.auth.insufficientAccessMode");
+
+    let ok_res = super::reconcile_restored_wallet_l2_impl(Some(master_pw.to_string()), &state)
+        .await
+        .expect("explicit master password must authorize reconcile_restored_wallet_l2");
+    assert!(!ok_res.pending_restore_l2_reconciliation);
 }

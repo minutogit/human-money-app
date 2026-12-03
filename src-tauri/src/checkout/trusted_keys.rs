@@ -296,7 +296,8 @@ pub(super) async fn resolve_trusted_lock_keys(
                         return None;
                     }
                     if let Some(ref rev) = info.revocation {
-                        if sync_client::verify_revocation_notice(rev, &exp_admin_hex, &norm_target).is_ok()
+                        if sync_client::verify_revocation_notice(rev, &exp_admin_hex, &norm_target)
+                            .is_ok()
                             && rev.effective_at <= now_secs
                         {
                             return None;
@@ -336,6 +337,55 @@ pub(super) async fn resolve_trusted_lock_keys(
         base_trusted_keys.into_iter().collect(),
         independently_pinned_creator_keys.into_iter().collect(),
     ))
+}
+
+pub(crate) fn summarize_bundle_redeem_and_retention<'a>(
+    service: &mut human_money_core::app_service::AppService,
+    vouchers: &[human_money_core::Voucher],
+    bundle_manifest: impl Fn(&[u8; 32]) -> Option<&'a AnchorManifest>,
+    force_past_l2_retention: bool,
+) -> (bool, u64, bool) {
+    let now_utc = chrono::Utc::now();
+    let now_ms = now_utc.timestamp_millis().max(0) as u64;
+    let now_rfc3339 = now_utc.to_rfc3339();
+    let mut has_expired_redeem = false;
+    let mut max_expired_days = 0u64;
+    let mut any_past_l2_retention = force_past_l2_retention;
+    for v in vouchers {
+        if v.transactions.last().is_some_and(|t| t.t_type == "redeem")
+            && v.is_expired(Some(&now_rfc3339))
+        {
+            has_expired_redeem = true;
+            if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(&v.valid_until) {
+                let d = (now_utc - dt.with_timezone(&chrono::Utc)).num_days().max(0) as u64;
+                max_expired_days = max_expired_days.max(d);
+            }
+        }
+        if !any_past_l2_retention {
+            let manifest_opt = v.layer2_anchor.and_then(|aid| {
+                let ahex = hex::encode(aid);
+                let stored_m = service
+                    .with_wallet(|w| w.profile.l2_anchor_manifests.get(&ahex).cloned())
+                    .ok()
+                    .flatten();
+                match (bundle_manifest(&aid), stored_m) {
+                    (Some(b), Some(s)) if s.revision > b.revision => Some(s),
+                    (Some(b), _) => Some(b.clone()),
+                    (None, s) => s,
+                }
+            });
+            if human_money_core::services::l2_gateway::is_past_l2_retention_ms(
+                v,
+                manifest_opt.as_ref(),
+                now_ms,
+            )
+            .unwrap_or(false)
+            {
+                any_past_l2_retention = true;
+            }
+        }
+    }
+    (has_expired_redeem, max_expired_days, any_past_l2_retention)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -498,41 +548,13 @@ pub(super) fn build_receive_payload_and_record(
         Some("transfer".to_string())
     };
 
-    let now_utc = chrono::Utc::now();
-    let now_ms = now_utc.timestamp_millis().max(0) as u64;
-    let now_rfc3339 = now_utc.to_rfc3339();
-    let mut has_expired_redeem = false;
-    let mut max_expired_days = 0u64;
-    let mut any_past_l2_retention = force_past_l2_retention;
-    for v in &opened_bundle.vouchers {
-        if v.transactions.last().is_some_and(|t| t.t_type == "redeem")
-            && v.is_expired(Some(&now_rfc3339))
-        {
-            has_expired_redeem = true;
-            if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(&v.valid_until) {
-                let d = (now_utc - dt.with_timezone(&chrono::Utc)).num_days().max(0) as u64;
-                max_expired_days = max_expired_days.max(d);
-            }
-            let manifest_opt = v.layer2_anchor.and_then(|aid| {
-                opened_bundle.anchor_manifest_for(&aid).cloned().or_else(|| {
-                    let ahex = hex::encode(aid);
-                    service
-                        .with_wallet(|w| w.profile.l2_anchor_manifests.get(&ahex).cloned())
-                        .ok()
-                        .flatten()
-                })
-            });
-            if human_money_core::services::l2_gateway::is_past_l2_retention_ms(
-                v,
-                manifest_opt.as_ref(),
-                now_ms,
-            )
-                .unwrap_or(false)
-            {
-                any_past_l2_retention = true;
-            }
-        }
-    }
+    let (has_expired_redeem, max_expired_days, any_past_l2_retention) =
+        summarize_bundle_redeem_and_retention(
+            service,
+            &opened_bundle.vouchers,
+            |aid| opened_bundle.anchor_manifest_for(aid),
+            force_past_l2_retention,
+        );
 
     let payload = crate::models::ReceiveSuccessPayload {
         sender_id: opened_bundle.sender_id,

@@ -717,19 +717,17 @@ fn creator_balances_and_post_expiry_details_report_accurate_values() {
             VoucherStatus::Active,
         );
         // Bob expired voucher (past valid_until, past L2 retention) -> 25
-        w.add_voucher_instance(
-            "bob-exp-past".into(),
-            synthetic_voucher(
-                "v-b2",
-                &bob_did,
-                &alice_id.user_id,
-                vec![],
-                "25",
-                &expired_past,
-                Some(&retention_past),
-            ),
-            VoucherStatus::Expired,
+        let mut bob_exp_past = synthetic_voucher(
+            "v-b2",
+            &bob_did,
+            &alice_id.user_id,
+            vec![],
+            "25",
+            &expired_past,
+            Some(&retention_past),
         );
+        bob_exp_past.layer2_anchor = Some([0xA1u8; 32]);
+        w.add_voucher_instance("bob-exp-past".into(), bob_exp_past, VoucherStatus::Expired);
         // Bob archived voucher -> must be excluded
         w.add_voucher_instance(
             "bob-arch".into(),
@@ -745,17 +743,19 @@ fn creator_balances_and_post_expiry_details_report_accurate_values() {
             VoucherStatus::Archived,
         );
         // Charlie quarantined voucher -> excluded from balances, tested in details for future retention
+        let mut ch_exp_keep = synthetic_voucher(
+            "v-c1",
+            &charlie_did,
+            &alice_id.user_id,
+            vec![],
+            "10",
+            &expired_past,
+            Some(&retention_future),
+        );
+        ch_exp_keep.layer2_anchor = Some([0xA2u8; 32]);
         w.add_voucher_instance(
             "ch-exp-keep".into(),
-            synthetic_voucher(
-                "v-c1",
-                &charlie_did,
-                &alice_id.user_id,
-                vec![],
-                "10",
-                &expired_past,
-                Some(&retention_future),
-            ),
+            ch_exp_keep,
             VoucherStatus::Quarantined {
                 reason: "test".into(),
             },

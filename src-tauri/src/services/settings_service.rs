@@ -656,8 +656,13 @@ mod tests {
             )
             .unwrap();
             let now = chrono::Utc::now().timestamp().max(0) as u64;
-            crate::services::market_service::rebuild_and_sign_own_card(&mut svc, &mut prof, now)
-                .unwrap();
+            crate::services::market_service::rebuild_and_sign_own_card(
+                &mut svc,
+                &mut prof,
+                now,
+                Some(&pw),
+            )
+            .unwrap();
             prof.published = false;
             let v = prof.last_card.as_ref().unwrap().payload.v;
             let mut batch = crate::state::ProfileBatchCommit::new();
@@ -762,8 +767,10 @@ mod tests {
             prof.published = true;
             prof.max_hops = 1;
             let now = chrono::Utc::now().timestamp().max(0) as u64;
-            crate::services::market_service::rebuild_and_sign_own_card(&mut svc, &mut prof, now)
-                .unwrap();
+            crate::services::market_service::rebuild_and_sign_own_card(
+                &mut svc, &mut prof, now, None,
+            )
+            .unwrap();
             let v0 = prof.last_card.as_ref().unwrap().payload.v;
             let mut batch = crate::state::ProfileBatchCommit::new();
             batch.own_market_profile(prof);

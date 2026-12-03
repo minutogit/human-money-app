@@ -35,29 +35,9 @@ type RequestChunk = Vec<(
     human_money_core::models::layer2_api::SyncLockBatchRequest,
 )>;
 
-fn attach_bundled_qcs_to_chunks(
-    chunks: &mut [RequestChunk],
-    bundled_qcs: &[human_money_core::humoco_proto::types::QuorumCertificate],
-) {
-    if bundled_qcs.is_empty() {
-        return;
-    }
-    for wave in chunks {
-        for (_, req) in wave {
-            for qc in bundled_qcs {
-                if !req
-                    .quorum_certificates
-                    .iter()
-                    .any(|e| e.slot == qc.slot && e.child_lock == qc.child_lock)
-                {
-                    req.quorum_certificates.push(qc.clone());
-                }
-            }
-        }
-    }
-}
-
 pub(super) fn build_checkout_hop0_catchup(
+    state: &AppState,
+    session: &crate::session::SessionToken,
     voucher: &human_money_core::Voucher,
     opened_bundle: &human_money_core::models::profile::TransactionBundle,
     pow_base_bits: u32,
@@ -65,14 +45,53 @@ pub(super) fn build_checkout_hop0_catchup(
     Vec<String>,
     Vec<human_money_core::humoco_proto::types::QuorumCertificate>,
 )> {
-    let init_mig_sig = voucher
-        .transactions
-        .first()
-        .and_then(|init| opened_bundle.root_mig_sig_for(&init.t_id));
+    let init_tid = voucher.transactions.first().map(|t| t.t_id.as_str());
+    let (profile_mig_sig, profile_causal, profile_qcs) = state
+        .with_session(session, |service| {
+            service
+                .with_wallet(|w| {
+                    let sig = init_tid.and_then(|id| {
+                        w.profile.l2_root_mig_sigs.get(id).and_then(|h| {
+                            human_money_core::humoco_proto::decode_hex_fixed::<64>(h).ok()
+                        })
+                    });
+                    let mut extra_causal = std::collections::BTreeMap::new();
+                    for tx in &voucher.transactions {
+                        if let Some(co) = w.profile.l2_causal_outputs.get(&tx.t_id) {
+                            extra_causal.insert(tx.t_id.clone(), co.clone());
+                        }
+                    }
+                    let qcs = init_tid
+                        .and_then(|id| w.profile.l2_quorum_certificates.get(id))
+                        .cloned()
+                        .unwrap_or_default();
+                    (sig, extra_causal, qcs)
+                })
+                .map_err(FrontendError::from)
+        })
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let init_mig_sig = init_tid
+        .and_then(|id| opened_bundle.root_mig_sig_for(id))
+        .or(profile_mig_sig);
+    let mut merged_causal = opened_bundle.causal_outputs.clone();
+    for (k, v) in profile_causal {
+        merged_causal.entry(k).or_insert(v);
+    }
+    let mut merged_qcs = opened_bundle.quorum_certificates.clone();
+    for qc in profile_qcs {
+        if !merged_qcs
+            .iter()
+            .any(|e| e.slot == qc.slot && e.child_lock == qc.child_lock)
+        {
+            merged_qcs.push(qc);
+        }
+    }
     let entries = l2_gateway::build_voucher_lock_batch(
         voucher,
         0,
-        &opened_bundle.causal_outputs,
+        &merged_causal,
         init_mig_sig,
         pow_base_bits,
     )
@@ -81,7 +100,7 @@ pub(super) fn build_checkout_hop0_catchup(
     for e in entries {
         entries_hex.push(hex::encode(e.to_wire_bytes().ok()?));
     }
-    Some((entries_hex, opened_bundle.quorum_certificates.clone()))
+    Some((entries_hex, merged_qcs))
 }
 
 enum PreDispatchCheckoutOutcome {
@@ -621,8 +640,6 @@ async fn dispatch_checkout_with_upgrade_and_equivocation(
     )
     .await?;
 
-    attach_bundled_qcs_to_chunks(&mut request_chunks, &opened_bundle.quorum_certificates);
-
     let mut dispatch = crate::gateway_resolver::dispatch_lock_committee_wave_chunks(
         &client,
         &request_chunks,
@@ -637,7 +654,7 @@ async fn dispatch_checkout_with_upgrade_and_equivocation(
             &active_lifecycle.l2_probe_cache,
             wave0,
             &mut dispatch,
-            || build_checkout_hop0_catchup(&voucher, &opened_bundle, pow_base_bits),
+            || build_checkout_hop0_catchup(state, session, &voucher, &opened_bundle, pow_base_bits),
         )
         .await;
     }
@@ -686,10 +703,6 @@ async fn dispatch_checkout_with_upgrade_and_equivocation(
                         .map_err(FrontendError::from)?;
                     context = pair.0;
                     request_chunks = pair.1;
-                    attach_bundled_qcs_to_chunks(
-                        &mut request_chunks,
-                        &opened_bundle.quorum_certificates,
-                    );
                 }
                 state
                     .get_or_load_internal_lifecycle(service, password)
@@ -724,7 +737,15 @@ async fn dispatch_checkout_with_upgrade_and_equivocation(
                     &active_lifecycle.l2_probe_cache,
                     wave0,
                     &mut dispatch2,
-                    || build_checkout_hop0_catchup(&voucher, &opened_bundle, pow_base_bits),
+                    || {
+                        build_checkout_hop0_catchup(
+                            state,
+                            session,
+                            &voucher,
+                            &opened_bundle,
+                            pow_base_bits,
+                        )
+                    },
                 )
                 .await;
             }
@@ -765,7 +786,15 @@ async fn dispatch_checkout_with_upgrade_and_equivocation(
                         &active_lifecycle.l2_probe_cache,
                         wave0,
                         &mut dispatch2,
-                        || build_checkout_hop0_catchup(&voucher, &opened_bundle, pow_base_bits),
+                        || {
+                            build_checkout_hop0_catchup(
+                                state,
+                                session,
+                                &voucher,
+                                &opened_bundle,
+                                pow_base_bits,
+                            )
+                        },
                     )
                     .await;
                 }

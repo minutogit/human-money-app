@@ -7,6 +7,7 @@ import { backupService } from '../../../services/backupService';
 import { recoveryService } from '../../../services/recoveryService';
 import { profileService } from '../../../services/profileService';
 import { authService } from '../../../services/authService';
+import { protectCommandOptions } from '../../../services/commandPolicy';
 import { useOptionalSession } from '../../../context/SessionContext';
 import {
     ActiveRecoverySessionDto,
@@ -557,7 +558,7 @@ export function useRestoreBackupFlow({
                 : session?.protectAction
                   ? await session.protectAction(async (pwd) => {
                         return await backupService.reconcileRestoredWalletL2(pwd || undefined);
-                    })
+                    }, protectCommandOptions('reconcile_restored_wallet_l2'))
                   : await backupService.reconcileRestoredWalletL2(undefined);
             if (!mountedRef.current || seq !== opSeqRef.current || !res) return;
             if (restoreOutcome) {

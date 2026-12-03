@@ -455,19 +455,15 @@ pub async fn request_genesis_ticket_with_slot(
             let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
             let _cancel_guard = CancelFlagDropGuard(cancel.clone());
             let start_nonce = next_pow_start_nonce();
-            let max_total = if bits <= 18 {
-                2_000_000u64
-            } else {
-                8_000_000u64
-            };
+            const MAX_TICKET_POW_ITERS: u64 = 2_000_000;
             let found = tokio::task::spawn_blocking(move || {
                 let mut offset = 0u64;
                 let chunk = 50_000u64;
-                while offset < max_total {
+                while offset < MAX_TICKET_POW_ITERS {
                     if cancel.load(std::sync::atomic::Ordering::Relaxed) {
                         return None;
                     }
-                    let step = (max_total - offset).min(chunk);
+                    let step = (MAX_TICKET_POW_ITERS - offset).min(chunk);
                     if let Some(nonce) = solve_ticket_pow(
                         &aid,
                         retain_until_quarter,

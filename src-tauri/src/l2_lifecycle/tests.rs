@@ -1441,15 +1441,9 @@ fn test_server_probe_classification_and_5d_hysteresis_state_machine() {
         "self-signed revocation under foreign drop_pub must never mark expected server as Revoked"
     );
 
-    let active_rev = sync_client::sign_revocation_notice(
-        &s1_sk,
-        s1_write,
-        now0,
-        now0,
-        Some("eol".into()),
-        None,
-    )
-    .unwrap();
+    let active_rev =
+        sync_client::sign_revocation_notice(&s1_sk, s1_write, now0, now0, Some("eol".into()), None)
+            .unwrap();
     let active_rev_info = make_probe_info(&s1_hex, &s1_hex, &s1_sk, Some(active_rev.clone()));
     assert_eq!(
         classify_server_probe_info(&active_rev_info, &s1_hex, &s1_hex, s1_write, now0),
@@ -3998,7 +3992,7 @@ async fn test_creator_standby_veto_blocks_healthy_server_removal_and_allows_dead
     let client = sync_client::create_sync_http_client();
 
     // 1. Removed server s2 is healthy -> creator auto-vetoes HolderStandby
-    check_creator_standby_vetoes(&state, &session, &client, 1_760_000_005, Some(pw))
+    check_creator_vetoes(&state, &session, &client, 1_760_000_005, Some(pw))
         .await
         .unwrap();
     assert!(
@@ -4009,7 +4003,7 @@ async fn test_creator_standby_veto_blocks_healthy_server_removal_and_allows_dead
     // 2. Removed server s2 returns 503 unhealthy -> creator does NOT veto
     vetos_received.lock().unwrap().clear();
     s2_healthy.store(false, Ordering::Relaxed);
-    check_creator_standby_vetoes(&state, &session, &client, 1_760_000_010, Some(pw))
+    check_creator_vetoes(&state, &session, &client, 1_760_000_010, Some(pw))
         .await
         .unwrap();
     assert!(
@@ -4020,4 +4014,425 @@ async fn test_creator_standby_veto_blocks_healthy_server_removal_and_allows_dead
     stop_flag.store(true, Ordering::Relaxed);
     t1.await.unwrap();
     t2.await.unwrap();
+}
+
+#[test]
+fn ws2b_option_x_unanimous_cosigners_grants_zero_timelock_while_partial_enforces_72h() {
+    let s1_sk = SigningKey::from_bytes(&[221u8; 32]);
+    let s2_sk = SigningKey::from_bytes(&[222u8; 32]);
+    let s3_sk = SigningKey::from_bytes(&[223u8; 32]);
+    let creator_sk = SigningKey::from_bytes(&[224u8; 32]);
+    let c0_sk = SigningKey::from_bytes(&[225u8; 32]);
+    let c1_sk = SigningKey::from_bytes(&[226u8; 32]);
+
+    let manifest = make_test_manifest(
+        &s1_sk,
+        &s2_sk,
+        "https://s1.example",
+        "https://s2.example",
+        None,
+        creator_sk.verifying_key().to_bytes(),
+        vec![
+            c0_sk.verifying_key().to_bytes(),
+            c1_sk.verifying_key().to_bytes(),
+        ],
+    );
+    let anchor_id = manifest.rev1_anchor_id().unwrap();
+    let s3 = make_server_entry(&s3_sk, "https://s3.example", NominatedBy::Creator);
+    let new_servers = vec![s3, manifest.servers[1].clone()];
+    let now_secs = 1_760_000_100u64;
+
+    let mut prop_partial = l2_rotation::build_creator_rotation_proposal(
+        anchor_id,
+        &manifest,
+        2,
+        new_servers,
+        vec![],
+        now_secs,
+        &creator_sk,
+    )
+    .unwrap();
+    l2_rotation::cosign_proposal_as_cosigner(&mut prop_partial, &manifest, 0, &c0_sk).unwrap();
+    let Some(StoredRotationPhase::Proposed {
+        effective_at_secs: partial_eff,
+        ..
+    }) = compute_proposal_phase(&manifest, prop_partial.clone(), &[None, None], 2, now_secs)
+    else {
+        panic!("quorum acks must produce Proposed phase");
+    };
+    assert_eq!(
+        partial_eff,
+        now_secs + humoco_proto::PROPOSAL_TIMELOCK_SECS,
+        "missing cosigner 1 must enforce 72h timelock"
+    );
+
+    let mut prop_unanimous = prop_partial;
+    l2_rotation::cosign_proposal_as_cosigner(&mut prop_unanimous, &manifest, 1, &c1_sk).unwrap();
+    let Some(StoredRotationPhase::Proposed {
+        effective_at_secs: unanimous_eff,
+        ..
+    }) = compute_proposal_phase(&manifest, prop_unanimous, &[None, None], 2, now_secs)
+    else {
+        panic!("unanimous acks must produce Proposed phase");
+    };
+    assert_eq!(
+        unanimous_eff, now_secs,
+        "Option X: unanimous creator + all cosigners must grant 0s timelock"
+    );
+}
+
+#[allow(clippy::type_complexity)]
+fn spawn_mock_veto_committee_endpoint(
+    listener: tokio::net::TcpListener,
+    status_body: String,
+    info_body: String,
+    healthy: Arc<AtomicBool>,
+    stop: Arc<AtomicBool>,
+) -> (
+    Arc<Mutex<Vec<(humoco_proto::ProposalInitiator, [u8; 32])>>>,
+    tokio::task::JoinHandle<()>,
+) {
+    let vetos: Arc<Mutex<Vec<(humoco_proto::ProposalInitiator, [u8; 32])>>> =
+        Arc::new(Mutex::new(Vec::new()));
+    let vetos_ref = Arc::clone(&vetos);
+    let handle = tokio::spawn(async move {
+        while !stop.load(Ordering::Relaxed) {
+            if let Ok(Ok((mut stream, _))) =
+                tokio::time::timeout(std::time::Duration::from_millis(40), listener.accept()).await
+            {
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 4096];
+                loop {
+                    let n = stream.read(&mut chunk).await.unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
+                    buf.extend_from_slice(&chunk[..n]);
+                    if buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                if !healthy.load(Ordering::Relaxed) {
+                    let err = r#"{"error":"unavailable"}"#;
+                    let http = format!(
+                        "HTTP/1.1 503 Service Unavailable\r\nContent-Length: {}\r\n\r\n{}",
+                        err.len(),
+                        err
+                    );
+                    write_http_response(&mut stream, http.as_bytes()).await;
+                    continue;
+                }
+                let raw = String::from_utf8_lossy(&buf);
+                let body = if raw.starts_with("POST ") {
+                    let body_str = raw.split("\r\n\r\n").nth(1).unwrap_or("");
+                    if let Ok(json) = serde_json::from_str::<serde_json::Value>(body_str) {
+                        if let Some(v_val) = json.get("veto") {
+                            if let Ok(veto) =
+                                serde_json::from_value::<humoco_proto::MigrationVeto>(v_val.clone())
+                            {
+                                vetos_ref.lock().unwrap().push((
+                                    humoco_proto::ProposalInitiator::Creator,
+                                    veto.proposal_hash,
+                                ));
+                            }
+                        }
+                    }
+                    r#"{"status":"ok"}"#.to_string()
+                } else if raw.contains("lock_freeze") {
+                    status_body.clone()
+                } else {
+                    info_body.clone()
+                };
+                let http = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                write_http_response(&mut stream, http.as_bytes()).await;
+            }
+        }
+    });
+    (vetos, handle)
+}
+
+#[tokio::test]
+async fn ws2_cosigner_auto_vetoes_standby_removing_healthy_own_server() {
+    let dir = TempDirGuard::new("ws2_cosigner_standby_veto");
+    let pw = "pw-ws2-cosigner";
+    let (mut svc, _) = test_utils::setup_service_with_profile(&dir.0, &ACTORS.bob, "Bob", pw);
+    svc.unlock_session(pw, 600).unwrap();
+
+    let mut lc = load_lifecycle_state(&mut svc, Some(pw)).unwrap();
+    let v_pub = svc
+        .with_authorized_identity(human_money_core::AccessMode::Full, Some(pw), |_, id| {
+            Ok::<_, FrontendError>(
+                ensure_active_cosigner_veto_keypair(&mut lc, id)
+                    .unwrap()
+                    .0
+                    .verifying_key()
+                    .to_bytes(),
+            )
+        })
+        .unwrap()
+        .unwrap();
+    save_lifecycle_state(&mut svc, &lc, Some(pw)).unwrap();
+
+    let l1 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let l2 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base1 = format!("http://127.0.0.1:{}", l1.local_addr().unwrap().port());
+    let base2 = format!("http://127.0.0.1:{}", l2.local_addr().unwrap().port());
+    let s1_sk = SigningKey::from_bytes(&[231u8; 32]);
+    let s2_sk = SigningKey::from_bytes(&[232u8; 32]);
+    let s3_sk = SigningKey::from_bytes(&[233u8; 32]);
+    let creator_sk = SigningKey::from_bytes(&[234u8; 32]);
+    let retain_q = encode_quarter(2035, 4).unwrap();
+    let probe2 = make_signed_probe_result(
+        &s2_sk,
+        &s2_sk,
+        &format!("{base2}/sync.php"),
+        &format!("{base2}/d"),
+        1_760_000_000,
+        retain_q,
+    );
+    let info2 = serde_json::json!({
+        "version": 1, "drop_pub": probe2.admin_pub, "read_url": format!("{base2}/d"),
+        "channels": ["lock"], "revocation": serde_json::Value::Null,
+        "lock": {
+            "lock_pub": probe2.lock_pub, "max_retention_quarter": retain_q, "pow_base_bits": 0,
+            "allow_pow_tickets": true, "ticket_pow_bits": 0, "delegation": probe2.delegation.unwrap(),
+        }
+    })
+    .to_string();
+    let mut manifest = make_test_manifest(
+        &s1_sk,
+        &s2_sk,
+        &base1,
+        &base2,
+        Some(make_server_entry(
+            &s3_sk,
+            "https://s3.example",
+            NominatedBy::Cosigner(0),
+        )),
+        creator_sk.verifying_key().to_bytes(),
+        vec![v_pub],
+    );
+    manifest.servers[1].nominated_by = NominatedBy::Cosigner(0);
+    let anchor_id = manifest.rev1_anchor_id().unwrap();
+    svc.update_l2_anchor_manifest(manifest.clone(), Some(pw))
+        .unwrap();
+
+    let prop = l2_rotation::build_holder_standby_proposal(
+        anchor_id,
+        &manifest,
+        &[manifest.servers[1].lock_pub],
+        1_760_000_000,
+    )
+    .unwrap();
+    let prop_hash = prop.core_digest().unwrap();
+    let status_body = serde_json::json!({
+        "anchor_id": hex::encode(anchor_id), "bucket": "00".repeat(32),
+        "active_manifest": serde_json::Value::Null, "last_creator_activity_secs": 1_760_000_000u64,
+        "bucket_freeze_state": {}, "voted_proposal": prop, "snapshot_export": serde_json::Value::Null,
+    })
+    .to_string();
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let s1_ok = Arc::new(AtomicBool::new(true));
+    let s2_ok = Arc::new(AtomicBool::new(true));
+    let (vetos1, h1) = spawn_mock_veto_committee_endpoint(
+        l1,
+        status_body.clone(),
+        String::new(),
+        s1_ok,
+        Arc::clone(&stop),
+    );
+    let (_vetos2, h2) = spawn_mock_veto_committee_endpoint(
+        l2,
+        status_body,
+        info2,
+        Arc::clone(&s2_ok),
+        Arc::clone(&stop),
+    );
+
+    let state = AppState::new(svc);
+    let session = state
+        .session_token_for_service(&state.lock_service().unwrap())
+        .unwrap();
+    let client = sync_client::create_sync_http_client();
+
+    check_cosigner_vetoes(&state, &session, &client, 1_760_000_005, Some(pw))
+        .await
+        .unwrap();
+    assert!(
+        vetos1.lock().unwrap().iter().any(|(_, h)| *h == prop_hash),
+        "cosigner must veto HolderStandby removing its own healthy server"
+    );
+
+    vetos1.lock().unwrap().clear();
+    s2_ok.store(false, Ordering::Relaxed);
+    check_cosigner_vetoes(&state, &session, &client, 1_760_000_010, Some(pw))
+        .await
+        .unwrap();
+    assert!(
+        vetos1.lock().unwrap().is_empty(),
+        "dead cosigner server removal must not be vetoed"
+    );
+    stop_and_join_mocks(stop, vec![h1, h2]).await;
+}
+
+#[tokio::test]
+async fn ws2_creator_vetoes_cosigner_takeover_and_partial_healthy_standby() {
+    let dir = TempDirGuard::new("ws2_creator_takeover_veto");
+    let pw = "pw-ws2-creator";
+    let (mut svc, _) = test_utils::setup_service_with_profile(&dir.0, &ACTORS.alice, "Alice", pw);
+    svc.unlock_session(pw, 600).unwrap();
+
+    let l1 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let l2 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let l3 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base1 = format!("http://127.0.0.1:{}", l1.local_addr().unwrap().port());
+    let base2 = format!("http://127.0.0.1:{}", l2.local_addr().unwrap().port());
+    let base3 = format!("http://127.0.0.1:{}", l3.local_addr().unwrap().port());
+    drop(l3); // dead port for s3
+
+    let s1_sk = SigningKey::from_bytes(&[241u8; 32]);
+    let s2_sk = SigningKey::from_bytes(&[242u8; 32]);
+    let s3_sk = SigningKey::from_bytes(&[243u8; 32]);
+    let s4_sk = SigningKey::from_bytes(&[244u8; 32]);
+    let c0_sk = SigningKey::from_bytes(&[245u8; 32]);
+    let creator_nonce = vec![0x88u8; 32];
+    let creator_mig_sk = svc
+        .with_authorized_identity(human_money_core::AccessMode::Full, Some(pw), |_, id| {
+            Ok::<_, FrontendError>(
+                l2_gateway::derive_anchor_mig_signing_key(id, &creator_nonce).unwrap(),
+            )
+        })
+        .unwrap()
+        .unwrap();
+
+    let retain_q = encode_quarter(2035, 4).unwrap();
+    let p2 = make_signed_probe_result(
+        &s2_sk,
+        &s2_sk,
+        &format!("{base2}/sync.php"),
+        &format!("{base2}/d"),
+        1_760_000_000,
+        retain_q,
+    );
+    let info2 = serde_json::json!({
+        "version": 1, "drop_pub": p2.admin_pub, "read_url": format!("{base2}/d"),
+        "channels": ["lock"], "revocation": serde_json::Value::Null,
+        "lock": {
+            "lock_pub": p2.lock_pub, "max_retention_quarter": retain_q, "pow_base_bits": 0,
+            "allow_pow_tickets": true, "ticket_pow_bits": 0, "delegation": p2.delegation.unwrap(),
+        }
+    })
+    .to_string();
+    let s1 = make_server_entry(&s1_sk, &base1, NominatedBy::Creator);
+    let s2 = make_server_entry(&s2_sk, &base2, NominatedBy::Creator);
+    let s3 = make_server_entry(&s3_sk, &base3, NominatedBy::Creator);
+    let s4 = make_server_entry(&s4_sk, "https://s4.example", NominatedBy::Creator);
+    let s5_sk = SigningKey::from_bytes(&[246u8; 32]);
+    let s5 = make_server_entry(&s5_sk, "https://s5.example", NominatedBy::Creator);
+    let manifest = AnchorManifest {
+        revision: 1,
+        threshold: 2,
+        servers: vec![s1.clone(), s2.clone(), s3.clone()],
+        successors: vec![s4.clone(), s5.clone()],
+        authority: AnchorAuthority {
+            creator_mig_pub: creator_mig_sk.verifying_key().to_bytes(),
+            cosigner_mig_pubs: vec![c0_sk.verifying_key().to_bytes()],
+        },
+        migration_chain: vec![],
+        issued_at_ms: 1_760_000_000_000,
+        retain_until_quarter: retain_q,
+    };
+    let anchor_id = manifest.rev1_anchor_id().unwrap();
+    let tickets = make_genesis_tickets(
+        anchor_id,
+        retain_q,
+        1_760_000_000,
+        &[&s1_sk, &s2_sk, &s3_sk],
+    );
+    svc.register_l2_anchor_template_with_nonce(
+        manifest.clone(),
+        tickets,
+        Some(&creator_nonce),
+        Some(pw),
+    )
+    .unwrap();
+
+    // Proposal A: HolderStandby removing BOTH healthy s2 AND dead s3 (any_removed_healthy -> must veto!)
+    let prop_standby = l2_rotation::build_holder_standby_proposal(
+        anchor_id,
+        &manifest,
+        &[s2.lock_pub, s3.lock_pub],
+        1_760_000_000,
+    )
+    .unwrap();
+    let standby_hash = prop_standby.core_digest().unwrap();
+    // Proposal B: Cosigner takeover while creator is active -> must ALWAYS veto!
+    let prop_takeover = l2_rotation::build_cosigner_takeover_proposal(
+        anchor_id,
+        &manifest,
+        2,
+        vec![s1, s2, s4],
+        vec![s5],
+        1_760_000_001,
+        0,
+        &c0_sk,
+        1_760_000_000,
+        1_760_000_001 + humoco_proto::CREATOR_INACTIVITY_TAKEOVER_SECS,
+    )
+    .unwrap();
+    let takeover_hash = prop_takeover.core_digest().unwrap();
+
+    let body1 = serde_json::json!({
+        "anchor_id": hex::encode(anchor_id), "bucket": "00".repeat(32),
+        "active_manifest": serde_json::Value::Null, "last_creator_activity_secs": 1_760_000_000u64,
+        "bucket_freeze_state": {}, "voted_proposal": prop_standby, "snapshot_export": serde_json::Value::Null,
+    })
+    .to_string();
+    let body2 = serde_json::json!({
+        "anchor_id": hex::encode(anchor_id), "bucket": "00".repeat(32),
+        "active_manifest": serde_json::Value::Null, "last_creator_activity_secs": 1_760_000_000u64,
+        "bucket_freeze_state": {}, "voted_proposal": prop_takeover, "snapshot_export": serde_json::Value::Null,
+    })
+    .to_string();
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let (vetos1, h1) = spawn_mock_veto_committee_endpoint(
+        l1,
+        body1,
+        String::new(),
+        Arc::new(AtomicBool::new(true)),
+        Arc::clone(&stop),
+    );
+    let (_vetos2, h2) = spawn_mock_veto_committee_endpoint(
+        l2,
+        body2,
+        info2,
+        Arc::new(AtomicBool::new(true)),
+        Arc::clone(&stop),
+    );
+
+    let state = AppState::new(svc);
+    let session = state
+        .session_token_for_service(&state.lock_service().unwrap())
+        .unwrap();
+    let client = sync_client::create_sync_http_client();
+    check_creator_vetoes(&state, &session, &client, 1_760_000_005, Some(pw))
+        .await
+        .unwrap();
+    stop_and_join_mocks(stop, vec![h1, h2]).await;
+
+    let sent = vetos1.lock().unwrap();
+    assert!(
+        sent.iter().any(|(_, h)| *h == standby_hash),
+        "removing healthy s2 alongside dead s3 must trigger creator standby veto"
+    );
+    assert!(
+        sent.iter().any(|(_, h)| *h == takeover_hash),
+        "active creator must always auto-veto Cosigner takeover proposals"
+    );
 }

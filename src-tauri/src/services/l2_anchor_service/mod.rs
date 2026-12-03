@@ -1,5 +1,3 @@
-pub(super) const MAX_AUTO_POW_TICKET_BITS: u32 = 20;
-
 mod committee;
 mod overview;
 mod sources;

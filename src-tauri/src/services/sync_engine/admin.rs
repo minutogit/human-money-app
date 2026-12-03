@@ -149,7 +149,8 @@ pub(crate) fn build_resigned_own_card_profile_for_policy(
         my_prefix.as_deref(),
     );
     let now_unix = sync_client::current_unix_timestamp();
-    rebuild_and_sign_own_card_with_drops(service, &mut existing, now_unix, Some(drops)).ok()?;
+    rebuild_and_sign_own_card_with_drops(service, &mut existing, now_unix, Some(drops), password)
+        .ok()?;
     Some(existing)
 }
 
@@ -736,19 +737,17 @@ pub async fn finalize_sync_setup_impl(
             }
         }
     }
-            if takeover_admin == Some(true) {
-                if let Some(found_idx) = matched_own_index {
-                    if found_idx != expected_sync_index {
-                        let (sk, _, pk) =
-                            humoco_market::derive_drop_admin_keypair(&master_seed, found_idx);
-                        admin.sync_index = found_idx;
-                        admin.data_dir =
-                            humoco_market::derive_drop_data_dir(&master_seed, found_idx);
-                        admin.descriptor.drop_pub = pk;
-                        admin_sk = sk;
-                    }
-                }
+    if takeover_admin == Some(true) {
+        if let Some(found_idx) = matched_own_index {
+            if found_idx != expected_sync_index {
+                let (sk, _, pk) = humoco_market::derive_drop_admin_keypair(&master_seed, found_idx);
+                admin.sync_index = found_idx;
+                admin.data_dir = humoco_market::derive_drop_data_dir(&master_seed, found_idx);
+                admin.descriptor.drop_pub = pk;
+                admin_sk = sk;
             }
+        }
+    }
     if info_drop_pub != admin.descriptor.drop_pub.trim().to_ascii_lowercase() {
         return Err(FrontendError::from(format!(
             "Sync server admin public key mismatch at {}: expected {}, got {}",
@@ -903,7 +902,9 @@ pub async fn finalize_sync_setup_impl(
         |service| {
             let mut fresh_admin = load_stored_sync_admin_opt(service, pw)?
                 .ok_or_else(|| FrontendError::from("Sync admin not configured".to_string()))?;
-            if fresh_admin.sync_index != expected_sync_index && fresh_admin.sync_index != admin.sync_index {
+            if fresh_admin.sync_index != expected_sync_index
+                && fresh_admin.sync_index != admin.sync_index
+            {
                 return Err(FrontendError::from(
                     "Sync admin configuration changed concurrently".to_string(),
                 ));
@@ -1414,16 +1415,15 @@ pub async fn revoke_own_sync_server_impl(
             None
         };
 
-        let notice =
-            sync_client::sign_revocation_notice(
-                &admin_sk,
-                &admin.descriptor.write_url,
-                issued_at,
-                eff,
-                reason,
-                replacement,
-            )
-                .map_err(FrontendError::from)?;
+        let notice = sync_client::sign_revocation_notice(
+            &admin_sk,
+            &admin.descriptor.write_url,
+            issued_at,
+            eff,
+            reason,
+            replacement,
+        )
+        .map_err(FrontendError::from)?;
 
         if !state.is_generation_current(session.generation) {
             return Err(FrontendError::from(
@@ -1695,9 +1695,16 @@ mod tests {
         );
         let state = crate::test_support::create_test_state(svc);
 
-        let draft0 =
-            prepare_sync_setup_impl(None, None, None, None, Some(0), Some(pw.to_string()), &state)
-                .unwrap();
+        let draft0 = prepare_sync_setup_impl(
+            None,
+            None,
+            None,
+            None,
+            Some(0),
+            Some(pw.to_string()),
+            &state,
+        )
+        .unwrap();
         let draft15 = prepare_sync_setup_impl(
             None,
             None,
@@ -1741,13 +1748,28 @@ mod tests {
         );
         let state = crate::test_support::create_test_state(svc);
 
-        let draft0 =
-            prepare_sync_setup_impl(None, None, None, None, Some(0), Some(pw.to_string()), &state)
-                .unwrap();
+        let draft0 = prepare_sync_setup_impl(
+            None,
+            None,
+            None,
+            None,
+            Some(0),
+            Some(pw.to_string()),
+            &state,
+        )
+        .unwrap();
         let admin0_pub = draft0.admin_pubkey.clone();
         // Prepare local admin draft with index 1 while server still runs index 0
-        prepare_sync_setup_impl(None, None, None, None, Some(1), Some(pw.to_string()), &state)
-            .unwrap();
+        prepare_sync_setup_impl(
+            None,
+            None,
+            None,
+            None,
+            Some(1),
+            Some(pw.to_string()),
+            &state,
+        )
+        .unwrap();
 
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -1825,14 +1847,10 @@ mod tests {
             .unwrap_err();
         assert_eq!(err.code, "error.sync.ownServerAlreadyActive");
 
-        let ok = finalize_sync_setup_impl(
-            write_url.clone(),
-            Some(true),
-            Some(pw.to_string()),
-            &state,
-        )
-        .await
-        .unwrap();
+        let ok =
+            finalize_sync_setup_impl(write_url.clone(), Some(true), Some(pw.to_string()), &state)
+                .await
+                .unwrap();
         assert_eq!(ok.descriptor.write_url, write_url);
 
         shutdown_tx.send(()).expect("admin mock shutdown signal");

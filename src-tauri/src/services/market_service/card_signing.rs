@@ -157,7 +157,7 @@ pub(crate) fn bump_own_card_version_for_eviction(
         let Ok(drops) = load_drops_from_settings(state, service, None, password) else {
             return;
         };
-        rebuild_and_sign_own_card_with_drops(service, &mut stored, now, Some(drops))
+        rebuild_and_sign_own_card_with_drops(service, &mut stored, now, Some(drops), password)
     } else {
         sign_unpublish_tombstone_card(service, &mut stored, now)
     };
@@ -184,7 +184,7 @@ pub(crate) fn prepare_own_card_max_hops_for_write(
     stored.max_hops = clamped;
     if stored.published {
         let drops = load_drops_from_settings(state, service, None, password)?;
-        rebuild_and_sign_own_card_with_drops(service, &mut stored, now, Some(drops))?;
+        rebuild_and_sign_own_card_with_drops(service, &mut stored, now, Some(drops), password)?;
     } else if bump_for_eviction && stored.last_card.is_some() {
         sign_unpublish_tombstone_card(service, &mut stored, now)?;
     }
@@ -230,8 +230,13 @@ pub fn sync_own_card_drops_on_settings_change(
             let Ok(drops) = load_drops_from_settings(state, service, Some(syncs), password) else {
                 return;
             };
-            let _ =
-                rebuild_and_sign_own_card_with_drops(service, &mut existing, now_unix, Some(drops));
+            let _ = rebuild_and_sign_own_card_with_drops(
+                service,
+                &mut existing,
+                now_unix,
+                Some(drops),
+                password,
+            );
             let _ = save_own_market_profile_state(state, service, &existing, password);
         }
     }
@@ -241,8 +246,9 @@ pub fn rebuild_and_sign_own_card(
     service: &mut AppService,
     stored: &mut StoredOwnMarketProfile,
     now: u64,
+    password: Option<&str>,
 ) -> Result<(), FrontendError> {
-    rebuild_and_sign_own_card_with_drops(service, stored, now, None)
+    rebuild_and_sign_own_card_with_drops(service, stored, now, None, password)
 }
 
 pub fn rebuild_and_sign_own_card_with_drops(
@@ -250,6 +256,7 @@ pub fn rebuild_and_sign_own_card_with_drops(
     stored: &mut StoredOwnMarketProfile,
     now: u64,
     override_drops: Option<Vec<humoco_market::DropDescriptor>>,
+    password: Option<&str>,
 ) -> Result<(), FrontendError> {
     rebuild_and_sign_own_card_with_drops_and_profile_and_coords(
         service,
@@ -258,6 +265,7 @@ pub fn rebuild_and_sign_own_card_with_drops(
         override_drops,
         None,
         None,
+        password,
     )
 }
 
@@ -446,6 +454,7 @@ pub(crate) fn rebuild_and_sign_own_card_with_drops_and_profile_and_coords(
     override_drops: Option<Vec<humoco_market::DropDescriptor>>,
     draft_profile: Option<&human_money_core::models::profile::PublicProfile>,
     draft_coordinates: Option<Option<&str>>,
+    password: Option<&str>,
 ) -> Result<(), FrontendError> {
     let (my_identity, my_signing_key) = service
         .with_wallet_and_identity(|_w, id| (id.clone(), id.signing_key.clone()))
@@ -499,7 +508,7 @@ pub(crate) fn rebuild_and_sign_own_card_with_drops_and_profile_and_coords(
             .unwrap_or_default()
     });
 
-    let cosigner_veto_pub = match crate::l2_lifecycle::load_lifecycle_state(service, None) {
+    let cosigner_veto_pub = match crate::l2_lifecycle::load_lifecycle_state(service, password) {
         Ok(mut lc_state) => {
             let (_veto_sk, veto_pub_hex, veto_created) =
                 crate::l2_lifecycle::ensure_active_cosigner_veto_keypair(
@@ -507,15 +516,16 @@ pub(crate) fn rebuild_and_sign_own_card_with_drops_and_profile_and_coords(
                     &my_identity,
                 )?;
             if veto_created {
-                match crate::l2_lifecycle::save_lifecycle_state(service, &lc_state, None) {
+                match crate::l2_lifecycle::save_lifecycle_state(service, &lc_state, password) {
                     Ok(()) => Some(veto_pub_hex),
                     Err(err)
-                        if matches!(
-                            err.code.as_str(),
-                            "error.auth.sessionNotActive"
-                                | "error.auth.sessionTimeout"
-                                | "error.auth.accessDenied"
-                        ) =>
+                        if password.is_none()
+                            && matches!(
+                                err.code.as_str(),
+                                "error.auth.sessionNotActive"
+                                    | "error.auth.sessionTimeout"
+                                    | "error.auth.accessDenied"
+                            ) =>
                     {
                         log::debug!(
                             "Skipping unpersisted cosigner veto key while session cannot seal: {}",
@@ -533,12 +543,13 @@ pub(crate) fn rebuild_and_sign_own_card_with_drops_and_profile_and_coords(
             }
         }
         Err(err)
-            if matches!(
-                err.code.as_str(),
-                "error.auth.sessionNotActive"
-                    | "error.auth.sessionTimeout"
-                    | "error.auth.accessDenied"
-            ) =>
+            if password.is_none()
+                && matches!(
+                    err.code.as_str(),
+                    "error.auth.sessionNotActive"
+                        | "error.auth.sessionTimeout"
+                        | "error.auth.accessDenied"
+                ) =>
         {
             stored
                 .last_card

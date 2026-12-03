@@ -2827,3 +2827,97 @@ async fn plan04_phase_b_2of3_quorum_beats_single_410_and_remains_confirmed() {
     assert!(comp.verdict.is_goods_release_authorized);
     drop((srv1_ok, srv2_ok, srv3_410));
 }
+
+#[test]
+fn ws7_summarize_marks_non_expired_l2_past_retention_without_expired_redeem() {
+    let dir = TempDirGuard::new("ws7_past_retention_summary");
+    let pw = "pw-ws7-summary";
+    let (mut svc, _) = test_utils::setup_service_with_profile(&dir.0, &ACTORS.bob, "Bob", pw);
+    svc.unlock_session(pw, 600).unwrap();
+
+    let s1_sk = SigningKey::from_bytes(&[91u8; 32]);
+    let creator_sk = SigningKey::from_bytes(&[92u8; 32]);
+    let old_q = encode_quarter(2020, 1).unwrap();
+    let manifest = AnchorManifest {
+        revision: 1,
+        threshold: 1,
+        servers: vec![sync_client::signed_server_entry_for_test(
+            "https://s1.example/sync.php",
+            "https://s1.example/d",
+            &s1_sk,
+            s1_sk.verifying_key().to_bytes(),
+            NominatedBy::Creator,
+        )],
+        successors: vec![],
+        authority: AnchorAuthority {
+            creator_mig_pub: creator_sk.verifying_key().to_bytes(),
+            cosigner_mig_pubs: vec![],
+        },
+        migration_chain: vec![],
+        issued_at_ms: 1_577_836_800_000,
+        retain_until_quarter: old_q,
+    };
+    let aid = manifest.rev1_anchor_id().unwrap();
+
+    let std_toml = test_utils::REGULAR_TEST_STANDARD_TOML.clone();
+    let mut standards = HashMap::new();
+    standards.insert("test".to_string(), std_toml.clone());
+    let alice_profile = svc.with_wallet(|w| w.profile.to_public_profile()).unwrap();
+    let v_l2 = svc
+        .create_new_voucher(
+            &std_toml,
+            NewVoucherData {
+                validity_duration: Some("P1Y".to_string()),
+                non_redeemable_test_voucher: false,
+                nominal_value: ValueDefinition {
+                    amount: "10".into(),
+                    unit: "FT".into(),
+                    ..Default::default()
+                },
+                collateral: None,
+                creator_profile: alice_profile.clone(),
+                layer2_anchor: Some(aid),
+                required_signatures: Default::default(),
+            },
+            Some(pw),
+        )
+        .unwrap();
+    let v_offline = svc
+        .create_new_voucher(
+            &std_toml,
+            NewVoucherData {
+                validity_duration: Some("P1Y".to_string()),
+                non_redeemable_test_voucher: false,
+                nominal_value: ValueDefinition {
+                    amount: "5".into(),
+                    unit: "FT".into(),
+                    ..Default::default()
+                },
+                collateral: None,
+                creator_profile: alice_profile,
+                layer2_anchor: None,
+                required_signatures: Default::default(),
+            },
+            Some(pw),
+        )
+        .unwrap();
+
+    let (exp_off, days_off, past_off) =
+        summarize_bundle_redeem_and_retention(&mut svc, &[v_offline], |_| None, false);
+    assert!(!exp_off && days_off == 0 && !past_off);
+
+    let (has_exp, max_days, past_ret) = summarize_bundle_redeem_and_retention(
+        &mut svc,
+        &[v_l2],
+        |a| (a == &aid).then_some(&manifest),
+        false,
+    );
+    assert!(
+        !has_exp && max_days == 0,
+        "non-expired non-redeem voucher must not set has_expired_redeem"
+    );
+    assert!(
+        past_ret,
+        "non-expired L2 voucher past retain_until_quarter+30d must set any_past_l2_retention"
+    );
+}

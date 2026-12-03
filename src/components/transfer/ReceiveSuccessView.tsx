@@ -744,19 +744,33 @@ export function ReceiveSuccessView({ payload, pendingCommit, launchItem, onFinis
                     )
                 )}
 
-                {activePayload.hasExpiredRedeem && (
+                {(activePayload.hasExpiredRedeem || activePayload.anyPastL2Retention) && (
                     <div
                         data-testid="expired-redeem-courtesy-notice"
-                        className="p-4 bg-sky-50 border border-sky-200 rounded-2xl flex items-start gap-3 shadow-sm"
+                        className={
+                            activePayload.hasExpiredRedeem
+                                ? 'p-4 bg-sky-50 border border-sky-200 rounded-2xl flex items-start gap-3 shadow-sm'
+                                : 'p-4 bg-amber-50 border border-amber-200 rounded-2xl flex items-start gap-3 shadow-sm'
+                        }
                     >
-                        <Info className="text-sky-600 shrink-0 mt-0.5" size={18} />
-                        <div className="space-y-1 text-xs text-sky-900">
-                            <p className="font-bold">
-                                {t('transfer.receiveSuccess.expiredRedeemTitle', {
-                                    days: activePayload.maxExpiredDays ?? 0,
-                                    defaultValue: 'Abgelaufener Gutschein aus Kulanz angenommen ({{days}} Tage nach Ablauf)',
-                                })}
-                            </p>
+                        {activePayload.hasExpiredRedeem ? (
+                            <Info className="text-sky-600 shrink-0 mt-0.5" size={18} />
+                        ) : (
+                            <AlertTriangle className="text-amber-600 shrink-0 mt-0.5" size={18} />
+                        )}
+                        <div
+                            className={`space-y-1 text-xs ${
+                                activePayload.hasExpiredRedeem ? 'text-sky-900' : 'text-amber-900'
+                            }`}
+                        >
+                            {activePayload.hasExpiredRedeem && (
+                                <p className="font-bold">
+                                    {t('transfer.receiveSuccess.expiredRedeemTitle', {
+                                        days: activePayload.maxExpiredDays ?? 0,
+                                        defaultValue: 'Abgelaufener Gutschein aus Kulanz angenommen ({{days}} Tage nach Ablauf)',
+                                    })}
+                                </p>
+                            )}
                             {activePayload.anyPastL2Retention && (
                                 <p className="text-amber-800 font-medium">
                                     {t(

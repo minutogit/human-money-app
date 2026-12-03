@@ -506,9 +506,15 @@ pub(crate) fn compute_proposal_phase(
         return None;
     }
     let default_timelock = if matches!(proposal.initiator, humoco_proto::ProposalInitiator::Creator)
-        && manifest.authority.cosigner_mig_pubs.is_empty()
-        && human_money_core::humoco_proto::is_pure_committee_growth(manifest, &proposal)
-    {
+        && ((manifest.authority.cosigner_mig_pubs.is_empty()
+            && human_money_core::humoco_proto::is_pure_committee_growth(manifest, &proposal))
+            || (!manifest.authority.cosigner_mig_pubs.is_empty()
+                && (0..manifest.authority.cosigner_mig_pubs.len()).all(|idx| {
+                    proposal
+                        .cosigner_cosigs
+                        .iter()
+                        .any(|c| usize::from(c.cosigner_index) == idx)
+                }))) {
         0
     } else {
         humoco_proto::PROPOSAL_TIMELOCK_SECS

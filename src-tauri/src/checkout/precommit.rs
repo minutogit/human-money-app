@@ -70,64 +70,125 @@ fn collect_prefix_qcs_and_build_precommit_batch(
     pow_base_bits: u32,
     password: Option<&str>,
 ) -> Result<PrecommitBatchPayload, FrontendError> {
-    let first_unconfirmed = l2_gateway::first_unconfirmed_hop_index(
-        voucher,
-        manifest,
-        &opened_bundle.quorum_certificates,
-    )
-    .map_err(FrontendError::from)?;
-
-    let mut voucher_qcs = Vec::new();
-    for tx in &voucher.transactions[..first_unconfirmed] {
-        if let Ok(child) = human_money_core::crypto::decode_bs58_fixed::<32>(&tx.t_id, "t_id") {
-            if let Some(qc) = opened_bundle
-                .quorum_certificates
-                .iter()
-                .find(|q| q.child_lock == child)
-            {
-                voucher_qcs.push(qc.clone());
-            }
-        }
-    }
-
-    if first_unconfirmed >= voucher.transactions.len() {
-        return Ok((voucher_qcs, Vec::new(), Vec::new(), [0u8; 32]));
-    }
-
-    let (entries, request_chunks, nonce) = state.with_session_required(
+    let anchor_hex = hex::encode(anchor_id);
+    let init_tid = voucher.transactions.first().map(|t| t.t_id.as_str());
+    let (
+        voucher_qcs,
+        first_unconfirmed,
+        merged_qcs,
+        merged_causal,
+        init_mig_sig,
+        merged_tickets,
+        known_heads,
+    ) = state.with_session_required(
         session,
         "Wallet session changed during pre-commit L2 verification",
         |service| {
             let known_heads =
                 crate::state::load_known_head_receipts_for_anchor(service, anchor_id, password)?;
-            let entries = l2_gateway::build_voucher_lock_batch(
-                voucher,
+            let (merged_qcs, merged_causal, init_mig_sig, merged_tickets) = service
+                .with_wallet(|w| {
+                    let init_mig_sig = init_tid.and_then(|id| {
+                        opened_bundle.root_mig_sig_for(id).or_else(|| {
+                            w.profile.l2_root_mig_sigs.get(id).and_then(|h| {
+                                human_money_core::humoco_proto::decode_hex_fixed::<64>(h).ok()
+                            })
+                        })
+                    });
+                    let mut merged_causal = opened_bundle.causal_outputs.clone();
+                    for tx in &voucher.transactions {
+                        if !merged_causal.contains_key(&tx.t_id) {
+                            if let Some(co) = w.profile.l2_causal_outputs.get(&tx.t_id) {
+                                merged_causal.insert(tx.t_id.clone(), co.clone());
+                            }
+                        }
+                    }
+                    let mut merged_qcs = Vec::new();
+                    let _ = l2_gateway::merge_existing_quorum_certificates(
+                        &mut merged_qcs,
+                        &opened_bundle.quorum_certificates,
+                        manifest,
+                        anchor_id,
+                        None,
+                        bundle_processor::MAX_QUORUM_CERTIFICATES_PER_VOUCHER,
+                    );
+                    if let Some(profile_qcs) =
+                        init_tid.and_then(|id| w.profile.l2_quorum_certificates.get(id))
+                    {
+                        let _ = l2_gateway::merge_existing_quorum_certificates(
+                            &mut merged_qcs,
+                            profile_qcs,
+                            manifest,
+                            anchor_id,
+                            None,
+                            bundle_processor::MAX_QUORUM_CERTIFICATES_PER_VOUCHER,
+                        );
+                    }
+                    let mut merged_tickets = opened_bundle.genesis_tickets.clone();
+                    if let Some(profile_tickets) = w.profile.l2_genesis_tickets.get(&anchor_hex) {
+                        for pt in profile_tickets {
+                            if pt.anchor_id == *anchor_id
+                                && !merged_tickets.iter().any(|t| t.lock_pub == pt.lock_pub)
+                            {
+                                merged_tickets.push(pt.clone());
+                            }
+                        }
+                    }
+                    (merged_qcs, merged_causal, init_mig_sig, merged_tickets)
+                })
+                .map_err(FrontendError::from)?;
+
+            let first_unconfirmed =
+                l2_gateway::first_unconfirmed_hop_index(voucher, manifest, &merged_qcs)
+                    .map_err(FrontendError::from)?;
+            let mut voucher_qcs = Vec::new();
+            for tx in &voucher.transactions[..first_unconfirmed] {
+                if let Ok(child) =
+                    human_money_core::crypto::decode_bs58_fixed::<32>(&tx.t_id, "t_id")
+                {
+                    if let Some(qc) = merged_qcs.iter().find(|q| q.child_lock == child) {
+                        voucher_qcs.push(qc.clone());
+                    }
+                }
+            }
+            Ok((
+                voucher_qcs,
                 first_unconfirmed,
-                &opened_bundle.causal_outputs,
-                if first_unconfirmed == 0 {
-                    voucher
-                        .transactions
-                        .first()
-                        .and_then(|t| opened_bundle.root_mig_sig_for(&t.t_id))
-                } else {
-                    None
-                },
-                pow_base_bits,
-            )
-            .map_err(FrontendError::from)?;
-            let nonce = random_non_zero_nonce();
-            let request_chunks = l2_gateway::build_chunked_committee_batch_requests(
-                anchor_id,
-                manifest,
-                &opened_bundle.genesis_tickets,
-                &entries,
-                &nonce,
-                &known_heads,
-            )
-            .map_err(FrontendError::from)?;
-            Ok((entries, request_chunks, nonce))
+                merged_qcs,
+                merged_causal,
+                init_mig_sig,
+                merged_tickets,
+                known_heads,
+            ))
         },
     )?;
+
+    if first_unconfirmed >= voucher.transactions.len() {
+        return Ok((voucher_qcs, Vec::new(), Vec::new(), [0u8; 32]));
+    }
+
+    let entries = l2_gateway::build_voucher_lock_batch_prefer_hop0(
+        voucher,
+        first_unconfirmed,
+        &merged_causal,
+        init_mig_sig,
+        pow_base_bits,
+    )
+    .map_err(FrontendError::from)?;
+    let nonce = random_non_zero_nonce();
+    let request_chunks = l2_gateway::build_per_server_chunked_batch_requests(
+        anchor_id,
+        manifest,
+        &merged_tickets,
+        &entries,
+        &nonce,
+        &known_heads,
+        &merged_qcs,
+        &[],
+        false,
+        0,
+    )
+    .map_err(FrontendError::from)?;
 
     Ok((voucher_qcs, entries, request_chunks, nonce))
 }
@@ -216,7 +277,15 @@ async fn dispatch_voucher_precommit_with_retry(
             &active_lifecycle.l2_probe_cache,
             wave0,
             &mut dispatch,
-            || super::execute::build_checkout_hop0_catchup(voucher, opened_bundle, *pow_base_bits),
+            || {
+                super::execute::build_checkout_hop0_catchup(
+                    state,
+                    session,
+                    voucher,
+                    opened_bundle,
+                    *pow_base_bits,
+                )
+            },
         )
         .await;
     }
@@ -292,6 +361,8 @@ async fn dispatch_voucher_precommit_with_retry(
                         &mut dispatch2,
                         || {
                             super::execute::build_checkout_hop0_catchup(
+                                state,
+                                session,
                                 voucher,
                                 opened_bundle,
                                 *pow_base_bits,
@@ -340,6 +411,8 @@ async fn dispatch_voucher_precommit_with_retry(
                         &mut dispatch2,
                         || {
                             super::execute::build_checkout_hop0_catchup(
+                                state,
+                                session,
                                 voucher,
                                 opened_bundle,
                                 *pow_base_bits,
