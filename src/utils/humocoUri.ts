@@ -698,6 +698,11 @@ export function normalizeSyncUrlInput(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return '';
 
+  const parsedDeepLink = parseSyncUri(trimmed);
+  if (parsedDeepLink) {
+    return parsedDeepLink.url;
+  }
+
   const embeddedUrl = trimmed.match(/https?:\/\/[^\s<>"'`„“”‚‘’«»‹›]+/i);
   let s = embeddedUrl ? embeddedUrl[0].replace(/[.,;:!?)\]"'`„“”‚‘’«»‹›]+$/, '') : trimmed;
   if (!hasAllowedSyncSchemeOrHost(s)) {

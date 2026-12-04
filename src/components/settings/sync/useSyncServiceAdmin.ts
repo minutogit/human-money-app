@@ -19,12 +19,14 @@ import { notifySyncStatusUpdated, SYNC_STATUS_UPDATED_EVENT } from '../../../uti
 import { translateError } from '../../../utils/errorHelper';
 import { useRateLimitCooldown } from '../../../hooks/useRateLimitCooldown';
 import { isSyncListJsonUrl } from '../../../utils/syncUrl';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import type { SyncListConnectTarget } from './StarterSyncConfirmModal';
 import {
     ChannelSettingsState,
     CONSUMER_SYNC_DRAFT_KEY,
     HOST_SYNC_DRAFT_KEY,
     HostQuotasState,
+    isSafeExternalSyncUrl,
     SyncFeedback,
     SyncProbeResult,
     buildChannelSettings,
@@ -363,6 +365,38 @@ export function useSyncServiceAdmin({ config, onConfigUpdated }: UseSyncServiceA
             });
         } finally {
             setIsProbing(false);
+        }
+    };
+
+    const handleActivateDiscoveredSync = async (writeUrl: string, registerUrl?: string | null) => {
+        setFeedback(null);
+        setCheckingPublicUrl(writeUrl);
+        try {
+            const res = await protectAction(
+                async (pwd) => await probeAndSavePublicSync(writeUrl, registerUrl, pwd || undefined),
+                protectCommandOptions('save_public_sync'),
+            );
+            if (!res) return;
+            if (res.hasAuth) {
+                setFeedback({ type: 'success', message: t('settings.syncProbeSuccess') });
+                if (res.info.authorizedChannels.includes('backup')) {
+                    scheduleBackupPass();
+                }
+                return;
+            }
+            const targetRegUrl = res.info.registerUrl ?? registerUrl;
+            const accessPubkey = (res.info.accessPubkey || '').trim();
+            if (isSafeExternalSyncUrl(targetRegUrl) && accessPubkey) {
+                const sep = targetRegUrl.includes('?') ? '&' : '?';
+                await openUrl(`${targetRegUrl}${sep}key=${encodeURIComponent(accessPubkey)}`);
+                setFeedback({ type: 'info', message: t('settings.syncProbeUnauthorizedPublic') });
+            } else {
+                setFeedback({ type: 'info', message: t('settings.syncProbeUnauthorized') });
+            }
+        } catch (err) {
+            setFeedback({ type: 'error', message: translateError(err, t) });
+        } finally {
+            setCheckingPublicUrl((prev) => (prev === writeUrl ? null : prev));
         }
     };
 
@@ -751,7 +785,7 @@ export function useSyncServiceAdmin({ config, onConfigUpdated }: UseSyncServiceA
         hostPolicy, setHostPolicy: setHostPolicyDraft, hostQuotas, setHostQuotas: setHostQuotasDraft,
         hostWebspaceUrl, setHostWebspaceUrl,
         isCopyingRustConfig, isUpdatingPolicy, isDeletingAdmin, isRevokingServer,
-        handleProbeAndAdd, handleTogglePublicDrop, handleRemovePublicSync, handleDeletePublicSyncAccount,
+        handleProbeAndAdd, handleActivateDiscoveredSync, handleTogglePublicDrop, handleRemovePublicSync, handleDeletePublicSyncAccount,
         handleConnectAsMemberFromHost, handleAdoptReplacementUrl,
         handleCheckPublicDropAuth, handleProbeContactSyncs, handleToggleDiscoveredDrop,
         handleMoveSync, handleToggleSyncPause, handleResetSyncPriority,

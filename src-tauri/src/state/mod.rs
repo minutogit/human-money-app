@@ -155,7 +155,7 @@ pub struct AppState {
     pub intent_reconciliation_wake: std::sync::Arc<tokio::sync::Notify>,
     pub intent_reconciliation_in_flight: std::sync::Arc<Mutex<std::collections::HashSet<String>>>,
     pub pending_checkout_catchups: std::sync::Arc<Mutex<Vec<PendingCheckoutCatchup>>>,
-    pub sync_connect_cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    pub sync_connect_cancel: Mutex<Option<std::sync::Arc<std::sync::atomic::AtomicBool>>>,
     pub(in crate::state) session_lock_dir: Option<std::path::PathBuf>,
     pub(in crate::state) active_profile_lock: Mutex<Option<ProfileSessionLock>>,
     pub(in crate::state) one_shot_pin_grant: Mutex<Option<OneShotPinGrant>>,
@@ -188,7 +188,7 @@ impl AppState {
                 std::collections::HashSet::new(),
             )),
             pending_checkout_catchups: std::sync::Arc::new(Mutex::new(Vec::new())),
-            sync_connect_cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            sync_connect_cancel: Mutex::new(None),
             session_lock_dir: None,
             active_profile_lock: Mutex::new(None),
             one_shot_pin_grant: Mutex::new(None),
@@ -270,5 +270,46 @@ impl AppState {
             });
         }
         processed_count
+    }
+
+    /// Cancels any previous in-flight starter/list connect attempt and returns a fresh per-attempt flag.
+    pub fn begin_sync_connect_attempt(&self) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+        let token = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut guard = self
+            .sync_connect_cancel
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(prev) = guard.replace(std::sync::Arc::clone(&token)) {
+            prev.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        token
+    }
+
+    /// Signals cancellation for whichever starter/list connect attempt is currently active.
+    pub fn cancel_active_sync_connect(&self) {
+        let guard = self
+            .sync_connect_cancel
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(active) = guard.as_ref() {
+            active.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    /// Clears the active cancel token slot only if it still points to `token`.
+    pub fn finish_sync_connect_attempt(
+        &self,
+        token: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) {
+        let mut guard = self
+            .sync_connect_cancel
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if guard
+            .as_ref()
+            .is_some_and(|active| std::sync::Arc::ptr_eq(active, token))
+        {
+            *guard = None;
+        }
     }
 }

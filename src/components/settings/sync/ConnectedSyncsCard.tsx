@@ -80,6 +80,7 @@ export interface ConnectedSyncsCardProps {
     deletePublicDropError?: string | null;
     onClearDeletePublicDropError?: () => void;
     onAdoptReplacementUrl?: (writeUrl: string) => void;
+    onActivateDiscoveredSync?: (writeUrl: string, registerUrl?: string | null) => void;
     pendingListConnect?: SyncListConnectTarget | null;
     onClearPendingListConnect?: () => void;
     onStarterConnected?: () => Promise<void> | void;
@@ -119,6 +120,7 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
     deletePublicDropError = null,
     onClearDeletePublicDropError,
     onAdoptReplacementUrl,
+    onActivateDiscoveredSync,
     pendingListConnect = null,
     onClearPendingListConnect,
     onStarterConnected,
@@ -629,7 +631,17 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
                                                 type="button"
                                                 variant="primary"
                                                 size="sm"
-                                                onClick={() => void handleOpenRegisterUrl(registerUrl, drop.accessPubkey)}
+                                                disabled={checkingPublicUrl === drop.descriptor.writeUrl}
+                                                onClick={() => {
+                                                    if (onActivateDiscoveredSync) {
+                                                        void onActivateDiscoveredSync(
+                                                            drop.descriptor.writeUrl,
+                                                            registerUrl,
+                                                        );
+                                                    } else {
+                                                        void handleOpenRegisterUrl(registerUrl, drop.accessPubkey);
+                                                    }
+                                                }}
                                                 data-testid={`unified-sync-register-btn-${idx}`}
                                                 className="gap-1.5 text-[11px] h-7 px-2.5"
                                             >

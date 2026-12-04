@@ -1097,7 +1097,7 @@ async fn flush_post_slots_with_scope(
                         all_deferred_tags.insert(t);
                     }
                     health_updates.push((sync_desc.write_url.clone(), true));
-                    state.update_sync_quota_exceeded(&sync_desc.write_url, false);
+                    state.update_sync_quota_exceeded(&sync_desc.write_url, "post", false);
                     if let Some(et) = etag {
                         flush_ctx
                             .slot_etags_by_write_url
@@ -1120,7 +1120,11 @@ async fn flush_post_slots_with_scope(
                         .and_then(|sync_err| sync_err.http_status())
                         == Some(413);
                     if let Some(ref sync_err) = err.sync_error {
-                        state.record_origin_cooldown_for_sync_error(&sync_desc.write_url, sync_err);
+                        state.record_origin_cooldown_for_channel_error(
+                            &sync_desc.write_url,
+                            "post",
+                            sync_err,
+                        );
                         if let Some(secs) = sync_err.retry_after_secs() {
                             max_retry_after_secs =
                                 Some(max_retry_after_secs.map_or(secs, |prev| prev.max(secs)));

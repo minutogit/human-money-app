@@ -80,6 +80,7 @@ export const SyncServiceSettingsCard: React.FC<SyncServiceSettingsCardProps> = (
             deletePublicDropError={admin.deletePublicDropError}
             onClearDeletePublicDropError={admin.clearDeletePublicDropError}
             onAdoptReplacementUrl={admin.handleAdoptReplacementUrl}
+            onActivateDiscoveredSync={admin.handleActivateDiscoveredSync}
             pendingListConnect={admin.pendingListConnect}
             onClearPendingListConnect={() => admin.setPendingListConnect(null)}
             onStarterConnected={admin.handleStarterOrListConnected}

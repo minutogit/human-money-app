@@ -179,11 +179,20 @@ impl AppState {
         url: &str,
         err: &crate::sync_client::SyncClientError,
     ) -> Option<u64> {
+        self.record_origin_cooldown_for_channel_error(url, "default", err)
+    }
+
+    pub fn record_origin_cooldown_for_channel_error(
+        &self,
+        url: &str,
+        channel: &str,
+        err: &crate::sync_client::SyncClientError,
+    ) -> Option<u64> {
         if matches!(
             err,
             crate::sync_client::SyncClientError::HttpStatus { status: 507, .. }
         ) {
-            self.update_sync_quota_exceeded(url, true);
+            self.update_sync_quota_exceeded(url, channel, true);
         }
         let secs = err.retry_after_secs()?;
         self.record_origin_cooldown(url, secs);

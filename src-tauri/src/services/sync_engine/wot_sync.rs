@@ -649,6 +649,7 @@ async fn upload_wot_subpackages_to_target(
                                     Ok(PutSlotOutcome::Saved { etag, .. }) => {
                                         ctx.state.update_sync_quota_exceeded(
                                             &drop_desc.write_url,
+                                            "wot",
                                             false,
                                         );
                                         *ctx.uploaded_to += 1;
@@ -699,8 +700,9 @@ async fn upload_wot_subpackages_to_target(
                                         }
                                     }
                                     Err(e) => {
-                                        ctx.state.record_origin_cooldown_for_sync_error(
+                                        ctx.state.record_origin_cooldown_for_channel_error(
                                             &drop_desc.write_url,
+                                            "wot",
                                             &e,
                                         );
                                         ctx.errors.record_retry_after(e.retry_after_secs());
@@ -937,7 +939,7 @@ async fn upload_wot_self_or_tombstones(
             {
                 Ok(PutSlotOutcome::Saved { etag, .. }) => {
                     ctx.state
-                        .update_sync_quota_exceeded(&drop_desc.write_url, false);
+                        .update_sync_quota_exceeded(&drop_desc.write_url, "wot", false);
                     *ctx.uploaded_to += 1;
                     ctx.sync_state.last_upload_at = Some(ctx.now_secs);
                     if let Some(et) = etag {

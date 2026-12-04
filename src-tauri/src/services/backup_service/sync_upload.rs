@@ -387,10 +387,7 @@ pub(super) fn target_can_use_delta(
     }
     let max_delta_age_secs = target
         .ttl_days
-        .or_else(|| {
-            m.last_known_ttl_days
-                .and_then(|d| u32::try_from(d).ok())
-        })
+        .or_else(|| m.last_known_ttl_days.and_then(|d| u32::try_from(d).ok()))
         .filter(|&d| d > 0)
         .map(|d| BACKUP_BASE_TTL_SECS.min(u64::from((d / 2).max(1)) * 86_400))
         .unwrap_or(BACKUP_BASE_TTL_SECS);
@@ -1101,7 +1098,7 @@ async fn upload_backup_to_target(
             .await
             {
                 Ok(crate::sync_client::PutSlotOutcome::Saved { etag, slot_ack }) => {
-                    state.update_sync_quota_exceeded(&target.desc.write_url, false);
+                    state.update_sync_quota_exceeded(&target.desc.write_url, "backup", false);
                     stats.uploaded_to += 1;
                     stats.last_uploaded_bytes = stats.last_uploaded_bytes.max(upload_bytes.len());
                     stats.state_dirty = true;
@@ -1204,7 +1201,11 @@ async fn upload_backup_to_target(
                     ));
                 }
                 Err(e) => {
-                    state.record_origin_cooldown_for_sync_error(&target.desc.write_url, &e);
+                    state.record_origin_cooldown_for_channel_error(
+                        &target.desc.write_url,
+                        "backup",
+                        &e,
+                    );
                     if let Some(secs) = e.retry_after_secs() {
                         stats.max_retry_after_secs = Some(
                             stats

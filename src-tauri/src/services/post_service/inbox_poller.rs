@@ -638,7 +638,7 @@ fn collect_candidate_slot_sources(
                     own_sync_fe.as_ref(),
                     &[],
                     my_prefix,
-                    None,
+                    Some("post"),
                     Some(humoco_market::MAX_CARD_DROPS),
                 )
                 .into_iter()

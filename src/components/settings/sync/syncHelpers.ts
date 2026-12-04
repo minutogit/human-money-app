@@ -1,5 +1,5 @@
 // src/components/settings/sync/syncHelpers.ts
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import type { TFunction } from 'i18next';
 import {
     FrontendDiscoveredSync,
@@ -12,6 +12,7 @@ import { formatSyncHostLabel } from '../../../utils/syncUrl';
 
 export const HOST_SYNC_DRAFT_KEY = 'humoco_draft_host_webspace_url';
 export const CONSUMER_SYNC_DRAFT_KEY = 'humoco_draft_consumer_sync_url';
+export const HUMOCO_SYNC_DRAFT_UPDATED_EVENT = 'humoco:sync-draft-updated';
 
 export interface SyncFeedback {
     type: 'success' | 'error' | 'info';
@@ -215,6 +216,11 @@ export function setSessionDraft(key: string, value: string): void {
                 window.sessionStorage.removeItem(key);
             }
         }
+        if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+            window.dispatchEvent(
+                new CustomEvent(HUMOCO_SYNC_DRAFT_UPDATED_EVENT, { detail: { key, value } })
+            );
+        }
     } catch {
         // Ignore unavailable sessionStorage
     }
@@ -225,6 +231,17 @@ export function setSessionDraft(key: string, value: string): void {
  */
 export function useSessionDraft(key: string): [string, (val: string) => void] {
     const [value, setValueState] = useState(() => getSessionDraft(key));
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        const onDraftUpdated = (ev: Event) => {
+            const detail = (ev as CustomEvent<{ key?: string; value?: string }>).detail;
+            if (detail?.key === key) {
+                setValueState(detail.value ?? '');
+            }
+        };
+        window.addEventListener(HUMOCO_SYNC_DRAFT_UPDATED_EVENT, onDraftUpdated);
+        return () => window.removeEventListener(HUMOCO_SYNC_DRAFT_UPDATED_EVENT, onDraftUpdated);
+    }, [key]);
     const setValue = useCallback(
         (next: string) => {
             setValueState(next);

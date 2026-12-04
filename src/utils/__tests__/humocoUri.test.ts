@@ -608,6 +608,8 @@ describe('humocoUri Utilities', () => {
       });
 
       expect(extractHumocoDeepLink(`Schau mal: ${serverLink}!`)).toBe(serverLink);
+      expect(normalizeSyncUrlInput(serverLink)).toBe('https://sync.example.org/sync.php');
+      expect(normalizeSyncUrlInput(listLink)).toBe('https://verein.de/sync-list.json');
       expect(parseSyncUri('humoco://sync?url=javascript:alert(1)')).toBeNull();
       expect(parseSyncUri('humoco://sync?url=https://user:pass@evil.example/sync.php')).toBeNull();
     });

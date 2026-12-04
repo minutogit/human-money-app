@@ -80,6 +80,7 @@ pub(crate) struct MockSyncServer {
     pub channel_members: Arc<Mutex<HashMap<String, Vec<String>>>>,
     pub channel_max_bytes: Arc<Mutex<HashMap<String, usize>>>,
     pub head_count: Arc<Mutex<usize>>,
+    pub request_count: Arc<Mutex<usize>>,
     pub slots: Arc<Mutex<HashMap<String, Vec<u8>>>>,
     pub media_owners: Arc<Mutex<HashMap<String, String>>>,
     pub etags: Arc<Mutex<HashMap<String, String>>>,
@@ -178,6 +179,7 @@ impl MockSyncServer {
         let channel_members = Arc::new(Mutex::new(HashMap::<String, Vec<String>>::new()));
         let channel_max_bytes = Arc::new(Mutex::new(HashMap::<String, usize>::new()));
         let head_count = Arc::new(Mutex::new(0usize));
+        let request_count = Arc::new(Mutex::new(0usize));
         let slots = Arc::new(Mutex::new(HashMap::<String, Vec<u8>>::new()));
         let media_owners = Arc::new(Mutex::new(HashMap::<String, String>::new()));
         let etags = Arc::new(Mutex::new(HashMap::<String, String>::new()));
@@ -196,6 +198,7 @@ impl MockSyncServer {
         let s_channel_members = Arc::clone(&channel_members);
         let s_channel_max_bytes = Arc::clone(&channel_max_bytes);
         let s_head_count = Arc::clone(&head_count);
+        let s_request_count = Arc::clone(&request_count);
         let s_slots = Arc::clone(&slots);
         let s_media_owners = Arc::clone(&media_owners);
         let s_etags = Arc::clone(&etags);
@@ -220,6 +223,7 @@ impl MockSyncServer {
                         let channel_members = Arc::clone(&s_channel_members);
                         let channel_max_bytes = Arc::clone(&s_channel_max_bytes);
                         let head_count = Arc::clone(&s_head_count);
+                        let request_count = Arc::clone(&s_request_count);
                         let slots = Arc::clone(&s_slots);
                         let media_owners = Arc::clone(&s_media_owners);
                         let etags = Arc::clone(&s_etags);
@@ -230,6 +234,7 @@ impl MockSyncServer {
 
                         tokio::spawn(async move {
                             use tokio::io::{AsyncReadExt, AsyncWriteExt};
+                            *request_count.lock().unwrap() += 1;
                             let mut buf = vec![0u8; 1_048_576];
                             let mut read_bytes = 0;
 
@@ -762,6 +767,7 @@ impl MockSyncServer {
             channel_members,
             channel_max_bytes,
             head_count,
+            request_count,
             slots,
             media_owners,
             etags,

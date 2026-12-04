@@ -5997,7 +5997,46 @@ async fn displaced_public_sync_stops_inbox_polling_and_507_toggles_quota_exceede
         status: "active".to_string(),
         ..Default::default()
     };
+    let pub_starter = crate::settings::StoredPublicSync {
+        write_url: displaced_write.clone(),
+        read_url: format!("{}/{}", displaced_srv.base_url, displaced_srv.data_dir),
+        drop_pub: crate::test_support::test_ed25519_pub_hex(0x71),
+        access_pubkey: "e".repeat(64),
+        enabled: true,
+        authorized_channels: vec!["post".to_string(), "card".to_string()],
+        status: "active".to_string(),
+        is_starter_sync: true,
+        registration_mode: Some("pow".to_string()),
+        backup_ttl_days: Some(90),
+        ..Default::default()
+    };
 
+    // 1. Positive baseline: with < 3 selected syncs, the public starter sync IS polled.
+    {
+        let mut s = state.lock_service().unwrap();
+        let policy = crate::settings::SecurityPolicy {
+            market_selected_syncs: vec![
+                make_sel(&selected_1, crate::test_support::test_ed25519_pub_hex(0x72)),
+                make_sel(&selected_2, crate::test_support::test_ed25519_pub_hex(0x73)),
+            ],
+            public_syncs: vec![pub_starter.clone()],
+            ..Default::default()
+        };
+        state
+            .save_security_policy(&mut s, policy, Some(password))
+            .unwrap();
+    }
+    let baseline = sync_post_channels_impl(None, None, None, Some(password.to_string()), &state)
+        .await
+        .unwrap();
+    assert_eq!(baseline.polled_syncs, 3);
+    assert!(
+        *displaced_srv.request_count.lock().unwrap() > 0,
+        "Baseline must confirm public starter sync is polled when Top-3 has room"
+    );
+
+    // 2. Displaced starter sync must receive ZERO requests once Top-3 selected syncs are full.
+    *displaced_srv.request_count.lock().unwrap() = 0;
     {
         let mut s = state.lock_service().unwrap();
         let policy = crate::settings::SecurityPolicy {
@@ -6006,13 +6045,49 @@ async fn displaced_public_sync_stops_inbox_polling_and_507_toggles_quota_exceede
                 make_sel(&selected_2, crate::test_support::test_ed25519_pub_hex(0x73)),
                 make_sel(&selected_3, crate::test_support::test_ed25519_pub_hex(0x74)),
             ],
+            public_syncs: vec![pub_starter.clone()],
+            ..Default::default()
+        };
+        state
+            .save_security_policy(&mut s, policy, Some(password))
+            .unwrap();
+    }
+
+    let res = sync_post_channels_impl(None, None, None, Some(password.to_string()), &state)
+        .await
+        .unwrap();
+    assert_eq!(res.polled_syncs, 3);
+    assert_eq!(
+        *displaced_srv.request_count.lock().unwrap(),
+        0,
+        "Displaced public sync must receive 0 HTTP requests once displaced out of Top-3"
+    );
+}
+
+#[tokio::test]
+async fn quota_exceeded_507_is_channel_scoped_and_hides_when_paused() {
+    let dir = temp_test_dir("quota_507_scoped");
+    let password = "MasterSecret99!";
+    let (mut svc, _) = human_money_core::test_utils::setup_service_with_profile(
+        &dir,
+        &human_money_core::test_utils::ACTORS.alice,
+        "Alice",
+        password,
+    );
+    svc.unlock_session(password, 600).unwrap();
+    let state = crate::test_support::create_test_state(svc);
+
+    let srv_write = "https://quota-starter.example.org/sync.php".to_string();
+    {
+        let mut s = state.lock_service().unwrap();
+        let policy = crate::settings::SecurityPolicy {
             public_syncs: vec![crate::settings::StoredPublicSync {
-                write_url: displaced_write.clone(),
-                read_url: format!("{}/{}", displaced_srv.base_url, displaced_srv.data_dir),
-                drop_pub: crate::test_support::test_ed25519_pub_hex(0x71),
+                write_url: srv_write.clone(),
+                read_url: "https://quota-starter.example.org/d".to_string(),
+                drop_pub: crate::test_support::test_ed25519_pub_hex(0x75),
                 access_pubkey: "e".repeat(64),
                 enabled: true,
-                authorized_channels: vec!["post".to_string(), "card".to_string()],
+                authorized_channels: vec!["post".to_string(), "backup".to_string()],
                 status: "active".to_string(),
                 is_starter_sync: true,
                 registration_mode: Some("pow".to_string()),
@@ -6021,32 +6096,76 @@ async fn displaced_public_sync_stops_inbox_polling_and_507_toggles_quota_exceede
             }],
             ..Default::default()
         };
-        state.save_security_policy(&mut s, policy, Some(password)).unwrap();
+        state
+            .save_security_policy(&mut s, policy, Some(password))
+            .unwrap();
     }
 
-    // Displaced starter sync must not have its own public_syncs slot polled once Top-3 are full.
-    let res = sync_post_channels_impl(None, None, None, Some(password.to_string()), &state)
-        .await
-        .unwrap();
-    assert_eq!(res.polled_syncs, 3);
-
-    // 507 quota error flags host in get_sync_overview_status_impl, cleared on Saved reset.
     let err_507 = crate::sync_client::SyncClientError::HttpStatus {
         status: 507,
         retry_after_secs: None,
         context: "uploading".to_string(),
         snippet: "quota exceeded".to_string(),
     };
-    assert_eq!(state.record_origin_cooldown_for_sync_error(&displaced_write, &err_507), None);
+    assert_eq!(
+        state.record_origin_cooldown_for_channel_error(&srv_write, "backup", &err_507),
+        None
+    );
+    // Small post Saved PUT must NOT clear backup 507.
+    state.update_sync_quota_exceeded(&srv_write, "post", false);
     let ov1 = crate::services::sync_engine::get_sync_overview_status_impl(
         Some(password.to_string()),
         &state,
     )
     .unwrap();
-    assert_eq!(ov1.quota_exceeded_hosts, vec!["127.0.0.1".to_string()]);
-    assert!(!ov1.is_starter_only);
+    assert_eq!(
+        ov1.quota_exceeded_hosts,
+        vec!["quota-starter.example.org".to_string()]
+    );
+    assert!(ov1.is_starter_only);
 
-    state.update_sync_quota_exceeded(&displaced_write, false);
+    // Pausing hides the warning immediately until re-enabled.
+    {
+        let mut s = state.lock_service().unwrap();
+        let mut policy = state
+            .get_or_load_security_policy(&mut s, Some(password))
+            .unwrap();
+        policy
+            .disabled_sync_urls
+            .insert(crate::services::common::normalize_sync_url(&srv_write));
+        state
+            .save_security_policy(&mut s, policy, Some(password))
+            .unwrap();
+    }
+    let ov_paused = crate::services::sync_engine::get_sync_overview_status_impl(
+        Some(password.to_string()),
+        &state,
+    )
+    .unwrap();
+    assert!(ov_paused.quota_exceeded_hosts.is_empty());
+
+    {
+        let mut s = state.lock_service().unwrap();
+        let mut policy = state
+            .get_or_load_security_policy(&mut s, Some(password))
+            .unwrap();
+        policy.disabled_sync_urls.clear();
+        state
+            .save_security_policy(&mut s, policy, Some(password))
+            .unwrap();
+    }
+    let ov_unpaused = crate::services::sync_engine::get_sync_overview_status_impl(
+        Some(password.to_string()),
+        &state,
+    )
+    .unwrap();
+    assert_eq!(
+        ov_unpaused.quota_exceeded_hosts,
+        vec!["quota-starter.example.org".to_string()]
+    );
+
+    // Clearing the failing "backup" channel itself clears the host warning.
+    state.update_sync_quota_exceeded(&srv_write, "backup", false);
     let ov2 = crate::services::sync_engine::get_sync_overview_status_impl(
         Some(password.to_string()),
         &state,

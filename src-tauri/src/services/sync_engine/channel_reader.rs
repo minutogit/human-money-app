@@ -1530,12 +1530,44 @@ pub async fn save_public_sync_with_metadata_impl(
     password: Option<String>,
     state: &AppState,
 ) -> Result<FrontendPublicSyncInfo, FrontendError> {
+    save_public_sync_with_metadata_for_generation_impl(
+        write_url,
+        read_url,
+        drop_pub,
+        register_url,
+        enabled,
+        metadata,
+        None,
+        password,
+        state,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn save_public_sync_with_metadata_for_generation_impl(
+    write_url: String,
+    read_url: String,
+    drop_pub: String,
+    register_url: Option<String>,
+    enabled: bool,
+    metadata: Option<PublicSyncSaveMetadata>,
+    expected_generation: Option<u64>,
+    password: Option<String>,
+    state: &AppState,
+) -> Result<FrontendPublicSyncInfo, FrontendError> {
     let canonical_url = humoco_market::canonicalize_write_url(&write_url)
         .map_err(|e| FrontendError::from(e.to_string()))?;
     sync_client::validate_sync_url(&canonical_url).map_err(FrontendError::from)?;
     let norm_read_url = normalize_sync_url(&read_url);
     sync_client::validate_sync_read_url(&norm_read_url).map_err(FrontendError::from)?;
     let clean_drop_pub = canonical_drop_pub_hex(&drop_pub)?;
+
+    if expected_generation.is_some_and(|g| !state.is_generation_current(g)) {
+        return Err(FrontendError::from(
+            "Active wallet changed before public sync could be prepared".to_string(),
+        ));
+    }
 
     let auth = state.authorize_session(crate::state::RequiredAccess::Full, password.as_deref())?;
     let pw = auth.pw();
@@ -1679,7 +1711,13 @@ pub async fn save_public_sync_with_metadata_impl(
         }
     };
 
-    let final_enabled = {
+    if expected_generation.is_some_and(|g| !state.is_generation_current(g)) {
+        return Err(FrontendError::from(
+            "Active wallet changed before public sync could be saved".to_string(),
+        ));
+    }
+
+    let (final_enabled, final_is_starter, detected_reg_mode, final_backup_ttl_days) = {
         // Serialize SecurityPolicy + OwnMarketProfile RMW under market_op_lock, and drop it before
         // enqueue_guardian_locator_updates_if_configured (which acquires recovery_op_lock -> post_op_lock).
         let _market_guard = state.market_op_lock.lock().await;
@@ -1687,6 +1725,11 @@ pub async fn save_public_sync_with_metadata_impl(
             &auth.token,
             "Active wallet changed before public sync could be saved",
             |service| {
+                if expected_generation.is_some_and(|g| !state.is_generation_current(g)) {
+                    return Err(FrontendError::from(
+                        "Active wallet changed before public sync could be saved".to_string(),
+                    ));
+                }
                 let now_secs = sync_client::current_unix_timestamp();
                 let mut policy = state
                     .get_or_load_security_policy(service, pw)
@@ -1822,7 +1865,12 @@ pub async fn save_public_sync_with_metadata_impl(
                     {
                         policy.disabled_sync_urls.insert(canonical_url.clone());
                     }
-                    stealth_enabled
+                    policy
+                        .market_selected_syncs
+                        .iter()
+                        .find(|d| normalize_sync_url(&d.write_url) == canonical_url)
+                        .map(|d| (d.status != "revoked" && stealth_enabled, false, None, None))
+                        .unwrap_or((stealth_enabled, false, None, None))
                 } else {
                     let mut stored = StoredPublicSync {
                         write_url: canonical_url.clone(),
@@ -1896,7 +1944,15 @@ pub async fn save_public_sync_with_metadata_impl(
                         .public_syncs
                         .iter()
                         .find(|d| normalize_sync_url(&d.write_url) == canonical_url)
-                        .is_some_and(|d| d.enabled)
+                        .map(|d| {
+                            (
+                                d.enabled,
+                                d.is_starter_sync,
+                                d.registration_mode.clone(),
+                                d.backup_ttl_days,
+                            )
+                        })
+                        .unwrap_or((false, false, None, None))
                 };
 
                 let updated_profile = super::admin::build_resigned_own_card_profile_for_policy(
@@ -1949,22 +2005,6 @@ pub async fn save_public_sync_with_metadata_impl(
         let _ = enqueue_guardian_locator_updates_if_configured(state, &auth.token, pw).await;
     }
 
-    let detected_reg_mode = metadata
-        .as_ref()
-        .and_then(|m| m.registration_mode.clone())
-        .or_else(|| {
-            info_opt.as_ref().and_then(|info| {
-                info.registration.as_ref().and_then(|r| {
-                    r.gates
-                        .iter()
-                        .any(|g| g == "pow")
-                        .then(|| "pow".to_string())
-                })
-            })
-        });
-    let final_is_starter = metadata.as_ref().is_some_and(|m| m.is_starter_sync);
-    let final_backup_ttl_days = metadata.as_ref().and_then(|m| m.backup_ttl_days);
-
     Ok(FrontendPublicSyncInfo {
         write_url: canonical_url,
         read_url: norm_read_url,
@@ -1985,7 +2025,7 @@ async fn finalize_public_sync_local_removal(
     canonical_url: &str,
     pw: Option<&str>,
 ) -> Result<(), FrontendError> {
-    state.update_sync_quota_exceeded(canonical_url, false);
+    state.clear_sync_quota_exceeded(canonical_url);
     {
         let _backup_guard = state.backup_op_lock.lock().await;
         let _post_guard = state.post_op_lock.lock().await;

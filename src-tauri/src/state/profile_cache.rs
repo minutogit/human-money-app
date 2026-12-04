@@ -883,27 +883,61 @@ impl AppState {
         changed
     }
 
-    pub fn update_sync_quota_exceeded(&self, write_url: &str, exceeded: bool) -> bool {
+    pub fn update_sync_quota_exceeded(
+        &self,
+        write_url: &str,
+        channel: &str,
+        exceeded: bool,
+    ) -> bool {
         let key = crate::services::sync_engine::card_sync::canonical_own_sync_probe_key(write_url);
-        if key.is_empty() {
+        let clean_ch = channel.trim().to_ascii_lowercase();
+        if key.is_empty() || clean_ch.is_empty() {
             return false;
         }
-        let mut guard = self.profile_caches.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = self
+            .profile_caches
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let Some(caches) = guard.as_mut() else {
             return false;
         };
         if exceeded {
-            caches.quota_exceeded_sync_urls.insert(key)
+            caches.quota_exceeded_sync_urls.insert((key, clean_ch))
         } else {
-            caches.quota_exceeded_sync_urls.remove(&key)
+            caches.quota_exceeded_sync_urls.remove(&(key, clean_ch))
         }
     }
 
+    pub fn clear_sync_quota_exceeded(&self, write_url: &str) -> bool {
+        let key = crate::services::sync_engine::card_sync::canonical_own_sync_probe_key(write_url);
+        if key.is_empty() {
+            return false;
+        }
+        let mut guard = self
+            .profile_caches
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let Some(caches) = guard.as_mut() else {
+            return false;
+        };
+        let before = caches.quota_exceeded_sync_urls.len();
+        caches.quota_exceeded_sync_urls.retain(|(u, _)| u != &key);
+        caches.quota_exceeded_sync_urls.len() != before
+    }
+
     pub fn quota_exceeded_sync_urls(&self) -> std::collections::HashSet<String> {
-        let guard = self.profile_caches.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = self
+            .profile_caches
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         guard
             .as_ref()
-            .map(|c| c.quota_exceeded_sync_urls.clone())
+            .map(|c| {
+                c.quota_exceeded_sync_urls
+                    .iter()
+                    .map(|(url, _)| url.clone())
+                    .collect()
+            })
             .unwrap_or_default()
     }
 

@@ -69,7 +69,18 @@ impl SyncErrorTracker {
         err: &sync_client::SyncClientError,
         msg: String,
     ) {
-        state.record_origin_cooldown_for_sync_error(url, err);
+        self.record_channel_sync_error(state, url, "default", err, msg);
+    }
+
+    pub(crate) fn record_channel_sync_error(
+        &mut self,
+        state: &AppState,
+        url: &str,
+        channel: &str,
+        err: &sync_client::SyncClientError,
+        msg: String,
+    ) {
+        state.record_origin_cooldown_for_channel_error(url, channel, err);
         self.record_retry_after(err.retry_after_secs());
         self.errors.push(msg);
     }
@@ -772,9 +783,41 @@ pub fn get_sync_overview_status_impl(
     } else {
         None
     };
+    let mut active_quota_keys: HashSet<String> = HashSet::new();
+    if let Some(ref own) = own_desc_opt {
+        let own_key = card_sync::canonical_own_sync_probe_key(&own.write_url);
+        if !own_key.is_empty() && !disabled_set.contains(&normalize_sync_url(&own.write_url)) {
+            active_quota_keys.insert(own_key);
+        }
+    }
+    for pd in &security_policy.public_syncs {
+        if pd.enabled
+            && !crate::services::sync_endpoints::is_endpoint_revoked(&pd.status)
+            && !disabled_set.contains(&normalize_sync_url(&pd.write_url))
+        {
+            let k = card_sync::canonical_own_sync_probe_key(&pd.write_url);
+            if !k.is_empty() {
+                active_quota_keys.insert(k);
+            }
+        }
+    }
+    for contact in &contacts {
+        for sd in &contact.syncs {
+            if !sd.write_url.trim().is_empty()
+                && !crate::services::sync_endpoints::is_endpoint_revoked(&sd.status)
+                && !disabled_set.contains(&normalize_sync_url(&sd.write_url))
+            {
+                let k = card_sync::canonical_own_sync_probe_key(&sd.write_url);
+                if !k.is_empty() {
+                    active_quota_keys.insert(k);
+                }
+            }
+        }
+    }
     let mut quota_hosts: Vec<String> = state
         .quota_exceeded_sync_urls()
         .into_iter()
+        .filter(|u| active_quota_keys.contains(u))
         .filter_map(|u| {
             reqwest::Url::parse(&u)
                 .ok()

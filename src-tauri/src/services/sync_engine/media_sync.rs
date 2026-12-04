@@ -116,7 +116,7 @@ pub(crate) async fn upload_media_blobs_to_target(
             .await
             {
                 Ok(PutSlotOutcome::Saved { .. }) => {
-                    state.update_sync_quota_exceeded(&drop_desc.write_url, false);
+                    state.update_sync_quota_exceeded(&drop_desc.write_url, "media", false);
                     sync_state.uploaded_media_blobs.insert(upload_key);
                 }
                 Ok(PutSlotOutcome::PreconditionFailed { .. }) => {
@@ -130,7 +130,13 @@ pub(crate) async fn upload_media_blobs_to_target(
                 Err(e) => {
                     let msg = format!("Media upload to {} error: {}", drop_desc.write_url, e);
                     log::warn!("{}", msg);
-                    errors.record_sync_error(state, &drop_desc.write_url, &e, msg);
+                    state.record_origin_cooldown_for_channel_error(
+                        &drop_desc.write_url,
+                        "media",
+                        &e,
+                    );
+                    errors.record_retry_after(e.retry_after_secs());
+                    errors.push(msg);
                 }
             },
             Err(e) => {

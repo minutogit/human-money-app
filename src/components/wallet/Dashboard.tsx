@@ -51,7 +51,8 @@ export function Dashboard() {
         !starterCardDismissed &&
         data.syncOverview !== null &&
         data.syncOverview.connectedCount === 0 &&
-        data.syncOverview.pendingCount === 0;
+        data.syncOverview.pendingCount === 0 &&
+        (data.syncOverview.failingCount ?? 0) === 0;
 
     return (
         <PageLayout>
@@ -121,7 +122,7 @@ export function Dashboard() {
                                     <h3 className="text-sm font-bold text-theme-primary">
                                         {t(
                                             'dashboard.zeroSyncCardTitle',
-                                            'Schnellstart ohne eigenen Sync-Server',
+                                            'Schnellstart ohne eigenen Sync-Dienst',
                                         )}
                                     </h3>
                                     <p className="text-xs text-theme-secondary leading-relaxed">

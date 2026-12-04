@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { listen } from '@tauri-apps/api/event';
 import { Shield, AlertTriangle, RefreshCw, ListFilter, CheckCircle2 } from 'lucide-react';
@@ -40,9 +40,21 @@ export const StarterSyncConfirmModal: React.FC<StarterSyncConfirmModalProps> = (
     const [isConnecting, setIsConnecting] = useState(false);
     const [progress, setProgress] = useState<FrontendSyncConnectProgressEvent | null>(null);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
+    const mountedRef = useRef(true);
+    const attemptIdRef = useRef(0);
+    const userCancelledRef = useRef(false);
+
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+        };
+    }, []);
 
     useEffect(() => {
         if (!isOpen) {
+            attemptIdRef.current += 1;
+            userCancelledRef.current = false;
             setIsConnecting(false);
             setProgress(null);
             setErrorMsg(null);
@@ -86,6 +98,8 @@ export const StarterSyncConfirmModal: React.FC<StarterSyncConfirmModalProps> = (
 
     const handleConfirmConnect = async () => {
         if (isConnecting) return;
+        const myAttemptId = ++attemptIdRef.current;
+        userCancelledRef.current = false;
         setErrorMsg(null);
         setProgress(null);
         setIsConnecting(true);
@@ -110,6 +124,9 @@ export const StarterSyncConfirmModal: React.FC<StarterSyncConfirmModalProps> = (
                   ? await marketService.connectSyncFromList(listMode.listUrl, undefined, false)
                   : await marketService.connectStarterSync(undefined, excludeUrls);
 
+            if (!mountedRef.current || attemptIdRef.current !== myAttemptId || userCancelledRef.current) {
+                return;
+            }
             if (!connected) {
                 setIsConnecting(false);
                 return;
@@ -118,21 +135,32 @@ export const StarterSyncConfirmModal: React.FC<StarterSyncConfirmModalProps> = (
             if (onConnected) {
                 await onConnected(connected);
             }
+            if (!mountedRef.current || attemptIdRef.current !== myAttemptId) {
+                return;
+            }
             setIsConnecting(false);
             onClose();
         } catch (err) {
+            if (!mountedRef.current || attemptIdRef.current !== myAttemptId) {
+                return;
+            }
             setIsConnecting(false);
-            setErrorMsg(translateError(err, t));
+            if (!userCancelledRef.current) {
+                setErrorMsg(translateError(err, t));
+            }
         }
     };
 
     const handleCancel = async () => {
         if (isConnecting) {
+            userCancelledRef.current = true;
+            attemptIdRef.current += 1;
             try {
                 await marketService.cancelSyncConnect();
             } catch {
                 // Best-effort cancellation request
             }
+            if (!mountedRef.current) return;
             setIsConnecting(false);
             setProgress(null);
             return;

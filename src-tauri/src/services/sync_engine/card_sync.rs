@@ -25,8 +25,7 @@ use crate::settings::{
 use crate::state::{
     apply_revocation_notice, apply_revocation_notice_to_address_book, canonicalize_did,
     clear_revocation, is_revocation_effective, load_store_or_default, save_store, AppState,
-    ProfileBatchCommit, StoredSyncState, STORE_ADDRESS_BOOK, STORE_MARKET_CARDS,
-    STORE_MARKET_SYNC,
+    ProfileBatchCommit, StoredSyncState, STORE_ADDRESS_BOOK, STORE_MARKET_CARDS, STORE_MARKET_SYNC,
 };
 use crate::sync_client::{self, PutSlotOutcome, SyncRevocationNotice};
 
@@ -216,7 +215,9 @@ pub async fn discover_available_syncs_impl(
                         .get_or_load_security_policy(service, pw)
                         .map_err(FrontendError::from)?;
                     let unreachable_public = state
-                        .read_caches_for_service(service, |c| c.unreachable_public_sync_urls.clone())
+                        .read_caches_for_service(service, |c| {
+                            c.unreachable_public_sync_urls.clone()
+                        })
                         .unwrap_or_default();
                     for ps in &mut policy.public_syncs {
                         if ps.enabled
@@ -230,8 +231,7 @@ pub async fn discover_available_syncs_impl(
                         }
                     }
                     let sync_state: StoredSyncState =
-                        load_store_or_default(service, STORE_MARKET_SYNC, pw)
-                            .unwrap_or_default();
+                        load_store_or_default(service, STORE_MARKET_SYNC, pw).unwrap_or_default();
                     Ok((
                         own_sync_opt,
                         contact_entries,
@@ -266,7 +266,9 @@ pub async fn discover_available_syncs_impl(
                         .read_cache_slot_for_service(service, |c| &c.security_policy)
                         .unwrap_or_default();
                     let unreachable_public = state
-                        .read_caches_for_service(service, |c| c.unreachable_public_sync_urls.clone())
+                        .read_caches_for_service(service, |c| {
+                            c.unreachable_public_sync_urls.clone()
+                        })
                         .unwrap_or_default();
                     for ps in &mut policy.public_syncs {
                         if ps.enabled
@@ -810,11 +812,8 @@ pub(crate) async fn probe_contact_syncs_with_session(
                     ) {
                         ep.status = "unverified".to_string();
                         let norm = normalize_sync_url(&ep.write_url);
-                        let disc_key = format!(
-                            "{}::{}",
-                            norm,
-                            ep.drop_pub.trim().to_ascii_lowercase()
-                        );
+                        let disc_key =
+                            format!("{}::{}", norm, ep.drop_pub.trim().to_ascii_lowercase());
                         let cooling_down = !force
                             && sync_state
                                 .discovery_probe_last_at
@@ -1428,6 +1427,9 @@ fn prepare_own_farewell_card_blob(
     password: Option<&str>,
 ) -> Option<Vec<u8>> {
     let ui_prefs = state.get_or_load_ui_preferences(service, password).ok()?;
+    if !ui_prefs.market_sync_enabled {
+        return None;
+    }
     let own_profile = crate::state::load_store_opt::<StoredOwnMarketProfile>(
         service,
         crate::state::STORE_OWN_MARKET_PROFILE,
@@ -1452,7 +1454,10 @@ fn prepare_own_farewell_card_blob(
     }
     let mut prioritized: Vec<(u8, ed25519_dalek::VerifyingKey)> =
         readers_by_pk.into_values().collect();
-    prioritized.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.as_bytes().cmp(b.1.as_bytes())));
+    prioritized.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| a.1.as_bytes().cmp(b.1.as_bytes()))
+    });
     prioritized.truncate(humoco_market::MAX_SLOT_RECIPIENTS);
     let readers: Vec<ed25519_dalek::VerifyingKey> =
         prioritized.into_iter().map(|(_, pk)| pk).collect();
@@ -1504,15 +1509,9 @@ async fn upload_farewell_card_to_displaced_publics(
             &sync_client::generate_sync_nonce(),
             farewell_blob,
         ) {
-            let _ = sync_client::put_slot(
-                client,
-                &ps.write_url,
-                &signed,
-                "card",
-                farewell_blob,
-                None,
-            )
-            .await;
+            let _ =
+                sync_client::put_slot(client, &ps.write_url, &signed, "card", farewell_blob, None)
+                    .await;
         }
     }
 }
@@ -1533,10 +1532,31 @@ fn persist_discovery_probe_metadata(
             load_store_or_default(service, crate::state::STORE_MARKET_SYNC, password)
                 .map_err(FrontendError::from)?;
         let mut changed = false;
+        let before_probes = sync_state.discovery_probe_last_at.len();
+        sync_state
+            .discovery_probe_last_at
+            .retain(|_, ts| now_secs.saturating_sub(*ts) < 86_400);
+        if sync_state.discovery_probe_last_at.len() != before_probes {
+            changed = true;
+        }
         for key in probed_keys {
             if !key.is_empty() {
-                sync_state.discovery_probe_last_at.insert(key.clone(), now_secs);
+                sync_state
+                    .discovery_probe_last_at
+                    .insert(key.clone(), now_secs);
                 changed = true;
+            }
+        }
+        if sync_state.discovery_probe_last_at.len() > 512 {
+            let mut entries: Vec<(String, u64)> = sync_state
+                .discovery_probe_last_at
+                .iter()
+                .map(|(k, v)| (k.clone(), *v))
+                .collect();
+            entries.sort_by_key(|(_, ts)| *ts);
+            let remove_n = entries.len().saturating_sub(512);
+            for (k, _) in entries.into_iter().take(remove_n) {
+                sync_state.discovery_probe_last_at.remove(&k);
             }
         }
         for (key, reg_url) in discovered_reg_urls {
@@ -1548,6 +1568,18 @@ fn persist_discovery_probe_metadata(
                     .discovered_register_urls
                     .insert(key.clone(), reg_url.clone());
                 changed = true;
+            }
+        }
+        if sync_state.discovered_register_urls.len() > 512 {
+            let mut keys: Vec<String> = sync_state
+                .discovered_register_urls
+                .keys()
+                .cloned()
+                .collect();
+            keys.sort();
+            let remove_n = keys.len().saturating_sub(512);
+            for k in keys.into_iter().take(remove_n) {
+                sync_state.discovered_register_urls.remove(&k);
             }
         }
         if changed {
@@ -2573,6 +2605,7 @@ pub(crate) async fn sync_card_upload_channel(
                                         Ok(PutSlotOutcome::Saved { .. }) => {
                                             state.update_sync_quota_exceeded(
                                                 &drop_desc.write_url,
+                                                "card",
                                                 false,
                                             );
                                             *uploaded_to += 1;
@@ -2601,9 +2634,10 @@ pub(crate) async fn sync_card_upload_channel(
                                                 );
                                             }
                                             any_card_failed = true;
-                                            errors.record_sync_error(
+                                            errors.record_channel_sync_error(
                                                 state,
                                                 &drop_desc.write_url,
+                                                "card",
                                                 &e,
                                                 format!(
                                                     "Upload delta to {}: {}",
@@ -2654,6 +2688,7 @@ pub(crate) async fn sync_card_upload_channel(
                                                 Ok(PutSlotOutcome::Saved { .. }) => {
                                                     state.update_sync_quota_exceeded(
                                                         &drop_desc.write_url,
+                                                        "card",
                                                         false,
                                                     );
                                                     *uploaded_to += 1;
@@ -2716,9 +2751,10 @@ pub(crate) async fn sync_card_upload_channel(
                                                             );
                                                     }
                                                     any_card_failed = true;
-                                                    errors.record_sync_error(
+                                                    errors.record_channel_sync_error(
                                                         state,
                                                         &drop_desc.write_url,
+                                                        "card",
                                                         &e,
                                                         format!(
                                                             "Upload to {}: {}",

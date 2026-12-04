@@ -7,7 +7,7 @@ import { AlertBanner } from './components/ui/AlertBanner';
 import { ConfirmationModal } from './components/ui/ConfirmationModal';
 import { UpdateBanner } from './components/ui/UpdateBanner';
 import { StarterSyncConfirmModal, type SyncListConnectTarget } from './components/settings/sync/StarterSyncConfirmModal';
-import { CONSUMER_SYNC_DRAFT_KEY } from './components/settings/sync/syncHelpers';
+import { CONSUMER_SYNC_DRAFT_KEY, setSessionDraft } from './components/settings/sync/syncHelpers';
 import { logger } from "./utils/log";
 
 // Contexts
@@ -164,6 +164,8 @@ function AppContent() {
             hasEnteredReceiveViewRef.current = false;
             setReservedLaunchItem(null);
             skippedLaunchItemsRef.current.clear();
+            setPendingDeepLinkSync(null);
+            setPendingDeepLinkList(null);
         }
     }, [isAuthReady]);
 
@@ -259,6 +261,9 @@ function AppContent() {
         setIsProbingDeepLinkSync(true);
         try {
             const probed = await marketService.probeSyncOrList(target.url);
+            if (!isMountedRef.current || !isAuthReadyRef.current) {
+                return;
+            }
             setPendingDeepLinkSync(null);
             if (probed.kind === 'list') {
                 setPendingDeepLinkList({
@@ -269,18 +274,19 @@ function AppContent() {
                 });
             } else {
                 const shortOrWrite = formatShortSyncUrl(probed.probe.writeUrl || target.url);
-                try {
-                    window.sessionStorage?.setItem(CONSUMER_SYNC_DRAFT_KEY, shortOrWrite);
-                } catch {
-                    // Best-effort draft prefill
-                }
+                setSessionDraft(CONSUMER_SYNC_DRAFT_KEY, shortOrWrite);
                 navigate({ view: 'settings', initialSection: 'sync' });
             }
         } catch (err) {
+            if (!isMountedRef.current || !isAuthReadyRef.current) {
+                return;
+            }
             setPendingDeepLinkSync(null);
             setDeepLinkFeedback(translateError(err, t));
         } finally {
-            setIsProbingDeepLinkSync(false);
+            if (isMountedRef.current) {
+                setIsProbingDeepLinkSync(false);
+            }
         }
     };
 
@@ -702,7 +708,7 @@ function AppContent() {
                               })
                             : ''
                     }
-                    confirmText={t('common.continue', 'Weiter')}
+                    confirmText={t('common.confirm', 'Bestätigen')}
                     isProcessing={isProbingDeepLinkSync}
                     onConfirm={() => void handleConfirmDeepLinkSync()}
                     onCancel={() => {

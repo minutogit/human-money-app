@@ -137,9 +137,14 @@ describe('StarterSyncConfirmModal', () => {
         });
     });
 
-    it('calls cancelSyncConnect when cancelling mid-flight', async () => {
-        let resolveConnect: (v: unknown) => void = () => {};
-        connectStarterSyncMock.mockReturnValue(new Promise((r) => { resolveConnect = r; }));
+    it('calls cancelSyncConnect, suppresses red error banner on user cancel, and renders highLoadFallback progress', async () => {
+        let progressCb: ((ev: { payload: unknown }) => void) | undefined;
+        listenMock.mockImplementation(async (_evName: string, cb: (ev: { payload: unknown }) => void) => {
+            progressCb = cb;
+            return () => {};
+        });
+        let rejectConnect: (err: unknown) => void = () => {};
+        connectStarterSyncMock.mockReturnValue(new Promise((_r, rej) => { rejectConnect = rej; }));
 
         render(
             <StarterSyncConfirmModal
@@ -152,9 +157,26 @@ describe('StarterSyncConfirmModal', () => {
         await waitFor(() => {
             expect(screen.getByTestId('starter-sync-progress-box')).toBeInTheDocument();
         });
+        expect(typeof progressCb).toBe('function');
+        progressCb!({
+            payload: {
+                phase: 'solving_pow',
+                serverHost: 'slow.example.org',
+                difficultyBits: 25,
+                attempt: 1,
+                total: 1,
+                highLoadFallback: true,
+            },
+        });
+        expect(await screen.findByTestId('starter-sync-high-load-notice')).toBeInTheDocument();
 
         fireEvent.click(screen.getByTestId('starter-sync-cancel-btn'));
-        expect(cancelSyncConnectMock).toHaveBeenCalledTimes(1);
-        resolveConnect(null);
+        await waitFor(() => {
+            expect(cancelSyncConnectMock).toHaveBeenCalledTimes(1);
+        });
+        rejectConnect({ code: 'error.sync.cancelled', message: 'Sync connection cancelled' });
+        await waitFor(() => {
+            expect(screen.queryByTestId('starter-sync-error-box')).not.toBeInTheDocument();
+        });
     });
 });
