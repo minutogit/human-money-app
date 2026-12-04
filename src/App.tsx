@@ -536,7 +536,8 @@ function AppContent() {
         appState.view === 'needs_login' ||
         appState.view === 'needs_profile' ||
         appState.view === 'needs_recovery' ||
-        appState.view === 'restore_backup';
+        appState.view === 'restore_backup' ||
+        (!isLoggedIn && appState.view === 'help_center');
 
     return (
         <div className="flex h-dvh w-full bg-bg-app font-sans text-theme-secondary overflow-hidden pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]">

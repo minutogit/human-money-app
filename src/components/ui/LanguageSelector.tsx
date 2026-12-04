@@ -29,7 +29,7 @@ export function LanguageSelector({
     useEffect(() => {
         if (!isOpen) return;
 
-        function handleClickOutside(event: MouseEvent) {
+        function handleClickOutside(event: Event) {
             if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
                 setIsOpen(false);
             }
@@ -39,10 +39,12 @@ export function LanguageSelector({
                 setIsOpen(false);
             }
         }
+        document.addEventListener('pointerdown', handleClickOutside);
         document.addEventListener('mousedown', handleClickOutside);
         document.addEventListener('click', handleClickOutside);
         window.addEventListener('keydown', handleKeyDown);
         return () => {
+            document.removeEventListener('pointerdown', handleClickOutside);
             document.removeEventListener('mousedown', handleClickOutside);
             document.removeEventListener('click', handleClickOutside);
             window.removeEventListener('keydown', handleKeyDown);
@@ -140,6 +142,8 @@ export function LanguageSelector({
                             <button
                                 key={lang.code}
                                 type="button"
+                                role="option"
+                                aria-selected={isSelected}
                                 onClick={() => handleLanguageChange(lang.code)}
                                 className={`w-full flex items-center justify-between px-4 py-2.5 text-left text-xs transition-colors hover:bg-theme-primary/5 cursor-pointer ${
                                     isSelected ? 'font-black text-theme-primary bg-theme-primary/5' : 'font-medium text-theme-secondary'

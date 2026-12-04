@@ -693,6 +693,9 @@ describe('Login Component', () => {
     expect(langTrigger).toHaveAttribute('aria-expanded', 'true');
     const menu = screen.getByTestId('language-selector-menu');
     expect(menu.className).toContain('bottom-full');
+    const options = menu.querySelectorAll('[role="option"]');
+    expect(options.length).toBe(5);
+    expect(Array.from(options).some((opt) => opt.getAttribute('aria-selected') === 'true')).toBe(true);
 
     // Escape closes the language dropdown
     fireEvent.keyDown(window, { key: 'Escape' });

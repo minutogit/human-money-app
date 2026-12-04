@@ -14,6 +14,7 @@ export interface DatePickerInputProps {
     onChange: (value: string) => void;
     required?: boolean;
     disabled?: boolean;
+    ariaLabel?: string;
     className?: string;
     'data-testid'?: string;
 }
@@ -26,8 +27,7 @@ interface YearMonthDay {
 
 interface PopoverCoords {
     left: number;
-    top?: number;
-    bottom?: number;
+    top: number;
 }
 
 const POPOVER_WIDTH = 280;
@@ -78,11 +78,13 @@ export const DatePickerInput: React.FC<DatePickerInputProps> = ({
     onChange,
     required = false,
     disabled = false,
+    ariaLabel,
     className = '',
     'data-testid': dataTestId,
 }) => {
     const { t, i18n } = useTranslation();
     const locale = i18n.language || 'de';
+    const resolvedAriaLabel = ariaLabel ?? t('marketplace.adEventDateLabel', 'Datum');
 
     const triggerRef = useRef<HTMLDivElement>(null);
     const popoverRef = useRef<HTMLDivElement>(null);
@@ -94,6 +96,14 @@ export const DatePickerInput: React.FC<DatePickerInputProps> = ({
     const parsedValue = useMemo(() => parseIsoDate(value), [value]);
     const parsedMin = useMemo(() => parseIsoDate(min), [min]);
     const parsedMax = useMemo(() => parseIsoDate(max), [max]);
+    const minIso = useMemo(
+        () => (parsedMin ? formatIsoDate(parsedMin.year, parsedMin.month, parsedMin.day) : null),
+        [parsedMin]
+    );
+    const maxIso = useMemo(
+        () => (parsedMax ? formatIsoDate(parsedMax.year, parsedMax.month, parsedMax.day) : null),
+        [parsedMax]
+    );
     const parsedToday = useMemo(() => parseIsoDate(todayIso)!, [todayIso]);
 
     const initialMonth = useMemo(() => {
@@ -115,27 +125,24 @@ export const DatePickerInput: React.FC<DatePickerInputProps> = ({
         const left = Math.min(Math.max(VIEWPORT_MARGIN, rect.left), maxLeft);
         const spaceBelow = window.innerHeight - rect.bottom;
         const shouldFlipAbove = spaceBelow < ESTIMATED_POPOVER_HEIGHT && rect.top > spaceBelow;
-
-        if (shouldFlipAbove) {
-            setCoords({
-                left,
-                bottom: Math.max(VIEWPORT_MARGIN, window.innerHeight - rect.top + 6),
-            });
-        } else {
-            setCoords({
-                left,
-                top: Math.max(VIEWPORT_MARGIN, rect.bottom + 6),
-            });
-        }
+        const rawTop = shouldFlipAbove
+            ? rect.top - ESTIMATED_POPOVER_HEIGHT - 6
+            : rect.bottom + 6;
+        const maxTop = Math.max(
+            VIEWPORT_MARGIN,
+            window.innerHeight - ESTIMATED_POPOVER_HEIGHT - VIEWPORT_MARGIN
+        );
+        const top = Math.min(Math.max(VIEWPORT_MARGIN, rawTop), maxTop);
+        setCoords({ left, top });
     }, []);
 
     const openPopover = useCallback(() => {
-        if (disabled) return;
+        if (disabled || isOpen) return;
         setViewYear(initialMonth.year);
         setViewMonth(initialMonth.month);
         updatePosition();
         setIsOpen(true);
-    }, [disabled, initialMonth.month, initialMonth.year, updatePosition]);
+    }, [disabled, isOpen, initialMonth.month, initialMonth.year, updatePosition]);
 
     const togglePopover = useCallback(() => {
         if (disabled) return;
@@ -147,7 +154,13 @@ export const DatePickerInput: React.FC<DatePickerInputProps> = ({
     }, [disabled, isOpen, openPopover]);
 
     useEffect(() => {
-        if (!isOpen) return;
+        if (disabled) {
+            setIsOpen(false);
+        }
+    }, [disabled]);
+
+    useEffect(() => {
+        if (!isOpen || disabled) return;
 
         const handleOutside = (event: Event) => {
             const target = event.target as Node | null;
@@ -174,7 +187,7 @@ export const DatePickerInput: React.FC<DatePickerInputProps> = ({
             setIsOpen(false);
         };
 
-        const handleResize = () => setIsOpen(false);
+        const handleResize = () => updatePosition();
 
         document.addEventListener('pointerdown', handleOutside, true);
         document.addEventListener('mousedown', handleOutside, true);
@@ -196,7 +209,7 @@ export const DatePickerInput: React.FC<DatePickerInputProps> = ({
             window.removeEventListener('resize', handleResize);
             unregisterBack();
         };
-    }, [isOpen]);
+    }, [isOpen, disabled, updatePosition]);
 
     const weekdayLabels = useMemo(() => {
         const fmt = new Intl.DateTimeFormat(locale, { weekday: 'short' });
@@ -210,6 +223,20 @@ export const DatePickerInput: React.FC<DatePickerInputProps> = ({
         () =>
             new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(
                 new Date(viewYear, viewMonth, 1)
+            ),
+        [locale, viewYear, viewMonth]
+    );
+    const prevMonthLabel = useMemo(
+        () =>
+            new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(
+                new Date(viewYear, viewMonth - 1, 1)
+            ),
+        [locale, viewYear, viewMonth]
+    );
+    const nextMonthLabel = useMemo(
+        () =>
+            new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(
+                new Date(viewYear, viewMonth + 1, 1)
             ),
         [locale, viewYear, viewMonth]
     );
@@ -249,8 +276,8 @@ export const DatePickerInput: React.FC<DatePickerInputProps> = ({
         }
         for (let day = 1; day <= daysInMonth; day += 1) {
             const iso = formatIsoDate(viewYear, viewMonth, day);
-            const isBeforeMin = Boolean(min && iso < min);
-            const isAfterMax = Boolean(max && iso > max);
+            const isBeforeMin = Boolean(minIso && iso < minIso);
+            const isAfterMax = Boolean(maxIso && iso > maxIso);
             cells.push({
                 day,
                 iso,
@@ -258,52 +285,52 @@ export const DatePickerInput: React.FC<DatePickerInputProps> = ({
             });
         }
         return cells;
-    }, [viewYear, viewMonth, min, max]);
+    }, [viewYear, viewMonth, minIso, maxIso]);
 
-    const popoverContent = isOpen ? (
-        <div
-            ref={popoverRef}
-            role="dialog"
-            aria-modal="false"
-            aria-label={t('marketplace.adEventDateLabel', 'Datum')}
-            data-testid="date-picker-popover"
-            style={{
-                position: 'fixed',
-                left: `${coords.left}px`,
-                ...(coords.top !== undefined ? { top: `${coords.top}px` } : {}),
-                ...(coords.bottom !== undefined ? { bottom: `${coords.bottom}px` } : {}),
-                width: `${POPOVER_WIDTH}px`,
-            }}
-            className="z-[130] rounded-2xl bg-white border border-theme-subtle shadow-2xl p-3 select-none"
-        >
-            <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-theme-subtle/70">
-                <button
-                    type="button"
-                    onClick={handlePrevMonth}
-                    disabled={!canGoPrevMonth}
-                    aria-label={t('common.back', 'Zurück')}
-                    data-testid="date-picker-prev-month"
-                    className="p-1.5 rounded-lg text-theme-secondary hover:bg-theme-primary/10 hover:text-theme-primary disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
-                >
-                    <ChevronLeft size={16} />
-                </button>
-                <span
-                    className="text-xs font-extrabold text-theme-secondary capitalize"
-                    data-testid="date-picker-month-heading"
-                >
-                    {monthHeading}
-                </span>
-                <button
-                    type="button"
-                    onClick={handleNextMonth}
-                    disabled={!canGoNextMonth}
-                    aria-label="›"
-                    data-testid="date-picker-next-month"
-                    className="p-1.5 rounded-lg text-theme-secondary hover:bg-theme-primary/10 hover:text-theme-primary disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
-                >
-                    <ChevronRight size={16} />
-                </button>
-            </div>
+    const popoverContent =
+        isOpen && !disabled ? (
+            <div
+                ref={popoverRef}
+                role="dialog"
+                aria-modal="false"
+                aria-label={resolvedAriaLabel}
+                data-testid="date-picker-popover"
+                style={{
+                    position: 'fixed',
+                    left: `${coords.left}px`,
+                    top: `${coords.top}px`,
+                    width: `${POPOVER_WIDTH}px`,
+                }}
+                className="z-[130] max-h-[calc(100dvh-16px)] overflow-y-auto rounded-2xl bg-white border border-theme-subtle shadow-2xl p-3 select-none"
+            >
+                <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-theme-subtle/70">
+                    <button
+                        type="button"
+                        onClick={handlePrevMonth}
+                        disabled={!canGoPrevMonth}
+                        aria-label={prevMonthLabel}
+                        data-testid="date-picker-prev-month"
+                        className="p-1.5 rounded-lg text-theme-secondary hover:bg-theme-primary/10 hover:text-theme-primary disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
+                    >
+                        <ChevronLeft size={16} />
+                    </button>
+                    <span
+                        className="text-xs font-extrabold text-theme-secondary capitalize"
+                        data-testid="date-picker-month-heading"
+                    >
+                        {monthHeading}
+                    </span>
+                    <button
+                        type="button"
+                        onClick={handleNextMonth}
+                        disabled={!canGoNextMonth}
+                        aria-label={nextMonthLabel}
+                        data-testid="date-picker-next-month"
+                        className="p-1.5 rounded-lg text-theme-secondary hover:bg-theme-primary/10 hover:text-theme-primary disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
+                    >
+                        <ChevronRight size={16} />
+                    </button>
+                </div>
 
             <div className="grid grid-cols-7 gap-1 mb-1 text-center">
                 {weekdayLabels.map((label, idx) => (
@@ -357,7 +384,7 @@ export const DatePickerInput: React.FC<DatePickerInputProps> = ({
             <input
                 id={id}
                 type="text"
-                inputMode="numeric"
+                inputMode="text"
                 pattern="\d{4}-\d{2}-\d{2}"
                 placeholder="YYYY-MM-DD"
                 autoComplete="off"
@@ -373,9 +400,9 @@ export const DatePickerInput: React.FC<DatePickerInputProps> = ({
                 type="button"
                 disabled={disabled}
                 onClick={togglePopover}
-                aria-label={t('marketplace.adEventDateLabel', 'Datum')}
+                aria-label={resolvedAriaLabel}
                 aria-haspopup="dialog"
-                aria-expanded={isOpen}
+                aria-expanded={isOpen && !disabled}
                 data-testid="date-picker-trigger"
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-theme-light hover:text-theme-primary hover:bg-theme-primary/10 transition-colors cursor-pointer disabled:opacity-40"
             >
