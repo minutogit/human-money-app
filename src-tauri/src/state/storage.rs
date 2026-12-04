@@ -167,6 +167,10 @@ pub struct StoredSyncState {
     pub wot_self_tombstones: std::collections::BTreeMap<String, u64>,
     #[serde(default)]
     pub wot_slot_etags_by_write_url: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub discovery_probe_last_at: std::collections::BTreeMap<String, u64>,
+    #[serde(default)]
+    pub discovered_register_urls: std::collections::BTreeMap<String, String>,
 }
 
 pub const MAX_WOT_SELF_TOMBSTONES: usize = 500;
@@ -316,6 +320,16 @@ pub(crate) fn merge_sync_state_3way(
         &baseline.wot_slot_etags_by_write_url,
         &mut working.wot_slot_etags_by_write_url,
         &latest.wot_slot_etags_by_write_url,
+    );
+    merge_btree_map_3way(
+        &baseline.discovery_probe_last_at,
+        &mut working.discovery_probe_last_at,
+        &latest.discovery_probe_last_at,
+    );
+    merge_btree_map_3way(
+        &baseline.discovered_register_urls,
+        &mut working.discovered_register_urls,
+        &latest.discovered_register_urls,
     );
     let all_blobs: std::collections::HashSet<String> = baseline
         .uploaded_media_blobs

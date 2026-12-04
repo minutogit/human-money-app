@@ -50,6 +50,9 @@ return [
     // Deterministic directory name, part of read_url
     'data_dir'             => '{}',
 
+    // Optional canonical HTTPS URL for HTML landing bridge links (null avoids trusting HTTP_HOST)
+    'public_base_url'      => null,
+
     // Optional URL where new users can register on public sync services
     'register_url'         => {},
 
@@ -803,5 +806,11 @@ mod tests {
         assert_eq!(extracted["README.md"], README_MD);
         assert_eq!(extracted["robots.txt"], ROBOTS_TXT);
         assert_eq!(extracted["index.html"], INDEX_HTML);
+    }
+
+    #[test]
+    fn test_generate_sync_config_php_includes_null_public_base_url() {
+        let cfg = generate_sync_config_php("aa".repeat(32).as_str(), "d-0123456789abcdef", 100, 500, 10, None);
+        assert!(cfg.contains("'public_base_url'      => null,"));
     }
 }

@@ -80,6 +80,7 @@ export function useDashboardData() {
     const [hasQuickPin, setHasQuickPin] = useState(false);
     const [hasVoucher, setHasVoucher] = useState(false);
     const [syncConnectedCount, setSyncConnectedCount] = useState(0);
+    const [syncOverview, setSyncOverview] = useState<import('../../../types/market').FrontendSyncOverviewStatus | null>(null);
     const [balanceViewMode, setBalanceViewMode] = useState<'spendable' | 'net'>('spendable');
     const mountedRef = useRef(true);
     const fetchSeqRef = useRef(0);
@@ -130,6 +131,7 @@ export function useDashboardData() {
             setHasRatedContact(hasRatedContacts(safeContacts));
             setProtectionStatus(recoveryProtection);
             setSyncConnectedCount(syncOverview?.connectedCount || 0);
+            setSyncOverview(syncOverview ?? null);
 
             const allSummaries = voucherSummaries || [];
             const activeVoucherList = allSummaries
@@ -483,6 +485,7 @@ export function useDashboardData() {
         hasQuickPin,
         hasVoucher,
         syncConnectedCount,
+        syncOverview,
         balanceViewMode,
         handleViewModeChange,
         handleOpenSignRequest,

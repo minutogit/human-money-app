@@ -12,6 +12,8 @@ vi.mock('../../../services/marketService', () => ({
     discoverAvailableSyncs: vi.fn().mockResolvedValue([]),
     probePublicSync: vi.fn(),
     savePublicSync: vi.fn(),
+    connectStarterSync: vi.fn(),
+    cancelSyncConnect: vi.fn(),
   },
 }));
 
@@ -509,29 +511,28 @@ describe('AutoSyncSummaryCard', () => {
     expect(dot?.className).not.toContain('bg-emerald-500');
   });
 
-  it('shows public website activation instructions when quick-connecting an unverified public sync with registerUrl', async () => {
-    vi.mocked(marketService.probePublicSync).mockResolvedValue({
-      writeUrl: 'http://127.0.0.1:18082/sync.php',
-      readUrl: 'http://127.0.0.1:18082/d',
+  it('opens starter confirmation dialog first on quick-connect and only calls connectStarterSync after confirmation', async () => {
+    vi.mocked(marketService.connectStarterSync).mockResolvedValue({
+      writeUrl: 'https://starter.example.org/sync.php',
+      readUrl: 'https://starter.example.org/d',
       dropPub: 'aa'.repeat(32),
-      registerUrl: 'http://127.0.0.1:18082/register',
+      registerUrl: 'https://starter.example.org/register',
       accessPubkey: 'bb'.repeat(32),
-      authorizedChannels: [],
+      authorizedChannels: ['post', 'card', 'wot', 'backup'],
+      isStarterSync: true,
     });
-    vi.mocked(marketService.savePublicSync).mockResolvedValue({
-      writeUrl: 'http://127.0.0.1:18082/sync.php',
-      readUrl: 'http://127.0.0.1:18082/d',
-      dropPub: 'aa'.repeat(32),
-      registerUrl: 'http://127.0.0.1:18082/register',
-      accessPubkey: 'bb'.repeat(32),
-      authorizedChannels: [],
-    });
+    const onConfigUpdated = vi.fn();
 
-    render(<AutoSyncSummaryCard config={defaultConfig} showQuickConnect={true} onConfigUpdated={vi.fn()} />);
+    render(<AutoSyncSummaryCard config={defaultConfig} showQuickConnect={true} onConfigUpdated={onConfigUpdated} />);
 
     fireEvent.click(screen.getByTestId('auto-sync-quick-connect-btn'));
-    expect(
-      await screen.findByText(/Unlock on website|Auf Webseite freischalten/i)
-    ).toBeInTheDocument();
+    expect(await screen.findByTestId('starter-sync-confirm-content')).toBeInTheDocument();
+    expect(marketService.connectStarterSync).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('starter-sync-confirm-btn'));
+    await waitFor(() => {
+      expect(marketService.connectStarterSync).toHaveBeenCalledWith('mock-wallet-pw', undefined);
+      expect(onConfigUpdated).toHaveBeenCalled();
+    });
   });
 });

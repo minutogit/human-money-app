@@ -691,6 +691,7 @@ async fn test_auto_committee_retry_offline_cache_and_fallback_n0() {
                 sunset_at: None,
                 revocation_reason: None,
                 replacement: None,
+                ..Default::default()
             };
         state
             .mutate_security_policy(&mut s, Some(pw), |p| {

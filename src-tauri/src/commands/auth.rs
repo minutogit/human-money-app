@@ -2670,6 +2670,7 @@ mod tests {
                 sunset_at: None,
                 revocation_reason: None,
                 replacement: None,
+                ..Default::default()
             }],
             ..Default::default()
         };

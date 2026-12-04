@@ -79,6 +79,10 @@ export const SyncServiceSettingsCard: React.FC<SyncServiceSettingsCardProps> = (
             isDeletingPublicAccount={admin.isDeletingPublicAccount}
             deletePublicDropError={admin.deletePublicDropError}
             onClearDeletePublicDropError={admin.clearDeletePublicDropError}
+            onAdoptReplacementUrl={admin.handleAdoptReplacementUrl}
+            pendingListConnect={admin.pendingListConnect}
+            onClearPendingListConnect={() => admin.setPendingListConnect(null)}
+            onStarterConnected={admin.handleStarterOrListConnected}
         />
     );
 

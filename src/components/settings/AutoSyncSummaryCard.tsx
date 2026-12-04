@@ -6,6 +6,7 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import {
     AppConfigDto,
     FrontendDiscoveredSync,
+    FrontendSyncOverviewStatus,
     StoredPublicSync,
     UiPreferencesPatch,
 } from '../../types';
@@ -18,10 +19,9 @@ import { copyToClipboard } from '../../utils/clipboard';
 import { translateError } from '../../utils/errorHelper';
 import { formatSyncHostLabel } from '../../utils/syncUrl';
 import { collectRevokedNotices, isSafeExternalSyncUrl, normalizeEndpointUrl } from './sync/syncHelpers';
+import { StarterSyncConfirmModal } from './sync/StarterSyncConfirmModal';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
-
-const COMMUNITY_SYNC_PRESET_URL = 'https://sync.menschlich-miteinander.org/sync.php';
 
 function extractHostname(rawUrl?: string | null): string | null {
     if (!rawUrl) return null;
@@ -45,6 +45,8 @@ export const AutoSyncSummaryCard: React.FC<AutoSyncSummaryCardProps> = ({
     const { t } = useTranslation();
     const session = useOptionalSession();
     const [discoveredSyncs, setDiscoveredSyncs] = useState<FrontendDiscoveredSync[]>([]);
+    const [syncOverview, setSyncOverview] = useState<FrontendSyncOverviewStatus | null>(null);
+    const [isStarterModalOpen, setIsStarterModalOpen] = useState(false);
     const [isConnecting, setIsConnecting] = useState(false);
     const [isTogglingMaster, setIsTogglingMaster] = useState(false);
     const [feedback, setFeedback] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
@@ -60,12 +62,21 @@ export const AutoSyncSummaryCard: React.FC<AutoSyncSummaryCardProps> = ({
     }, []);
 
     const loadDiscovered = useCallback(async () => {
-        if (typeof marketService?.discoverAvailableSyncs !== 'function') return;
         try {
-            const list = await marketService.discoverAvailableSyncs();
-            setDiscoveredSyncs(Array.isArray(list) ? list : []);
+            const [list, overview] = await Promise.all([
+                typeof marketService?.discoverAvailableSyncs === 'function'
+                    ? marketService.discoverAvailableSyncs().catch(() => null)
+                    : Promise.resolve(null),
+                typeof marketService?.getSyncOverviewStatus === 'function'
+                    ? marketService.getSyncOverviewStatus().catch(() => null)
+                    : Promise.resolve(null),
+            ]);
+            if (isMountedRef.current) {
+                if (Array.isArray(list)) setDiscoveredSyncs(list);
+                if (overview) setSyncOverview(overview);
+            }
         } catch {
-            // Keep existing discovered sync list
+            // Keep existing discovered sync state
         }
     }, []);
 
@@ -371,51 +382,22 @@ export const AutoSyncSummaryCard: React.FC<AutoSyncSummaryCardProps> = ({
         }
     };
 
-    const handleQuickConnectCommunity = async () => {
-        if (typeof marketService?.probePublicSync !== 'function') return;
-        setIsConnecting(true);
+    const handleQuickConnectCommunity = () => {
         setFeedback(null);
-        try {
-            const action = async (pwd: string | null) => {
-                const info = await marketService.probePublicSync(COMMUNITY_SYNC_PRESET_URL, pwd || undefined);
-                if (!info) return null;
-                const hasAuth = info.authorizedChannels.length > 0;
-                await marketService.savePublicSync(
-                    {
-                        writeUrl: info.writeUrl,
-                        readUrl: info.readUrl,
-                        dropPub: info.dropPub,
-                        registerUrl: info.registerUrl,
-                        enabled: hasAuth,
-                    },
-                    pwd || undefined,
-                );
-                return { info, hasAuth };
-            };
-            const res = session?.protectAction
-                ? await session.protectAction(action, protectCommandOptions('save_public_sync'))
-                : await action(null);
-            if (res) {
-                const fresh = await settingsService.getConfig().catch(() => null);
-                if (fresh) {
-                    onConfigUpdated?.(fresh);
-                }
-                await loadDiscovered();
-                notifySyncStatusUpdated();
-                setFeedback({
-                    type: res.hasAuth ? 'success' : 'info',
-                    message: res.hasAuth
-                        ? t('settings.syncProbeSuccess')
-                        : res.info.registerUrl
-                          ? t('settings.syncProbeUnauthorizedPublic')
-                          : t('settings.syncProbeUnauthorized'),
-                });
-            }
-        } catch (err) {
-            setFeedback({ type: 'error', message: translateError(err, t) });
-        } finally {
-            setIsConnecting(false);
+        setIsStarterModalOpen(true);
+    };
+
+    const handleStarterConnected = async () => {
+        const fresh = await settingsService.getConfig().catch(() => null);
+        if (fresh) {
+            onConfigUpdated?.(fresh);
         }
+        await loadDiscovered();
+        notifySyncStatusUpdated();
+        setFeedback({
+            type: 'success',
+            message: t('settings.syncProbeSuccess'),
+        });
     };
 
     const hasOutageOnly = connectedHosts.length === 0 && unreachableHosts.length > 0;
@@ -478,6 +460,38 @@ export const AutoSyncSummaryCard: React.FC<AutoSyncSummaryCardProps> = ({
                             )}
                             <span>{t('settings.autoSyncConnectCommunityBtn')}</span>
                         </Button>
+                    </div>
+                )}
+
+                {syncOverview?.isStarterOnly && (
+                    <div
+                        data-testid="auto-sync-starter-only-notice"
+                        className="p-3 rounded-xl border border-amber-200 bg-amber-50/70 text-xs text-amber-950 flex items-start gap-2"
+                    >
+                        <AlertTriangle size={15} className="text-amber-600 shrink-0 mt-0.5" />
+                        <span>
+                            {t('settings.starterOnlyNotice', {
+                                days: syncOverview.starterBackupTtlDays ?? 90,
+                                defaultValue:
+                                    'Nur öffentlicher Starthilfe-Sync aktiv – Backups werden nach {{days}} Tagen ohne Nutzung gelöscht. Bitte besorge dir bald einen Gemeinschaftsserver über Freunde oder eine lokale Gruppe.',
+                            })}
+                        </span>
+                    </div>
+                )}
+
+                {(syncOverview?.quotaExceededHosts?.length ?? 0) > 0 && (
+                    <div
+                        data-testid="auto-sync-quota-exceeded-notice"
+                        className="p-3 rounded-xl border border-amber-300 bg-amber-50 text-xs text-amber-950 flex items-start gap-2"
+                    >
+                        <AlertTriangle size={15} className="text-amber-600 shrink-0 mt-0.5" />
+                        <span>
+                            {t('settings.syncQuotaExceededNotice', {
+                                hosts: syncOverview!.quotaExceededHosts!.join(', '),
+                                defaultValue:
+                                    'Speicherplatz beim Sync-Dienst voll ({{hosts}}). Bitte nutze oder ergänze einen Gemeinschaftsserver.',
+                            })}
+                        </span>
                     </div>
                 )}
 
@@ -653,6 +667,12 @@ export const AutoSyncSummaryCard: React.FC<AutoSyncSummaryCardProps> = ({
                     </div>
                 </label>
             </div>
+
+            <StarterSyncConfirmModal
+                isOpen={isStarterModalOpen}
+                onClose={() => setIsStarterModalOpen(false)}
+                onConnected={handleStarterConnected}
+            />
         </Card>
     );
 };

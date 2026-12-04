@@ -1328,6 +1328,12 @@ fn purge_urls_from_sync_state(sync_state: &mut StoredSyncState, candidate_urls: 
     sync_state
         .wot_slot_etags_by_write_url
         .retain(|k, _| !matches_norm(k));
+    sync_state
+        .discovery_probe_last_at
+        .retain(|k, _| !matches_rev_key(k));
+    sync_state
+        .discovered_register_urls
+        .retain(|k, _| !matches_rev_key(k));
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1463,6 +1469,14 @@ pub async fn probe_public_sync_impl(
         (String::new(), Vec::new())
     };
 
+    let registration_mode = info.registration.as_ref().and_then(|r| {
+        if r.gates.iter().any(|g| g == "pow") {
+            Some("pow".to_string())
+        } else {
+            None
+        }
+    });
+
     Ok(FrontendPublicSyncInfo {
         write_url: canonical_url,
         read_url: norm_read_url,
@@ -1470,7 +1484,17 @@ pub async fn probe_public_sync_impl(
         register_url: info.register_url,
         access_pubkey,
         authorized_channels,
+        is_starter_sync: false,
+        registration_mode,
+        backup_ttl_days: None,
     })
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct PublicSyncSaveMetadata {
+    pub is_starter_sync: bool,
+    pub registration_mode: Option<String>,
+    pub backup_ttl_days: Option<u32>,
 }
 
 pub async fn save_public_sync_impl(
@@ -1479,6 +1503,30 @@ pub async fn save_public_sync_impl(
     drop_pub: String,
     register_url: Option<String>,
     enabled: bool,
+    password: Option<String>,
+    state: &AppState,
+) -> Result<FrontendPublicSyncInfo, FrontendError> {
+    save_public_sync_with_metadata_impl(
+        write_url,
+        read_url,
+        drop_pub,
+        register_url,
+        enabled,
+        None,
+        password,
+        state,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn save_public_sync_with_metadata_impl(
+    write_url: String,
+    read_url: String,
+    drop_pub: String,
+    register_url: Option<String>,
+    enabled: bool,
+    metadata: Option<PublicSyncSaveMetadata>,
     password: Option<String>,
     state: &AppState,
 ) -> Result<FrontendPublicSyncInfo, FrontendError> {
@@ -1789,6 +1837,21 @@ pub async fn save_public_sync_impl(
                         } else {
                             "pending_auth".to_string()
                         },
+                        is_starter_sync: metadata.as_ref().is_some_and(|m| m.is_starter_sync),
+                        registration_mode: metadata
+                            .as_ref()
+                            .and_then(|m| m.registration_mode.clone())
+                            .or_else(|| {
+                                info_opt.as_ref().and_then(|info| {
+                                    info.registration.as_ref().and_then(|r| {
+                                        r.gates
+                                            .iter()
+                                            .any(|g| g == "pow")
+                                            .then(|| "pow".to_string())
+                                    })
+                                })
+                            }),
+                        backup_ttl_days: metadata.as_ref().and_then(|m| m.backup_ttl_days),
                         ..Default::default()
                     };
 
@@ -1801,6 +1864,15 @@ pub async fn save_public_sync_impl(
 
                     if let Some(pos) = existing_public_pos {
                         let existing = &mut policy.public_syncs[pos];
+                        if metadata.is_none() {
+                            stored.is_starter_sync = existing.is_starter_sync;
+                            if stored.registration_mode.is_none() {
+                                stored.registration_mode = existing.registration_mode.clone();
+                            }
+                            if stored.backup_ttl_days.is_none() {
+                                stored.backup_ttl_days = existing.backup_ttl_days;
+                            }
+                        }
                         if crate::state::is_revocation_effective(existing, now_secs) {
                             stored.status = "revoked".to_string();
                             stored.enabled = false;
@@ -1877,6 +1949,22 @@ pub async fn save_public_sync_impl(
         let _ = enqueue_guardian_locator_updates_if_configured(state, &auth.token, pw).await;
     }
 
+    let detected_reg_mode = metadata
+        .as_ref()
+        .and_then(|m| m.registration_mode.clone())
+        .or_else(|| {
+            info_opt.as_ref().and_then(|info| {
+                info.registration.as_ref().and_then(|r| {
+                    r.gates
+                        .iter()
+                        .any(|g| g == "pow")
+                        .then(|| "pow".to_string())
+                })
+            })
+        });
+    let final_is_starter = metadata.as_ref().is_some_and(|m| m.is_starter_sync);
+    let final_backup_ttl_days = metadata.as_ref().and_then(|m| m.backup_ttl_days);
+
     Ok(FrontendPublicSyncInfo {
         write_url: canonical_url,
         read_url: norm_read_url,
@@ -1884,6 +1972,9 @@ pub async fn save_public_sync_impl(
         register_url: clean_register_url,
         access_pubkey,
         authorized_channels,
+        is_starter_sync: final_is_starter,
+        registration_mode: detected_reg_mode,
+        backup_ttl_days: final_backup_ttl_days,
     })
 }
 
@@ -1894,6 +1985,7 @@ async fn finalize_public_sync_local_removal(
     canonical_url: &str,
     pw: Option<&str>,
 ) -> Result<(), FrontendError> {
+    state.update_sync_quota_exceeded(canonical_url, false);
     {
         let _backup_guard = state.backup_op_lock.lock().await;
         let _post_guard = state.post_op_lock.lock().await;
@@ -2365,6 +2457,7 @@ mod tests {
             sunset_at: None,
             revocation_reason: None,
             replacement: None,
+            ..Default::default()
         }
     }
 

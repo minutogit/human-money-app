@@ -298,6 +298,9 @@ export interface FrontendPublicSyncInfo {
     registerUrl?: string | null;
     accessPubkey: string;
     authorizedChannels: string[];
+    isStarterSync?: boolean;
+    registrationMode?: string | null;
+    backupTtlDays?: number | null;
 }
 
 export interface FrontendSyncOverviewStatus {
@@ -309,6 +312,32 @@ export interface FrontendSyncOverviewStatus {
     lastSyncAt?: number | null;
     pendingAuthCount?: number;
     failingCount?: number;
+    isStarterOnly?: boolean;
+    quotaExceededHosts?: string[];
+    starterBackupTtlDays?: number | null;
+}
+
+export type FrontendProbeSyncOrListResult =
+    | {
+        kind: 'server';
+        probe: FrontendPublicSyncInfo;
+    }
+    | {
+        kind: 'list';
+        listUrl: string;
+        title?: string | null;
+        serverCount: number;
+        servers: string[];
+        verifiedManifest: boolean;
+    };
+
+export interface FrontendSyncConnectProgressEvent {
+    phase: string;
+    serverHost?: string | null;
+    difficultyBits?: number | null;
+    attempt: number;
+    total: number;
+    highLoadFallback: boolean;
 }
 
 export interface StoredPublicSync {
@@ -323,6 +352,9 @@ export interface StoredPublicSync {
     sunsetAt?: number | null;
     revocationReason?: string | null;
     replacement?: FrontendSyncReplacementTarget | null;
+    isStarterSync?: boolean;
+    registrationMode?: string | null;
+    backupTtlDays?: number | null;
 }
 
 export interface FrontendSyncConnectionTestResult {
@@ -347,6 +379,10 @@ export interface FrontendDiscoveredSync {
     registerUrl?: string | null;
     accessPubkey?: string | null;
     authorizedChannels?: string[];
+    isStarterSync?: boolean;
+    registrationMode?: string | null;
+    backupTtlDays?: number | null;
+    quotaExceeded?: boolean;
 }
 
 export type MarketSyncStatus =

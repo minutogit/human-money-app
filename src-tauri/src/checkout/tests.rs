@@ -467,6 +467,7 @@ fn trust_servers_in_bob_state(
             sunset_at: None,
             revocation_reason: None,
             replacement: None,
+            ..Default::default()
         });
         let probe = make_signed_probe_for_test(adm_sk, lock_sk, &wurl, &rurl, retain_q);
         lc.l2_probe_cache.insert(probe.lock_pub.clone(), probe);
@@ -2207,6 +2208,7 @@ async fn test_s04_f6_inline_less_409_epoch_frozen_triggers_discovery() {
         sunset_at: None,
         revocation_reason: None,
         replacement: None,
+        ..Default::default()
     });
     env.state_bob.set_cached_security_policy(Some(policy));
 
@@ -2399,6 +2401,7 @@ async fn plan04_phase_b_410_creator_redeem_yields_yellow_without_discovery_and_b
         sunset_at: None,
         revocation_reason: None,
         replacement: None,
+        ..Default::default()
     });
     let mut lc = crate::settings::InternalLifecycleState::default();
     let probe = make_signed_probe_for_test(
@@ -2673,6 +2676,7 @@ async fn setup_phase_b_2of3_quorum_with_single_410() -> (
             sunset_at: None,
             revocation_reason: None,
             replacement: None,
+            ..Default::default()
         });
     }
 

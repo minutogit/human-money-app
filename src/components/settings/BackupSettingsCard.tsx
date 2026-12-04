@@ -6,11 +6,13 @@ import {
     BackupSummaryDto,
     ExportedBackupFileDto,
     FrontendAutoBackupStatusDto,
+    FrontendSyncOverviewStatus,
     RecoveryProtectionStatusDto,
 } from '../../types';
 import { backupService } from '../../services/backupService';
 import { settingsService } from '../../services/settingsService';
 import { recoveryService } from '../../services/recoveryService';
+import { marketService } from '../../services/marketService';
 import { useSession } from '../../context/SessionContext';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
@@ -19,7 +21,7 @@ import { Disclosure } from '../ui/Disclosure';
 import { translateError, stringifyError } from '../../utils/errorHelper';
 import { logger } from '../../utils/log';
 import { BACKUP_UPDATED_EVENT, dispatchBackupUpdated } from '../../sync/syncBridge';
-import { notifySyncStatusUpdated } from '../../utils/syncEvents';
+import { notifySyncStatusUpdated, SYNC_STATUS_UPDATED_EVENT } from '../../utils/syncEvents';
 import { canRevealInDir, pickDirectoryPath, saveBytesToFile } from '../../utils/fileIo';
 import { isAndroidPlatform } from '../../utils/platform';
 import { 
@@ -80,6 +82,17 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
             if (active) setRecoveryProtectionStatus(prot);
         })?.catch(() => {});
 
+        const refreshOverview = () => {
+            if (typeof marketService?.getSyncOverviewStatus === 'function') {
+                Promise.resolve(marketService.getSyncOverviewStatus())
+                    .then((ov) => {
+                        if (active && ov) setSyncOverview(ov);
+                    })
+                    .catch(() => {});
+            }
+        };
+        refreshOverview();
+
         const handleBackupUpdated = (event: Event) => {
             const detail = (event as CustomEvent<FrontendAutoBackupStatusDto | undefined>).detail;
             if (detail) {
@@ -89,9 +102,11 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
             }
         };
         window.addEventListener(BACKUP_UPDATED_EVENT, handleBackupUpdated);
+        window.addEventListener(SYNC_STATUS_UPDATED_EVENT, refreshOverview);
         return () => {
             active = false;
             window.removeEventListener(BACKUP_UPDATED_EVENT, handleBackupUpdated);
+            window.removeEventListener(SYNC_STATUS_UPDATED_EVENT, refreshOverview);
         };
     }, []);
 
@@ -122,6 +137,7 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
     const [isExporting, setIsExporting] = useState(false);
     const [isSyncing, setIsSyncing] = useState(false);
     const [isSyncingBackup, setIsSyncingBackup] = useState(false);
+    const [syncOverview, setSyncOverview] = useState<FrontendSyncOverviewStatus | null>(null);
     const [optionsOpen, setOptionsOpen] = useState(false);
     const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -904,6 +920,38 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
                                 <div className="p-3 bg-blue-50/60 border border-blue-200/50 rounded-xl text-xs text-blue-800 flex items-start gap-2">
                                     <Info size={14} className="text-blue-500 shrink-0 mt-0.5" />
                                     <span>{t('settings.syncRedundancyTip')}</span>
+                                </div>
+                            )}
+
+                            {syncBackupEnabled && syncOverview?.isStarterOnly && (
+                                <div
+                                    data-testid="backup-starter-only-notice"
+                                    className="p-3 bg-amber-50/80 border border-amber-200 rounded-xl text-xs text-amber-950 flex items-start gap-2"
+                                >
+                                    <AlertCircle size={14} className="text-amber-600 shrink-0 mt-0.5" />
+                                    <span>
+                                        {t('settings.starterOnlyNotice', {
+                                            days: syncOverview.starterBackupTtlDays ?? 90,
+                                            defaultValue:
+                                                'Nur öffentlicher Starthilfe-Sync aktiv – Backups werden nach {{days}} Tagen ohne Nutzung gelöscht. Bitte besorge dir bald einen Gemeinschaftsserver über Freunde oder eine lokale Gruppe.',
+                                        })}
+                                    </span>
+                                </div>
+                            )}
+
+                            {syncBackupEnabled && (syncOverview?.quotaExceededHosts?.length ?? 0) > 0 && (
+                                <div
+                                    data-testid="backup-quota-exceeded-notice"
+                                    className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-xs text-amber-950 flex items-start gap-2"
+                                >
+                                    <AlertCircle size={14} className="text-amber-600 shrink-0 mt-0.5" />
+                                    <span>
+                                        {t('settings.syncQuotaExceededNotice', {
+                                            hosts: syncOverview!.quotaExceededHosts!.join(', '),
+                                            defaultValue:
+                                                'Speicherplatz beim Sync-Dienst voll ({{hosts}}). Bitte nutze oder ergänze einen Gemeinschaftsserver.',
+                                        })}
+                                    </span>
                                 </div>
                             )}
 

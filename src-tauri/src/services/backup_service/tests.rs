@@ -2557,6 +2557,7 @@ async fn s07_f10_f17_uncached_ack_rejected_no_tofu_and_timeout_zero_backup_statu
                     sunset_at: None,
                     revocation_reason: None,
                     replacement: None,
+                    ..Default::default()
                 }];
             })
             .unwrap();

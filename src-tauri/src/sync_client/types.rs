@@ -290,6 +290,30 @@ pub struct SyncLockInfoDto {
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct SyncServerRegistrationInfo {
+    #[serde(default)]
+    pub gates: Vec<String>,
+    #[serde(default)]
+    pub pow_difficulty_bits: Option<u8>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct PowChallengeResponse {
+    pub challenge: String,
+    pub difficulty_bits: u8,
+    pub expires_at: u64,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct PowSubmitResponse {
+    pub registered: bool,
+    #[serde(default)]
+    pub profile: Option<String>,
+    #[serde(default)]
+    pub channels: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct SyncServerInfo {
     #[serde(default)]
     pub protocol_version: Option<u32>,
@@ -303,6 +327,8 @@ pub struct SyncServerInfo {
     pub revocation: Option<SyncRevocationNotice>,
     #[serde(default)]
     pub lock: Option<SyncLockInfoDto>,
+    #[serde(default)]
+    pub registration: Option<SyncServerRegistrationInfo>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]

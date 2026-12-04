@@ -14,6 +14,7 @@ import {
     Trash2,
     Download,
     ExternalLink,
+    Share2,
 } from 'lucide-react';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { FrontendMemberPolicyDto, FrontendSyncAdminStatus } from '../../../types';
@@ -22,9 +23,11 @@ import { updateService } from '../../../services/updateService';
 import { copyToClipboard } from '../../../utils/clipboard';
 import { translateError } from '../../../utils/errorHelper';
 import { saveBytesToFile } from '../../../utils/fileIo';
+import { formatShortSyncUrl } from '../../../utils/syncUrl';
 import { Button } from '../../ui/Button';
 import { ConfirmationModal } from '../../ui/ConfirmationModal';
 import { PolicyEditor, QuotaEditor } from './QuotaPolicyEditors';
+import { SyncShareModal } from './SyncShareModal';
 import { HostQuotasState } from './syncHelpers';
 
 const DEFAULT_SYNC_RELEASES_URL = 'https://github.com/minutogit/humoco-sync/releases';
@@ -95,6 +98,7 @@ export const HostSyncAdminPanel: React.FC<HostSyncAdminPanelProps> = ({
 }) => {
     const { t } = useTranslation();
     const [copiedLink, setCopiedLink] = useState(false);
+    const [isShareModalOpen, setIsShareModalOpen] = useState(false);
     const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
     const [isRevokeModalOpen, setIsRevokeModalOpen] = useState(false);
     const [revokeGraceDays, setRevokeGraceDays] = useState<'30' | '14' | '0'>('30');
@@ -191,7 +195,7 @@ export const HostSyncAdminPanel: React.FC<HostSyncAdminPanelProps> = ({
             : 0;
 
     const handleCopyFriendLink = async () => {
-        const shareUrl = adminStatus.descriptor.writeUrl || adminStatus.descriptor.readUrl;
+        const shareUrl = formatShortSyncUrl(adminStatus.descriptor.writeUrl || adminStatus.descriptor.readUrl);
         const ok = await copyToClipboard(shareUrl);
         if (ok) {
             setCopiedLink(true);
@@ -255,16 +259,29 @@ export const HostSyncAdminPanel: React.FC<HostSyncAdminPanelProps> = ({
                     </div>
                 </div>
 
-                <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={handleCopyFriendLink}
-                    className="gap-1 text-xs shrink-0 bg-white"
-                >
-                    {copiedLink ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
-                    <span>{copiedLink ? t('common.copied') : t('settings.syncHostCopyLink')}</span>
-                </Button>
+                <div className="flex items-center gap-2 shrink-0">
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setIsShareModalOpen(true)}
+                        data-testid="sync-host-share-btn"
+                        className="gap-1 text-xs shrink-0 bg-white"
+                    >
+                        <Share2 size={13} />
+                        <span>{t('settings.syncShareBtn', 'Teilen')}</span>
+                    </Button>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleCopyFriendLink}
+                        className="gap-1 text-xs shrink-0 bg-white"
+                    >
+                        {copiedLink ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
+                        <span>{copiedLink ? t('common.copied') : t('settings.syncHostCopyLink')}</span>
+                    </Button>
+                </div>
             </div>
 
             {/* Usage statistics */}
@@ -543,6 +560,13 @@ export const HostSyncAdminPanel: React.FC<HostSyncAdminPanelProps> = ({
                 isProcessing={isDeletingAdmin}
                 onConfirm={handleConfirmDelete}
                 onCancel={() => setIsDeleteConfirmOpen(false)}
+            />
+
+            <SyncShareModal
+                isOpen={isShareModalOpen}
+                onClose={() => setIsShareModalOpen(false)}
+                syncUrl={adminStatus.descriptor.writeUrl || adminStatus.descriptor.readUrl}
+                isTrustCircle={true}
             />
         </div>
     );

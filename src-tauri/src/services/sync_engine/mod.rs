@@ -2,6 +2,7 @@ pub mod admin;
 pub mod card_sync;
 pub mod channel_reader;
 pub mod media_sync;
+pub mod starter_sync;
 pub mod wot_sync;
 
 #[cfg(test)]
@@ -20,6 +21,10 @@ pub use card_sync::{
 pub use channel_reader::{
     delete_public_sync_account_impl, probe_public_sync_impl, remove_public_sync_impl,
     save_public_sync_impl,
+};
+pub use starter_sync::{
+    cancel_sync_connect_impl, connect_starter_sync_impl, connect_sync_from_list_impl,
+    probe_sync_or_list_impl,
 };
 pub use wot_sync::preview_contact_trust_change_impl;
 
@@ -547,16 +552,18 @@ pub async fn sync_market_channels_with_options(
     }
 
     // Release market_op_lock before running follow-up discovery probes to prevent lock contention/stalls
-    let active_write_count =
-        crate::services::sync_endpoints::resolve_active_prioritized_sync_descriptors(
-            &security_policy,
-            own_sync_fe.as_ref(),
-            &[],
-            id_ctx.my_prefix.as_deref(),
-            None,
-            None,
-        )
-        .len();
+    let active_write_count = crate::services::sync_endpoints::resolve_all_sync_candidates(
+        &security_policy,
+        own_sync_fe.as_ref(),
+        &[],
+        id_ctx.my_prefix.as_deref(),
+    )
+    .into_iter()
+    .filter(|c| {
+        c.active_rank.is_some()
+            && c.kind != crate::services::sync_endpoints::SyncEndpointKind::Public
+    })
+    .count();
     drop(_market_guard);
 
     if imported_cards > 0
@@ -752,6 +759,32 @@ pub fn get_sync_overview_status_impl(
         None
     };
 
+    let is_starter_only = !has_own_sync
+        && friend_syncs == 0
+        && public_syncs > 0
+        && active_public_syncs.iter().all(|d| d.is_starter_sync);
+    let starter_backup_ttl_days = if is_starter_only {
+        active_public_syncs
+            .iter()
+            .filter(|d| d.is_starter_sync)
+            .map(|d| d.backup_ttl_days.unwrap_or(90))
+            .min()
+    } else {
+        None
+    };
+    let mut quota_hosts: Vec<String> = state
+        .quota_exceeded_sync_urls()
+        .into_iter()
+        .filter_map(|u| {
+            reqwest::Url::parse(&u)
+                .ok()
+                .and_then(|parsed| parsed.host_str().map(|h| h.to_ascii_lowercase()))
+        })
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    quota_hosts.sort();
+
     Ok(FrontendSyncOverviewStatus {
         connected_count,
         pending_count,
@@ -761,6 +794,9 @@ pub fn get_sync_overview_status_impl(
         last_sync_at,
         pending_auth_count,
         failing_count,
+        is_starter_only,
+        quota_exceeded_hosts: quota_hosts,
+        starter_backup_ttl_days,
     })
 }
 

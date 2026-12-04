@@ -116,6 +116,7 @@ pub(crate) async fn upload_media_blobs_to_target(
             .await
             {
                 Ok(PutSlotOutcome::Saved { .. }) => {
+                    state.update_sync_quota_exceeded(&drop_desc.write_url, false);
                     sync_state.uploaded_media_blobs.insert(upload_key);
                 }
                 Ok(PutSlotOutcome::PreconditionFailed { .. }) => {

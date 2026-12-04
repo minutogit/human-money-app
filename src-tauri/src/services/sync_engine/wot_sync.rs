@@ -647,6 +647,10 @@ async fn upload_wot_subpackages_to_target(
                                 .await
                                 {
                                     Ok(PutSlotOutcome::Saved { etag, .. }) => {
+                                        ctx.state.update_sync_quota_exceeded(
+                                            &drop_desc.write_url,
+                                            false,
+                                        );
                                         *ctx.uploaded_to += 1;
                                         ctx.sync_state.last_upload_at = Some(ctx.now_secs);
                                         if let Some(et) = etag {
@@ -932,6 +936,8 @@ async fn upload_wot_self_or_tombstones(
             .await
             {
                 Ok(PutSlotOutcome::Saved { etag, .. }) => {
+                    ctx.state
+                        .update_sync_quota_exceeded(&drop_desc.write_url, false);
                     *ctx.uploaded_to += 1;
                     ctx.sync_state.last_upload_at = Some(ctx.now_secs);
                     if let Some(et) = etag {

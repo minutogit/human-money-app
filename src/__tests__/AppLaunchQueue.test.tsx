@@ -59,6 +59,7 @@ vi.mock('../services/recoveryService', () => ({
 vi.mock('../context/SessionContext', () => ({
   SessionProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   useSession: () => mockSessionState,
+  useOptionalSession: () => mockSessionState,
 }));
 
 vi.mock('../context/UiModeContext', () => ({

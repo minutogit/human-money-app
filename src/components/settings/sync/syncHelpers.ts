@@ -10,7 +10,6 @@ import {
 import { normalizeSyncUrlInput } from '../../../utils/humocoUri';
 import { formatSyncHostLabel } from '../../../utils/syncUrl';
 
-export const COMMUNITY_SYNC_PRESET_URL = 'https://sync.menschlich-miteinander.org/sync.php';
 export const HOST_SYNC_DRAFT_KEY = 'humoco_draft_host_webspace_url';
 export const CONSUMER_SYNC_DRAFT_KEY = 'humoco_draft_consumer_sync_url';
 

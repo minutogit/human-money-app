@@ -1142,7 +1142,7 @@ describe('SyncServiceSettingsCard Component', () => {
         expect(screen.queryByText(/Ausgewählter Sync-Dienst/)).not.toBeInTheDocument();
         expect(screen.queryByText(/Via https:\/\/peer/i)).not.toBeInTheDocument();
         const peerRow = screen.getByTestId('unified-sync-row-1');
-        expect(within(peerRow).getAllByText('https://Peer.Example.org/CasePath/sync.php')[0]).toBeInTheDocument();
+        expect(within(peerRow).getAllByText('https://peer.example.org/CasePath')[0]).toBeInTheDocument();
         expect(screen.getByText(/Unknown person/)).toBeInTheDocument();
 
         // Reorder Peer above Own -> path casing MUST stay intact (only host lowercased)
@@ -1402,7 +1402,7 @@ describe('SyncServiceSettingsCard Component', () => {
         expect(screen.queryByRole('tab', { name: /Eigenen Dienst bereitstellen|Host Own Service/i })).not.toBeInTheDocument();
 
         await waitFor(() => {
-            expect(screen.getByText('https://pending.example/sync.php')).toBeInTheDocument();
+            expect(screen.getByText('https://pending.example')).toBeInTheDocument();
         });
         expect(screen.getAllByRole('button', { name: /Unlock on website/i })).toHaveLength(1);
         expect(screen.getAllByRole('button', { name: /Check activation/i })).toHaveLength(1);
@@ -1455,7 +1455,7 @@ describe('SyncServiceSettingsCard Component', () => {
         );
 
         await waitFor(() => {
-            expect(screen.getByText('https://priv.example/sync.php')).toBeInTheDocument();
+            expect(screen.getByText('https://priv.example')).toBeInTheDocument();
         });
         expect(screen.getByText(/ask the operator to add you as a trusted contact/i)).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /Copy key/i })).not.toBeInTheDocument();
@@ -1474,11 +1474,11 @@ describe('SyncServiceSettingsCard Component', () => {
         const alertEl = await screen.findByRole('alert');
         expect(alertEl).toHaveTextContent(/404/i);
 
-        // Host tab: Copy friend link copies writeUrl (NOT readUrl)
+        // Host tab: Copy friend link copies shortened writeUrl (NOT readUrl)
         fireEvent.click(screen.getByRole('tab', { name: /Host Own Service/i }));
         fireEvent.click(screen.getByRole('button', { name: /Copy Link for Friends/i }));
         await waitFor(() => {
-            expect(copyToClipboard).toHaveBeenCalledWith('https://alice.example/sync.php');
+            expect(copyToClipboard).toHaveBeenCalledWith('https://alice.example');
         });
     });
 

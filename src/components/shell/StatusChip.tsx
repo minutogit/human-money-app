@@ -395,9 +395,11 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
     // Row 2: Sync-Dienst (unconfigured local mode is neutral info, not a warning)
     const walletSyncAlert = lifecycleState?.walletSyncAlert ?? null;
     const syncAlertSummary = evaluateWalletSyncAlert(lifecycleState, t);
+    const syncHasQuotaExceeded = (syncOverview.quotaExceededHosts?.length ?? 0) > 0;
     const syncHasIssue =
         syncAlertSummary.isCriticalLock ||
         (syncOverview.failingCount ?? 0) > 0 ||
+        syncHasQuotaExceeded ||
         (syncOverview.connectedCount === 0 && (syncOverview.pendingAuthCount ?? 0) > 0);
     const syncIsOptional = syncOverview.connectedCount === 0 && !syncHasIssue;
     const syncLevel: StatusLevel = syncAlertSummary.isCriticalLock
@@ -428,6 +430,13 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
         if (syncAlertSummary.isCriticalLock && syncAlertSummary.statusChipLabel) {
             return syncAlertSummary.statusChipLabel;
         }
+        if (syncHasQuotaExceeded) {
+            return t(
+                "statusChip.syncQuotaExceeded",
+                "Speicherplatz beim Sync-Dienst voll ({{hosts}}).",
+                { hosts: (syncOverview.quotaExceededHosts || []).join(", ") },
+            );
+        }
         if ((syncOverview.failingCount ?? 0) > 0) {
             return t("statusChip.syncFailing", "Mindestens ein Sync-Dienst ist derzeit nicht erreichbar.");
         }
@@ -436,6 +445,12 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
                 return t("statusChip.syncPendingAuth", "Sync wartet auf Freigabe.");
             }
             return t("statusChip.syncOptionalHint", "Optional: Sync-Dienst für automatischen Abgleich einrichten.");
+        }
+        if (syncOverview.isStarterOnly) {
+            return t(
+                "statusChip.syncStarterOnly",
+                "Starthilfe-Sync aktiv (vorübergehend) – bald Gemeinschaftsserver nutzen.",
+            );
         }
         return t("statusChip.syncOk", "Verbunden mit {{count}} Sync-Dienst(en).", {
             count: syncOverview.connectedCount,

@@ -940,6 +940,7 @@ mod tests {
             sunset_at: None,
             revocation_reason: None,
             replacement: None,
+            ..Default::default()
         });
         for i in 0..9 {
             policy.public_syncs.push(crate::settings::StoredPublicSync {
@@ -954,6 +955,7 @@ mod tests {
                 sunset_at: None,
                 revocation_reason: None,
                 replacement: None,
+                ..Default::default()
             });
         }
 

@@ -4,7 +4,10 @@ import "./App.css";
 import { ForkLockOverlay } from './components/auth/ForkLockOverlay';
 import { Button } from './components/ui/Button';
 import { AlertBanner } from './components/ui/AlertBanner';
+import { ConfirmationModal } from './components/ui/ConfirmationModal';
 import { UpdateBanner } from './components/ui/UpdateBanner';
+import { StarterSyncConfirmModal, type SyncListConnectTarget } from './components/settings/sync/StarterSyncConfirmModal';
+import { CONSUMER_SYNC_DRAFT_KEY } from './components/settings/sync/syncHelpers';
 import { logger } from "./utils/log";
 
 // Contexts
@@ -23,7 +26,9 @@ import { GuardianReleaseModal } from "./components/auth/GuardianReleaseModal";
 import { GlobalProfileEditorModal } from "./components/profile/GlobalProfileEditorModal";
 import { SetupChecklistModal } from "./components/wallet/SetupChecklistModal";
 import { EventToastStack } from "./components/shell/EventToastStack";
-import { parseCardUri } from "./utils/humocoUri";
+import { parseCardUri, parseSyncUri } from "./utils/humocoUri";
+import { formatShortSyncUrl } from "./utils/syncUrl";
+import { notifySyncStatusUpdated } from "./utils/syncEvents";
 import { classifyExtension, classifyHumocoFile, extractHumocoDeepLink, formatCardImportStatusFeedback } from "./utils/humocoFileClassifier";
 import { marketService } from "./services/marketService";
 import { recoveryService } from "./services/recoveryService";
@@ -97,6 +102,9 @@ function AppContent() {
     const [deepLinkFeedback, setDeepLinkFeedback] = useState<string | null>(null);
     const [autoUpdateStatus, setAutoUpdateStatus] = useState<FrontendUpdateStatusDto | null>(null);
     const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
+    const [pendingDeepLinkSync, setPendingDeepLinkSync] = useState<{ url: string; isList: boolean } | null>(null);
+    const [isProbingDeepLinkSync, setIsProbingDeepLinkSync] = useState(false);
+    const [pendingDeepLinkList, setPendingDeepLinkList] = useState<SyncListConnectTarget | null>(null);
 
     useEffect(() => {
         let mounted = true;
@@ -236,9 +244,45 @@ function AppContent() {
         } else if (lowerUri.startsWith('humoco://recovery-req?')) {
             setReleaseRequestUri(normalizedUri);
             setReleaseModalOpen(true);
+        } else if (lowerUri.startsWith('humoco://sync?')) {
+            const parsedSync = parseSyncUri(normalizedUri);
+            if (parsedSync) {
+                setPendingDeepLinkSync(parsedSync);
+            }
         }
         return 'ack';
     }, [navigate, protectAction, t]);
+
+    const handleConfirmDeepLinkSync = async () => {
+        if (!pendingDeepLinkSync || isProbingDeepLinkSync) return;
+        const target = pendingDeepLinkSync;
+        setIsProbingDeepLinkSync(true);
+        try {
+            const probed = await marketService.probeSyncOrList(target.url);
+            setPendingDeepLinkSync(null);
+            if (probed.kind === 'list') {
+                setPendingDeepLinkList({
+                    listUrl: probed.listUrl,
+                    title: probed.title,
+                    serverCount: probed.serverCount,
+                    verifiedManifest: probed.verifiedManifest,
+                });
+            } else {
+                const shortOrWrite = formatShortSyncUrl(probed.probe.writeUrl || target.url);
+                try {
+                    window.sessionStorage?.setItem(CONSUMER_SYNC_DRAFT_KEY, shortOrWrite);
+                } catch {
+                    // Best-effort draft prefill
+                }
+                navigate({ view: 'settings', initialSection: 'sync' });
+            }
+        } catch (err) {
+            setPendingDeepLinkSync(null);
+            setDeepLinkFeedback(translateError(err, t));
+        } finally {
+            setIsProbingDeepLinkSync(false);
+        }
+    };
 
     const classifyLaunchItem = useCallback(async (item: string): Promise<ClassifiedLaunchItem> => {
         const cached = classifiedLaunchCacheRef.current.get(item);
@@ -646,6 +690,36 @@ function AppContent() {
                 <GlobalProfileEditorModal />
                 <SetupChecklistModal />
                 <EventToastStack />
+                <ConfirmationModal
+                    isOpen={pendingDeepLinkSync !== null}
+                    title={t('settings.syncDeepLinkConfirmTitle', 'Sync-Link öffnen?')}
+                    description={
+                        pendingDeepLinkSync
+                            ? t('settings.syncDeepLinkConfirmDesc', {
+                                  url: formatShortSyncUrl(pendingDeepLinkSync.url),
+                                  defaultValue:
+                                      'Möchtest du diese Sync-Adresse prüfen und verbinden?\n{{url}}',
+                              })
+                            : ''
+                    }
+                    confirmText={t('common.continue', 'Weiter')}
+                    isProcessing={isProbingDeepLinkSync}
+                    onConfirm={() => void handleConfirmDeepLinkSync()}
+                    onCancel={() => {
+                        if (!isProbingDeepLinkSync) {
+                            setPendingDeepLinkSync(null);
+                        }
+                    }}
+                />
+                <StarterSyncConfirmModal
+                    isOpen={pendingDeepLinkList !== null}
+                    onClose={() => setPendingDeepLinkList(null)}
+                    listMode={pendingDeepLinkList}
+                    onConnected={() => {
+                        setPendingDeepLinkList(null);
+                        notifySyncStatusUpdated();
+                    }}
+                />
             </div>
     );
 }

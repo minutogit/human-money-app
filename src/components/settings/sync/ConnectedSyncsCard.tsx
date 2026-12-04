@@ -17,22 +17,26 @@ import {
     Pause,
     Play,
     RotateCcw,
+    QrCode,
+    Share2,
 } from 'lucide-react';
 import {
     FrontendDiscoveredSync,
     StoredPublicSync,
 } from '../../../types';
-import { normalizeSyncUrlInput } from '../../../utils/humocoUri';
-import { formatSyncHostLabel } from '../../../utils/syncUrl';
+import { normalizeSyncUrlInput, parseSyncUri } from '../../../utils/humocoUri';
+import { formatShortSyncUrl, formatSyncHostLabel } from '../../../utils/syncUrl';
 import { copyToClipboard } from '../../../utils/clipboard';
 import { translateError } from '../../../utils/errorHelper';
 import { Button } from '../../ui/Button';
 import { Input } from '../../ui/Input';
 import { InfoHint } from '../../ui/InfoHint';
 import { ConfirmationModal } from '../../ui/ConfirmationModal';
+import { QrScannerModal } from '../../ui/QrScannerModal';
 import { SyncChannelPanel } from './SyncChannelPanel';
+import { SyncShareModal } from './SyncShareModal';
+import { StarterSyncConfirmModal, type SyncListConnectTarget } from './StarterSyncConfirmModal';
 import {
-    COMMUNITY_SYNC_PRESET_URL,
     ChannelSettingsState,
     SyncFeedback,
     SyncProbeResult,
@@ -75,6 +79,10 @@ export interface ConnectedSyncsCardProps {
     isDeletingPublicAccount?: boolean;
     deletePublicDropError?: string | null;
     onClearDeletePublicDropError?: () => void;
+    onAdoptReplacementUrl?: (writeUrl: string) => void;
+    pendingListConnect?: SyncListConnectTarget | null;
+    onClearPendingListConnect?: () => void;
+    onStarterConnected?: () => Promise<void> | void;
 }
 
 /**
@@ -110,21 +118,53 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
     isDeletingPublicAccount = false,
     deletePublicDropError = null,
     onClearDeletePublicDropError,
+    onAdoptReplacementUrl,
+    pendingListConnect = null,
+    onClearPendingListConnect,
+    onStarterConnected,
 }) => {
     const { t } = useTranslation();
     const [pendingPublicDelete, setPendingPublicDelete] = useState<StoredPublicSync | null>(null);
     const [deletePublicRemoteData, setDeletePublicRemoteData] = useState(true);
     const [copiedPublicKeyUrl, setCopiedPublicKeyUrl] = useState<string | null>(null);
+    const [isQrScannerOpen, setIsQrScannerOpen] = useState(false);
+    const [isStarterModalOpen, setIsStarterModalOpen] = useState(false);
+    const [shareModalTarget, setShareModalTarget] = useState<{
+        url: string;
+        isTrustCircle: boolean;
+    } | null>(null);
 
-    const handleOpenRegister = async (drop: StoredPublicSync) => {
-        if (!isSafeExternalSyncUrl(drop.registerUrl)) return;
-        const sep = drop.registerUrl.includes('?') ? '&' : '?';
-        const fullUrl = `${drop.registerUrl}${sep}key=${encodeURIComponent(drop.accessPubkey)}`;
+    const activeStarterUrls = configuredPublicDrops
+        .filter((d) => d.isStarterSync && d.enabled && d.status !== 'revoked')
+        .map((d) => d.writeUrl);
+    const hasActiveStarterSync = activeStarterUrls.length > 0;
+
+    const handleOpenRegisterUrl = async (rawRegisterUrl?: string | null, accessPubkey?: string | null) => {
+        if (!isSafeExternalSyncUrl(rawRegisterUrl)) return;
+        const sep = rawRegisterUrl.includes('?') ? '&' : '?';
+        const cleanKey = (accessPubkey || '').trim();
+        const fullUrl = cleanKey
+            ? `${rawRegisterUrl}${sep}key=${encodeURIComponent(cleanKey)}`
+            : rawRegisterUrl;
         try {
             await openUrl(fullUrl);
         } catch (err) {
             onFeedback({ type: 'error', message: translateError(err, t) });
         }
+    };
+
+    const handleOpenRegister = async (drop: StoredPublicSync) => {
+        await handleOpenRegisterUrl(drop.registerUrl, drop.accessPubkey);
+    };
+
+    const handleQrScanSync = (decodedText: string) => {
+        const parsedSync = parseSyncUri(decodedText);
+        if (parsedSync) {
+            onInputUrlChange(parsedSync.url);
+            return;
+        }
+        const normalized = normalizeSyncUrlInput(decodedText);
+        onInputUrlChange(normalized || decodedText.trim());
     };
 
     const handleCopyKey = async (drop: StoredPublicSync) => {
@@ -226,6 +266,18 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
                         />
                         <Button
                             type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setIsQrScannerOpen(true)}
+                            title={t('settings.syncScanQrBtn', 'QR-Code scannen')}
+                            aria-label={t('settings.syncScanQrBtn', 'QR-Code scannen')}
+                            data-testid="sync-scan-qr-btn"
+                            className="shrink-0 px-2.5"
+                        >
+                            <QrCode size={15} />
+                        </Button>
+                        <Button
+                            type="button"
                             variant="primary"
                             size="sm"
                             onClick={onProbeAndAdd}
@@ -243,6 +295,13 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
                         </Button>
                     </div>
 
+                    <p className="text-[11px] text-theme-light pl-1">
+                        {t(
+                            'settings.syncInputHint',
+                            'Sync-Adresse oder .json-Sync-Liste (Schema: humoco-sync-list-v1 mit HTTPS-Adressen)',
+                        )}
+                    </p>
+
                     {inputUrl.trim() && (
                         <div className="flex items-center gap-1.5 text-[11px] text-theme-light pl-1">
                             <span className="font-semibold text-theme-secondary">{t('settings.syncDetectedUrl')}</span>
@@ -255,11 +314,16 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
                     <div className="flex items-center flex-wrap gap-2 pt-0.5">
                         <button
                             type="button"
-                            onClick={() => onInputUrlChange(COMMUNITY_SYNC_PRESET_URL)}
+                            onClick={() => setIsStarterModalOpen(true)}
+                            data-testid="connect-starter-sync-btn"
                             className="text-[11px] text-theme-primary hover:underline flex items-center gap-1 font-medium"
                         >
                             <Globe size={12} />
-                            <span>{t('settings.syncCommunityQuickSelect')}</span>
+                            <span>
+                                {hasActiveStarterSync
+                                    ? t('settings.syncSwitchStarterBtn', 'Anderen Starthilfe-Sync verbinden')
+                                    : t('settings.syncConnectStarterBtn', 'Starthilfe-Sync verbinden')}
+                            </span>
                         </button>
                     </div>
                 </div>
@@ -404,9 +468,17 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
                                                 >
                                                     {statusText}
                                                 </span>
+                                                {drop.quotaExceeded && (
+                                                    <span
+                                                        data-testid={`unified-sync-quota-badge-${idx}`}
+                                                        className="px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 bg-amber-100 text-amber-900 border border-amber-300"
+                                                    >
+                                                        {t('settings.syncQuotaExceededBadge', 'Speicher voll')}
+                                                    </span>
+                                                )}
                                             </div>
                                             <span className="font-mono text-[10px] text-theme-light truncate block mt-0.5">
-                                                {displayUrl}
+                                                {formatShortSyncUrl(displayUrl)}
                                             </span>
                                             {matchingPublic && (matchingPublic.authorizedChannels || []).length > 0 && (
                                                 <span className="text-[10px] text-theme-light block mt-0.5">
@@ -428,6 +500,23 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
                                         </div>
 
                                         <div className="flex items-center gap-1 shrink-0">
+                                            {status !== 'revoked' && status !== 'pending_auth' && displayUrl && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setShareModalTarget({
+                                                            url: displayUrl,
+                                                            isTrustCircle: isOwn || isContactDiscovered,
+                                                        })
+                                                    }
+                                                    className="p-1 rounded text-theme-light hover:text-theme-primary hover:bg-bg-app"
+                                                    title={t('settings.syncShareBtn', 'Teilen')}
+                                                    aria-label={t('settings.syncShareBtn', 'Teilen')}
+                                                    data-testid={`unified-sync-share-btn-${idx}`}
+                                                >
+                                                    <Share2 size={13} />
+                                                </button>
+                                            )}
                                             {onMoveSync && (
                                                 <>
                                                     <button
@@ -533,6 +622,45 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
                                             </Button>
                                         </div>
                                     )}
+
+                                    {!matchingPublic && !drop.isAuthorized && hasRegisterUrl && (
+                                        <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-theme-subtle/40">
+                                            <Button
+                                                type="button"
+                                                variant="primary"
+                                                size="sm"
+                                                onClick={() => void handleOpenRegisterUrl(registerUrl, drop.accessPubkey)}
+                                                data-testid={`unified-sync-register-btn-${idx}`}
+                                                className="gap-1.5 text-[11px] h-7 px-2.5"
+                                            >
+                                                <ExternalLink size={12} />
+                                                <span>{t('settings.syncPublicOpenRegister')}</span>
+                                            </Button>
+                                        </div>
+                                    )}
+
+                                    {(status === 'revoked' || status === 'deprecating') &&
+                                        drop.descriptor.replacement?.writeUrl &&
+                                        onAdoptReplacementUrl && (
+                                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-amber-200/70">
+                                                <span className="font-mono text-[10px] text-amber-900 break-all">
+                                                    → {formatShortSyncUrl(drop.descriptor.replacement.writeUrl)}
+                                                </span>
+                                                <Button
+                                                    type="button"
+                                                    variant="secondary"
+                                                    size="sm"
+                                                    disabled={isProbing}
+                                                    onClick={() =>
+                                                        onAdoptReplacementUrl(drop.descriptor.replacement!.writeUrl)
+                                                    }
+                                                    data-testid={`unified-sync-adopt-replacement-btn-${idx}`}
+                                                    className="gap-1.5 text-[11px] h-7 px-2.5"
+                                                >
+                                                    <span>{t('settings.syncUseReplacement', 'Neuen Sync-Dienst übernehmen')}</span>
+                                                </Button>
+                                            </div>
+                                        )}
                                 </div>
                             );
                         })}
@@ -611,6 +739,36 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
                         onClearDeletePublicDropError?.();
                         setPendingPublicDelete(null);
                     }
+                }}
+            />
+
+            <QrScannerModal
+                isOpen={isQrScannerOpen}
+                onClose={() => setIsQrScannerOpen(false)}
+                onScan={handleQrScanSync}
+            />
+
+            <SyncShareModal
+                isOpen={shareModalTarget !== null}
+                onClose={() => setShareModalTarget(null)}
+                syncUrl={shareModalTarget?.url || ''}
+                isTrustCircle={shareModalTarget?.isTrustCircle ?? false}
+            />
+
+            <StarterSyncConfirmModal
+                isOpen={isStarterModalOpen || pendingListConnect !== null}
+                onClose={() => {
+                    setIsStarterModalOpen(false);
+                    onClearPendingListConnect?.();
+                }}
+                excludeUrls={
+                    !pendingListConnect && hasActiveStarterSync ? activeStarterUrls : undefined
+                }
+                listMode={pendingListConnect}
+                onConnected={async () => {
+                    setIsStarterModalOpen(false);
+                    onClearPendingListConnect?.();
+                    await onStarterConnected?.();
                 }}
             />
         </div>

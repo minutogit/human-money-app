@@ -267,3 +267,47 @@ pub fn export_sync_update_zip(state: State<'_, AppState>) -> Result<Vec<u8>, Fro
     state.authorize(crate::state::RequiredAccess::Unlocked, None)?;
     Ok(crate::sync_zip::build_sync_update_zip_bytes())
 }
+
+#[tauri::command]
+pub async fn probe_sync_or_list(
+    url: String,
+    password: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<crate::models::FrontendProbeSyncOrListResult, FrontendError> {
+    crate::services::sync_engine::probe_sync_or_list_impl(url, password, &state).await
+}
+
+#[tauri::command]
+pub async fn connect_starter_sync(
+    password: Option<String>,
+    exclude_urls: Option<Vec<String>>,
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+) -> Result<crate::models::FrontendPublicSyncInfo, FrontendError> {
+    crate::services::sync_engine::connect_starter_sync_impl(password, exclude_urls, &state, app)
+        .await
+}
+
+#[tauri::command]
+pub async fn connect_sync_from_list(
+    list_url: String,
+    password: Option<String>,
+    is_starter_sync: Option<bool>,
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+) -> Result<crate::models::FrontendPublicSyncInfo, FrontendError> {
+    crate::services::sync_engine::connect_sync_from_list_impl(
+        list_url,
+        password,
+        is_starter_sync,
+        &state,
+        app,
+    )
+    .await
+}
+
+#[tauri::command]
+pub fn cancel_sync_connect(state: State<'_, AppState>) -> Result<(), FrontendError> {
+    state.authorize(crate::state::RequiredAccess::Unlocked, None)?;
+    crate::services::sync_engine::cancel_sync_connect_impl(&state)
+}

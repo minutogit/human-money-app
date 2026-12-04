@@ -211,6 +211,39 @@ export const marketService = {
         });
     },
 
+    probeSyncOrList: async (url: string, password?: string): Promise<import('../types/market').FrontendProbeSyncOrListResult> => {
+        return await invoke("probe_sync_or_list", {
+            url,
+            password: password || undefined,
+        });
+    },
+
+    connectStarterSync: async (
+        password?: string,
+        excludeUrls?: string[]
+    ): Promise<FrontendPublicSyncInfo> => {
+        return await invoke<FrontendPublicSyncInfo>("connect_starter_sync", {
+            password: password || undefined,
+            excludeUrls: excludeUrls && excludeUrls.length > 0 ? excludeUrls : undefined,
+        });
+    },
+
+    connectSyncFromList: async (
+        listUrl: string,
+        password?: string,
+        isStarterSync?: boolean
+    ): Promise<FrontendPublicSyncInfo> => {
+        return await invoke<FrontendPublicSyncInfo>("connect_sync_from_list", {
+            listUrl,
+            password: password || undefined,
+            isStarterSync,
+        });
+    },
+
+    cancelSyncConnect: async (): Promise<void> => {
+        return await invoke<void>("cancel_sync_connect");
+    },
+
     savePublicSync: async (
         params: {
             writeUrl: string;

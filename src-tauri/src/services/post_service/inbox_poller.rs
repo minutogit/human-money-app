@@ -589,7 +589,9 @@ fn collect_candidate_slot_sources(
                 .filter(|u| !u.is_empty())
                 .collect();
 
-            if let Ok(Some(own_desc)) = state.get_or_load_own_sync_descriptor(service, password) {
+            let own_sync_fe = if let Ok(Some(own_desc)) =
+                state.get_or_load_own_sync_descriptor(service, password)
+            {
                 let mut fe: FrontendSyncDescriptor = own_desc.into();
                 if fe.status.trim().is_empty() || fe.status.eq_ignore_ascii_case("unverified") {
                     fe.status = "active".to_string();
@@ -597,11 +599,14 @@ fn collect_candidate_slot_sources(
                 push_sync_slot_targets(
                     &mut direct,
                     &mut index_urls,
-                    &[fe],
+                    std::slice::from_ref(&fe),
                     my_prefix,
                     &disabled_set,
                 );
-            }
+                Some(fe)
+            } else {
+                None
+            };
 
             push_sync_slot_targets(
                 &mut direct,
@@ -627,9 +632,26 @@ fn collect_candidate_slot_sources(
                 (nw.is_empty() || !disabled_set.contains(&nw))
                     && (nr.is_empty() || !disabled_set.contains(&nr))
             };
+            let active_top3_norm_writes: HashSet<String> =
+                crate::services::sync_endpoints::resolve_active_prioritized_sync_descriptors(
+                    security_policy,
+                    own_sync_fe.as_ref(),
+                    &[],
+                    my_prefix,
+                    None,
+                    Some(humoco_market::MAX_CARD_DROPS),
+                )
+                .into_iter()
+                .map(|d| normalize_sync_url(&d.write_url))
+                .filter(|u| !u.is_empty())
+                .collect();
+            let is_active_public_slot = |pd: &crate::settings::StoredPublicSync| -> bool {
+                is_public_enabled(pd)
+                    && active_top3_norm_writes.contains(&normalize_sync_url(&pd.write_url))
+            };
 
             for pd in &security_policy.public_syncs {
-                if is_public_enabled(pd) {
+                if is_active_public_slot(pd) {
                     direct.push((
                         pd.read_url.clone(),
                         pd.access_pubkey.clone(),
@@ -645,9 +667,9 @@ fn collect_candidate_slot_sources(
                     if own_can_did.is_some()
                         && crate::state::canonicalize_did(&c.did).ok() == own_can_did
                     {
-                        // Also poll sibling own-subaccount compartments on configured O(1) public syncs.
+                        // Also poll sibling own-subaccount compartments on configured active O(1) public syncs.
                         for pd in &security_policy.public_syncs {
-                            if is_public_enabled(pd) {
+                            if is_active_public_slot(pd) {
                                 direct.push((
                                     pd.read_url.clone(),
                                     pd.access_pubkey.clone(),

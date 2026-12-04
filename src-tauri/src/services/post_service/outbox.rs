@@ -1097,6 +1097,7 @@ async fn flush_post_slots_with_scope(
                         all_deferred_tags.insert(t);
                     }
                     health_updates.push((sync_desc.write_url.clone(), true));
+                    state.update_sync_quota_exceeded(&sync_desc.write_url, false);
                     if let Some(et) = etag {
                         flush_ctx
                             .slot_etags_by_write_url

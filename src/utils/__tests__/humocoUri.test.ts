@@ -13,9 +13,12 @@ import {
   parseHumocoInput,
   normalizeUserIdInput,
   normalizeSyncUrlInput,
+  buildSyncShareUri,
+  parseSyncUri,
   extractCardPayload,
   isValidUserIdFormat,
 } from '../humocoUri';
+import { formatShortSyncUrl, isSyncListJsonUrl } from '../syncUrl';
 
 describe('humocoUri Utilities', () => {
   const sampleDid = 'did:key:z6MkuT52y5aBqB9R5e6v18c8P4h5M8Z7v';
@@ -576,6 +579,37 @@ describe('humocoUri Utilities', () => {
       expect(extractHumocoDeepLink('Hier:\u200B\u00A0humoco://kit?data=abc123!')).toBe('humoco://kit?data=abc123');
       expect(extractHumocoDeepLink('humoco://recovery-req?id=r1.')).toBe('humoco://recovery-req?id=r1');
       expect(extractHumocoDeepLink('humoco://recovery-reply?share=s1;')).toBe('humoco://recovery-reply?share=s1');
+    });
+
+    it('supports humoco://sync URIs, short display URLs, and .json sync lists without /sync.php suffix', () => {
+      expect(isSyncListJsonUrl('https://verein.de/sync-list.json')).toBe(true);
+      expect(isSyncListJsonUrl('https://verein.de/sync-list.JSON?v=2')).toBe(true);
+      expect(isSyncListJsonUrl('https://verein.de/sync.php')).toBe(false);
+
+      expect(normalizeSyncUrlInput('https://verein.de/sync-list.json')).toBe('https://verein.de/sync-list.json');
+      expect(normalizeSyncUrlInput('verein.de/community.json?cache=1')).toBe('https://verein.de/community.json');
+
+      expect(formatShortSyncUrl('https://sync.example.org/sync.php')).toBe('https://sync.example.org');
+      expect(formatShortSyncUrl('https://sync.example.org/team/sync.php')).toBe('https://sync.example.org/team');
+      expect(formatShortSyncUrl('https://verein.de/sync-list.json')).toBe('https://verein.de/sync-list.json');
+
+      const serverLink = buildSyncShareUri('https://sync.example.org/sync.php');
+      expect(serverLink).toBe('humoco://sync?url=https%3A%2F%2Fsync.example.org');
+      expect(parseSyncUri(serverLink)).toEqual({
+        url: 'https://sync.example.org/sync.php',
+        isList: false,
+      });
+
+      const listLink = buildSyncShareUri('https://verein.de/sync-list.json');
+      expect(listLink).toBe('humoco://sync?url=https%3A%2F%2Fverein.de%2Fsync-list.json');
+      expect(parseSyncUri(listLink)).toEqual({
+        url: 'https://verein.de/sync-list.json',
+        isList: true,
+      });
+
+      expect(extractHumocoDeepLink(`Schau mal: ${serverLink}!`)).toBe(serverLink);
+      expect(parseSyncUri('humoco://sync?url=javascript:alert(1)')).toBeNull();
+      expect(parseSyncUri('humoco://sync?url=https://user:pass@evil.example/sync.php')).toBeNull();
     });
   });
 });

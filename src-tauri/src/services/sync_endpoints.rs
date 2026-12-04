@@ -336,6 +336,9 @@ pub(crate) struct ResolvedSyncCandidate {
     pub authorized_channels: Vec<String>,
     pub norm_key: String,
     pub public_enabled: bool,
+    pub is_starter_sync: bool,
+    pub registration_mode: Option<String>,
+    pub backup_ttl_days: Option<u32>,
     pub source_order: usize,
     pub additional_source_count: usize,
     seen_source_labels: Vec<String>,
@@ -536,6 +539,9 @@ pub(crate) fn resolve_all_sync_candidates(
                         ],
                         norm_key,
                         public_enabled: true,
+                        is_starter_sync: false,
+                        registration_mode: None,
+                        backup_ttl_days: None,
                         source_order: {
                             let idx = next_source_order;
                             next_source_order += 1;
@@ -622,6 +628,9 @@ pub(crate) fn resolve_all_sync_candidates(
                     authorized_channels: Vec::new(),
                     norm_key,
                     public_enabled: true,
+                    is_starter_sync: false,
+                    registration_mode: None,
+                    backup_ttl_days: None,
                     source_order: {
                         let idx = next_source_order;
                         next_source_order += 1;
@@ -673,6 +682,9 @@ pub(crate) fn resolve_all_sync_candidates(
                     authorized_channels: Vec::new(),
                     norm_key,
                     public_enabled: true,
+                    is_starter_sync: false,
+                    registration_mode: None,
+                    backup_ttl_days: None,
                     source_order: {
                         let idx = next_source_order;
                         next_source_order += 1;
@@ -769,6 +781,9 @@ pub(crate) fn resolve_all_sync_candidates(
                 existing.access_pubkey = Some(pd.access_pubkey.clone());
                 existing.authorized_channels = pd.authorized_channels.clone();
                 existing.public_enabled = pd.enabled;
+                existing.is_starter_sync = pd.is_starter_sync;
+                existing.registration_mode = pd.registration_mode.clone();
+                existing.backup_ttl_days = pd.backup_ttl_days;
                 existing.is_paused = existing.is_paused || is_paused;
                 existing.is_authorized = !is_endpoint_revoked(&existing.descriptor.status)
                     && !is_pending
@@ -796,6 +811,9 @@ pub(crate) fn resolve_all_sync_candidates(
                     authorized_channels: pd.authorized_channels.clone(),
                     norm_key,
                     public_enabled: pd.enabled,
+                    is_starter_sync: pd.is_starter_sync,
+                    registration_mode: pd.registration_mode.clone(),
+                    backup_ttl_days: pd.backup_ttl_days,
                     source_order: {
                         let idx = next_source_order;
                         next_source_order += 1;
@@ -1769,6 +1787,7 @@ mod tests {
                 sunset_at: None,
                 revocation_reason: None,
                 replacement: None,
+                ..Default::default()
             }],
             ..Default::default()
         };
@@ -1811,6 +1830,7 @@ mod tests {
                 sunset_at: None,
                 revocation_reason: None,
                 replacement: None,
+                ..Default::default()
             }],
             ..Default::default()
         };

@@ -385,7 +385,16 @@ pub(super) fn target_can_use_delta(
     if m.delta_slot_etag != target.remote_delta_etag {
         return false;
     }
-    if now_secs.saturating_sub(m.base_uploaded_at) >= BACKUP_BASE_TTL_SECS {
+    let max_delta_age_secs = target
+        .ttl_days
+        .or_else(|| {
+            m.last_known_ttl_days
+                .and_then(|d| u32::try_from(d).ok())
+        })
+        .filter(|&d| d > 0)
+        .map(|d| BACKUP_BASE_TTL_SECS.min(u64::from((d / 2).max(1)) * 86_400))
+        .unwrap_or(BACKUP_BASE_TTL_SECS);
+    if now_secs.saturating_sub(m.base_uploaded_at) >= max_delta_age_secs {
         return false;
     }
     if delta_len > m.base_padded_bytes / 2 {
@@ -1092,6 +1101,7 @@ async fn upload_backup_to_target(
             .await
             {
                 Ok(crate::sync_client::PutSlotOutcome::Saved { etag, slot_ack }) => {
+                    state.update_sync_quota_exceeded(&target.desc.write_url, false);
                     stats.uploaded_to += 1;
                     stats.last_uploaded_bytes = stats.last_uploaded_bytes.max(upload_bytes.len());
                     stats.state_dirty = true;
@@ -1483,4 +1493,73 @@ pub(crate) async fn sync_backup_with_standards_impl(
         retry_after_secs: stats.max_retry_after_secs,
         skipped_wifi_only: false,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn target_can_use_delta_rolls_over_at_half_of_short_server_ttl() {
+        let write_url = "https://starter.example.org/sync.php".to_string();
+        let norm_write_url = normalize_sync_url(&write_url);
+        let base_uploaded_at = 1_000_000u64;
+
+        let mut backup_state = crate::state::StoredBackupSyncState {
+            base_manifest_sha256: Some("aa".repeat(32)),
+            ..Default::default()
+        };
+        backup_state.mirrors_by_write_url.insert(
+            norm_write_url.clone(),
+            crate::state::BackupMirrorState {
+                base_manifest_sha256: "aa".repeat(32),
+                base_slot_etag: Some("etag1".to_string()),
+                delta_slot_etag: None,
+                base_uploaded_at,
+                base_padded_bytes: 100_000,
+                delta_active: false,
+                last_synced_epoch: 1,
+                last_synced_tx_nonce: 1,
+                last_synced_seal_hash: "bb".repeat(32),
+                last_slot_ack: None,
+                last_known_ttl_days: Some(10),
+                anomaly: None,
+            },
+        );
+
+        let target = AuthorizedBackupTarget {
+            desc: humoco_market::DropDescriptor {
+                write_url,
+                read_url: "https://starter.example.org/d".to_string(),
+                slot_id: Some("cc".repeat(32)),
+                drop_pub: "dd".repeat(32),
+            },
+            norm_write_url,
+            cap_pubkey: "cc".repeat(32),
+            is_public: true,
+            base_prefix: None,
+            remote_base_etag: Some("etag1".to_string()),
+            remote_delta_etag: None,
+            ttl_days: Some(10), // half TTL = 5 days (< 7 day BACKUP_BASE_TTL_SECS)
+            effective_max_bytes: 1_000_000,
+        };
+        let empty_force = std::collections::HashSet::new();
+
+        // At 4 days elapsed (< 5d), delta is allowed.
+        assert!(target_can_use_delta(
+            &target,
+            &backup_state,
+            10_000,
+            base_uploaded_at + 4 * 86_400,
+            &empty_force,
+        ));
+        // At exact 5 days elapsed (>= ttl_days / 2), full base rollover is forced.
+        assert!(!target_can_use_delta(
+            &target,
+            &backup_state,
+            10_000,
+            base_uploaded_at + 5 * 86_400,
+            &empty_force,
+        ));
+    }
 }

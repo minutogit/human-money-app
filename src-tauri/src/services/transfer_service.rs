@@ -1564,6 +1564,7 @@ mod offline_and_degraded_transfer_tests {
             sunset_at: None,
             revocation_reason: None,
             replacement: None,
+            ..Default::default()
         });
         state
             .save_security_policy(&mut s, sec, Some(password))

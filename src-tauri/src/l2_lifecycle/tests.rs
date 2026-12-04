@@ -1336,6 +1336,7 @@ fn make_probe_info(
             max_entries_per_bound_bucket: None,
             selftest: None,
         }),
+        registration: None,
     }
 }
 
@@ -2175,6 +2176,7 @@ fn make_public_sync_entry(sk: &SigningKey, w: &str, r: &str) -> crate::settings:
         sunset_at: None,
         revocation_reason: None,
         replacement: None,
+        ..Default::default()
     }
 }
 

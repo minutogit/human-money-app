@@ -24,13 +24,24 @@ export async function runManualSyncChannelsWithFeedback(t: TFunction): Promise<v
         (post?.newSignRequests ?? 0) > 0 ||
         (post?.importedSignatures ?? 0) > 0;
     const allFailed = mktRes.status === 'rejected' && postRes.status === 'rejected';
+    const allErrors = [...(mkt?.errors ?? []), ...(post?.errors ?? [])];
+    const hasQuotaExceeded = allErrors.some(
+        (e) => /\b507\b|quota exceeded|insufficient storage/i.test(e),
+    );
     const hasPartialErrors =
         mktRes.status === 'rejected' ||
         postRes.status === 'rejected' ||
-        (mkt?.errors?.length ?? 0) > 0 ||
-        (post?.errors?.length ?? 0) > 0;
+        allErrors.length > 0;
 
-    if (allFailed || (!hasUpdates && hasPartialErrors)) {
+    if (hasQuotaExceeded && !hasUpdates) {
+        showTransientSyncToast({
+            message: t(
+                'common.syncQuotaExceededToast',
+                'Sync-Speicher voll – bitte weiteren Gemeinschaftsserver einrichten.',
+            ),
+            variant: 'error',
+        });
+    } else if (allFailed || (!hasUpdates && hasPartialErrors)) {
         showTransientSyncToast({
             message: t(
                 'common.syncErrorToast',

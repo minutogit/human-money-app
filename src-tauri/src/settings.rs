@@ -39,6 +39,12 @@ pub struct StoredPublicSync {
     pub revocation_reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replacement: Option<crate::models::FrontendSyncReplacementTarget>,
+    #[serde(default)]
+    pub is_starter_sync: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registration_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup_ttl_days: Option<u32>,
 }
 
 impl crate::models::SyncRevocationFields for StoredPublicSync {
@@ -73,6 +79,9 @@ impl Default for StoredPublicSync {
             sunset_at: None,
             revocation_reason: None,
             replacement: None,
+            is_starter_sync: false,
+            registration_mode: None,
+            backup_ttl_days: None,
         }
     }
 }

@@ -9,6 +9,7 @@
 
 import type { TFunction } from 'i18next';
 import { normalizeGeoList } from './geoUtils';
+import { formatShortSyncUrl, isSyncListJsonUrl } from './syncUrl';
 
 export interface ContactCardParams {
   did: string;
@@ -49,6 +50,7 @@ export interface ParsedPaymentRequest {
 const CONTACT_URI_REGEX = /(?<![A-Za-z0-9/._-])humoco:\/\/contact\?([^\s<>"'`„“”‚‘’«»‹›#]+)/i;
 const PAY_URI_REGEX = /(?<![A-Za-z0-9/._-])humoco:\/\/pay\?([^\s<>"'`„“”‚‘’«»‹›#]+)/i;
 const CARD_URI_REGEX = /(?<![A-Za-z0-9/._-])humoco:\/\/card\?([^\s<>"'`„“”‚‘’«»‹›#]+)/i;
+const SYNC_URI_REGEX = /(?<![A-Za-z0-9/._-])humoco:\/\/sync\?([^\s<>"'`„“”‚‘’«»‹›#]+)/i;
 
 const TRAILING_PUNCT_REGEX = /[.,;:!?)\]"'>`„“”‚‘’«»‹›]+$/;
 const CONTINUATION_LINE_REGEX = /^[A-Za-z0-9\-_=+&%.:/@]+$/;
@@ -126,14 +128,20 @@ export interface ParsedCardUri {
   envelopeJson?: string;
 }
 
+export interface ParsedSyncUri {
+  url: string;
+  isList: boolean;
+}
+
 export type ParsedHumocoInput =
   | { kind: 'payment'; payment: ParsedPaymentRequest; uri: string }
   | { kind: 'card'; card: ParsedCardUri; payload: string }
   | { kind: 'contact'; contact: ParsedContactCard }
+  | { kind: 'sync'; sync: ParsedSyncUri }
   | { kind: 'did'; did: string };
 
 const DEEPLINK_PATTERN =
-  /(?<![A-Za-z0-9/._-])(humoco:\/\/(?:recovery-reply|kit|recovery-req|card|pay|contact)[^\s"'`<>„“”‚‘’«»‹›)#]+)/i;
+  /(?<![A-Za-z0-9/._-])(humoco:\/\/(?:recovery-reply|kit|recovery-req|card|pay|contact|sync)[^\s"'`<>„“”‚‘’«»‹›)#]+)/i;
 
 function hasAllowedSyncSchemeOrHost(raw: string): boolean {
   if (raw.includes('://')) {
@@ -496,7 +504,7 @@ export function extractHumocoDeepLink(rawText?: string | null): string | null {
   if (!trimmed) return null;
 
   const schemeMatch = trimmed.match(
-    /(?<![A-Za-z0-9/._-])(humoco:\/\/(?:recovery-reply|kit|recovery-req|card|pay|contact)(?=[?#\s]|$))/i
+    /(?<![A-Za-z0-9/._-])(humoco:\/\/(?:recovery-reply|kit|recovery-req|card|pay|contact|sync)(?=[?#\s]|$))/i
   );
   const candidate = schemeMatch?.[1]
     ? unwrapHumocoUriLines(trimmed, schemeMatch[1])
@@ -597,6 +605,11 @@ export function parseHumocoInput(raw: string): ParsedHumocoInput | null {
     return { kind: 'card', card: parsedCardUri, payload };
   }
 
+  const parsedSyncUri = parseSyncUri(trimmed);
+  if (parsedSyncUri) {
+    return { kind: 'sync', sync: parsedSyncUri };
+  }
+
   const cardJsonPayload = extractCardPayload(trimmed);
   if (cardJsonPayload && cardJsonPayload.startsWith('{')) {
     return {
@@ -633,14 +646,53 @@ export function normalizeUserIdInput(raw: string): string | null {
       return parsed.contact.did;
     case 'card':
       return null;
+    case 'sync':
+      return null;
     case 'did':
       return parsed.did;
   }
 }
 
 /**
+ * Builds a shareable `humoco://sync?url=...` deep-link using the short sync URL
+ * (without redundant `/sync.php`) or preserves `.json` sync list URLs intact.
+ */
+export function buildSyncShareUri(rawUrl: string): string {
+  const normalized = normalizeSyncUrlInput(rawUrl);
+  if (!normalized) return '';
+  const compact = formatShortSyncUrl(normalized);
+  return `humoco://sync?url=${encodeURIComponent(compact)}`;
+}
+
+/**
+ * Parses a `humoco://sync?url=...` deep-link from pasted/scanned text and safely normalizes
+ * the embedded server or `.json` list URL without appending `/sync.php` to `.json` lists.
+ */
+export function parseSyncUri(input: string): ParsedSyncUri | null {
+  if (!input || typeof input !== 'string') return null;
+
+  const unwrapped = unwrapHumocoUriLines(input, 'humoco://sync?');
+  const match = unwrapped.match(SYNC_URI_REGEX);
+  if (!match || !match[1]) return null;
+
+  try {
+    const searchParams = new URLSearchParams(stripTrailingPunctuation(match[1]));
+    const rawTarget = searchParams.get('url')?.trim();
+    if (!rawTarget || /[\s\x00-\x1f\x7f]/.test(rawTarget)) return null;
+    const normalized = normalizeSyncUrlInput(rawTarget);
+    if (!normalized) return null;
+    return {
+      url: normalized,
+      isList: isSyncListJsonUrl(normalized),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Normalizes user-entered or pasted Sync Service URLs (extracts embedded http/https URLs from chat text,
- * enforces https except loopback, strips query/fragment, appends `/sync.php` cleanly).
+ * enforces https except loopback, strips query/fragment, appends `/sync.php` cleanly unless `.json` list).
  */
 export function normalizeSyncUrlInput(raw: string): string {
   const trimmed = raw.trim();
@@ -686,10 +738,11 @@ export function normalizeSyncUrlInput(raw: string): string {
   const cleanPath = rawPath
     .replace(/\/+$/, '')
     .replace(/\/d-[0-9a-fA-F]{16}$/, '');
+  const isJsonList = /\.json$/i.test(cleanPath);
   let canonicalPath: string;
   if (!cleanPath || cleanPath === '') {
     canonicalPath = '/sync.php';
-  } else if (cleanPath.endsWith('/sync.php') || cleanPath === '/sync.php') {
+  } else if (isJsonList || cleanPath.endsWith('/sync.php') || cleanPath === '/sync.php') {
     canonicalPath = cleanPath;
   } else {
     canonicalPath = `${cleanPath}/sync.php`;

@@ -137,6 +137,17 @@ function validateManifestPayload(payload) {
     if (!payload.sync || !String(payload.sync.latest_version || '').trim()) {
         throw new Error('Manifest payload sync.latest_version is required.');
     }
+    if (payload.starter_sync_urls !== undefined) {
+        if (!Array.isArray(payload.starter_sync_urls)) {
+            throw new Error('Manifest payload starter_sync_urls must be an array.');
+        }
+        for (const rawUrl of payload.starter_sync_urls) {
+            const url = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+            if (!url || !url.startsWith('https://') || /[\s\x00-\x1f\x7f]/.test(url)) {
+                throw new Error(`Manifest payload starter_sync_urls entry is invalid: ${String(rawUrl)}`);
+            }
+        }
+    }
 }
 
 export function signReleaseManifest({ payload, keyData, privateKey }) {

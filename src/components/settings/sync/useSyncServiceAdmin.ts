@@ -18,6 +18,8 @@ import { runSyncBackupPass } from '../../../sync/syncBridge';
 import { notifySyncStatusUpdated, SYNC_STATUS_UPDATED_EVENT } from '../../../utils/syncEvents';
 import { translateError } from '../../../utils/errorHelper';
 import { useRateLimitCooldown } from '../../../hooks/useRateLimitCooldown';
+import { isSyncListJsonUrl } from '../../../utils/syncUrl';
+import type { SyncListConnectTarget } from './StarterSyncConfirmModal';
 import {
     ChannelSettingsState,
     CONSUMER_SYNC_DRAFT_KEY,
@@ -54,6 +56,7 @@ export function useSyncServiceAdmin({ config, onConfigUpdated }: UseSyncServiceA
     const [isProbing, setIsProbing] = useState(false);
     const [isProbingContacts, setIsProbingContacts] = useState(false);
     const [probeResult, setProbeResult] = useState<SyncProbeResult | null>(null);
+    const [pendingListConnect, setPendingListConnect] = useState<SyncListConnectTarget | null>(null);
     const { cooldownSeconds, isCoolingDown, checkAndTriggerCooldown } = useRateLimitCooldown();
 
     const [channelSettings, setChannelSettings] = useState<ChannelSettingsState>(() =>
@@ -309,12 +312,30 @@ export function useSyncServiceAdmin({ config, onConfigUpdated }: UseSyncServiceA
         return { info, hasAuth };
     };
 
+    const handleStarterOrListConnected = async () => {
+        await Promise.all([refreshPublicSyncSettings(), refreshDiscoveredDrops()]);
+        setInputUrl('');
+        setProbeResult({ status: 'success', message: t('settings.syncProbeSuccess') });
+    };
+
     const handleProbeAndAdd = async () => {
         const targetUrl = resolveNormalizedSyncUrl(inputUrl, setInputUrl);
         if (!targetUrl) return;
         setIsProbing(true);
         setProbeResult(null);
         try {
+            if (isSyncListJsonUrl(targetUrl)) {
+                const probeRes = await marketService.probeSyncOrList(targetUrl);
+                if (probeRes?.kind === 'list') {
+                    setPendingListConnect({
+                        listUrl: probeRes.listUrl,
+                        title: probeRes.title,
+                        serverCount: probeRes.serverCount,
+                        verifiedManifest: probeRes.verifiedManifest,
+                    });
+                    return;
+                }
+            }
             const res = await protectAction(async (pwd) => {
                 return await probeAndSavePublicSync(targetUrl, undefined, pwd || undefined);
             }, protectCommandOptions('save_public_sync'));
@@ -721,6 +742,7 @@ export function useSyncServiceAdmin({ config, onConfigUpdated }: UseSyncServiceA
         isLoading, feedback, setFeedback,
         discoveredDrops, configuredPublicDrops, unifiedSyncs, hasCustomPriority,
         inputUrl, setInputUrl, isProbing, isProbingContacts, probeResult,
+        pendingListConnect, setPendingListConnect, handleStarterOrListConnected,
         cooldownSeconds, isCoolingDown,
         channelSettings, updateChannelSetting,
         isDeletingPublicDrop, isDeletingPublicAccount, deletePublicDropError, clearDeletePublicDropError: () => setDeletePublicDropError(null),

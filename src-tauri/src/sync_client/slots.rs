@@ -487,3 +487,83 @@ pub async fn fetch_text_bounded(
     String::from_utf8(bytes)
         .map_err(|e| SyncClientError::InvalidPayload(format!("Invalid UTF-8 {}: {}", context, e)))
 }
+
+fn validate_pubkey_hex64(pubkey_hex64: &str) -> Result<String, SyncClientError> {
+    let lower = pubkey_hex64.trim().to_ascii_lowercase();
+    if !is_lower_hex_exact(&lower, 64) {
+        return Err(SyncClientError::LocalValidation(
+            "Invalid drop pubkey hex for PoW registration".to_string(),
+        ));
+    }
+    Ok(lower)
+}
+
+pub async fn request_pow_challenge(
+    client: &reqwest::Client,
+    register_url: &str,
+    pubkey_hex64: &str,
+) -> Result<PowChallengeResponse, SyncClientError> {
+    let clean_base = validated_sync_url(register_url)?;
+    let pubkey = validate_pubkey_hex64(pubkey_hex64)?;
+    let url = format!("{}/pow/challenge", clean_base.trim_end_matches('/'));
+    validated_sync_url(&url)?;
+
+    let body = serde_json::json!({ "pubkey": pubkey });
+    let resp = send_sync_request(
+        client.post(&url).json(&body),
+        &format!("requesting PoW challenge from {}", register_url),
+    )
+    .await?;
+
+    read_response_json_bounded(
+        resp,
+        MAX_JSON_META_BODY_BYTES,
+        "parsing PoW challenge response",
+        "Failed to parse PoW challenge JSON",
+    )
+    .await
+}
+
+pub async fn submit_pow_registration(
+    client: &reqwest::Client,
+    register_url: &str,
+    pubkey_hex64: &str,
+    challenge: &str,
+    nonce: &str,
+    signature_hex: &str,
+) -> Result<PowSubmitResponse, SyncClientError> {
+    let clean_base = validated_sync_url(register_url)?;
+    let pubkey = validate_pubkey_hex64(pubkey_hex64)?;
+    let url = format!("{}/pow/submit", clean_base.trim_end_matches('/'));
+    validated_sync_url(&url)?;
+
+    let body = serde_json::json!({
+        "pubkey": pubkey,
+        "challenge": challenge.trim(),
+        "nonce": nonce.trim(),
+        "signature": signature_hex.trim(),
+    });
+    let resp = send_sync_request(
+        client.post(&url).json(&body),
+        &format!("submitting PoW registration to {}", register_url),
+    )
+    .await?;
+
+    read_response_json_bounded(
+        resp,
+        MAX_JSON_META_BODY_BYTES,
+        "parsing PoW submit response",
+        "Failed to parse PoW submit JSON",
+    )
+    .await
+}
+
+pub async fn fetch_bounded_json_list_bytes(
+    client: &reqwest::Client,
+    list_url: &str,
+) -> Result<Vec<u8>, SyncClientError> {
+    let clean_url = validated_sync_url(list_url)?;
+    let context = format!("fetching sync list from {}", clean_url);
+    let resp = send_sync_request(client.get(clean_url), &context).await?;
+    read_response_bytes_bounded(resp, MAX_SYNC_LIST_JSON_BYTES, &context).await
+}

@@ -738,6 +738,12 @@ pub struct FrontendPublicSyncInfo {
     pub register_url: Option<String>,
     pub access_pubkey: String,
     pub authorized_channels: Vec<String>,
+    #[serde(default)]
+    pub is_starter_sync: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registration_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup_ttl_days: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -753,6 +759,12 @@ pub struct FrontendSyncOverviewStatus {
     pub pending_auth_count: usize,
     #[serde(default)]
     pub failing_count: usize,
+    #[serde(default)]
+    pub is_starter_only: bool,
+    #[serde(default)]
+    pub quota_exceeded_hosts: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starter_backup_ttl_days: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -791,6 +803,44 @@ pub struct FrontendDiscoveredSync {
     pub authorized_channels: Vec<String>,
     #[serde(default)]
     pub additional_source_count: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registration_mode: Option<String>,
+    #[serde(default)]
+    pub is_starter_sync: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup_ttl_days: Option<u32>,
+    #[serde(default)]
+    pub quota_exceeded: bool,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum FrontendProbeSyncOrListResult {
+    Server {
+        probe: FrontendPublicSyncInfo,
+    },
+    #[serde(rename_all = "camelCase")]
+    List {
+        list_url: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        server_count: usize,
+        servers: Vec<String>,
+        verified_manifest: bool,
+    },
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FrontendSyncConnectProgressEvent {
+    pub phase: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_host: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub difficulty_bits: Option<u8>,
+    pub attempt: usize,
+    pub total: usize,
+    pub high_load_fallback: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]

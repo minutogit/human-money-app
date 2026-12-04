@@ -883,6 +883,30 @@ impl AppState {
         changed
     }
 
+    pub fn update_sync_quota_exceeded(&self, write_url: &str, exceeded: bool) -> bool {
+        let key = crate::services::sync_engine::card_sync::canonical_own_sync_probe_key(write_url);
+        if key.is_empty() {
+            return false;
+        }
+        let mut guard = self.profile_caches.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(caches) = guard.as_mut() else {
+            return false;
+        };
+        if exceeded {
+            caches.quota_exceeded_sync_urls.insert(key)
+        } else {
+            caches.quota_exceeded_sync_urls.remove(&key)
+        }
+    }
+
+    pub fn quota_exceeded_sync_urls(&self) -> std::collections::HashSet<String> {
+        let guard = self.profile_caches.lock().unwrap_or_else(|e| e.into_inner());
+        guard
+            .as_ref()
+            .map(|c| c.quota_exceeded_sync_urls.clone())
+            .unwrap_or_default()
+    }
+
     pub(crate) fn write_cache_slot_for_service<T>(
         &self,
         service: &AppService,
