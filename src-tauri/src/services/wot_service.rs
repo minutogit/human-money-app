@@ -369,7 +369,7 @@ pub fn export_wot_package_impl(
             humoco_wot::SyncScope::OwnListOnly
         };
         let (pkg, rcpt) = reg
-            .prepare_sync_package(rcpt_can.as_deref(), Some(2_000_000), true, scope)
+            .prepare_sync_package(rcpt_can.as_deref(), Some(1_900_000), true, scope)
             .map_err(|e| FrontendError::from(e.to_string()))?;
 
         let conf = if let Some(rcpt) = rcpt_can.as_deref() {

@@ -505,6 +505,7 @@ pub fn recover_wallet_and_set_new_password(
     new_password: String,
     local_instance_id: String,
     language: MnemonicLanguage,
+    expected_user_id: Option<String>,
     state: tauri::State<AppState>,
     app: tauri::AppHandle,
 ) -> Result<(), FrontendError> {
@@ -522,6 +523,7 @@ pub fn recover_wallet_and_set_new_password(
         &new_password,
         core_language,
         local_instance_id,
+        expected_user_id.as_deref(),
     ) {
         Ok(()) => {
             info!("Wallet recovered and new password set successfully!");

@@ -30,8 +30,16 @@ describe('WalletRecovery Component', () => {
         'apple banana cherry date elderberry fig grape honey iris jasmine kiwi lemon mango nut olive peach quince raspberry strawberry tangerine umbrella violet watermelon xylem';
     const mockWordlist = ['apple', 'banana', 'cherry', 'date'];
     const mockProfiles: ProfileInfo[] = [
-        { profileName: 'Test Profile 1', folderName: 'profile1' },
-        { profileName: 'Test Profile 2', folderName: 'profile2' },
+        {
+            profileName: 'Test Profile 1',
+            folderName: 'profile1',
+            userId: 'privat:did:key:z6MkTestProfile1',
+        },
+        {
+            profileName: 'Test Profile 2',
+            folderName: 'profile2',
+            userId: 'privat:did:key:z6MkTestProfile2',
+        },
     ];
 
     beforeEach(() => {
@@ -142,6 +150,7 @@ describe('WalletRecovery Component', () => {
                 newPassword: 'NewPassword123!',
                 localInstanceId: 'test-instance-id',
                 language: 'english',
+                expectedUserId: 'privat:did:key:z6MkTestProfile1',
             });
             expect(mockOnRecoverySuccess).toHaveBeenCalled();
         });

@@ -84,7 +84,12 @@ pub(super) fn build_checkout_hop0_catchup(
     for e in entries {
         entries_hex.push(hex::encode(e.to_wire_bytes().ok()?));
     }
-    Some((entries_hex, sidecars.quorum_certificates))
+    let active_qcs: Vec<human_money_core::humoco_proto::types::QuorumCertificate> = sidecars
+        .quorum_certificates
+        .into_iter()
+        .filter(|qc| qc.manifest_revision().ok() == Some(manifest.revision))
+        .collect();
+    Some((entries_hex, active_qcs))
 }
 
 enum PreDispatchCheckoutOutcome {
@@ -1080,6 +1085,7 @@ pub(crate) async fn checkout_bundle(
     let anchor_id = prep.anchor_id;
     let merchant_id = prep.merchant_id.clone();
     let client = prep.client.clone();
+    let opened_bundle = prep.opened_bundle.clone();
 
     // 4. Resolve trusted LockPubKeys, dispatch committee batches, handle 409/410 & equivocation
     let commit_ctx = dispatch_checkout_with_upgrade_and_equivocation(
@@ -1092,14 +1098,56 @@ pub(crate) async fn checkout_bundle(
     )
     .await?;
 
-    // 5. Evaluate outcome under Green-Rule & LÜCKE-03 isolation
+    // 5. Evaluate outcome under Green-Rule & LÜCKE-03 isolation (matching complete_checkout_purchase_with_companions)
+    let eval_receipts: std::borrow::Cow<'_, [human_money_core::humoco_proto::types::LockReceipt]> =
+        if commit_ctx.dispatch.receipts.iter().any(|r| {
+            r.kind == human_money_core::humoco_proto::types::LockReceiptKind::ConflictSeen
+                && r.slot != commit_ctx.context.target_slot
+        }) {
+            let sidecars = state
+                .with_session(session, |service| {
+                    service
+                        .with_wallet(|w| {
+                            l2_gateway::merge_verified_voucher_l2_sidecars(
+                                &voucher,
+                                &anchor_id,
+                                &commit_ctx.context.manifest,
+                                &opened_bundle,
+                                Some(&w.profile),
+                            )
+                        })
+                        .map_err(FrontendError::from)
+                })
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| {
+                    l2_gateway::merge_verified_voucher_l2_sidecars(
+                        &voucher,
+                        &anchor_id,
+                        &commit_ctx.context.manifest,
+                        &opened_bundle,
+                        None,
+                    )
+                });
+            let mut combined = commit_ctx.dispatch.receipts.clone();
+            for qc in sidecars.quorum_certificates {
+                if qc.slot != commit_ctx.context.target_slot {
+                    combined.extend(qc.receipts);
+                }
+            }
+            std::borrow::Cow::Owned(combined)
+        } else {
+            std::borrow::Cow::Borrowed(&commit_ctx.dispatch.receipts)
+        };
+
     let mut outcome = l2_gateway::evaluate_bundle_checkout(
         &voucher,
         &commit_ctx.context.manifest,
         &commit_ctx.context.target_slot,
         &commit_ctx.context.target_child_lock,
+        &commit_ctx.context.target_entry_hash,
         &commit_ctx.context.recipient_nonce,
-        &commit_ctx.dispatch.receipts,
+        eval_receipts.as_ref(),
         &merchant_id,
         &commit_ctx.base_trusted_keys,
         &commit_ctx.independently_pinned_creator_keys,

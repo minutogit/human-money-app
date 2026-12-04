@@ -25,6 +25,7 @@ export interface RecoverWalletArgs {
     newPassword: string;
     localInstanceId: string;
     language: string;
+    expectedUserId?: string;
 }
 
 export const profileService = {
@@ -97,7 +98,8 @@ export const profileService = {
             passphrase: args.passphrase,
             newPassword: args.newPassword,
             localInstanceId: args.localInstanceId,
-            language: args.language
+            language: args.language,
+            expectedUserId: args.expectedUserId,
         });
     },
 

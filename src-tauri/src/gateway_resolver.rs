@@ -229,13 +229,42 @@ pub async fn dispatch_lock_committee_batches(
                     }
                 }
 
+                let final_slot = expected_entries.last().map(|(s, _, _)| *s);
+                let expected_manifest_meta = req
+                    .manifest
+                    .as_ref()
+                    .map(|m| (m.retain_until_quarter, m.revision));
                 let max_receipts = req.entries.len().saturating_mul(2).clamp(2, 64);
                 let mut seen_server_receipts: HashSet<([u8; 32], [u8; 32], [u8; 32])> =
                     HashSet::new();
                 let mut covered_requested_slots: HashSet<[u8; 32]> = HashSet::new();
+                let mut healed_ancestor_conflicts: Vec<([u8; 32], u16, u64)> = Vec::new();
+                let mut final_slot_first_write_meta: Option<(u16, u64)> = None;
                 let mut valid_first_writes_for_equiv: Vec<LockReceipt> = Vec::new();
                 for receipt in body.receipts.into_iter().take(max_receipts) {
-                    // ConflictSeen is accepted EXCLUSIVELY via the verified `body.conflict` branch.
+                    if matches!(receipt.kind, LockReceiptKind::ConflictSeen) {
+                        // A healed ancestor ConflictSeen settles that non-final slot for retry purposes
+                        // ONLY if the same server also returns a matching FirstWrite for the final slot;
+                        // never push ancestor ConflictSeen into `out.receipts` or `valid_first_writes_for_equiv`.
+                        if receipt.lock_pub == server.lock_pub
+                            && receipt.bucket == req.bucket
+                            && receipt.recipient_nonce == req.recipient_nonce
+                            && requested_slots.contains(&receipt.slot)
+                            && Some(receipt.slot) != final_slot
+                            && expected_manifest_meta.is_none_or(|(rq, rev)| {
+                                receipt.retain_until_quarter == rq
+                                    && receipt.manifest_revision == rev
+                            })
+                            && receipt.verify_signature()
+                        {
+                            healed_ancestor_conflicts.push((
+                                receipt.slot,
+                                receipt.retain_until_quarter,
+                                receipt.manifest_revision,
+                            ));
+                        }
+                        continue;
+                    }
                     if !matches!(receipt.kind, LockReceiptKind::FirstWrite) {
                         continue;
                     }
@@ -259,7 +288,23 @@ pub async fn dispatch_lock_committee_batches(
                         ))
                     {
                         covered_requested_slots.insert(receipt.slot);
+                        if Some(receipt.slot) == final_slot
+                            && expected_manifest_meta.is_none_or(|(rq, rev)| {
+                                receipt.retain_until_quarter == rq
+                                    && receipt.manifest_revision == rev
+                            })
+                        {
+                            final_slot_first_write_meta =
+                                Some((receipt.retain_until_quarter, receipt.manifest_revision));
+                        }
                         out.receipts.push(receipt);
+                    }
+                }
+                if let Some((final_rq, final_rev)) = final_slot_first_write_meta {
+                    for (slot, rq, rev) in healed_ancestor_conflicts {
+                        if rq == final_rq && rev == final_rev {
+                            covered_requested_slots.insert(slot);
+                        }
                     }
                 }
                 if let Some(proof) = human_money_core::services::l2_gateway::detect_equivocation(
@@ -552,6 +597,7 @@ pub async fn retry_422_missing_parent_from_hop0(
             .iter()
             .filter(|(s, _)| active_locks.contains(&s.lock_pub))
             .map(|(srv, orig_req)| {
+                let active_rev = orig_req.manifest.as_ref().map(|m| m.revision);
                 let mut req = orig_req.clone();
                 if wave_idx > 0 {
                     req.manifest = None;
@@ -559,10 +605,13 @@ pub async fn retry_422_missing_parent_from_hop0(
                     req.known_head_receipt = None;
                 }
                 req.entries = chunk.to_vec();
-                req.quorum_certificates
-                    .retain(|qc| wave_slots.is_empty() || wave_slots.contains(&qc.slot));
+                req.quorum_certificates.retain(|qc| {
+                    (wave_slots.is_empty() || wave_slots.contains(&qc.slot))
+                        && active_rev.is_none_or(|rev| qc.manifest_revision().ok() == Some(rev))
+                });
                 for qc in &hop0_qcs {
                     if (wave_slots.is_empty() || wave_slots.contains(&qc.slot))
+                        && active_rev.is_none_or(|rev| qc.manifest_revision().ok() == Some(rev))
                         && !req.quorum_certificates.iter().any(|existing| {
                             existing.slot == qc.slot && existing.child_lock == qc.child_lock
                         })
@@ -1378,7 +1427,11 @@ mod tests {
         let srv_sk = lock_sk.clone();
         let server = tokio::spawn(async move {
             for wave_idx in 0..2 {
-                let (mut stream, _) = listener.accept().await.unwrap();
+                let Ok(Ok((mut stream, _))) =
+                    tokio::time::timeout(Duration::from_secs(1), listener.accept()).await
+                else {
+                    break;
+                };
                 let raw = read_http_request(&mut stream).await;
                 let sep = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
                 let val: serde_json::Value = serde_json::from_slice(&raw[sep + 4..]).unwrap();
@@ -1747,5 +1800,507 @@ mod tests {
             active_locks.is_empty(),
             "had_epoch_frozen must clear remaining active_locks"
         );
+    }
+
+    fn build_test_manifest_and_srv(
+        port: u16,
+        seed: u8,
+        revision: u64,
+        retain_q: u16,
+    ) -> (
+        ServerEntry,
+        SigningKey,
+        human_money_core::humoco_proto::manifest::AnchorManifest,
+        [u8; 32],
+        [u8; 32],
+    ) {
+        use human_money_core::humoco_proto::manifest::{AnchorAuthority, AnchorManifest};
+        let adm_sk = SigningKey::from_bytes(&[seed; 32]);
+        let lock_sk = SigningKey::from_bytes(&[seed + 1; 32]);
+        let creator_mig_sk = SigningKey::from_bytes(&[seed + 2; 32]);
+        let lock_pub = lock_sk.verifying_key().to_bytes();
+        let srv = crate::sync_client::signed_server_entry_for_test(
+            format!("http://127.0.0.1:{port}/sync.php"),
+            format!("http://127.0.0.1:{port}/d"),
+            &adm_sk,
+            lock_pub,
+            NominatedBy::Creator,
+        );
+        let mut manifest = AnchorManifest {
+            revision: 1,
+            threshold: 1,
+            servers: vec![srv.clone()],
+            successors: vec![],
+            authority: AnchorAuthority {
+                creator_mig_pub: creator_mig_sk.verifying_key().to_bytes(),
+                cosigner_mig_pubs: vec![],
+            },
+            migration_chain: vec![],
+            issued_at_ms: 1_760_000_000_000,
+            retain_until_quarter: retain_q,
+        };
+        let anchor_id = manifest.rev1_anchor_id().unwrap();
+        manifest.revision = revision;
+        let bucket = human_money_core::humoco_proto::derive_bucket(&anchor_id, &lock_pub);
+        (srv, lock_sk, manifest, anchor_id, bucket)
+    }
+
+    fn make_test_lock_entry(
+        slot_fill: u8,
+        depth: u32,
+    ) -> human_money_core::humoco_proto::causal::LockEntry {
+        human_money_core::humoco_proto::causal::LockEntry {
+            slot: [slot_fill; 32],
+            parent_slot: if depth == 0 {
+                [0u8; 32]
+            } else {
+                [slot_fill - 1; 32]
+            },
+            output_branch: 0,
+            depth,
+            child_lock: [slot_fill; 32],
+            sender_pubkey: [0x55u8; 32],
+            receiver_pubkey_hash: [0x66u8; 32],
+            change_pubkey_hash: None,
+            causal_sig: [0u8; 64],
+            root_mig_sig: if depth == 0 { Some([0u8; 64]) } else { None },
+            encrypted_payload: [0x77u8; 361],
+            pow_nonce: 0,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn sign_test_receipt(
+        lock_sk: &SigningKey,
+        kind: LockReceiptKind,
+        bucket: [u8; 32],
+        slot: [u8; 32],
+        child_lock: [u8; 32],
+        entry_hash: [u8; 32],
+        retain_until_quarter: u16,
+        manifest_revision: u64,
+        write_seq: u64,
+        recipient_nonce: [u8; 32],
+    ) -> LockReceipt {
+        use ed25519_dalek::Signer;
+        let mut r = LockReceipt {
+            kind,
+            lock_pub: lock_sk.verifying_key().to_bytes(),
+            bucket,
+            slot,
+            child_lock,
+            entry_hash,
+            retain_until_quarter,
+            manifest_revision,
+            write_seq,
+            bucket_head: [0x11u8; 32],
+            recipient_nonce,
+            sig: [0u8; 64],
+        };
+        r.sig = lock_sk.sign(&r.digest()).to_bytes();
+        r
+    }
+
+    fn format_ok_receipts_http(
+        bucket: [u8; 32],
+        retain_q: u16,
+        receipts: Vec<LockReceipt>,
+    ) -> String {
+        let body = serde_json::json!({
+            "status": "ok",
+            "bucket": hex::encode(bucket),
+            "retain_until_quarter": retain_q,
+            "receipts": receipts,
+            "conflict": serde_json::Value::Null,
+        })
+        .to_string();
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}",
+            body.len(),
+            body
+        )
+    }
+
+    #[tokio::test]
+    async fn test_dispatch_wave_chunks_handles_plan03_healed_ancestor_conflict_seen_without_evicting_wave2(
+    ) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let retain_q = human_money_core::humoco_proto::encode_quarter(2035, 4).unwrap();
+        let (srv, lock_sk, manifest, anchor_id, bucket) =
+            build_test_manifest_and_srv(addr.port(), 61, 1, retain_q);
+        let nonce = [0x44u8; 32];
+        let (e0, e1, e2) = (
+            make_test_lock_entry(1, 0),
+            make_test_lock_entry(2, 1),
+            make_test_lock_entry(3, 2),
+        );
+
+        let wave_requests = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Vec<[u8; 32]>>::new()));
+        let wave_ref = std::sync::Arc::clone(&wave_requests);
+        let (e0_c, e1_c, e2_c) = (e0.clone(), e1.clone(), e2.clone());
+        let server = tokio::spawn(async move {
+            for wave_idx in 0..2 {
+                let Ok(Ok((mut stream, _))) =
+                    tokio::time::timeout(Duration::from_secs(1), listener.accept()).await
+                else {
+                    break;
+                };
+                let raw = read_http_request(&mut stream).await;
+                let sep = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+                let req: SyncLockBatchRequest = serde_json::from_slice(&raw[sep + 4..]).unwrap();
+                wave_ref.lock().unwrap().push(
+                    req.entries
+                        .iter()
+                        .filter_map(|h| entry_slot_from_wire_hex(h))
+                        .collect(),
+                );
+                let receipts = if wave_idx == 0 {
+                    vec![
+                        sign_test_receipt(
+                            &lock_sk,
+                            LockReceiptKind::ConflictSeen,
+                            bucket,
+                            e0_c.slot,
+                            [0xEE; 32],
+                            [0xEF; 32],
+                            retain_q,
+                            1,
+                            1,
+                            nonce,
+                        ),
+                        sign_test_receipt(
+                            &lock_sk,
+                            LockReceiptKind::FirstWrite,
+                            bucket,
+                            e1_c.slot,
+                            e1_c.child_lock,
+                            e1_c.entry_hash().unwrap(),
+                            retain_q,
+                            1,
+                            2,
+                            nonce,
+                        ),
+                    ]
+                } else {
+                    vec![sign_test_receipt(
+                        &lock_sk,
+                        LockReceiptKind::FirstWrite,
+                        bucket,
+                        e2_c.slot,
+                        e2_c.child_lock,
+                        e2_c.entry_hash().unwrap(),
+                        retain_q,
+                        1,
+                        3,
+                        nonce,
+                    )]
+                };
+                stream
+                    .write_all(format_ok_receipts_http(bucket, retain_q, receipts).as_bytes())
+                    .await
+                    .unwrap();
+            }
+        });
+
+        let mk_req = |entries: Vec<String>| SyncLockBatchRequest {
+            anchor_id,
+            bucket,
+            recipient_nonce: nonce,
+            entries,
+            manifest: Some(manifest.clone()),
+            genesis_ticket: None,
+            known_head_receipt: None,
+            quorum_certificates: Vec::new(),
+        };
+        let empty_cache = std::collections::BTreeMap::new();
+        let res = dispatch_lock_committee_wave_chunks(
+            &sync_client::create_sync_http_client(),
+            &[
+                vec![(
+                    srv.clone(),
+                    mk_req(vec![e0.to_wire_hex().unwrap(), e1.to_wire_hex().unwrap()]),
+                )],
+                vec![(srv, mk_req(vec![e2.to_wire_hex().unwrap()]))],
+            ],
+            Duration::from_secs(2),
+            &empty_cache,
+        )
+        .await;
+        server.await.unwrap();
+
+        assert_eq!(
+            wave_requests.lock().unwrap().len(),
+            2,
+            "Wave 2 must be dispatched"
+        );
+        assert!(res.pending_retries.is_empty());
+        assert_eq!(res.receipts.len(), 2);
+        assert!(res
+            .receipts
+            .iter()
+            .all(|r| matches!(r.kind, LockReceiptKind::FirstWrite)));
+        assert_eq!(
+            [res.receipts[0].slot, res.receipts[1].slot],
+            [e1.slot, e2.slot]
+        );
+    }
+
+    async fn run_unexcused_conflict_case(
+        with_manifest: bool,
+        receipts_fn: impl FnOnce(
+            &SigningKey,
+            [u8; 32],
+            u16,
+            [u8; 32],
+            &human_money_core::humoco_proto::causal::LockEntry,
+            &human_money_core::humoco_proto::causal::LockEntry,
+        ) -> Vec<LockReceipt>,
+    ) -> CommitteeDispatchResult {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let retain_q = human_money_core::humoco_proto::encode_quarter(2035, 4).unwrap();
+        let (srv, lock_sk, manifest, anchor_id, bucket) =
+            build_test_manifest_and_srv(addr.port(), 63, 2, retain_q);
+        let nonce = [0x45u8; 32];
+        let (e0, e1) = (make_test_lock_entry(10, 0), make_test_lock_entry(11, 1));
+        let receipts = receipts_fn(&lock_sk, bucket, retain_q, nonce, &e0, &e1);
+        let http = format_ok_receipts_http(bucket, retain_q, receipts);
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let raw = read_http_request(&mut stream).await;
+            assert!(raw.starts_with(b"POST "));
+            stream.write_all(http.as_bytes()).await.unwrap();
+        });
+        let req = SyncLockBatchRequest {
+            anchor_id,
+            bucket,
+            recipient_nonce: nonce,
+            entries: vec![e0.to_wire_hex().unwrap(), e1.to_wire_hex().unwrap()],
+            manifest: with_manifest.then_some(manifest),
+            genesis_ticket: None,
+            known_head_receipt: None,
+            quorum_certificates: Vec::new(),
+        };
+        let empty_cache = std::collections::BTreeMap::new();
+        let res = dispatch_lock_committee_batches(
+            &sync_client::create_sync_http_client(),
+            &[(srv, req)],
+            Duration::from_secs(2),
+            &empty_cache,
+        )
+        .await;
+        server.await.unwrap();
+        res
+    }
+
+    #[tokio::test]
+    async fn test_dispatch_batches_does_not_cover_ancestor_conflict_without_matching_final_first_write(
+    ) {
+        let other_q = human_money_core::humoco_proto::encode_quarter(2036, 1).unwrap();
+        // (a) Ancestor ConflictSeen without final FirstWrite
+        let res_a = run_unexcused_conflict_case(true, |sk, b, rq, n, e0, _e1| {
+            vec![sign_test_receipt(
+                sk,
+                LockReceiptKind::ConflictSeen,
+                b,
+                e0.slot,
+                [0xAA; 32],
+                [0xBB; 32],
+                rq,
+                2,
+                1,
+                n,
+            )]
+        })
+        .await;
+        assert_eq!(res_a.pending_retries.len(), 1);
+        assert!(res_a
+            .receipts
+            .iter()
+            .all(|r| !matches!(r.kind, LockReceiptKind::ConflictSeen)));
+
+        // (b) Wave > 0 (`manifest: None`): ancestor ConflictSeen with mismatched revision/retention vs final FirstWrite
+        let res_b = run_unexcused_conflict_case(false, |sk, b, rq, n, e0, e1| {
+            vec![
+                sign_test_receipt(
+                    sk,
+                    LockReceiptKind::ConflictSeen,
+                    b,
+                    e0.slot,
+                    [0xAA; 32],
+                    [0xBB; 32],
+                    other_q,
+                    1,
+                    1,
+                    n,
+                ),
+                sign_test_receipt(
+                    sk,
+                    LockReceiptKind::FirstWrite,
+                    b,
+                    e1.slot,
+                    e1.child_lock,
+                    e1.entry_hash().unwrap(),
+                    rq,
+                    2,
+                    2,
+                    n,
+                ),
+            ]
+        })
+        .await;
+        assert_eq!(res_b.pending_retries.len(), 1);
+        assert!(res_b
+            .receipts
+            .iter()
+            .all(|r| !matches!(r.kind, LockReceiptKind::ConflictSeen)));
+
+        // (c) Final-slot ConflictSeen inside body.receipts
+        let res_c = run_unexcused_conflict_case(true, |sk, b, rq, n, e0, e1| {
+            vec![
+                sign_test_receipt(
+                    sk,
+                    LockReceiptKind::FirstWrite,
+                    b,
+                    e0.slot,
+                    e0.child_lock,
+                    e0.entry_hash().unwrap(),
+                    rq,
+                    2,
+                    1,
+                    n,
+                ),
+                sign_test_receipt(
+                    sk,
+                    LockReceiptKind::ConflictSeen,
+                    b,
+                    e1.slot,
+                    [0xAA; 32],
+                    [0xBB; 32],
+                    rq,
+                    2,
+                    2,
+                    n,
+                ),
+            ]
+        })
+        .await;
+        assert_eq!(res_c.pending_retries.len(), 1);
+        assert!(res_c
+            .receipts
+            .iter()
+            .all(|r| !matches!(r.kind, LockReceiptKind::ConflictSeen)));
+    }
+
+    #[tokio::test]
+    async fn test_retry_422_missing_parent_from_hop0_filters_stale_revision_qcs() {
+        use human_money_core::humoco_proto::types::QuorumCertificate;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let retain_q = human_money_core::humoco_proto::encode_quarter(2035, 4).unwrap();
+        let (srv, lock_sk, manifest, anchor_id, bucket) =
+            build_test_manifest_and_srv(addr.port(), 65, 2, retain_q);
+        let nonce = [0x46u8; 32];
+        let (e0, e1) = (make_test_lock_entry(1, 0), make_test_lock_entry(2, 1));
+        let lock_pub = lock_sk.verifying_key().to_bytes();
+
+        let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Vec<u64>>::new()));
+        let captured_ref = std::sync::Arc::clone(&captured);
+        let (e0_c, e1_c, srv_sk) = (e0.clone(), e1.clone(), lock_sk.clone());
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let raw = read_http_request(&mut stream).await;
+            let sep = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+            let req: SyncLockBatchRequest = serde_json::from_slice(&raw[sep + 4..]).unwrap();
+            captured_ref.lock().unwrap().push(
+                req.quorum_certificates
+                    .iter()
+                    .filter_map(|q| q.manifest_revision().ok())
+                    .collect(),
+            );
+            let receipts = vec![
+                sign_test_receipt(
+                    &srv_sk,
+                    LockReceiptKind::FirstWrite,
+                    bucket,
+                    e0_c.slot,
+                    e0_c.child_lock,
+                    e0_c.entry_hash().unwrap(),
+                    retain_q,
+                    2,
+                    1,
+                    nonce,
+                ),
+                sign_test_receipt(
+                    &srv_sk,
+                    LockReceiptKind::FirstWrite,
+                    bucket,
+                    e1_c.slot,
+                    e1_c.child_lock,
+                    e1_c.entry_hash().unwrap(),
+                    retain_q,
+                    2,
+                    2,
+                    nonce,
+                ),
+            ];
+            stream
+                .write_all(format_ok_receipts_http(bucket, retain_q, receipts).as_bytes())
+                .await
+                .unwrap();
+        });
+
+        let mk_qc = |rev: u64| QuorumCertificate {
+            slot: e0.slot,
+            child_lock: e0.child_lock,
+            receipts: vec![sign_test_receipt(
+                &lock_sk,
+                LockReceiptKind::FirstWrite,
+                bucket,
+                e0.slot,
+                e0.child_lock,
+                e0.entry_hash().unwrap(),
+                retain_q,
+                rev,
+                1,
+                nonce,
+            )],
+        };
+        let delta_req = SyncLockBatchRequest {
+            anchor_id,
+            bucket,
+            recipient_nonce: nonce,
+            entries: vec![e1.to_wire_hex().unwrap()],
+            manifest: Some(manifest),
+            genesis_ticket: None,
+            known_head_receipt: None,
+            quorum_certificates: Vec::new(),
+        };
+        let mut dispatch = CommitteeDispatchResult {
+            rejected_errors: vec![(
+                lock_pub,
+                422,
+                human_money_core::humoco_proto::LOCK_ERR_MISSING_PARENT.to_string(),
+            )],
+            ..Default::default()
+        };
+        let empty_cache = std::collections::BTreeMap::new();
+        retry_422_missing_parent_from_hop0(
+            &sync_client::create_sync_http_client(),
+            Duration::from_secs(2),
+            &empty_cache,
+            &[(srv, delta_req)],
+            &mut dispatch,
+            || {
+                Some((
+                    vec![e0.to_wire_hex().unwrap(), e1.to_wire_hex().unwrap()],
+                    vec![mk_qc(1), mk_qc(2)],
+                ))
+            },
+        )
+        .await;
+        server.await.unwrap();
+        assert_eq!(captured.lock().unwrap()[0], vec![2]);
     }
 }

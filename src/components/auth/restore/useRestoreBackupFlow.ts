@@ -383,6 +383,7 @@ export function useRestoreBackupFlow({
                 newPassword,
                 localInstanceId,
                 language: seedState.language,
+                expectedUserId: activeCollision.userId,
             });
             onRestoreSuccess({
                 folderName: activeCollision.folderName,
