@@ -41,7 +41,7 @@ fn auto_renew_own_card_if_needed(
         .count() as u8;
     let time_left = last_card.payload.valid_until.saturating_sub(now);
     let recipient_changed = !active_user_id.trim().is_empty()
-        && last_card.payload.recipient_id() != active_user_id.trim();
+        && last_card.payload.did != active_user_id.trim();
     if time_left < humoco_market::CARD_AUTO_RENEW_THRESHOLD_SECS
         || last_card.payload.ad_count != active_ads_count
         || recipient_changed
@@ -81,7 +81,6 @@ fn append_own_ads_and_sort_board(
     board: &mut Vec<FrontendBoardItem>,
     stored_opt: Option<&StoredOwnMarketProfile>,
     canonical_own_did: &str,
-    own_did: &str,
     wallet_owner_name: &str,
     now: u64,
 ) {
@@ -92,7 +91,6 @@ fn append_own_ads_and_sort_board(
                     let days_left = entry.ad.expires_at.saturating_sub(now).div_ceil(86_400);
                     board.push(FrontendBoardItem {
                         owner_did: canonical_own_did.to_string(),
-                        recipient_did: own_did.to_string(),
                         owner_name: wallet_owner_name.to_string(),
                         trust: FrontendTrustTier::Trusted,
                         ad: entry.ad.clone(),
@@ -120,8 +118,7 @@ fn attach_sync_sources_to_persons(
         let can_did =
             crate::state::canonicalize_did(&person.did).unwrap_or_else(|_| person.did.clone());
         if let Some(read_url) = sync_sources_by_did
-            .get(&person.recipient_did)
-            .or_else(|| sync_sources_by_did.get(&person.did))
+            .get(&person.did)
             .or_else(|| sync_sources_by_did.get(&can_did))
         {
             let sync_src = crate::models::FrontendEntrySource::Sync {
@@ -244,14 +241,10 @@ pub fn get_market_view_impl(
         .map(|bi| {
             let mut item = FrontendBoardItem::from_board_item(bi, now);
             if let Some(contact_name) =
-                crate::state::lookup_contact_name(Some(&address_book), &item.recipient_did).or_else(
-                    || crate::state::lookup_contact_name(Some(&address_book), &item.owner_did),
-                )
+                crate::state::lookup_contact_name(Some(&address_book), &item.owner_did)
             {
                 item.owner_name = contact_name;
-            } else if item.owner_name.trim().starts_with("did:")
-                || item.owner_name.contains("@did:")
-            {
+            } else if item.owner_name.trim().starts_with("did:") {
                 item.owner_name = String::new();
             }
             item
@@ -261,7 +254,6 @@ pub fn get_market_view_impl(
         &mut board,
         stored_opt.as_ref(),
         &canonical_own_did,
-        &own_did,
         &wallet_owner_name,
         now,
     );
@@ -281,8 +273,7 @@ pub fn get_market_view_impl(
         .map(|p| {
             let mut fp = FrontendMarketPerson::from(p);
             if let Some(contact) =
-                crate::state::find_contact_in_book(&address_book, &fp.recipient_did)
-                    .or_else(|| crate::state::find_contact_in_book(&address_book, &fp.did))
+                crate::state::find_contact_in_book(&address_book, &fp.did)
             {
                 fp.is_in_address_book = true;
                 let has_contact_name = contact
@@ -388,7 +379,7 @@ pub fn get_known_card_names_impl(
         }
         let prof = humoco_market::extract_public_profile(&sc.card);
         let display_name = crate::state::format_public_profile_name(&prof);
-        let did = sc.card.payload.recipient_id().to_string();
+        let did = sc.card.payload.did.clone();
         let canonical_did =
             crate::state::canonicalize_did(&sc.card.payload.did).unwrap_or_else(|_| did.clone());
         let active_ads_count = humoco_market::sd_card::active_ads(&sc.card, now).len();
@@ -442,7 +433,7 @@ pub fn export_forward_card_impl(
         super::card_signing::build_envelope_share_uri_and_qr(&env)?;
 
     Ok(FrontendForwardCardExport {
-        did: stored.card.payload.recipient_id().to_string(),
+        did: stored.card.payload.did.clone(),
         envelope_json,
         share_uri,
         qr_svg,
@@ -545,7 +536,7 @@ pub fn resolve_card_recipient_impl(
         .map_err(|e| FrontendError::from(format!("Invalid contact card: {}", e)))?;
     let profile = humoco_market::extract_public_profile(&card);
     Ok(FrontendResolvedCardRecipient {
-        recipient_id: card.payload.recipient_id().to_string(),
+        recipient_id: card.payload.did.clone(),
         did: card.payload.did,
         display_name: format_card_display_name(&profile),
     })
@@ -564,7 +555,7 @@ pub fn import_contact_card_impl(
 
     if let Ok(card) = humoco_market::verify_sd_card(&env.card_wire) {
         let is_own_exact_card = service
-            .with_wallet_and_identity(|_, id| card.payload.recipient_id() == id.user_id)
+            .with_wallet_and_identity(|_, id| card.payload.did == id.user_id)
             .unwrap_or(false);
         if is_own_exact_card {
             return Err(FrontendError::with_code(
@@ -741,10 +732,7 @@ pub fn delete_foreign_contact_card_impl(
 
     let mut removed_tombstones: Vec<(String, u64)> = Vec::new();
     if let Some(sc) = store.cards.remove(validated_did.as_str()) {
-        removed_tombstones.push((
-            sc.card.payload.recipient_id().to_string(),
-            sc.card.payload.v,
-        ));
+        removed_tombstones.push((sc.card.payload.did.clone(), sc.card.payload.v));
     }
     if removed_tombstones.is_empty() && validated_did.as_str() == validated_did.canonical_did() {
         let target_pk = validated_did.public_key_bytes();
@@ -755,10 +743,7 @@ pub fn delete_foreign_contact_card_impl(
                     .map(|k| k.to_bytes())
                     == Some(target_pk);
             if matches_pk {
-                removed_tombstones.push((
-                    sc.card.payload.recipient_id().to_string(),
-                    sc.card.payload.v,
-                ));
+                removed_tombstones.push((sc.card.payload.did.clone(), sc.card.payload.v));
             }
             !matches_pk
         });

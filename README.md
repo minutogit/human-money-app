@@ -10,8 +10,8 @@ The first open-source desktop wallet for human-issued, offline-first, trust-base
 
 [![Build Status](https://github.com/minutogit/human-money-app/actions/workflows/release.yml/badge.svg)](https://github.com/minutogit/human-money-app/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.1.0--beta-blue)](https://github.com/minutogit/human-money-app/releases)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](https://github.com/minutogit/human-money-app/releases)
+[![Version](https://img.shields.io/badge/version-0.7.0--beta-blue)](https://github.com/minutogit/human-money-app/releases)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-lightgrey)](https://github.com/minutogit/human-money-app/releases)
 [![Languages](https://img.shields.io/badge/languages-EN%20%7C%20DE%20%7C%20ES%20%7C%20FR%20%7C%20IT-green)](#-localization)
 [![Status: MVP](https://img.shields.io/badge/status-MVP%20%2F%20Prototype-orange)](#%EF%B8%8F-status--disclaimer)
 
@@ -184,9 +184,9 @@ It handles everything a client application needs:
 - ✅ Cryptography (Ed25519 signatures, X25519/ChaCha20-Poly1305 encryption)
 - ✅ Voucher standard parsing and validation
 - ✅ Transaction chain management
-- ✅ Fraud detection (NIZK identity traps, double-spend proofs)
-- ✅ Encrypted file storage (storage-agnostic via trait)
-- ✅ Multi-account support (SAI — Separated Account Identity)
+- ✅ Fraud detection (SST V5 double-spend proofs)
+- ✅ Concrete encrypted file storage (`FileStorage` with `WalletSeal`)
+- ✅ Canonical single-identity accounts (`1 Account = 1 did:key`, multi-profile support)
 
 > **Developers:** You can build your own client (mobile, web, embedded) on top of `human_money_core`. This desktop app is the reference implementation.
 
@@ -212,8 +212,8 @@ Each wallet instance is bound to a unique Host/Instance ID. Copying a wallet fil
 ### Privacy & Stealth Mode
 Transactions can include **Stealth Mode**, which uses ephemeral keys to hide the sender's DID from the transaction history. This is a deliberate privacy trade-off: increased anonymity makes fraud tracing more complex, requiring manual chain reconstruction. A fraud attempt in Stealth Mode still mathematically exposes the fraudster's DID key.
 
-### Optional Layer 2 — Global Revocation Registry
-The core library is prepared for an optional, asynchronous online layer that acts as a **decentralized registry for cryptographic locks** — enabling preventive double-spend checks without any global consensus mechanism. This layer is fully optional; the system functions completely offline without it.
+### Optional Layer 2 — Sync-Lock Double-Spend Protection
+The ecosystem includes an optional, asynchronous online Layer 2 (`humoco-sync` Blind Collision Lock committees with 1–5 servers, Green-Rule traffic light, and 3-phase rotation) for **preventive** double-spend checks without any global consensus mechanism. This layer is completely optional — all core voucher and WoT flows continue to work 100% offline.
 
 ---
 

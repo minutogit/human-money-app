@@ -51,7 +51,7 @@ import { ComposeMessageModal } from '../messages/ComposeMessageModal';
 import { ShareCardModal } from './ShareCardModal';
 import { AdCard, resolveAuthorHops } from './AdCard';
 import { copyToClipboard } from '../../utils/clipboard';
-import { truncateUserId, findContactByDid, isExactSameUserId, isSameRootIdentity } from '../../utils/userIdHelper';
+import { truncateUserId, findContactByDid, isExactSameUserId } from '../../utils/userIdHelper';
 import { translateError, stringifyError } from '../../utils/errorHelper';
 import { logger } from '../../utils/log';
 import { Advanced } from '../ui/Advanced';
@@ -129,13 +129,10 @@ export const MarketPersonView: React.FC<MarketPersonViewProps> = ({
             }
             const snapshot = await marketService.getMarketView();
             if (!mountedRef.current || seq !== syncSeqRef.current) return;
-            const targetId = currentPerson.recipientDid || currentPerson.did;
-            const updated =
-                (snapshot.people || []).find((p) =>
-                    isExactSameUserId(p.recipientDid || p.did, targetId),
-                ) ||
-                (snapshot.people || []).find((p) => isExactSameUserId(p.did, targetId)) ||
-                (snapshot.people || []).find((p) => isSameRootIdentity(p.did, targetId));
+            const targetId = currentPerson.did;
+            const updated = (snapshot.people || []).find((p) =>
+                isExactSameUserId(p.did, targetId),
+            );
             if (updated) {
                 setCurrentPerson(updated);
             }
@@ -175,7 +172,7 @@ export const MarketPersonView: React.FC<MarketPersonViewProps> = ({
         }
     }, [loadContacts]);
 
-    const paymentRecipientId = currentPerson.recipientDid || currentPerson.did;
+    const paymentRecipientId = currentPerson.did;
     const existingContact = Array.isArray(contacts)
         ? findContactByDid(contacts, paymentRecipientId)
         : undefined;
@@ -438,7 +435,7 @@ export const MarketPersonView: React.FC<MarketPersonViewProps> = ({
                             )}
 
                             <CreatorBalanceBadge
-                                balance={getActiveBalanceForDid(currentPerson.recipientDid || currentPerson.did)}
+                                balance={getActiveBalanceForDid(currentPerson.did)}
                             />
                         </div>
 
@@ -779,16 +776,9 @@ export const MarketPersonView: React.FC<MarketPersonViewProps> = ({
                     if (typeof marketService?.getMarketView === 'function') {
                         const snap = await marketService.getMarketView().catch(() => null);
                         if (mountedRef.current && snap?.people) {
-                            const updated =
-                                snap.people.find((p) =>
-                                    isExactSameUserId(p.recipientDid || p.did, paymentRecipientId),
-                                ) ||
-                                snap.people.find((p) =>
-                                    isExactSameUserId(p.did, paymentRecipientId),
-                                ) ||
-                                snap.people.find((p) =>
-                                    isSameRootIdentity(p.did, paymentRecipientId),
-                                );
+                            const updated = snap.people.find((p) =>
+                                isExactSameUserId(p.did, paymentRecipientId),
+                            );
                             if (updated) {
                                 setCurrentPerson(updated);
                             }

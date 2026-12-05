@@ -1663,7 +1663,6 @@ export function getTauriMockInitScript(initialScenario = 'normal') {
             wordCount: 12,
             language: "english",
             hasBip39Passphrase: false,
-            userPrefix: null,
             syncUrls: ["https://sync.humoco.org"],
             syncDescriptorsJson: []
         }),

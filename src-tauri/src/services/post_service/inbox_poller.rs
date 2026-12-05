@@ -221,7 +221,6 @@ pub async fn confirm_pending_post_payment_impl(
                 let own_reply_syncs = super::collect_own_reply_syncs_with_own(
                     &security_policy,
                     own_sync_fe.as_ref(),
-                    sync_ctx.my_prefix.as_deref(),
                 );
                 Some((my_identity, sync_ctx.my_ed_sk, tag16, own_reply_syncs))
             });
@@ -494,10 +493,9 @@ pub fn get_post_inbox_summary_impl(
 }
 
 fn push_sync_slot_targets(
-    direct: &mut Vec<(String, String, Option<String>)>,
+    direct: &mut Vec<(String, String)>,
     index_urls: &mut Vec<String>,
     descriptors: &[FrontendSyncDescriptor],
-    prefix: Option<&str>,
     disabled_set: &HashSet<String>,
 ) {
     for d in descriptors {
@@ -510,21 +508,17 @@ fn push_sync_slot_targets(
         let read_url = d.read_url.trim().to_string();
         if let Some(ref sid) = d.slot_id {
             let sid_trimmed = sid.trim();
-            if humoco_market::parse_slot_id(sid_trimmed).is_err() {
+            if humoco_market::parse_ed25519_pubkey_hex64(sid_trimmed).is_err() {
                 continue;
             }
-            direct.push((
-                read_url,
-                sid_trimmed.to_string(),
-                prefix.map(str::to_string),
-            ));
+            direct.push((read_url, sid_trimmed.to_ascii_lowercase()));
         } else {
             index_urls.push(read_url);
         }
     }
 }
 
-type DirectSlotTarget = (String, String, Option<String>);
+type DirectSlotTarget = (String, String);
 type PollSlotTargets = (Vec<DirectSlotTarget>, Vec<String>);
 pub(super) type AuthorizedSenderKey = (String, VerifyingKey);
 pub(super) struct AuthorizedSenders {
@@ -555,8 +549,6 @@ fn has_active_messaging_listing(
 struct PollSourceParams<'a> {
     security_policy: &'a SecurityPolicy,
     ui_prefs: &'a UiPreferences,
-    my_did: &'a str,
-    my_prefix: Option<&'a str>,
     post_state: &'a StoredPostState,
     now_secs: u64,
     password: Option<&'a str>,
@@ -570,8 +562,6 @@ fn collect_candidate_slot_sources(
     let PollSourceParams {
         security_policy,
         ui_prefs,
-        my_did,
-        my_prefix,
         post_state,
         now_secs,
         password,
@@ -580,7 +570,7 @@ fn collect_candidate_slot_sources(
         session,
         "Active wallet session changed while collecting post slot sources",
         |service| {
-            let mut direct: Vec<(String, String, Option<String>)> = Vec::new();
+            let mut direct: Vec<(String, String)> = Vec::new();
             let mut index_urls = Vec::new();
             let disabled_set: HashSet<String> = security_policy
                 .disabled_sync_urls
@@ -600,7 +590,6 @@ fn collect_candidate_slot_sources(
                     &mut direct,
                     &mut index_urls,
                     std::slice::from_ref(&fe),
-                    my_prefix,
                     &disabled_set,
                 );
                 Some(fe)
@@ -612,7 +601,6 @@ fn collect_candidate_slot_sources(
                 &mut direct,
                 &mut index_urls,
                 &security_policy.market_selected_syncs,
-                my_prefix,
                 &disabled_set,
             );
 
@@ -637,7 +625,6 @@ fn collect_candidate_slot_sources(
                     security_policy,
                     own_sync_fe.as_ref(),
                     &[],
-                    my_prefix,
                     Some("post"),
                     Some(humoco_market::MAX_CARD_DROPS),
                 )
@@ -652,37 +639,16 @@ fn collect_candidate_slot_sources(
 
             for pd in &security_policy.public_syncs {
                 if is_active_public_slot(pd) {
-                    direct.push((
-                        pd.read_url.clone(),
-                        pd.access_pubkey.clone(),
-                        my_prefix.map(str::to_string),
-                    ));
+                    direct.push((pd.read_url.clone(), pd.access_pubkey.clone()));
                 }
             }
 
-            let own_can_did = crate::state::canonicalize_did(my_did).ok();
             if let Ok(contacts) = state.load_contacts(service, password) {
                 for c in contacts {
-                    let c_prefix = human_money_core::crypto::get_prefix_from_user_id(&c.did);
-                    if own_can_did.is_some()
-                        && crate::state::canonicalize_did(&c.did).ok() == own_can_did
-                    {
-                        // Also poll sibling own-subaccount compartments on configured active O(1) public syncs.
-                        for pd in &security_policy.public_syncs {
-                            if is_active_public_slot(pd) {
-                                direct.push((
-                                    pd.read_url.clone(),
-                                    pd.access_pubkey.clone(),
-                                    c_prefix.map(str::to_string),
-                                ));
-                            }
-                        }
-                    }
                     push_sync_slot_targets(
                         &mut direct,
                         &mut index_urls,
                         &c.syncs,
-                        c_prefix,
                         &disabled_set,
                     );
                 }
@@ -707,7 +673,6 @@ fn collect_candidate_slot_sources(
                                 &mut direct,
                                 &mut index_urls,
                                 &card_drops,
-                                None,
                                 &disabled_set,
                             );
                         }
@@ -727,7 +692,6 @@ fn collect_candidate_slot_sources(
                     &mut direct,
                     &mut index_urls,
                     &req.reply_syncs,
-                    None,
                     &disabled_set,
                 );
             }
@@ -736,7 +700,6 @@ fn collect_candidate_slot_sources(
                     &mut direct,
                     &mut index_urls,
                     &thread.reply_syncs,
-                    None,
                     &disabled_set,
                 );
             }
@@ -842,7 +805,6 @@ pub(super) fn collect_authorized_post_senders(
 
 fn compute_post_senders_fingerprint(
     my_did: &str,
-    my_prefix: Option<&str>,
     full: &[AuthorizedSenderKey],
     card_signers: &[AuthorizedSenderKey],
     messaging: &[AuthorizedSenderKey],
@@ -850,8 +812,6 @@ fn compute_post_senders_fingerprint(
     let mut hasher = sha2::Sha256::new();
     hasher.update(b"HMC_POST_SENDERS_FP_V1\0");
     hasher.update(my_did.trim().as_bytes());
-    hasher.update(b"\0");
-    hasher.update(my_prefix.unwrap_or("").trim().as_bytes());
     for (tag, list) in [
         (b"full" as &[u8], full),
         (b"card", card_signers),
@@ -894,26 +854,15 @@ fn record_post_sync_error(
     }
 }
 
-fn build_post_slot_cache_key(
-    kind: &str,
-    norm_read: &str,
-    prefix: Option<&str>,
-    slot_id: &str,
-) -> String {
-    format!(
-        "{}|{}|{}|{}",
-        kind,
-        norm_read,
-        prefix.unwrap_or(""),
-        slot_id
-    )
+fn build_post_slot_cache_key(kind: &str, norm_read: &str, slot_id: &str) -> String {
+    format!("{}|{}|{}", kind, norm_read, slot_id)
 }
 
 #[allow(clippy::too_many_arguments)]
 async fn download_post_slots(
     state: &AppState,
     client: &reqwest::Client,
-    direct_slot_fetches: Vec<(String, String, Option<String>)>,
+    direct_slot_fetches: Vec<(String, String)>,
     candidate_read_urls: Vec<String>,
     use_conditional_cache: bool,
     cached_index_etags: &std::collections::BTreeMap<String, String>,
@@ -932,22 +881,21 @@ async fn download_post_slots(
     let mut incomplete_sources: HashSet<String> = HashSet::new();
     let mut had_any_incomplete_poll = false;
 
-    for (read_url, slot_id, prefix_opt) in direct_slot_fetches {
+    for (read_url, slot_id) in direct_slot_fetches {
         if fetched_slots.len() >= MAX_POST_SLOTS_TOTAL {
             had_any_incomplete_poll = true;
             break;
         }
         let norm_read = normalize_sync_url(&read_url);
-        let Ok((base_slot_pk, slot_prefix)) = humoco_market::parse_slot_id(&slot_id) else {
+        let Ok(pk) = humoco_market::parse_ed25519_pubkey_hex64(&slot_id) else {
             errors.push(format!(
                 "Skipped direct post slot poll due to invalid slot_id for {}",
                 read_url
             ));
             continue;
         };
-        let post_prefix = slot_prefix.as_deref().or(prefix_opt.as_deref());
-        let direct_source =
-            build_post_slot_cache_key("direct", &norm_read, post_prefix, &base_slot_pk);
+        let base_slot_pk = hex::encode(pk);
+        let direct_source = build_post_slot_cache_key("direct", &norm_read, &base_slot_pk);
 
         if state.is_origin_cooling_down(&read_url, std::time::Instant::now()) {
             incomplete_sources.insert(direct_source);
@@ -968,7 +916,6 @@ async fn download_post_slots(
             client,
             &read_url,
             &base_slot_pk,
-            post_prefix,
             "post",
             cached_slot_etag,
         )
@@ -1055,7 +1002,6 @@ async fn download_post_slots(
                     let slot_key = build_post_slot_cache_key(
                         "index",
                         &norm_read,
-                        entry.prefix.as_deref(),
                         &entry.id,
                     );
                     seen_index_slot_keys.insert(slot_key.clone());
@@ -1079,7 +1025,6 @@ async fn download_post_slots(
                         client,
                         &read_url,
                         &entry.id,
-                        entry.prefix.as_deref(),
                         "post",
                         cached_slot_etag,
                     )
@@ -1211,8 +1156,6 @@ fn open_verified_container(
                 e,
                 human_money_core::VoucherCoreError::NotAnIntendedRecipient
             ) {
-                // Suppress NotAnIntendedRecipient: outer PostBox shared our X25519 key
-                // (sibling subaccount/root profile), while inner SecureContainer targets another prefix.
                 errors.push(format!("Failed to open container payload: {}", e));
             }
             None
@@ -1362,7 +1305,6 @@ pub async fn sync_post_channels_with_options_impl(
             let own_reply_syncs = crate::services::post_service::collect_own_reply_syncs_with_own(
                 &security_policy,
                 own_sync_fe.as_ref(),
-                sync_ctx.my_prefix.as_deref(),
             );
             Ok((
                 super::PostSigningContext {
@@ -1409,8 +1351,6 @@ pub async fn sync_post_channels_with_options_impl(
         let poll_params = PollSourceParams {
             security_policy: &security_policy,
             ui_prefs: &ui_prefs,
-            my_did: &signing_ctx.identity.user_id,
-            my_prefix: signing_ctx.sync_ctx.my_prefix.as_deref(),
             post_state: &post_state,
             now_secs,
             password: pw,
@@ -1427,7 +1367,6 @@ pub async fn sync_post_channels_with_options_impl(
 
         let senders_fp = compute_post_senders_fingerprint(
             &signing_ctx.identity.user_id,
-            signing_ctx.sync_ctx.my_prefix.as_deref(),
             &authorized_senders,
             &card_signer_senders,
             &messaging_only_senders,
@@ -1635,14 +1574,6 @@ pub async fn sync_post_channels_with_options_impl(
                     continue;
                 };
 
-                if envelope
-                    .recipient_did
-                    .as_deref()
-                    .is_some_and(|target| target != signing_ctx.identity.user_id)
-                {
-                    continue;
-                }
-
                 let is_messaging_payload = container.c
                     == PayloadType::Generic(PAYLOAD_MESSAGE_THREAD_START_V1.to_string())
                     || container.c
@@ -1780,9 +1711,6 @@ pub async fn sync_post_channels_with_options_impl(
                         );
                     }
                     post_state.processed_msg_ids.insert(scoped_key, now_secs);
-                }
-                PostDispatchOutcome::IgnoredForeignSubaccount => {
-                    // Envelopes destined for a sibling subaccount stay unhandled here so the sibling can consume them.
                 }
                 PostDispatchOutcome::RetryLater => {
                     incomplete_sources.insert(item.source_tag);

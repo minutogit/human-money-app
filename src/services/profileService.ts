@@ -6,7 +6,6 @@ export interface CreateProfileArgs {
     profileName: string;
     mnemonic: string;
     passphrase?: string;
-    userPrefix?: string;
     password: string;
     localInstanceId: string;
     language: string;
@@ -14,8 +13,6 @@ export interface CreateProfileArgs {
     isSeedRecovery?: boolean;
     initialReachPreset?: ReachPresetId;
     initialSyncTargets?: ResolvedSyncTargetDto[];
-    copySyncsFromSibling?: boolean;
-    copyContactsFromSibling?: boolean;
 }
 
 export interface RecoverWalletArgs {
@@ -70,7 +67,6 @@ export const profileService = {
             profileName: args.profileName,
             mnemonic: args.mnemonic,
             passphrase: args.passphrase,
-            userPrefix: args.userPrefix,
             password: args.password,
             localInstanceId: args.localInstanceId,
             language: args.language,
@@ -78,8 +74,6 @@ export const profileService = {
             isSeedRecovery: Boolean(args.isSeedRecovery),
             initialReachPreset: args.initialReachPreset,
             initialSyncTargets: args.initialSyncTargets ?? null,
-            copySyncsFromSibling: args.copySyncsFromSibling,
-            copyContactsFromSibling: args.copyContactsFromSibling,
         });
     },
 

@@ -261,8 +261,8 @@ describe('useVoucherFilters', () => {
         ]);
     });
 
-    it('matches origin (own vs received) across prefixed SAI and bare root DID forms', () => {
-        const prefixVouchers: VoucherSummary[] = [
+    it('matches origin (own vs received) using exact bare DID and excludes legacy prefixed strings', () => {
+        const originVouchers: VoucherSummary[] = [
             {
                 ...mockVouchers[0],
                 localInstanceId: 'inst-bare-own',
@@ -270,15 +270,15 @@ describe('useVoucherFilters', () => {
             },
             {
                 ...mockVouchers[1],
-                localInstanceId: 'inst-other-sub',
-                creatorId: 'shop:xyz@did:key:zOtherRootKey',
+                localInstanceId: 'inst-other',
+                creatorId: 'did:key:zOtherRootKey',
             },
         ];
 
         const { result } = renderHook(() =>
             useVoucherFilters({
-                vouchers: prefixVouchers,
-                ownUserId: 'privat:abc@did:key:zSelfRootKey',
+                vouchers: originVouchers,
+                ownUserId: 'did:key:zSelfRootKey',
             }),
         );
 
@@ -293,7 +293,7 @@ describe('useVoucherFilters', () => {
             result.current.setOriginFilter('received');
         });
         expect(result.current.filteredVouchers.map((v) => v.localInstanceId)).toEqual([
-            'inst-other-sub',
+            'inst-other',
         ]);
     });
 });

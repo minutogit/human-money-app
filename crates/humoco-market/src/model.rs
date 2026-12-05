@@ -31,7 +31,6 @@ pub const MAX_PRINT_QR_BYTES: usize = 850;
 
 pub const DEFAULT_MAX_HOPS: u8 = 2;
 pub const MAX_CARD_DROPS: usize = 3;
-pub const MAX_CARDS_PER_PUBKEY: usize = 3;
 pub const MAX_SLOT_RECIPIENTS: usize = 256;
 
 pub fn is_false(v: &bool) -> bool {

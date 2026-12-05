@@ -5,9 +5,8 @@ import { UiModeProvider } from '../../../context/UiModeContext';
 import { findContactByDid } from '../../../utils/userIdHelper';
 import type { Contact } from '../../../types';
 
-describe('ContactBadge & prefix-safe contact resolution', () => {
+describe('ContactBadge & canonical DID contact resolution', () => {
     const canonicalDid = 'did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH';
-    const prefixedDid = `garden:ab12@${canonicalDid}`;
     const unknownDid = 'did:key:z6MkrUnknownPerson999999999999999999999999999';
 
     const contacts: Contact[] = [
@@ -20,10 +19,11 @@ describe('ContactBadge & prefix-safe contact resolution', () => {
         },
     ];
 
-    it('matches canonical contacts from prefixed DIDs via findContactByDid', () => {
-        const matched = findContactByDid(contacts, prefixedDid);
+    it('matches exact canonical contacts via findContactByDid and rejects legacy prefixed DIDs', () => {
+        const matched = findContactByDid(contacts, canonicalDid);
         expect(matched?.did).toBe(canonicalDid);
         expect(matched?.profile.firstName).toBe('Lena');
+        expect(findContactByDid(contacts, `garden:ab12@${canonicalDid}`)).toBeUndefined();
     });
 
     it('never exposes did:key in Simple mode for unknown DIDs and reveals it only in Expert mode', () => {

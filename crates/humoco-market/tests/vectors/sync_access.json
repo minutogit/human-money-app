@@ -39,6 +39,6 @@
       "public_user_pubkey_hex": "3a209b0059d53c4b12aeaa4ea5eb3053fae2e55456c1d6ea95b463142ef0f243"
     }
   ],
-  "sample_member_request_message": "HUMOCO-DROP-REQ-V1\nPUT\ncard\n\n1700000000\n0123456789abcdef0123456789abcdef\n93a23971a914e5eacbf0a8d25154cda309c3c1c72fbb9914d47c60f3cb681588",
+  "sample_member_request_message": "HUMOCO-DROP-REQ-V1\nPUT\ncard\n1700000000\n0123456789abcdef0123456789abcdef\n93a23971a914e5eacbf0a8d25154cda309c3c1c72fbb9914d47c60f3cb681588",
   "sample_admin_request_message": "HUMOCO-DROP-ADMIN-V1\nPUT_MEMBERS\ncard\n1700000000\n0123456789abcdef0123456789abcdef\n93a23971a914e5eacbf0a8d25154cda309c3c1c72fbb9914d47c60f3cb681588"
 }

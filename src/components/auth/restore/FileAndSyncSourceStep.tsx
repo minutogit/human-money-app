@@ -17,7 +17,6 @@ import { isAndroidPlatform } from '../../../utils/platform';
 export interface WordsAndSyncSourceFormProps {
     initialPayload?: string;
     initialSeedValue?: Partial<SeedPhraseValue>;
-    focusPrefixTrigger: number;
     seedIsValid: boolean;
     syncInput: string;
     isBusy: boolean;
@@ -32,7 +31,6 @@ export interface WordsAndSyncSourceFormProps {
 export const WordsAndSyncSourceForm: React.FC<WordsAndSyncSourceFormProps> = ({
     initialPayload,
     initialSeedValue,
-    focusPrefixTrigger,
     seedIsValid,
     syncInput,
     isBusy,
@@ -46,10 +44,8 @@ export const WordsAndSyncSourceForm: React.FC<WordsAndSyncSourceFormProps> = ({
         <form onSubmit={onSubmit} className="space-y-5">
             <SeedPhraseInput
                 allowKitUri
-                showUserPrefix
                 initialPayload={initialPayload}
                 initialValue={initialSeedValue}
-                focusPrefixTrigger={focusPrefixTrigger}
                 onChange={onSeedChange}
                 idPrefix="restore-words"
             />

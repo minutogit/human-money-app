@@ -779,7 +779,6 @@ mod tests {
                 profile_name,
                 phrase,
                 None,
-                Some("pc"),
                 password,
                 human_money_core::MnemonicLanguage::English,
                 "device-wot-test".into(),
@@ -1841,7 +1840,7 @@ mod tests {
 
         let charlie_sk = ed25519_dalek::SigningKey::from_bytes(&[33u8; 32]);
         let charlie_did =
-            human_money_core::crypto::create_user_id(&charlie_sk.verifying_key(), None).unwrap();
+            human_money_core::crypto::create_user_id(&charlie_sk.verifying_key()).unwrap();
         let raw_filter = sign_provider_filter_with(
             prov_service_or_ref(&prov_svc),
             "Verband",
@@ -1978,7 +1977,7 @@ mod tests {
 
         let dave_sk = ed25519_dalek::SigningKey::from_bytes(&[88u8; 32]);
         let uncertified_did =
-            human_money_core::crypto::create_user_id(&dave_sk.verifying_key(), None).unwrap();
+            human_money_core::crypto::create_user_id(&dave_sk.verifying_key()).unwrap();
         let unknown_preview =
             evaluate_voucher_trust_preview_impl(uncertified_did, vec![], &alice_state).unwrap();
         assert_eq!(unknown_preview.score, 0.0);
@@ -2010,7 +2009,7 @@ mod tests {
 
         let charlie_sk = ed25519_dalek::SigningKey::from_bytes(&[55u8; 32]);
         let charlie_did =
-            human_money_core::crypto::create_user_id(&charlie_sk.verifying_key(), None).unwrap();
+            human_money_core::crypto::create_user_id(&charlie_sk.verifying_key()).unwrap();
         let can_charlie = humoco_wot::canonicalize_did(&charlie_did).unwrap();
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -2108,7 +2107,7 @@ mod tests {
 
         let charlie_sk = ed25519_dalek::SigningKey::from_bytes(&[66u8; 32]);
         let charlie_did =
-            human_money_core::crypto::create_user_id(&charlie_sk.verifying_key(), None).unwrap();
+            human_money_core::crypto::create_user_id(&charlie_sk.verifying_key()).unwrap();
         let can_charlie = humoco_wot::canonicalize_did(&charlie_did).unwrap();
 
         let listener_ok = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -2232,7 +2231,7 @@ mod tests {
             .unwrap();
         let charlie_sk = ed25519_dalek::SigningKey::from_bytes(&[77u8; 32]);
         let charlie_did =
-            human_money_core::crypto::create_user_id(&charlie_sk.verifying_key(), None).unwrap();
+            human_money_core::crypto::create_user_id(&charlie_sk.verifying_key()).unwrap();
         let can_charlie = humoco_wot::canonicalize_did(&charlie_did).unwrap();
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -2299,13 +2298,13 @@ mod tests {
 
         let charlie_sk = ed25519_dalek::SigningKey::from_bytes(&[12u8; 32]);
         let charlie_did =
-            human_money_core::crypto::create_user_id(&charlie_sk.verifying_key(), None).unwrap();
+            human_money_core::crypto::create_user_id(&charlie_sk.verifying_key()).unwrap();
         let dave_sk = ed25519_dalek::SigningKey::from_bytes(&[13u8; 32]);
         let dave_did =
-            human_money_core::crypto::create_user_id(&dave_sk.verifying_key(), None).unwrap();
+            human_money_core::crypto::create_user_id(&dave_sk.verifying_key()).unwrap();
         let eve_sk = ed25519_dalek::SigningKey::from_bytes(&[14u8; 32]);
         let eve_did =
-            human_money_core::crypto::create_user_id(&eve_sk.verifying_key(), None).unwrap();
+            human_money_core::crypto::create_user_id(&eve_sk.verifying_key()).unwrap();
 
         {
             let mut s = bob_state.service.lock().unwrap();

@@ -182,7 +182,6 @@ pub async fn sync_market_channels_with_options(
     let card_upload_targets = channel_reader::collect_upload_targets_for_channel(
         &security_policy,
         own_sync_fe.as_ref(),
-        id_ctx.my_prefix.as_deref(),
         "card",
     );
     let mut pruned_sent_log_ids: Vec<String> = Vec::new();
@@ -567,7 +566,6 @@ pub async fn sync_market_channels_with_options(
         &security_policy,
         own_sync_fe.as_ref(),
         &[],
-        id_ctx.my_prefix.as_deref(),
     )
     .into_iter()
     .filter(|c| {
@@ -1279,7 +1277,7 @@ pub(crate) mod tests {
 
         let slots_a = server_a.slots.lock().unwrap();
         assert!(!server_a.members.lock().unwrap().contains(&bob_stealth_pk_a));
-        for ext in [".card", "_pc.card", ".wot", "_pc.wot"] {
+        for ext in [".card", ".card_delta", ".wot"] {
             assert!(!slots_a.contains_key(&format!("{bob_stealth_pk_a}{ext}")));
         }
 
@@ -2179,7 +2177,7 @@ pub(crate) mod tests {
 
         let sk = SigningKey::from_bytes(&[seed_byte; 32]);
         let did =
-            human_money_core::crypto::create_user_id(&sk.verifying_key(), Some("tx")).unwrap();
+            human_money_core::crypto::create_user_id(&sk.verifying_key()).unwrap();
         let mut rng = StdRng::seed_from_u64((seed_byte as u64) * 1000 + v);
         let mut items = Vec::with_capacity(item_count + 1);
         items.push((
@@ -2357,11 +2355,11 @@ pub(crate) mod tests {
             .lock()
             .unwrap()
             .keys()
-            .filter(|k| k.ends_with(".card"))
+            .filter(|k| k.ends_with(".card") || k.ends_with(".card_delta"))
             .cloned()
             .collect();
         assert_eq!(keys_after_delta.len(), 2);
-        assert!(keys_after_delta.iter().any(|k| k.contains("-delta.card")));
+        assert!(keys_after_delta.iter().any(|k| k.ends_with(".card_delta")));
         assert_eq!(
             server
                 .slots
@@ -2430,11 +2428,11 @@ pub(crate) mod tests {
             .lock()
             .unwrap()
             .keys()
-            .filter(|k| k.ends_with(".card"))
+            .filter(|k| k.ends_with(".card") || k.ends_with(".card_delta"))
             .cloned()
             .collect();
         assert_eq!(keys_after_compact.len(), 1);
-        assert!(!keys_after_compact[0].contains("delta"));
+        assert!(keys_after_compact[0].ends_with(".card"));
 
         select_sync_target(&r2_state, password, finalize_status.descriptor, None);
         let r2_res = sync_market_channels_impl(None, None, Some(password.to_string()), &r2_state)
@@ -3598,7 +3596,6 @@ pub(crate) mod tests {
                     name,
                     phrase,
                     None,
-                    Some("pc"),
                     password,
                     human_money_core::MnemonicLanguage::English,
                     "device-k1-test".into(),
@@ -5013,7 +5010,7 @@ pub(crate) mod tests {
         for idx in 1..=count {
             let peer_sk = ed25519_dalek::SigningKey::from_bytes(&[idx.saturating_add(40); 32]);
             let peer_did =
-                human_money_core::crypto::create_user_id(&peer_sk.verifying_key(), None).unwrap();
+                human_money_core::crypto::create_user_id(&peer_sk.verifying_key()).unwrap();
             let peer_card = humoco_market::sign_sd_card(
                 humoco_market::CardPayloadInput {
                     did: peer_did.clone(),
@@ -5274,7 +5271,7 @@ pub(crate) mod tests {
         };
         let charlie_sk = ed25519_dalek::SigningKey::from_bytes(&[0x61u8; 32]);
         let charlie_did =
-            human_money_core::crypto::create_user_id(&charlie_sk.verifying_key(), None).unwrap();
+            human_money_core::crypto::create_user_id(&charlie_sk.verifying_key()).unwrap();
         let pending_sync = FrontendSyncDescriptor {
             write_url: format!("{}/sync.php", server.base_url),
             read_url: format!("{}/reprobe_data", server.base_url),
@@ -5393,7 +5390,7 @@ pub(crate) mod tests {
             alice_state.clear_all_caches();
             let mk_did = |b: u8| {
                 let sk = ed25519_dalek::SigningKey::from_bytes(&[b; 32]);
-                human_money_core::crypto::create_user_id(&sk.verifying_key(), None).unwrap()
+                human_money_core::crypto::create_user_id(&sk.verifying_key()).unwrap()
             };
             for (i, (did, lvl, sync)) in [
                 (mk_did(0x41), 3u8, c1_sync.clone()),
@@ -5452,13 +5449,11 @@ pub(crate) mod tests {
         let card_targets = channel_reader::collect_upload_targets_for_channel(
             &policy_after_custom,
             own_fe.as_ref(),
-            None,
             "card",
         );
         let wot_targets = channel_reader::collect_upload_targets_for_channel(
             &policy_after_custom,
             own_fe.as_ref(),
-            None,
             "wot",
         );
         assert!(
@@ -5501,7 +5496,6 @@ pub(crate) mod tests {
                 &mut s,
                 &ui_prefs,
                 &policy_after_custom,
-                None,
                 Some(password),
             )
         };
@@ -5538,7 +5532,6 @@ pub(crate) mod tests {
         let reset_card_targets = channel_reader::collect_upload_targets_for_channel(
             &policy_reset,
             own_fe.as_ref(),
-            None,
             "card",
         );
         assert_eq!(
@@ -5711,7 +5704,7 @@ pub(crate) mod tests {
             .push(humoco_market::derive_member_stealth_pubkey(&alice_sk, &pending_pk).unwrap());
         let bob_sk = ed25519_dalek::SigningKey::from_bytes(&[0x62u8; 32]);
         let bob_did =
-            human_money_core::crypto::create_user_id(&bob_sk.verifying_key(), None).unwrap();
+            human_money_core::crypto::create_user_id(&bob_sk.verifying_key()).unwrap();
         let pending_desc = FrontendSyncDescriptor {
             write_url: format!("{}/sync.php", pending_srv.base_url),
             read_url: format!("{}/pending_reprobe", pending_srv.base_url),
@@ -5787,7 +5780,7 @@ pub(crate) mod tests {
             for (i, (_, d)) in s_devs.iter().enumerate() {
                 let c_sk = ed25519_dalek::SigningKey::from_bytes(&[0x70 + i as u8; 32]);
                 let c_did =
-                    human_money_core::crypto::create_user_id(&c_sk.verifying_key(), None).unwrap();
+                    human_money_core::crypto::create_user_id(&c_sk.verifying_key()).unwrap();
                 alice_state
                     .save_contact(
                         &mut s,
@@ -5953,7 +5946,7 @@ pub(crate) mod tests {
 
         let bob_sk = ed25519_dalek::SigningKey::from_bytes(&[0x42u8; 32]);
         let bob_did =
-            human_money_core::crypto::create_user_id(&bob_sk.verifying_key(), None).unwrap();
+            human_money_core::crypto::create_user_id(&bob_sk.verifying_key()).unwrap();
         let mut card = humoco_market::sign_sd_card(
             humoco_market::CardPayloadInput {
                 did: bob_did.clone(),
@@ -6031,7 +6024,7 @@ pub(crate) mod tests {
                     .push(humoco_market::derive_member_stealth_pubkey(&frank_sk, &pk).unwrap());
                 let c_sk = ed25519_dalek::SigningKey::from_bytes(&[0x61 + i as u8; 32]);
                 let c_did =
-                    human_money_core::crypto::create_user_id(&c_sk.verifying_key(), None).unwrap();
+                    human_money_core::crypto::create_user_id(&c_sk.verifying_key()).unwrap();
                 let w = format!("{}/sync.php", srv.base_url);
                 direct_urls.push(w.clone());
                 let mut s = frank_state.lock_service().unwrap();
@@ -6133,7 +6126,7 @@ pub(crate) mod tests {
         // A contact advertises the same URL with KEY_B
         let alice_sk = ed25519_dalek::SigningKey::from_bytes(&[0x71u8; 32]);
         let alice_did =
-            human_money_core::crypto::create_user_id(&alice_sk.verifying_key(), None).unwrap();
+            human_money_core::crypto::create_user_id(&alice_sk.verifying_key()).unwrap();
         {
             let mut s = bob_state.lock_service().unwrap();
             bob_state

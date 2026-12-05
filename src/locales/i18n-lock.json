@@ -76,10 +76,11 @@
     "source_text": "Back to Login"
   },
   "auth.concurrentCloneDesc": {
-    "enHash": "d27e19f8588a3a3cb4c4dccdc6596e053384f3c4b41f5cb224c1095da9aaf99f",
-    "deHash": "89258e8c95891ae1ede5d144e35807b4d3ee85d4651a9480c3d1a5165b1cd7c4",
-    "enText": "More than one device signed changes for this profile at the same time. To protect your vouchers, spending is paused here. Restore a clean state with your recovery words, and use Device Handover or a separate Subaccount next time.",
-    "deText": "Mehrere Geräte haben gleichzeitig mit demselben Profil gearbeitet. Zum Schutz deiner Gutscheine sind Zahlungen hier vorübergehend pausiert. Stelle einen sauberen Stand mit deinen Wiederherstellungswörtern her und nutze künftig die Geräte-Übergabe oder ein eigenes Unterkonto."
+    "enHash": "7f31760b9ae661ff624220eb04547240da54d3880fbbf418d059f5a7b29b480b",
+    "deHash": "ecda461b7a1b963417a990962bf22314bdaf92c2ee3c1f682a150ba9f18ff880",
+    "enText": "More than one device signed changes for this profile at the same time. To protect your vouchers, spending is paused here. Restore a clean state with your recovery words, and use Device Handover next time.",
+    "deText": "Mehrere Geräte haben gleichzeitig mit demselben Profil gearbeitet. Zum Schutz deiner Gutscheine sind Zahlungen hier vorübergehend pausiert. Stelle einen sauberen Stand mit deinen Wiederherstellungswörtern her und nutze künftig die Geräte-Übergabe.",
+    "source_text": "More than one device signed changes for this profile at the same time. To protect your vouchers, spending is paused here. Restore a clean state with your recovery words, and use Device Handover next time."
   },
   "auth.concurrentCloneTitle": {
     "enHash": "7ae6cca1b13905fd5c29110b079b2e9441075b55401de07db7ec427c4090c25c",
@@ -213,10 +214,11 @@
     "deText": "Abweichung zwischen Geräten erkannt"
   },
   "auth.forkDetected": {
-    "enHash": "c6890797300bfb72feccf4715bb9e0810a39e12cad7c2df40362f1ab629cd4a5",
-    "deHash": "63cedfa320fecc519a82c10f14192b38313d9fc09159ec959d1053947a608af6",
-    "enText": "Your profile history diverged across devices or after restoring an older backup. Transactions are paused to prevent unintended duplicate spends. Next time, use Device Handover when switching devices or assign each device a separate Subaccount.",
-    "deText": "Zwischen zwei Geräten oder einem älteren Backup sind unterschiedliche Stände entstanden. Zahlungen sind deshalb vorübergehend pausiert. Nutze beim Gerätewechsel am besten die Geräte-Übergabe oder richte für ein zweites Gerät ein eigenes Unterkonto ein."
+    "enHash": "4169e86e61ac860ed3d7bdb020eb35c822acafac4c1dd52444d16d58d5634657",
+    "deHash": "ffe709711d94641b5c723ce744541ac66026815e5e91b9ed3a4d1560bdb12d3f",
+    "enText": "Your profile history diverged across devices or after restoring an older backup. Transactions are paused to prevent unintended duplicate spends. Next time, use Device Handover when switching devices.",
+    "deText": "Zwischen zwei Geräten oder einem älteren Backup sind unterschiedliche Stände entstanden. Zahlungen sind deshalb vorübergehend pausiert. Nutze beim Gerätewechsel künftig die Geräte-Übergabe.",
+    "source_text": "Your profile history diverged across devices or after restoring an older backup. Transactions are paused to prevent unintended duplicate spends. Next time, use Device Handover when switching devices."
   },
   "auth.forkNextStepTitle": {
     "enHash": "390cfb95a952aa68798da6f312f426b95b304dc4a8468be92e7923c09b7e18d7",
@@ -374,7 +376,7 @@
     }
   },
   "auth.loadExistingWalletSub": {
-    "source_text": "(Load vouchers & contacts from .hmcbackup or sync folder)",
+    "source_text": "(Recovery words, contacts, or backup)",
     "status": {
       "de": "ai-translated",
       "es": "ai-translated",
@@ -1161,160 +1163,6 @@
       "it": "ai-translated",
       "en": "ai-translated"
     }
-  },
-  "common.prefixInfoA1": {
-    "ai_hint": "First FAQ answer explaining what device prefixes and sub-accounts are. Contains inline <code> HTML tags.",
-    "status": {
-      "de": "ai-translated",
-      "fr": "ai-translated",
-      "es": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    },
-    "source_text": "When you use the same seed phrase on multiple devices, they all share the same base cryptographic key (<code>did:key:...</code>). To prevent the devices from clashing (e.g. using the same transaction sequence numbers), each device needs a unique prefix (like <code>laptop</code> or <code>phone</code>). This splits the wallet into separate, safe branches."
-  },
-  "common.prefixInfoA2": {
-    "ai_hint": "Second FAQ answer explaining how prefixes can be used for branding/recognition. Contains inline <code> HTML tags.",
-    "status": {
-      "de": "ai-translated",
-      "fr": "ai-translated",
-      "es": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    },
-    "source_text": "Yes! The prefix is visible to your contacts (e.g., <code>my-company:abc@did:key:...</code>). Using a recognizable name (like your name or business name) makes it extremely easy for your partners to quickly identify and verify payments from you."
-  },
-  "common.prefixInfoA3": {
-    "ai_hint": "Third FAQ answer explaining that device prefixes are optional and what happens if left blank. Contains <strong> HTML tags.",
-    "status": {
-      "de": "ai-translated",
-      "fr": "ai-translated",
-      "es": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    },
-    "source_text": "<strong>Yes, it is optional.</strong> If you only use this wallet on this single device, leave the field empty. This creates a standard \"Root Account\". You do not lose any features or security."
-  },
-  "common.prefixInfoA4": {
-    "ai_hint": "Fourth FAQ answer explaining that prefixes are permanent but new profiles can be created. Contains <strong> HTML tags.",
-    "status": {
-      "de": "ai-translated",
-      "fr": "ai-translated",
-      "es": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    },
-    "source_text": "A prefix is permanently tied to a profile once it is created. However, you can always <strong>create another profile</strong> (sub-account) on the same device using the same seed phrase but with a different prefix. <strong>You do not need to delete your old profile to do this.</strong>"
-  },
-  "common.prefixInfoModalSubtitle": {
-    "ai_hint": "Subtitle text below the title in the device prefix informational modal.",
-    "status": {
-      "de": "ai-translated",
-      "fr": "ai-translated",
-      "es": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    },
-    "source_text": "Learn how to configure your multi-device sub-accounts safely."
-  },
-  "common.prefixInfoModalTitle": {
-    "ai_hint": "Title of the informational modal about device prefixes and sub-accounts.",
-    "status": {
-      "de": "ai-translated",
-      "fr": "ai-translated",
-      "es": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    },
-    "source_text": "Device Prefixes & Sub-Accounts"
-  },
-  "common.prefixInfoQ1": {
-    "ai_hint": "First FAQ question about what a device prefix / sub-account is. Begins with ❓ emoji.",
-    "status": {
-      "de": "ai-translated",
-      "fr": "ai-translated",
-      "es": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    },
-    "source_text": "❓ What is a Device Prefix / Sub-Account?"
-  },
-  "common.prefixInfoQ2": {
-    "ai_hint": "Second FAQ question about using prefixes for branding/recognition. Begins with 🏢 emoji.",
-    "status": {
-      "de": "ai-translated",
-      "fr": "ai-translated",
-      "es": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    },
-    "source_text": "🏢 Can I use it for branding / recognition?"
-  },
-  "common.prefixInfoQ3": {
-    "ai_hint": "Third FAQ question about whether prefix is optional and what happens when blank. Begins with ⚙️ emoji.",
-    "status": {
-      "de": "ai-translated",
-      "fr": "ai-translated",
-      "es": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    },
-    "source_text": "⚙️ Is it optional? What if I leave it blank?"
-  },
-  "common.prefixInfoQ4": {
-    "ai_hint": "Fourth FAQ question about changing or setting the prefix later. Begins with ✏️ emoji.",
-    "status": {
-      "de": "ai-translated",
-      "fr": "ai-translated",
-      "es": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    },
-    "source_text": "✏️ Can I change or set the prefix later?"
-  },
-  "common.prefixInfoSafety1": {
-    "ai_hint": "First safety alert paragraph: every device must use a different prefix. Contains <strong> HTML tags.",
-    "status": {
-      "de": "ai-translated",
-      "fr": "ai-translated",
-      "es": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    },
-    "source_text": "Every active device using the same seed phrase <strong>must use a different prefix</strong>."
-  },
-  "common.prefixInfoSafety2": {
-    "ai_hint": "Second safety alert paragraph explaining consequences of prefix collisions.",
-    "status": {
-      "de": "ai-translated",
-      "fr": "ai-translated",
-      "es": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    },
-    "source_text": "Using the exact same prefix (including leaving it blank) on two devices at the same time will cause sequence collisions. This will result in severe errors and inevitably damage your reputation in the network."
-  },
-  "common.prefixInfoSafetyTitle": {
-    "ai_hint": "Heading of the safety alert section in the prefix info modal.",
-    "status": {
-      "de": "ai-translated",
-      "fr": "ai-translated",
-      "es": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    },
-    "source_text": "Critical Safety Rule"
-  },
-  "common.prefixInfoUnderstandBtn": {
-    "ai_hint": "Button text to close the prefix info modal, confirming the user understands the explanation.",
-    "status": {
-      "de": "ai-translated",
-      "fr": "ai-translated",
-      "es": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    },
-    "source_text": "I Understand"
   },
   "common.preview": {
     "source_text": "Preview",
@@ -4299,16 +4147,6 @@
       "en": "ai-translated"
     }
   },
-  "dashboard.conceptIdentityText": {
-    "source_text": "Classical cryptocurrencies usually rely on anonymity. This system takes the opposite path: the path of human trust. In this app, you do not act via disposable addresses, but via a fixed, cryptographic identity (a so-called did:key). This identity is linked to you as an actor. Anyone who acts in the network and keeps their promises builds a measurable reputation over time – the most valuable asset in a decentralized economy. To give you full organizational freedom, you can create any number of 'sub-accounts' under your main identity. This allows you to neatly separate payments for your local craft, private neighborhood help, or voluntary projects, and thus use the core reputation built up in different contexts.",
-    "status": {
-      "de": "ai-translated",
-      "es": "ai-translated",
-      "fr": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    }
-  },
   "dashboard.conceptIdentityTitle": {
     "source_text": "Identity Instead of Anonymity: Your Reputation Counts",
     "status": {
@@ -4391,16 +4229,6 @@
   },
   "dashboard.conceptScreen1Title": {
     "source_text": "Welcome to Local Economics",
-    "status": {
-      "de": "ai-translated",
-      "es": "ai-translated",
-      "fr": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    }
-  },
-  "dashboard.conceptScreen2Text": {
-    "source_text": "In this system, you are not an anonymous account number. Your wallet uses a fixed, cryptographic identity (a so-called did:key). This means: every one of your vouchers is permanently linked to you. With every promise you redeem, you build real reputation in the network. For a better overview, you can flexibly create different sub-accounts under your main identity – for example, for private favors, your business, or special projects.",
     "status": {
       "de": "ai-translated",
       "es": "ai-translated",
@@ -5066,6 +4894,16 @@
       "en": "ai-translated"
     }
   },
+  "error.sync.powHighLoadDeferred": {
+    "source_text": "Sync service is currently under high load and will be retried automatically.",
+    "status": {
+      "de": "ai-translated",
+      "en": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
   "error.transfer.bundleAlreadySpentOnL2": {
     "source_text": "Transaction rejected: This voucher was already spent online (Layer-2) before this recovery.",
     "status": {
@@ -5377,10 +5215,11 @@
     "deText": "Epochen-Übertragung & aktive Sperre:\n\n• Erhöht beim Wechsel den aktiven Epochen-Zähler (`targetEpoch`) im Profil-Siegel.\n• Abgelöste Geräte mit veralteter Epoche wechseln automatisch in den geschützten Lesemodus."
   },
   "help.handover.long": {
-    "enHash": "f40f5a19de0e3c6b38977da4ac680e44d8cb41ed33a5e1ad309373a23ecb9ee2",
+    "enHash": "e27ded41ac56a6ed212343ba99dbce8ddce9fe165ad94a7fd8c3d7f25469272d",
     "deHash": "6533a12b7e0aaa96b793f906929e6e81925a158c8cb6977a7715a6a3fb1256f5",
-    "enText": "**What is this?**\nWhen moving your profile between devices without subaccounts, handover pauses spending on the old device so you cannot spend the same voucher twice by accident.",
-    "deText": "**Was ist das?**\nWenn du zwischen zwei Geräten wechselst, legt die Übergabe das bisherige Gerät für Zahlungen schlafen – so entsteht keine versehentliche Doppelausgabe."
+    "enText": "**What is this?**\nWhen moving your profile between devices, handover pauses spending on the old device so you cannot spend the same voucher twice by accident.",
+    "deText": "**Was ist das?**\nWenn du zwischen zwei Geräten wechselst, legt die Übergabe das bisherige Gerät für Zahlungen schlafen – so entsteht keine versehentliche Doppelausgabe.",
+    "source_text": "**What is this?**\nWhen moving your profile between devices, handover pauses spending on the old device so you cannot spend the same voucher twice by accident."
   },
   "help.l2Protection.deepDive": {
     "source_text": "Collision Lock Registry Architecture:\n\n• Deterministic Sharding: Rendezvous-Hashing (HRW) maps voucher roots to 20 candidate nodes.\n• Quorum Consensus: 14 out of 20 nodes must confirm the atomic lock transition in under 800 ms.\n• Cryptographic Penalty: Attempting a double-spend produces mathematical collision proof that permanently bans the offending node or key from the network.\n• Privacy Preservation: Because locks are blind SHA-256/BLAKE3 digests, relay operators cannot reconstruct payment graphs or user balances.",
@@ -5433,16 +5272,18 @@
     "deText": "BIP39-Schlüsselableitung:\n\n• Die 12 (oder 24) Wörter kodieren eine geprüfte Entropie nach dem BIP39-Standard.\n• Daraus leitet dein Gerät deterministisch deine Ed25519-Identität und die Verschlüsselungsschlüssel für Sicherungen ab."
   },
   "help.multiDevice.long": {
-    "enHash": "f08e6b532bb39f4491fe00b0dffce931d120ba6a1d83b58a3e8b4647dc505aa3",
-    "deHash": "8ddc928dfbd8b2076d1c0670f6f3a5272850682e31df67f781f7b44785e8f46e",
-    "enText": "**Why coordination matters:**\nEvery payment creates a sequential signature chain. If two devices spend simultaneously without coordination, they conflict.\n\n**Your two safe options:**\n• **Switching back and forth (e.g., phone and laptop):** Use **Device Handover** so only one device holds the active spending right.\n• **Paying from both at the same time:** Give each device its own **Subaccount prefix** in Expert mode.",
-    "deText": "**Warum Abstimmung wichtig ist:**\nJede Zahlung knüpft eindeutig an die vorige an. Wenn zwei Geräte unkoordiniert gleichzeitig denselben Stand weiterschreiben, entsteht ein Konflikt.\n\n**Zwei sichere Wege:**\n• **Abwechselnd nutzen (z. B. Handy & Laptop):** Nutze die **Geräte-Übergabe**, damit immer nur ein Gerät aktiv zahlt.\n• **Gleichzeitig mit beiden Geräten zahlen:** Vergib jedem Gerät ein eigenes **Unterkonto** im Erweiterten Modus."
+    "enHash": "79f6ad46bce00dfe62caa0791111a70c22a42a7a3c8f82763f719b0b7aff765c",
+    "deHash": "187c91910fa8c9484c95293e9bb54afdfb43a6da2a32751c884949b93e798c08",
+    "enText": "**Why coordination matters:**\nEvery payment creates a sequential signature chain. If two devices spend simultaneously without coordination, they conflict.\n\n**Safe workflow:**\n• **Switching between devices (e.g., phone and laptop):** Use **Device Handover** so only one device holds the active spending right.",
+    "deText": "**Warum Abstimmung wichtig ist:**\nJede Zahlung knüpft eindeutig an die vorige an. Wenn zwei Geräte unkoordiniert gleichzeitig denselben Stand weiterschreiben, entsteht ein Konflikt.\n\n**Sicherer Weg:**\n• **Zwischen Geräten wechseln (z. B. Handy & Laptop):** Nutze die **Geräte-Übergabe**, damit immer nur ein Gerät aktiv zahlt.",
+    "source_text": "**Why coordination matters:**\nEvery payment creates a sequential signature chain. If two devices spend simultaneously without coordination, they conflict.\n\n**Safe workflow:**\n• **Switching between devices (e.g., phone and laptop):** Use **Device Handover** so only one device holds the active spending right."
   },
   "help.multiDevice.short": {
-    "enHash": "7c05177420d26b6e6beef767ec9f7482e59a24257a5698054ca1397e402bb457",
-    "deHash": "9400156c275cb694c45ce2abcc2f5a486a6e47fa3b9d908b2bb4361aaa6a18c8",
-    "enText": "Use either Device Handover for alternating devices or Subaccounts for parallel spending.",
-    "deText": "Nutze entweder die Geräte-Übergabe für abwechselndes Arbeiten oder Unterkonten für paralleles Bezahlen."
+    "enHash": "bfe637d00a9b6f5b5ecfcc8df4b8cf0321a693368763b1638eb7ffbd300f1fa3",
+    "deHash": "808ea838c6726fb33bc4b63ca101b141f6317b1c0e0ca4451ee918a5fa24f1b9",
+    "enText": "Use Device Handover whenever moving your profile between devices (e.g., phone and laptop).",
+    "deText": "Nutze beim Wechsel zwischen Geräten (z. B. Handy & Laptop) immer die Geräte-Übergabe.",
+    "source_text": "Use Device Handover whenever moving your profile between devices (e.g., phone and laptop)."
   },
   "help.multiDevice.title": {
     "enHash": "45e48329f2354fde6517fb704fae164cc1c62666b46195cc6f1ab4f2e5e52e47",
@@ -5552,23 +5393,12 @@
     "enText": "Recovery With Trusted Friends",
     "deText": "Wiederherstellung mit Freunden"
   },
-  "help.subaccount.deepDive": {
-    "enHash": "26e933b354c008460cff2ecc766eeffe2edb2a8ff666b4e776ecd44481eb9d73",
-    "deHash": "edfa96e40521d92268714152ce065bbd41b95a7437664a1e3eca9bf53a10899f",
-    "enText": "Deterministic Prefix & Sequence Isolation:\n\n• Separates local transaction prefixes and counter namespaces while sharing the same identity reputation.\n• Prevents concurrent devices from colliding on identical SST trap commitments or sequence epochs.",
-    "deText": "Präfix- & Sequenz-Trennung:\n\n• Trennt Transaktionspräfixe und Zählerbereiche pro Gerät bei gemeinsamer Benutzer-ID-Reputation.\n• Verhindert Überschneidungen bei gleichzeitigen Zahlungen und schützt vor Epochen-Konflikten."
-  },
-  "help.subaccount.long": {
-    "enHash": "2618068e6248732ee2d48223898b12a15fc731658c63a2a9e7536097f3867e3b",
-    "deHash": "b746c8fd645bf8c6a12d48338760c07d697cb142f2cb4e092423995da0df88c3",
-    "enText": "**What is this?**\nA subaccount gives each of your devices (such as phone and laptop) its own separated transaction prefix so both can spend at the same time safely.",
-    "deText": "**Was ist das?**\nEin Unterkonto vergibt jedem deiner Geräte (z. B. Handy und Laptop) einen eigenen Bereich, sodass beide sicher gleichzeitig Gutscheine ausgeben können."
-  },
   "help.uiModes.long": {
-    "enHash": "a05f6c1e42e3e90836841d460a3f6ca6eab26fe1c7e440b197ad1f27a4a0adcc",
-    "deHash": "fc7e58fcf54187d4f20a7e4f8e9e457e49ba67660e6d81b51f04060dbfa63ad4",
-    "enText": "**Simple Mode (Default):**\nShows clearly worded actions for sending, receiving, backups, contacts, and marketplace without technical jargon.\n\n**Expert Mode:**\nReveals technical IDs, custom backup options, merchant terminal tools, subaccounts, and diagnostic views.\n\n**Where to switch:**\nUse the toggle in the top header or in Settings whenever you need deeper control.",
-    "deText": "**Einfacher Modus (Standard):**\nZeigt dir alle wichtigen Alltagsfunktionen – Senden, Empfangen, Sicherung, Kontakte und Marktplatz – klar verständlich ohne Fachchinesisch.\n\n**Erweiterter Modus:**\nBlendet zusätzlich technische Kennungen, Kassenfunktionen, Unterkonten, Geräte-Übergaben und Detailprotokolle ein.\n\n**Jederzeit umschaltbar:**\nOben in der Kopfzeile oder in den Einstellungen kannst du jederzeit mit einem Klick wechseln."
+    "enHash": "cb2fe7d0e7453b4ec4455826a93927783ab4bc971189ec98fe79a39a3926b512",
+    "deHash": "7f0280045387dc6ffe02596b29ed9f73e1d730bef41a89e4ad91533ddbfe8471",
+    "enText": "**Simple Mode (Default):**\nShows clearly worded actions for sending, receiving, backups, contacts, and marketplace without technical jargon.\n\n**Expert Mode:**\nReveals technical IDs, custom backup options, merchant terminal tools, device handovers, and diagnostic views.\n\n**Where to switch:**\nUse the toggle in the top header or in Settings whenever you need deeper control.",
+    "deText": "**Einfacher Modus (Standard):**\nZeigt dir alle wichtigen Alltagsfunktionen – Senden, Empfangen, Sicherung, Kontakte und Marktplatz – klar verständlich ohne Fachchinesisch.\n\n**Erweiterter Modus:**\nBlendet zusätzlich technische Kennungen, Kassenfunktionen, Geräte-Übergaben und Detailprotokolle ein.\n\n**Jederzeit umschaltbar:**\nOben in der Kopfzeile oder in den Einstellungen kannst du jederzeit mit einem Klick wechseln.",
+    "source_text": "**Simple Mode (Default):**\nShows clearly worded actions for sending, receiving, backups, contacts, and marketplace without technical jargon.\n\n**Expert Mode:**\nReveals technical IDs, custom backup options, merchant terminal tools, device handovers, and diagnostic views.\n\n**Where to switch:**\nUse the toggle in the top header or in Settings whenever you need deeper control."
   },
   "help.uiModes.short": {
     "enHash": "b3df7221021993b412d883d972708be02a2f811e684c4ba97ec444ac3992a090",
@@ -9688,7 +9518,7 @@
     }
   },
   "profile.backupRestoreSubtitle": {
-    "source_text": "Restore your vouchers, contacts, and history from a .hmcbackup file or sync folder.",
+    "source_text": "Open an existing profile or restore your vouchers from a backup.",
     "status": {
       "de": "ai-translated",
       "es": "ai-translated",
@@ -9913,46 +9743,6 @@
       "en": "ai-translated"
     }
   },
-  "profile.copyContactsFromSiblingHint": {
-    "source_text": "Optional: copies your saved contacts into the new sub-account (leave unchecked for separate work accounts).",
-    "status": {
-      "de": "ai-translated",
-      "es": "ai-translated",
-      "fr": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    }
-  },
-  "profile.copyContactsFromSiblingLabel": {
-    "source_text": "Copy address book from existing profile",
-    "status": {
-      "de": "ai-translated",
-      "es": "ai-translated",
-      "fr": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    }
-  },
-  "profile.copySyncsFromSiblingHint": {
-    "source_text": "Recommended: automatically connects this sub-account to sync services already set up for this key.",
-    "status": {
-      "de": "ai-translated",
-      "es": "ai-translated",
-      "fr": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    }
-  },
-  "profile.copySyncsFromSiblingLabel": {
-    "source_text": "Inherit sync services from existing profile",
-    "status": {
-      "de": "ai-translated",
-      "es": "ai-translated",
-      "fr": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    }
-  },
   "profile.country": {
     "source_text": "Country",
     "status": {
@@ -10028,17 +9818,6 @@
     },
     "source_text": "Creating profile, please wait... This may take a moment."
   },
-  "profile.criticalPrefix": {
-    "ai_hint": "Critical safety warning about unique device prefixes in the device settings section.",
-    "status": {
-      "de": "ai-translated",
-      "fr": "ai-translated",
-      "es": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    },
-    "source_text": "Critical: Every active device MUST have a unique prefix to prevent irreversible reputation loss."
-  },
   "profile.dataEncrypted": {
     "ai_hint": "Footer note in profile creation confirming data is encrypted on device.",
     "status": {
@@ -10093,36 +9872,6 @@
       "en": "ai-translated"
     },
     "source_text": "Device:"
-  },
-  "profile.devicePrefixExplanation": {
-    "source_text": "This abbreviation cleanly separates the balances on your devices from one another. If you enter an abbreviation that you already use on another device, that account will be loaded here. If you choose a new abbreviation, a fresh sub-account for this device is created.",
-    "status": {
-      "de": "ai-translated",
-      "es": "ai-translated",
-      "fr": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    }
-  },
-  "profile.devicePrefixLabel": {
-    "source_text": "Device Abbreviation (e.g. mobile, pc, tablet)",
-    "status": {
-      "de": "ai-translated",
-      "es": "ai-translated",
-      "fr": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    }
-  },
-  "profile.devicePrefixRequired": {
-    "source_text": "Device abbreviation is required.",
-    "status": {
-      "de": "ai-translated",
-      "es": "ai-translated",
-      "fr": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    }
   },
   "profile.deviceSettings": {
     "ai_hint": "Card header title for the device settings section in profile creation.",
@@ -10553,36 +10302,6 @@
       "en": "ai-translated"
     }
   },
-  "profile.helpSubaccountLong": {
-    "source_text": "If you want to use your identity on multiple devices (e.g. mobile and PC), each device needs its own identifier. This option adds a visible prefix to your public identity. This is particularly interesting for companies to prefix the company name, or privately to mark your own name or the respective device (e.g. 'Mobile'). This way, the system always knows which device an action comes from, and all your devices work together smoothly.",
-    "status": {
-      "de": "ai-translated",
-      "es": "ai-translated",
-      "fr": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    }
-  },
-  "profile.helpSubaccountShort": {
-    "source_text": "Secure use on multiple devices using a name identifier.",
-    "status": {
-      "de": "ai-translated",
-      "es": "ai-translated",
-      "fr": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    }
-  },
-  "profile.helpSubaccountTitle": {
-    "source_text": "What is the Sub-Account option (Prefix)?",
-    "status": {
-      "de": "ai-translated",
-      "es": "ai-translated",
-      "fr": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    }
-  },
   "profile.houseNumber": {
     "source_text": "Nr.",
     "status": {
@@ -10979,28 +10698,6 @@
       "en": "ai-translated"
     }
   },
-  "profile.prefixDescription": {
-    "ai_hint": "Descriptive text about when and why to use device prefixes.",
-    "status": {
-      "de": "ai-translated",
-      "fr": "ai-translated",
-      "es": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    },
-    "source_text": "Required if using the same seed phrase on multiple devices. Can also be used as a public identifier (e.g. company name) for easy recognition. You can create multiple profiles on this device in parallel without deleting old ones."
-  },
-  "profile.prefixPlaceholder": {
-    "ai_hint": "Placeholder for the device prefix input field.",
-    "status": {
-      "de": "ai-translated",
-      "fr": "ai-translated",
-      "es": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    },
-    "source_text": "e.g. laptop, phone, or my-company"
-  },
   "profile.profileDetails": {
     "ai_hint": "Card header title for the profile details section in creation step 3.",
     "status": {
@@ -11107,17 +10804,6 @@
       "en": "ai-translated"
     },
     "source_text": "Purge failure"
-  },
-  "profile.readInstructions": {
-    "ai_hint": "Button label to open the prefix info modal.",
-    "status": {
-      "de": "ai-translated",
-      "fr": "ai-translated",
-      "es": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    },
-    "source_text": "Read Instructions"
   },
   "profile.recoverStep1Subtitle": {
     "ai_hint": "Subtitle text for step 1 of the recreate profile wizard.",
@@ -11514,49 +11200,6 @@
       "it": "ai-translated",
       "en": "ai-translated"
     }
-  },
-  "profile.subAccountBadge": {
-    "source_text": "Prefix: {{prefix}}",
-    "status": {
-      "de": "ai-translated",
-      "es": "ai-translated",
-      "fr": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    }
-  },
-  "profile.subAccountDescription": {
-    "ai_hint": "Description text for the sub-account checkbox explaining multi-device usage.",
-    "status": {
-      "de": "ai-translated",
-      "fr": "ai-translated",
-      "es": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    },
-    "source_text": "Check this if you plan to use this seed phrase on more than one device (e.g. computer and phone) at the same time."
-  },
-  "profile.subAccountName": {
-    "ai_hint": "Label for the sub-account name / device prefix input field.",
-    "status": {
-      "de": "ai-translated",
-      "fr": "ai-translated",
-      "es": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    },
-    "source_text": "Sub-Account Name / Device Prefix"
-  },
-  "profile.subAccountOption": {
-    "ai_hint": "Checkbox label for setting up as sub-account for multiple devices.",
-    "status": {
-      "de": "ai-translated",
-      "fr": "ai-translated",
-      "es": "ai-translated",
-      "it": "ai-translated",
-      "en": "ai-translated"
-    },
-    "source_text": "Set up as sub-account / for multiple devices (Optional)"
   },
   "profile.switchBulkPaste": {
     "ai_hint": "Toggle label to switch to bulk paste mode in seed confirmation.",
@@ -13493,7 +13136,7 @@
     }
   },
   "settings.syncPublicAccountDeletedSuccess": {
-    "source_text": "Public sync account deleted across all sub-accounts.",
+    "source_text": "Sync account deleted.",
     "status": {
       "de": "ai-translated",
       "es": "ai-translated",
@@ -13503,7 +13146,7 @@
     }
   },
   "settings.syncPublicDangerZoneDesc": {
-    "source_text": "Permanently deletes your account on this sync service across all sub-accounts, including the shared trust list and all stored data.",
+    "source_text": "Permanently deletes your account on this sync service, including your trust list and all stored data.",
     "status": {
       "de": "ai-translated",
       "es": "ai-translated",
@@ -13523,7 +13166,7 @@
     }
   },
   "settings.syncPublicDeleteAccountBtn": {
-    "source_text": "Delete account across all sub-accounts",
+    "source_text": "Delete sync account",
     "status": {
       "de": "ai-translated",
       "es": "ai-translated",
@@ -14912,6 +14555,16 @@
       "es": "ai-translated",
       "it": "ai-translated",
       "en": "ai-translated"
+    }
+  },
+  "transfer.importFile.pastL2Retention": {
+    "source_text": "Courtesy redemption (after L2 retention)",
+    "status": {
+      "de": "ai-translated",
+      "en": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
     }
   },
   "transfer.importFile.readyToImport": {

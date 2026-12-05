@@ -173,39 +173,21 @@ async fn test_get_media_blob_id_validation() {
 }
 
 #[test]
-fn test_sync_index_entry_serde_prefix() {
-    // Without prefix
-    let entry_no_prefix = SyncIndexEntry {
+fn test_sync_index_entry_serde() {
+    let entry = SyncIndexEntry {
         id: "abc".to_string(),
-        prefix: None,
-        channel: "card".to_string(),
+        channel: "card_delta".to_string(),
         mtime: 1234,
         size: 56,
         etag: Some("tag1".to_string()),
     };
-    let json_no_pfx = serde_json::to_string(&entry_no_prefix).unwrap();
-    assert!(!json_no_pfx.contains("\"prefix\""));
-    let de_no_pfx: SyncIndexEntry = serde_json::from_str(&json_no_pfx).unwrap();
-    assert_eq!(entry_no_prefix, de_no_pfx);
+    let json_str = serde_json::to_string(&entry).unwrap();
+    assert!(!json_str.contains("\"prefix\""));
+    let de: SyncIndexEntry = serde_json::from_str(&json_str).unwrap();
+    assert_eq!(entry, de);
 
-    // With prefix
-    let entry_with_prefix = SyncIndexEntry {
-        id: "abc".to_string(),
-        prefix: Some("alice".to_string()),
-        channel: "card".to_string(),
-        mtime: 1234,
-        size: 56,
-        etag: None,
-    };
-    let json_with_pfx = serde_json::to_string(&entry_with_prefix).unwrap();
-    assert!(json_with_pfx.contains("\"prefix\":\"alice\""));
-    let de_with_pfx: SyncIndexEntry = serde_json::from_str(&json_with_pfx).unwrap();
-    assert_eq!(entry_with_prefix, de_with_pfx);
-
-    // Deserializing JSON without prefix field defaults to None
     let raw_json = r#"{"id":"pub123","channel":"post","mtime":999,"size":100}"#;
     let de_raw: SyncIndexEntry = serde_json::from_str(raw_json).unwrap();
-    assert_eq!(de_raw.prefix, None);
     assert_eq!(de_raw.etag, None);
 }
 
@@ -360,7 +342,7 @@ async fn test_get_slot_etag_304_not_modified() {
     let read_url = format!("http://127.0.0.1:{}/d-test", addr.port());
 
     // 1. Cold fetch without cached ETag -> 200 Modified with ETag
-    let first = get_slot(&client, &read_url, &alice_id, None, "card", None)
+    let first = get_slot(&client, &read_url, &alice_id, "card", None)
         .await
         .unwrap();
     assert_eq!(
@@ -372,14 +354,14 @@ async fn test_get_slot_etag_304_not_modified() {
     );
 
     // 2. Conditional fetch with cached ETag -> 304 NotModified
-    let second = get_slot(&client, &read_url, &alice_id, None, "card", Some("slot-v1"))
+    let second = get_slot(&client, &read_url, &alice_id, "card", Some("slot-v1"))
         .await
         .unwrap();
     assert_eq!(second, SlotFetchResult::NotModified);
     assert_eq!(seen_if_none_match.load(Ordering::SeqCst), 1);
 
     // 3. Missing slot -> NotFound
-    let third = get_slot(&client, &read_url, &missing_id, None, "card", None)
+    let third = get_slot(&client, &read_url, &missing_id, "card", None)
         .await
         .unwrap();
     assert_eq!(third, SlotFetchResult::NotFound);
@@ -676,35 +658,19 @@ fn test_rate_limit_error_and_header_helpers() {
     let client = create_sync_http_client();
     let signed = SignedDropHeaders {
         pubkey_hex: "aa".repeat(32),
-        prefix: Some("delta".to_string()),
         timestamp: 1_700_000_000,
         nonce_hex: "bb".repeat(16),
         signature_hex: "cc".repeat(64),
     };
-    let req_with_pfx = apply_signed_headers(
-        client.put("https://sync.example.com/api.php"),
-        &signed,
-        true,
-    )
-    .build()
-    .unwrap();
+    let req_with_hdrs =
+        apply_signed_headers(client.put("https://sync.example.com/api.php"), &signed)
+            .build()
+            .unwrap();
+    assert!(req_with_hdrs.headers().get("X-Drop-Prefix").is_none());
     assert_eq!(
-        req_with_pfx.headers().get("X-Drop-Prefix").unwrap(),
-        "delta"
-    );
-    assert_eq!(
-        req_with_pfx.headers().get("X-Drop-Timestamp").unwrap(),
+        req_with_hdrs.headers().get("X-Drop-Timestamp").unwrap(),
         "1700000000"
     );
-
-    let req_without_pfx = apply_signed_headers(
-        client.put("https://sync.example.com/api.php"),
-        &signed,
-        false,
-    )
-    .build()
-    .unwrap();
-    assert!(req_without_pfx.headers().get("X-Drop-Prefix").is_none());
 
     let admin_sk = SigningKey::from_bytes(&[33u8; 32]);
     let admin_req = apply_admin_headers(
@@ -755,7 +721,6 @@ async fn test_put_slot_special_status_codes() {
     let write_url = format!("http://127.0.0.1:{}/sync.php", addr.port());
     let signed = SignedDropHeaders {
         pubkey_hex: "aa".repeat(32),
-        prefix: None,
         timestamp: 1_700_000_000,
         nonce_hex: "bb".repeat(16),
         signature_hex: "cc".repeat(64),
@@ -947,7 +912,6 @@ async fn test_request_genesis_ticket_direct_and_stealth_vs_pow_rejected() {
                 let msg = humoco_market::format_member_request_message(
                     "POST",
                     "lock_ticket",
-                    None,
                     ts,
                     &hdr_nonce,
                     body.as_bytes(),
@@ -1343,7 +1307,6 @@ async fn test_s08_f2_path_traversal_query_and_read_url_guards() {
     let admin_sk = SigningKey::from_bytes(&[77u8; 32]);
     let signed = SignedDropHeaders {
         pubkey_hex: valid_id.clone(),
-        prefix: None,
         timestamp: 1_700_000_000,
         nonce_hex: "bb".repeat(16),
         signature_hex: "cc".repeat(64),
@@ -1359,17 +1322,13 @@ async fn test_s08_f2_path_traversal_query_and_read_url_guards() {
         );
     }
 
-    // get_slot rejects path traversal, invalid id, invalid prefix, invalid channel, and query in read_url
+    // get_slot rejects path traversal, invalid id, invalid channel, and query in read_url
     assert_validation_err(
-        get_slot(&client, read_url, "../../etc?x=#", None, "card", None).await,
+        get_slot(&client, read_url, "../../etc?x=#", "card", None).await,
         "get_slot traversal id",
     );
     assert_validation_err(
-        get_slot(&client, read_url, &valid_id, Some("../foo"), "card", None).await,
-        "get_slot invalid prefix",
-    );
-    assert_validation_err(
-        get_slot(&client, read_url, &valid_id, None, "card?x=1", None).await,
+        get_slot(&client, read_url, &valid_id, "card?x=1", None).await,
         "get_slot invalid channel",
     );
     assert_validation_err(
@@ -1377,7 +1336,6 @@ async fn test_s08_f2_path_traversal_query_and_read_url_guards() {
             &client,
             "https://sync.example.org/d-test?q=1",
             &valid_id,
-            None,
             "card",
             None,
         )
@@ -1474,7 +1432,6 @@ async fn test_s08_f4_etag_normalization_and_list_index_conditional_statuses() {
     let addr = listener.local_addr().unwrap();
     let ok_json = serde_json::to_string(&vec![SyncIndexEntry {
         id: "aa".repeat(32),
-        prefix: None,
         channel: "card".to_string(),
         mtime: 1_700_000_000,
         size: 128,
@@ -1563,42 +1520,40 @@ fn test_s08_f4_slot_ack_receipt_verification_invariants() {
     let slot_pk = "aa".repeat(32);
 
     let zero_ts_msg = format!(
-        "HUMOCO-SLOT-ACK-V1\n{}\n{}\n\nbackup\netag1\n0",
+        "HUMOCO-SLOT-ACK-V1\n{}\n{}\nbackup\netag1\n0",
         lock_pub, slot_pk
     );
     let zero_ts_ack = SlotAckReceipt {
         lock_pub: lock_pub.clone(),
         pubkey: slot_pk.clone(),
-        prefix: None,
         channel: "backup".to_string(),
         etag: "etag1".to_string(),
         timestamp: 0,
         sig: hex::encode(lock_sk.sign(zero_ts_msg.as_bytes()).to_bytes()),
     };
-    assert!(!zero_ts_ack.verify(&lock_pub, &slot_pk, None, "backup", "etag1"));
+    assert!(!zero_ts_ack.verify(&lock_pub, &slot_pk, "backup", "etag1"));
 
     let valid_ack_msg = format!(
-        "HUMOCO-SLOT-ACK-V1\n{}\n{}\nwork\nbackup\netag1\n1700000000",
+        "HUMOCO-SLOT-ACK-V1\n{}\n{}\nbackup_delta\netag1\n1700000000",
         lock_pub, slot_pk
     );
     let valid_ack = SlotAckReceipt {
         lock_pub: lock_pub.clone(),
         pubkey: slot_pk.clone(),
-        prefix: Some("work".to_string()),
-        channel: "backup".to_string(),
+        channel: "backup_delta".to_string(),
         etag: "etag1".to_string(),
         timestamp: 1_700_000_000,
         sig: hex::encode(lock_sk.sign(valid_ack_msg.as_bytes()).to_bytes()),
     };
-    assert!(valid_ack.verify(&lock_pub, &slot_pk, Some("work"), "backup", "etag1"));
-    assert!(!valid_ack.verify(&other_lock_pub, &slot_pk, Some("work"), "backup", "etag1"));
-    assert!(!valid_ack.verify(&lock_pub, &slot_pk, Some("work"), "backup", "etag2"));
-    assert!(!valid_ack.verify(&lock_pub, &slot_pk, Some("other"), "backup", "etag1"));
-    assert!(!valid_ack.verify(&lock_pub, &slot_pk, Some("work"), "post", "etag1"));
+    assert!(valid_ack.verify(&lock_pub, &slot_pk, "backup_delta", "etag1"));
+    assert!(!valid_ack.verify(&other_lock_pub, &slot_pk, "backup_delta", "etag1"));
+    assert!(!valid_ack.verify(&lock_pub, &slot_pk, "backup_delta", "etag2"));
+    assert!(!valid_ack.verify(&lock_pub, &slot_pk, "backup", "etag1"));
+    assert!(!valid_ack.verify(&lock_pub, &slot_pk, "post", "etag1"));
 
     let mut ws_lock_ack = valid_ack;
     ws_lock_ack.lock_pub = format!(" {}", lock_pub);
-    assert!(!ws_lock_ack.verify(&lock_pub, &slot_pk, Some("work"), "backup", "etag1"));
+    assert!(!ws_lock_ack.verify(&lock_pub, &slot_pk, "backup_delta", "etag1"));
 }
 
 #[test]
@@ -2159,7 +2114,6 @@ async fn test_s08_f10_revocation_fetch_and_delete_account_paths() {
 
     let signed = SignedDropHeaders {
         pubkey_hex: admin_pub,
-        prefix: None,
         timestamp: 1_700_000_000,
         nonce_hex: "aa".repeat(16),
         signature_hex: "bb".repeat(64),
@@ -2409,7 +2363,7 @@ async fn s11_x4_get_media_blob_aborts_oversized_chunked_response() {
 #[test]
 fn s11_x4_worst_case_sealed_media_fits_within_media_slot_limit() {
     let sk = SigningKey::from_bytes(&[91u8; 32]);
-    let owner_did = human_money_core::crypto::create_user_id(&sk.verifying_key(), None).unwrap();
+    let owner_did = human_money_core::crypto::create_user_id(&sk.verifying_key()).unwrap();
     let mut max_png = vec![0u8; humoco_market::MAX_AD_MEDIA_BYTES];
     // Minimal valid 1x1 PNG header + IHDR chunk (33 bytes) padded to MAX_AD_MEDIA_BYTES.
     max_png[0..8].copy_from_slice(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);
@@ -2895,4 +2849,96 @@ async fn test_post_lock_batch_maps_non_json_200_and_409_to_retryable_invalid_pay
     }
 
     server.await.unwrap();
+}
+
+#[tokio::test]
+async fn test_delta_channels_index_exclusion_ack_and_member_pruning() {
+    let admin_sk = SigningKey::from_bytes(&[0x51u8; 32]);
+    let admin_pub = hex::encode(admin_sk.verifying_key().as_bytes());
+    let server = crate::test_support::MockSyncServer::start("d-delta".to_string(), admin_pub).await;
+
+    let member_sk = SigningKey::from_bytes(&[0x52u8; 32]);
+    let member_pub = hex::encode(member_sk.verifying_key().as_bytes());
+    server.members.lock().unwrap().push(member_pub.clone());
+
+    let client = create_sync_http_client();
+    let write_url = format!("{}/sync.php", server.base_url);
+    let read_url = format!("{}/d-delta", server.base_url);
+    let info = fetch_sync_info(&client, &write_url).await.unwrap();
+    let lock_pub = info.lock.expect("mock server exposes lock info").lock_pub;
+    let ts = current_unix_timestamp();
+
+    // 1. Upload card, card_delta, backup, and backup_delta; verify 6-line ACK and GET roundtrips
+    for (idx, (ch, payload)) in [
+        ("card", b"card-base-blob".as_slice()),
+        ("card_delta", b"card-delta-blob".as_slice()),
+        ("backup", b"backup-base-blob".as_slice()),
+        ("backup_delta", b"backup-delta-blob".as_slice()),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let nonce = format!("{:032x}", idx + 1);
+        let headers = humoco_market::sign_member_request_direct(
+            &member_sk, "PUT", ch, ts, &nonce, payload,
+        )
+        .unwrap();
+        let outcome = put_slot(&client, &write_url, &headers, ch, payload, None)
+            .await
+            .unwrap();
+        let PutSlotOutcome::Saved { etag, slot_ack } = outcome else {
+            panic!("{ch}: expected Saved outcome, got {outcome:?}");
+        };
+        let ack = slot_ack.unwrap_or_else(|| panic!("{ch}: missing 6-line slot_ack"));
+        let expected_etag = etag.unwrap();
+        assert!(
+            ack.verify(&lock_pub, &member_pub, ch, &expected_etag),
+            "{ch}: 6-line ACK signature must verify cleanly"
+        );
+        assert!(
+            !ack.verify(&lock_pub, &member_pub, ch, "tampered-etag"),
+            "{ch}: tampered etag must fail ACK verification"
+        );
+
+        let fetched = get_slot(&client, &read_url, &member_pub, ch, None)
+            .await
+            .unwrap();
+        match fetched {
+            SlotFetchResult::Modified { bytes, .. } => assert_eq!(bytes, payload),
+            other => panic!("{ch}: expected Modified slot, got {other:?}"),
+        }
+    }
+
+    // 2. index.json must expose card + card_delta, and strictly exclude backup + backup_delta
+    let IndexFetchResult::Modified { entries, .. } =
+        list_index(&client, &read_url, None, None).await.unwrap()
+    else {
+        panic!("expected Modified index.json");
+    };
+    let listed_channels: Vec<(&str, &str)> = entries
+        .iter()
+        .map(|e| (e.id.as_str(), e.channel.as_str()))
+        .collect();
+    assert!(listed_channels.contains(&(member_pub.as_str(), "card")));
+    assert!(listed_channels.contains(&(member_pub.as_str(), "card_delta")));
+    assert!(!listed_channels.contains(&(member_pub.as_str(), "backup")));
+    assert!(!listed_channels.contains(&(member_pub.as_str(), "backup_delta")));
+
+    // 3. PUT ?members revoking member on card and backup must prune card_delta and backup_delta
+    push_members(&client, &write_url, &admin_sk, "card", &[])
+        .await
+        .unwrap();
+    push_members(&client, &write_url, &admin_sk, "backup", &[])
+        .await
+        .unwrap();
+
+    for ch in ["card", "card_delta", "backup", "backup_delta"] {
+        assert_eq!(
+            get_slot(&client, &read_url, &member_pub, ch, None)
+                .await
+                .unwrap(),
+            SlotFetchResult::NotFound,
+            "{ch}: expected slot to be pruned after parent channel membership revocation"
+        );
+    }
 }

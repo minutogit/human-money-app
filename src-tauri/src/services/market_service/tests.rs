@@ -95,7 +95,6 @@ fn setup_test_app(dir: &Path, profile_name: &str, phrase: &str, password: &str) 
             profile_name,
             phrase,
             None,
-            Some("pc"),
             password,
             human_money_core::MnemonicLanguage::English,
             "device-market-test".into(),
@@ -966,8 +965,8 @@ async fn test_full_marketplace_flow_import_forward_and_board() {
     assert_eq!(bob_view.board[0].ad.title, "Fresh Baguettes");
     assert!(!bob_view.board[0].is_own);
 
-    // 3. Bob forwards Alice's card to Charlie (hops = 2) using exact subaccount recipient DID
-    let alice_recipient_did = bob_view.people[0].recipient_did.clone();
+    // 3. Bob forwards Alice's card to Charlie (hops = 2) using Alice's DID
+    let alice_recipient_did = bob_view.people[0].did.clone();
     let bob_export = export_forward_card_impl(
         alice_recipient_did.clone(),
         Some(password.to_string()),
@@ -1767,11 +1766,11 @@ fn h3_h4_negative_cache_clears_on_logout_and_foreign_media_skips_wallet_seal() {
 }
 
 #[test]
-fn h5_resolve_card_recipient_preserves_subaccount_and_rejects_tamper() {
+fn h5_resolve_card_recipient_rejects_tampered_did_and_signature() {
     use human_money_core::app_service::AppService;
     use human_money_core::services::mnemonic::MnemonicLanguage;
 
-    let dir = temp_test_dir("h5_resolve_subaccount");
+    let dir = temp_test_dir("h5_resolve_card_recipient");
     let pw = "pw-h5-test";
     let mut service = AppService::new(dir.path()).unwrap();
     let mnemonic = AppService::generate_mnemonic(12, MnemonicLanguage::English).unwrap();
@@ -1780,7 +1779,6 @@ fn h5_resolve_card_recipient_preserves_subaccount_and_rejects_tamper() {
             "Alice Shop",
             &mnemonic,
             None,
-            Some("shop"),
             pw,
             MnemonicLanguage::English,
             "dev-h5".into(),
@@ -1788,12 +1786,10 @@ fn h5_resolve_card_recipient_preserves_subaccount_and_rejects_tamper() {
             human_money_core::ProfileCreationOrigin::Fresh,
         )
         .unwrap();
-    let (expected_uid, alice_pk) = service
-        .with_wallet_and_identity(|w, id| {
-            (w.get_user_id().to_string(), id.signing_key.verifying_key())
-        })
+    let expected_uid = service
+        .with_wallet(|w| w.get_user_id().to_string())
         .unwrap();
-    assert!(expected_uid.starts_with("shop:"));
+    assert!(expected_uid.starts_with("did:key:z"));
 
     let state = crate::test_support::create_test_state(service);
     let profile = save_my_market_profile_impl(
@@ -1842,12 +1838,9 @@ fn h5_resolve_card_recipient_preserves_subaccount_and_rejects_tamper() {
         "Invalid contact card: Identity error:",
     );
 
-    // Tampering payload.recipient_did with another valid canonical subaccount for the same key passes
-    // DID checks and MUST fail at JWS signature verification!
-    let evil_recipient_did =
-        human_money_core::crypto::create_user_id(&alice_pk, Some("evil")).unwrap();
+    // Tampering a signed payload field (e.g. max_hops) passes structural checks and MUST fail JWS signature verification!
     let mut sig_tampered = payload_val;
-    sig_tampered["recipient_did"] = serde_json::json!(evil_recipient_did);
+    sig_tampered["max_hops"] = serde_json::json!(99);
     let mut sig_parts = parts;
     sig_parts[1] =
         human_money_core::crypto::encode_base64(&serde_json::to_vec(&sig_tampered).unwrap());
@@ -2017,11 +2010,11 @@ fn test_f2_f3_strict_card_envelope_and_no_subaccount_sibling_fallback() {
         "unknown field `extra`",
     );
 
-    // F3: export_forward_card_impl for missing subaccount does not fall back to sibling card
+    // F3: export_forward_card_impl for missing DID does not fall back to another card
     let sib_sk = SigningKey::from_bytes(&[77u8; 32]);
-    let sib_vk = sib_sk.verifying_key();
-    let sib_a = human_money_core::crypto::create_user_id(&sib_vk, Some("shop")).unwrap();
-    let sib_missing = human_money_core::crypto::create_user_id(&sib_vk, Some("work")).unwrap();
+    let sib_a = human_money_core::crypto::create_user_id(&sib_sk.verifying_key()).unwrap();
+    let sib_missing_sk = SigningKey::from_bytes(&[78u8; 32]);
+    let sib_missing = human_money_core::crypto::create_user_id(&sib_missing_sk.verifying_key()).unwrap();
     let card = humoco_market::sign_sd_card(
         humoco_market::CardPayloadInput {
             did: sib_a.clone(),
@@ -2074,7 +2067,7 @@ fn f8_parse_card_envelope_payload_accepts_quotes_linebreaks_and_standard_base64(
         human_money_core::MnemonicLanguage::English,
     )
     .unwrap();
-    let did = human_money_core::crypto::create_user_id(&sib_sk.verifying_key(), None).unwrap();
+    let did = human_money_core::crypto::create_user_id(&sib_sk.verifying_key()).unwrap();
     let card = humoco_market::sign_sd_card(
         humoco_market::CardPayloadInput {
             did,
@@ -2168,7 +2161,7 @@ fn s11_f2_build_card_drops_filters_revoked_and_invalid_keys() {
             write_url: "https://goodpub.example/sync.php".to_string(),
             read_url: "https://goodpub.example/data".to_string(),
             drop_pub: pub5,
-            access_pubkey: pub6,
+            access_pubkey: pub6.clone(),
             enabled: true,
             status: "active".to_string(),
             ..Default::default()
@@ -2177,12 +2170,11 @@ fn s11_f2_build_card_drops_filters_revoked_and_invalid_keys() {
     let drops = super::card_signing::build_card_drops(
         &[revoked_selected, bad_drop_pub_selected, active_selected],
         &public_syncs,
-        Some("laden"),
     );
     assert_eq!(drops.len(), 2);
     assert_eq!(drops[0].write_url, "https://s1.example/sync.php/");
     assert_eq!(drops[1].write_url, "https://goodpub.example/sync.php");
-    assert!(drops[1].slot_id.as_deref().unwrap().ends_with("_laden"));
+    assert_eq!(drops[1].slot_id.as_deref(), Some(pub6.as_str()));
 }
 
 #[test]
@@ -3082,10 +3074,9 @@ fn wave4_market_view_enriches_address_book_and_get_known_card_names() {
     ));
 
     let bob_sk = SigningKey::from_bytes(&[71u8; 32]);
-    let bob_root = create_user_id(&bob_sk.verifying_key(), None).unwrap();
-    let bob_prefixed = create_user_id(&bob_sk.verifying_key(), Some("bakery")).unwrap();
+    let bob_did = create_user_id(&bob_sk.verifying_key()).unwrap();
     let carol_sk = SigningKey::from_bytes(&[72u8; 32]);
-    let carol_did = create_user_id(&carol_sk.verifying_key(), None).unwrap();
+    let carol_did = create_user_id(&carol_sk.verifying_key()).unwrap();
 
     let now = chrono::Utc::now().timestamp().max(0) as u64;
     let ad = humoco_market::Ad {
@@ -3106,7 +3097,7 @@ fn wave4_market_view_enriches_address_book_and_get_known_card_names() {
     };
     let bob_card = humoco_market::sign_sd_card(
         humoco_market::CardPayloadInput {
-            did: bob_prefixed.clone(),
+            did: bob_did.clone(),
             v: 1,
             valid_until: now + 86_400,
             max_hops: 2,
@@ -3151,7 +3142,7 @@ fn wave4_market_view_enriches_address_book_and_get_known_card_names() {
         let mut s = alice_state.service.lock().unwrap();
         let mut store = humoco_market::CardStore::default();
         store.cards.insert(
-            bob_prefixed.clone(),
+            bob_did.clone(),
             humoco_market::StoredCard {
                 card_wire: humoco_market::render_wire(
                     &bob_card,
@@ -3185,7 +3176,7 @@ fn wave4_market_view_enriches_address_book_and_get_known_card_names() {
             .save_contact(
                 &mut s,
                 crate::models::FrontendContact {
-                    did: bob_root.clone(),
+                    did: bob_did.clone(),
                     profile: FrontendUserProfile {
                         first_name: Some("Onkel Bob".to_string()),
                         ..Default::default()
@@ -3209,7 +3200,7 @@ fn wave4_market_view_enriches_address_book_and_get_known_card_names() {
     let bob_person = snap
         .people
         .iter()
-        .find(|p| p.recipient_did == bob_prefixed)
+        .find(|p| p.did == bob_did)
         .unwrap();
     assert!(bob_person.is_in_address_book);
     assert_eq!(bob_person.profile.first_name.as_deref(), Some("Onkel Bob"));
@@ -3217,8 +3208,8 @@ fn wave4_market_view_enriches_address_book_and_get_known_card_names() {
 
     let known = get_known_card_names_impl(Some(pw.to_string()), &alice_state).unwrap();
     assert_eq!(known.len(), 1);
-    assert_eq!(known[0].did, bob_prefixed);
-    assert_eq!(known[0].canonical_did, bob_root);
+    assert_eq!(known[0].did, bob_did);
+    assert_eq!(known[0].canonical_did, bob_did);
     assert_eq!(known[0].display_name.as_deref(), Some("CardBob"));
     assert_eq!(known[0].active_ads_count, 1);
 }
@@ -3238,12 +3229,11 @@ fn wave5_market_view_preserves_card_organization_on_nickname() {
     ));
 
     let bob_sk = SigningKey::from_bytes(&[73u8; 32]);
-    let bob_root = create_user_id(&bob_sk.verifying_key(), None).unwrap();
-    let bob_prefixed = create_user_id(&bob_sk.verifying_key(), Some("bakery")).unwrap();
+    let bob_did = create_user_id(&bob_sk.verifying_key()).unwrap();
     let now = chrono::Utc::now().timestamp().max(0) as u64;
     let bob_with_org = humoco_market::sign_sd_card(
         humoco_market::CardPayloadInput {
-            did: bob_prefixed.clone(),
+            did: bob_did.clone(),
             v: 1,
             valid_until: now + 86_400,
             max_hops: 2,
@@ -3296,7 +3286,7 @@ fn wave5_market_view_preserves_card_organization_on_nickname() {
         let mut s = alice_state.service.lock().unwrap();
         let mut store = humoco_market::CardStore::default();
         store.cards.insert(
-            bob_prefixed.clone(),
+            bob_did.clone(),
             humoco_market::StoredCard {
                 card_wire: humoco_market::render_wire(
                     &bob_with_org,
@@ -3316,7 +3306,7 @@ fn wave5_market_view_preserves_card_organization_on_nickname() {
             .save_contact(
                 &mut s,
                 crate::models::FrontendContact {
-                    did: bob_root,
+                    did: bob_did.clone(),
                     profile: FrontendUserProfile {
                         first_name: Some("Onkel Bob".to_string()),
                         ..Default::default()
@@ -3340,7 +3330,7 @@ fn wave5_market_view_preserves_card_organization_on_nickname() {
     let bob_person = snap
         .people
         .iter()
-        .find(|p| p.recipient_did == bob_prefixed)
+        .find(|p| p.did == bob_did)
         .unwrap();
     assert!(bob_person.is_in_address_book);
     assert_eq!(bob_person.profile.first_name.as_deref(), Some("Onkel Bob"));
@@ -3446,7 +3436,7 @@ fn seed_media_cache_fixture(tag: &str) -> MediaCachePruneFixture {
 
     let owner_sk = SigningKey::from_bytes(&[71u8; 32]);
     let owner_did =
-        human_money_core::crypto::create_user_id(&owner_sk.verifying_key(), None).unwrap();
+        human_money_core::crypto::create_user_id(&owner_sk.verifying_key()).unwrap();
 
     let mut active_ads = Vec::new();
     let mut ref_keys = Vec::new();
@@ -3733,7 +3723,7 @@ fn muted_person_is_hidden_with_resolved_name_and_unmute_restores_offline() {
     let state = create_test_state(alice_svc);
 
     let bob_sk = SigningKey::from_bytes(&[0x44; 32]);
-    let bob_did = human_money_core::crypto::create_user_id(&bob_sk.verifying_key(), None).unwrap();
+    let bob_did = human_money_core::crypto::create_user_id(&bob_sk.verifying_key()).unwrap();
     let now = chrono::Utc::now().timestamp().max(0) as u64;
     let bob_card = humoco_market::sign_sd_card(
         humoco_market::CardPayloadInput {

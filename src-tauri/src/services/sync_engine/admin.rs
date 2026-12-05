@@ -126,12 +126,6 @@ pub(crate) fn build_resigned_own_card_profile_for_policy(
     if !existing.published {
         return None;
     }
-    let my_prefix = service
-        .with_wallet_and_identity(|_w, id| {
-            human_money_core::crypto::get_prefix_from_user_id(&id.user_id).map(|s| s.to_string())
-        })
-        .ok()
-        .flatten();
     let own_sync_fe = state
         .get_or_load_own_sync_descriptor(service, password)
         .ok()
@@ -146,7 +140,6 @@ pub(crate) fn build_resigned_own_card_profile_for_policy(
     let drops = crate::services::market_service::build_card_drops_for_policy(
         policy,
         own_sync_fe.as_ref(),
-        my_prefix.as_deref(),
     );
     let now_unix = sync_client::current_unix_timestamp();
     rebuild_and_sign_own_card_with_drops(service, &mut existing, now_unix, Some(drops), password)

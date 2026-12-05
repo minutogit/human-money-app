@@ -8,9 +8,7 @@ use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use ed25519_dalek::{Signature, Signer, SigningKey};
 use hkdf::Hkdf;
-use human_money_core::crypto::{
-    create_user_id, get_prefix_from_user_id, get_pubkey_from_user_id, verify_ed25519,
-};
+use human_money_core::crypto::{create_user_id, get_pubkey_from_user_id, verify_ed25519};
 use human_money_core::services::mnemonic::MnemonicLanguage;
 use rand::rngs::OsRng;
 use rand::RngCore;
@@ -620,8 +618,6 @@ pub struct RecoveryMasterPayload {
     #[zeroize(skip)]
     pub language_code: u8,
     #[zeroize(skip)]
-    pub user_prefix: Option<String>,
-    #[zeroize(skip)]
     pub has_bip39_passphrase: bool,
 }
 
@@ -630,7 +626,6 @@ impl RecoveryMasterPayload {
         target_did: impl Into<String>,
         mnemonic_entropy: Vec<u8>,
         language: MnemonicLanguage,
-        user_prefix: Option<String>,
         has_bip39_passphrase: bool,
     ) -> Self {
         Self {
@@ -638,7 +633,6 @@ impl RecoveryMasterPayload {
             target_did: target_did.into(),
             mnemonic_entropy,
             language_code: mnemonic_language_to_code(language),
-            user_prefix,
             has_bip39_passphrase,
         }
     }
@@ -1159,13 +1153,12 @@ pub struct GuardianVaultEntry {
     pub updated_at: u64,
 }
 
-/// Validates and canonicalizes an account owner ID while preserving an optional subaccount prefix.
+/// Validates and canonicalizes a canonical prefix-free account owner ID (`did:key:z...`).
 pub fn canonicalize_owner_account_id(owner_did: &str) -> Result<String, MarketError> {
     let trimmed = owner_did.trim();
     let pk = get_pubkey_from_user_id(trimmed)
         .map_err(|e| MarketError::Identity(format!("Invalid owner DID: {}", e)))?;
-    let prefix = get_prefix_from_user_id(trimmed);
-    let canonical = create_user_id(&pk, prefix)
+    let canonical = create_user_id(&pk)
         .map_err(|e| MarketError::Identity(format!("Failed to canonicalize owner DID: {}", e)))?;
     if trimmed != canonical {
         return Err(MarketError::Identity(format!(
@@ -1177,7 +1170,7 @@ pub fn canonicalize_owner_account_id(owner_did: &str) -> Result<String, MarketEr
 }
 
 /// Verifies all cryptographic and structural invariants of a `GuardianVaultEntry`:
-/// 1. Verifying key extraction & canonical account ID verification (root or prefixed subaccount).
+/// 1. Verifying key extraction & canonical account ID verification (`did:key:z...`).
 /// 2. Threshold bounds (`2 <= threshold_m <= total_n <= 16`), distinct `question_ids` in `1..=12`, `share.index` in `1..=total_n`.
 /// 3. `kdf_params` bounds check against DoS/OOM bombs.
 /// 4. Ed25519 `owner_sig` verification.
@@ -2134,14 +2127,12 @@ pub struct EmergencyKitData {
     #[zeroize(skip)]
     pub language_code: u8,
     #[zeroize(skip)]
-    pub user_prefix: Option<String>,
-    #[zeroize(skip)]
     pub has_bip39_passphrase: bool,
     #[zeroize(skip)]
     pub sync_descriptors: Vec<DropDescriptor>,
 }
 
-/// Builds `humoco://kit?v=1&ent=<hex>&lang=<code>&prefix=...&pass=<0|1>&sync=<base64url_json>`
+/// Builds `humoco://kit?v=1&ent=<hex>&lang=<code>&pass=<0|1>&sync=<base64url_json>`
 pub fn build_emergency_kit_uri(kit: &EmergencyKitData) -> Result<String, MarketError> {
     if kit.version > 1 {
         return Err(MarketError::UnsupportedFutureFormat {
@@ -2180,17 +2171,10 @@ pub fn build_emergency_kit_uri(kit: &EmergencyKitData) -> Result<String, MarketE
 
     let pass_str = if kit.has_bip39_passphrase { "1" } else { "0" };
 
-    let mut query = format!(
+    let query = format!(
         "v=1&ent={}&lang={}&pass={}&sync={}",
         kit.entropy_hex, kit.language_code, pass_str, sync_b64
     );
-    if let Some(ref prefix) = kit.user_prefix {
-        let trimmed = prefix.trim();
-        if !trimmed.is_empty() {
-            let encoded: String = form_urlencoded::byte_serialize(trimmed.as_bytes()).collect();
-            query.push_str(&format!("&prefix={}", encoded));
-        }
-    }
 
     Ok(format!("humoco://kit?{}", query))
 }
@@ -2213,7 +2197,6 @@ pub fn parse_emergency_kit_uri(uri: &str) -> Result<EmergencyKitData, MarketErro
     let mut lang: Option<u8> = None;
     let mut pass: Option<bool> = None;
     let mut sync: Option<Vec<DropDescriptor>> = None;
-    let mut prefix: Option<String> = None;
 
     for (key, val) in form_urlencoded::parse(query_str.as_bytes()) {
         match key.as_ref() {
@@ -2280,12 +2263,6 @@ pub fn parse_emergency_kit_uri(uri: &str) -> Result<EmergencyKitData, MarketErro
                 validate_recovery_sync_descriptors(&descriptors, "kit")?;
                 sync = Some(descriptors);
             }
-            "prefix" => {
-                let p = val.trim().to_ascii_lowercase();
-                if !p.is_empty() {
-                    prefix = crate::sync_access::validate_sync_prefix(Some(&p))?;
-                }
-            }
             _ => {}
         }
     }
@@ -2312,7 +2289,6 @@ pub fn parse_emergency_kit_uri(uri: &str) -> Result<EmergencyKitData, MarketErro
         version,
         entropy_hex,
         language_code,
-        user_prefix: prefix,
         has_bip39_passphrase,
         sync_descriptors,
     })

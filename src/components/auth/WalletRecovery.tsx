@@ -40,7 +40,6 @@ const EMPTY_SEED: SeedPhraseValue = {
     wordCount: 12,
     language: 'english',
     passphrase: '',
-    userPrefix: '',
     isValid: false,
     detectedKit: null,
 };
@@ -428,7 +427,6 @@ export function WalletRecovery({
 
                     <SeedPhraseInput
                         allowKitUri
-                        showUserPrefix={false}
                         initialPayload={initialPayload}
                         onChange={handleSeedChange}
                         idPrefix="recovery-word"

@@ -69,13 +69,11 @@ pub fn build_share_artifacts(
 pub(crate) fn build_card_drops_for_policy(
     security_policy: &crate::settings::SecurityPolicy,
     own_sync: Option<&FrontendSyncDescriptor>,
-    my_prefix: Option<&str>,
 ) -> Vec<humoco_market::DropDescriptor> {
     crate::services::sync_endpoints::resolve_active_prioritized_sync_descriptors(
         security_policy,
         own_sync,
         &[],
-        my_prefix,
         Some("card"),
         Some(humoco_market::MAX_CARD_DROPS),
     )
@@ -88,14 +86,13 @@ pub(crate) fn build_card_drops_for_policy(
 pub(crate) fn build_card_drops(
     selected_syncs: &[FrontendSyncDescriptor],
     public_syncs: &[StoredPublicSync],
-    my_prefix: Option<&str>,
 ) -> Vec<humoco_market::DropDescriptor> {
     let policy = crate::settings::SecurityPolicy {
         market_selected_syncs: selected_syncs.to_vec(),
         public_syncs: public_syncs.to_vec(),
         ..Default::default()
     };
-    build_card_drops_for_policy(&policy, None, my_prefix)
+    build_card_drops_for_policy(&policy, None)
 }
 
 pub(crate) fn sign_unpublish_tombstone_card(
@@ -109,7 +106,7 @@ pub(crate) fn sign_unpublish_tombstone_card(
     let my_signing_key = service
         .with_wallet_and_identity(|_w, id| id.signing_key.clone())
         .map_err(FrontendError::from)?;
-    let card_did = prev.payload.recipient_id().to_string();
+    let card_did = prev.payload.did.clone();
 
     let prev_hops = prev.payload.max_hops.clamp(1, 3);
     let active_hops = if now < stored.shrink_until {

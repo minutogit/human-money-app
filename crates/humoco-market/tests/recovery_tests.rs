@@ -553,7 +553,6 @@ fn test_master_payload_sealing_roundtrip_and_tampering() {
         "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
         entropy,
         MnemonicLanguage::German,
-        Some("main".to_string()),
         false,
     );
 
@@ -590,7 +589,7 @@ fn test_master_payload_sealing_roundtrip_and_tampering() {
 #[test]
 fn test_guardian_vault_entry_verification_and_tamper_detection() {
     let owner_sk = make_signing_key(1);
-    let owner_did = create_user_id(&owner_sk.verifying_key(), None).unwrap();
+    let owner_did = create_user_id(&owner_sk.verifying_key()).unwrap();
 
     let q_ids = [1, 2, 3];
     let answers = ["Lindenstrasse", "Erna", "Schulzentrum"];
@@ -601,7 +600,6 @@ fn test_guardian_vault_entry_verification_and_tamper_detection() {
         &owner_did,
         vec![0xAA; 16],
         MnemonicLanguage::English,
-        None,
         false,
     );
 
@@ -675,9 +673,9 @@ fn test_guardian_vault_store_capacity_and_lifecycle() {
     // Fill up to MAX_GUARDIAN_WARDS (64)
     for i in 1..=MAX_GUARDIAN_WARDS as u8 {
         let sk = make_signing_key(i);
-        let did = create_user_id(&sk.verifying_key(), None).unwrap();
+        let did = create_user_id(&sk.verifying_key()).unwrap();
         let payload =
-            RecoveryMasterPayload::new(&did, vec![i; 16], MnemonicLanguage::English, None, false);
+            RecoveryMasterPayload::new(&did, vec![i; 16], MnemonicLanguage::English, false);
         let bundle = create_social_recovery_vault_bundle(
             &sk,
             &did,
@@ -700,12 +698,11 @@ fn test_guardian_vault_store_capacity_and_lifecycle() {
 
     // 65th distinct ward is rejected
     let sk_65 = make_signing_key(65);
-    let did_65 = create_user_id(&sk_65.verifying_key(), None).unwrap();
+    let did_65 = create_user_id(&sk_65.verifying_key()).unwrap();
     let payload_65 = RecoveryMasterPayload::new(
         &did_65,
         vec![65; 16],
         MnemonicLanguage::English,
-        None,
         false,
     );
     let bundle_65 = create_social_recovery_vault_bundle(
@@ -732,9 +729,9 @@ fn test_guardian_vault_store_capacity_and_lifecycle() {
 
     // Updating existing ward with higher rotation_epoch succeeds without exceeding capacity
     let sk_1 = make_signing_key(1);
-    let did_1 = create_user_id(&sk_1.verifying_key(), None).unwrap();
+    let did_1 = create_user_id(&sk_1.verifying_key()).unwrap();
     let payload_1 =
-        RecoveryMasterPayload::new(&did_1, vec![1; 16], MnemonicLanguage::English, None, false);
+        RecoveryMasterPayload::new(&did_1, vec![1; 16], MnemonicLanguage::English, false);
     let bundle_1_v2 = create_social_recovery_vault_bundle(
         &sk_1,
         &did_1,
@@ -812,12 +809,11 @@ fn h3_guardian_vault_blocks_replay_and_out_of_order_assign_after_revoke() {
     // Case A: Assign ep 1 -> Revoke ep 2 -> Replay ep 1 & ep 2 rejected; ep 3 accepted.
     let mut store = GuardianVaultStore::new();
     let sk_a = make_signing_key(71);
-    let did_a = create_user_id(&sk_a.verifying_key(), None).unwrap();
+    let did_a = create_user_id(&sk_a.verifying_key()).unwrap();
     let payload_a = RecoveryMasterPayload::new(
         &did_a,
         vec![0x71; 16],
         MnemonicLanguage::English,
-        None,
         false,
     );
 
@@ -886,12 +882,11 @@ fn h3_guardian_vault_blocks_replay_and_out_of_order_assign_after_revoke() {
     // Case B: Out-of-order revoke at epoch 2 arrives BEFORE assign at epoch 1
     let mut store_ooo = GuardianVaultStore::new();
     let sk_b = make_signing_key(72);
-    let did_b = create_user_id(&sk_b.verifying_key(), None).unwrap();
+    let did_b = create_user_id(&sk_b.verifying_key()).unwrap();
     let payload_b = RecoveryMasterPayload::new(
         &did_b,
         vec![0x72; 16],
         MnemonicLanguage::English,
-        None,
         false,
     );
     assert!(
@@ -960,7 +955,7 @@ fn test_recovery_sas_and_request_uri() {
 #[test]
 fn test_guardian_release_reply_sealing_and_verification() {
     let owner_sk = make_signing_key(1);
-    let owner_did = create_user_id(&owner_sk.verifying_key(), None).unwrap();
+    let owner_did = create_user_id(&owner_sk.verifying_key()).unwrap();
 
     let q_ids = [1, 2, 3];
     let answers = ["Lindenstrasse", "Erna", "Schulzentrum"];
@@ -970,7 +965,6 @@ fn test_guardian_release_reply_sealing_and_verification() {
         &owner_did,
         vec![0xEE; 16],
         MnemonicLanguage::German,
-        None,
         false,
     );
 
@@ -1064,7 +1058,7 @@ fn test_guardian_release_reply_sealing_and_verification() {
 #[test]
 fn test_end_to_end_social_recovery_success_and_failures() {
     let alice_sk = make_signing_key(10);
-    let alice_did = create_user_id(&alice_sk.verifying_key(), None).unwrap();
+    let alice_did = create_user_id(&alice_sk.verifying_key()).unwrap();
 
     let question_ids = [1, 3, 5];
     let correct_answers = ["Blumenstrasse", "Berufsschule", "Teneriffa"];
@@ -1075,7 +1069,6 @@ fn test_end_to_end_social_recovery_success_and_failures() {
         &alice_did,
         initial_entropy.clone(),
         MnemonicLanguage::German,
-        Some("savings".to_string()),
         false,
     );
 
@@ -1107,7 +1100,6 @@ fn test_end_to_end_social_recovery_success_and_failures() {
     assert_eq!(recovered.target_did, alice_did);
     assert_eq!(recovered.mnemonic_entropy, initial_entropy);
     assert_eq!(recovered.language().unwrap(), MnemonicLanguage::German);
-    assert_eq!(recovered.user_prefix.as_deref(), Some("savings"));
     assert!(!recovered.has_bip39_passphrase);
 
     // Failure with wrong answers: Poly1305 AEAD fails
@@ -1146,7 +1138,6 @@ fn test_emergency_kit_uri_roundtrip_12_and_24_words() {
         version: 1,
         entropy_hex: hex::encode(vec![0x12; 16]),
         language_code: 2, // German
-        user_prefix: Some("sub-account".to_string()),
         has_bip39_passphrase: false,
         sync_descriptors: drops.clone(),
     };
@@ -1155,7 +1146,6 @@ fn test_emergency_kit_uri_roundtrip_12_and_24_words() {
     assert!(uri_12.starts_with("humoco://kit?v=1&ent="));
     assert!(uri_12.contains("&lang=2"));
     assert!(uri_12.contains("&pass=0"));
-    assert!(uri_12.contains("&prefix=sub-account"));
 
     let parsed_12 = parse_emergency_kit_uri(&uri_12).unwrap();
     assert_eq!(parsed_12, kit_12);
@@ -1171,14 +1161,12 @@ fn test_emergency_kit_uri_roundtrip_12_and_24_words() {
         version: 1,
         entropy_hex: hex::encode(vec![0x24; 32]),
         language_code: 1, // English
-        user_prefix: None,
         has_bip39_passphrase: true,
         sync_descriptors: drops,
     };
 
     let uri_24 = build_emergency_kit_uri(&kit_24).unwrap();
     assert!(uri_24.contains("&pass=1"));
-    assert!(!uri_24.contains("&prefix="));
 
     let parsed_24 = parse_emergency_kit_uri(&uri_24).unwrap();
     assert_eq!(parsed_24, kit_24);
@@ -1205,7 +1193,7 @@ fn test_recovery_uris_tolerate_chat_punctuation_and_uppercase_scheme() {
     use rand::rngs::OsRng;
 
     let owner_sk = make_signing_key(77);
-    let owner_did = create_user_id(&owner_sk.verifying_key(), None).unwrap();
+    let owner_did = create_user_id(&owner_sk.verifying_key()).unwrap();
     let kdf_params = RecoveryKdfParams::new_fast_test();
     let q_ids = [1, 2, 3];
     let answers = ["Garten", "Lindenstrasse", "Kroatien"];
@@ -1213,7 +1201,6 @@ fn test_recovery_uris_tolerate_chat_punctuation_and_uppercase_scheme() {
         &owner_did,
         vec![0x11; 16],
         MnemonicLanguage::German,
-        None,
         false,
     );
     let bundle = create_social_recovery_vault_bundle(
@@ -1267,12 +1254,11 @@ fn test_recovery_uris_tolerate_chat_punctuation_and_uppercase_scheme() {
 }
 
 #[test]
-fn test_sloppy_kit_uri_and_prefixed_vault_lookup() {
+fn test_sloppy_kit_uri_and_vault_lookup() {
     let kit_uri = build_emergency_kit_uri(&EmergencyKitData {
         version: 1,
         entropy_hex: "11".repeat(16),
         language_code: 2,
-        user_prefix: Some("laptop".to_string()),
         has_bip39_passphrase: false,
         sync_descriptors: vec![],
     })
@@ -1282,7 +1268,7 @@ fn test_sloppy_kit_uri_and_prefixed_vault_lookup() {
         kit_uri.replacen("humoco://kit?", "HUMOCO://KIT?", 1)
     );
     let parsed_kit = parse_emergency_kit_uri(&noisy).unwrap();
-    assert_eq!(parsed_kit.user_prefix.as_deref(), Some("laptop"));
+    assert_eq!(parsed_kit.language_code, 2);
 
     let req_with_q = format!(
         "Kannst du helfen: {}?",
@@ -1291,26 +1277,25 @@ fn test_sloppy_kit_uri_and_prefixed_vault_lookup() {
     let parsed_req = parse_recovery_request_uri(&req_with_q).unwrap();
     assert_eq!(parsed_req.ts, 1700000500);
 
-    // Prefixed subaccounts on the same root key store and manage independent guardian vault entries
-    let sk = make_signing_key(7);
-    let shop_did = create_user_id(&sk.verifying_key(), Some("laden")).unwrap();
-    let phone_did = create_user_id(&sk.verifying_key(), Some("phone")).unwrap();
+    // Distinct accounts store and manage independent guardian vault entries
+    let shop_sk = make_signing_key(7);
+    let phone_sk = make_signing_key(8);
+    let shop_did = create_user_id(&shop_sk.verifying_key()).unwrap();
+    let phone_did = create_user_id(&phone_sk.verifying_key()).unwrap();
     let shop_master = RecoveryMasterPayload::new(
         &shop_did,
         vec![0x22; 16],
         MnemonicLanguage::German,
-        Some("laden".to_string()),
         false,
     );
     let phone_master = RecoveryMasterPayload::new(
         &phone_did,
         vec![0x33; 16],
         MnemonicLanguage::German,
-        Some("phone".to_string()),
         false,
     );
     let shop_bundle = create_social_recovery_vault_bundle(
-        &sk,
+        &shop_sk,
         &shop_did,
         "Laden",
         1,
@@ -1325,7 +1310,7 @@ fn test_sloppy_kit_uri_and_prefixed_vault_lookup() {
     )
     .unwrap();
     let phone_bundle = create_social_recovery_vault_bundle(
-        &sk,
+        &phone_sk,
         &phone_did,
         "Privat",
         1,
@@ -1444,7 +1429,6 @@ fn compact_recovery_kit_and_reply_roundtrip_eight_sync_descriptors() {
         version: 1,
         entropy_hex: "11".repeat(32),
         language_code: 2,
-        user_prefix: Some("main".to_string()),
         has_bip39_passphrase: true,
         sync_descriptors: vec![descriptors[0].clone()],
     };
@@ -1464,12 +1448,11 @@ fn compact_recovery_kit_and_reply_roundtrip_eight_sync_descriptors() {
 
     // 3. GuardianVaultEntry & GuardianReleasePayload with 8 descriptors round-trips compactly
     let sk = make_signing_key(42);
-    let owner_did = create_user_id(&sk.verifying_key(), None).unwrap();
+    let owner_did = create_user_id(&sk.verifying_key()).unwrap();
     let master = RecoveryMasterPayload::new(
         &owner_did,
         vec![0xAB; 32],
         MnemonicLanguage::German,
-        None,
         false,
     );
     let kdf = RecoveryKdfParams::new_production();

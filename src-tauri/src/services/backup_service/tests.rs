@@ -55,7 +55,6 @@ fn setup_test_app(dir: &Path, profile_name: &str, password: &str) -> AppService 
             profile_name,
             PHRASE,
             None,
-            Some("pc"),
             password,
             human_money_core::MnemonicLanguage::English,
             "device-test-1".into(),
@@ -117,7 +116,6 @@ fn test_file_backup_roundtrip_mnemonic_and_password() {
     let creds_mn = BackupRestoreCredentials::Mnemonic {
         phrase: PHRASE,
         passphrase: None,
-        prefix: Some("pc"),
         language: human_money_core::MnemonicLanguage::English,
     };
     let inspect1 = inspect_backup_with_collision_impl(
@@ -183,7 +181,6 @@ fn test_file_backup_roundtrip_mnemonic_and_password() {
         &BackupRestoreCredentials::Mnemonic {
             phrase: PHRASE,
             passphrase: None,
-            prefix: Some("pc"),
             language: human_money_core::MnemonicLanguage::English,
         },
         &service,
@@ -258,7 +255,6 @@ fn test_differential_folder_sync_and_restore() {
     let creds = BackupRestoreCredentials::Mnemonic {
         phrase: PHRASE,
         passphrase: None,
-        prefix: Some("pc"),
         language: human_money_core::MnemonicLanguage::English,
     };
     let (outcome, name, _) = restore_backup_impl(
@@ -298,7 +294,6 @@ fn test_tampered_blob_hash_rejected_on_restore() {
     let make_creds = || BackupRestoreCredentials::Mnemonic {
         phrase: PHRASE,
         passphrase: None,
-        prefix: Some("pc"),
         language: human_money_core::MnemonicLanguage::English,
     };
     let mut ok_service = AppService::new(&base_dir.join("restore_ok")).unwrap();
@@ -431,7 +426,6 @@ async fn export_and_finalize_restore_for_test(
         BackupRestoreCredentials::Mnemonic {
             phrase: PHRASE,
             passphrase: None,
-            prefix: Some("pc"),
             language: human_money_core::MnemonicLanguage::English,
         },
         password,
@@ -803,8 +797,8 @@ async fn setup_base_delta_mirror_harness(name: &str, password: &str) -> SyncBack
 
     let write_url = format!("{}/sync.php", server.base_url);
     let read_url = format!("{}/alice_bkp", server.base_url);
-    let base_slot_key = format!("{}_pc.backup", stealth_pk);
-    let delta_slot_key = format!("{}_pc-delta.backup", stealth_pk);
+    let base_slot_key = format!("{}.backup", stealth_pk);
+    let delta_slot_key = format!("{}.backup_delta", stealth_pk);
 
     {
         let mut s = state.service.lock().unwrap();
@@ -970,7 +964,7 @@ async fn test_sync_backup_small_vs_large_base_and_delta_restore() {
 
     let fetch_client = crate::sync_client::create_sync_http_client();
     let merged_bytes =
-        super::fetch_and_merge_backup_slot(&fetch_client, &h.read_url, &h.stealth_pk, Some("pc"))
+        super::fetch_and_merge_backup_slot(&fetch_client, &h.read_url, &h.stealth_pk)
             .await
             .expect("merged backup container must be fetched");
     let staged_file = h.base_dir_path.join("merged_sync_restore.hmcbackup");
@@ -981,7 +975,6 @@ async fn test_sync_backup_small_vs_large_base_and_delta_restore() {
     let restore_creds = BackupRestoreCredentials::Mnemonic {
         phrase: ALICE_PHRASE,
         passphrase: None,
-        prefix: Some("pc"),
         language: human_money_core::MnemonicLanguage::English,
     };
     let (outcome, profile_name, _) = super::restore_backup_impl(
@@ -1695,7 +1688,7 @@ async fn test_sync_backup_wipe_alert_respects_server_ttl() {
 }
 
 #[test]
-fn test_preview_mnemonic_identity_collision_and_subaccount() {
+fn test_preview_mnemonic_identity_collision_and_passphrase_isolation() {
     let base_dir = temp_test_dir("preview_collision");
     let wallet_dir = base_dir.join("wallet");
     let password = "TestPassword123!";
@@ -1705,7 +1698,6 @@ fn test_preview_mnemonic_identity_collision_and_subaccount() {
             "Alice Root",
             PHRASE,
             None,
-            None,
             password,
             human_money_core::MnemonicLanguage::English,
             "inst-1".to_string(),
@@ -1714,10 +1706,9 @@ fn test_preview_mnemonic_identity_collision_and_subaccount() {
         )
         .unwrap();
 
-    // Same secrets without prefix -> collides with Alice Root
+    // Same secrets -> collides with Alice Root
     let root_preview = super::preview_mnemonic_identity_impl(
         PHRASE,
-        None,
         None,
         Some(MnemonicLanguage::English),
         &wallet_dir,
@@ -1732,17 +1723,17 @@ fn test_preview_mnemonic_identity_collision_and_subaccount() {
     assert_eq!(coll.local_tx_nonce, Some(0));
     assert!(!coll.is_locked_or_conflicted);
 
-    // Same mnemonic with new subaccount prefix -> distinct user_id, NO collision
+    // Same mnemonic with distinct BIP39 passphrase -> distinct user_id, NO collision
     let sub_preview = super::preview_mnemonic_identity_impl(
         PHRASE,
-        None,
-        Some("mobil"),
+        Some("different-passphrase"),
         Some(MnemonicLanguage::English),
         &wallet_dir,
         &service,
     )
     .unwrap();
-    assert!(sub_preview.user_id.starts_with("mobil:"));
+    assert!(sub_preview.user_id.starts_with("did:key:z"));
+    assert_ne!(sub_preview.user_id, root_preview.user_id);
     assert!(sub_preview.local_collision.is_none());
 }
 
@@ -1797,7 +1788,6 @@ async fn test_probe_sync_backup_found_and_not_found() {
         vec![write_url.clone()],
         ALICE_PHRASE.to_string(),
         None,
-        Some("pc".to_string()),
         Some(MnemonicLanguage::English),
         &probe_dir_empty,
         &tmp_restore_dir,
@@ -1824,7 +1814,6 @@ async fn test_probe_sync_backup_found_and_not_found() {
         vec![write_url.clone()],
         ALICE_PHRASE.to_string(),
         None,
-        Some("pc".to_string()),
         Some(MnemonicLanguage::English),
         &wallet_dir,
         &tmp_restore_dir,
@@ -2166,7 +2155,6 @@ async fn s07_f14_container_format_and_sync_input_cap_enforced() {
         vec!["   ".to_string()],
         PHRASE.to_string(),
         None,
-        None,
         Some(MnemonicLanguage::English),
         &base_dir.join("w"),
         &base_dir.join("tmp"),
@@ -2188,7 +2176,6 @@ async fn s07_f14_container_format_and_sync_input_cap_enforced() {
     let cap_err = probe_sync_backup_impl(
         too_many,
         PHRASE.to_string(),
-        None,
         None,
         Some(MnemonicLanguage::English),
         &base_dir.join("w"),
@@ -2221,7 +2208,6 @@ async fn s07_f3_reset_password_via_backup_preserves_fork_lock_reason() {
         .create_profile(
             "Alice",
             PHRASE,
-            None,
             None,
             old_pass,
             human_money_core::MnemonicLanguage::English,
@@ -2303,7 +2289,6 @@ async fn s07_f3_reset_password_via_backup_preserves_fork_lock_with_retained_mnem
         .create_profile(
             "Alice",
             PHRASE,
-            None,
             None,
             old_pass,
             human_money_core::MnemonicLanguage::English,
@@ -2414,7 +2399,6 @@ async fn s07_f7_f8_restore_rejects_metadata_spoof_replace_and_preserves_unrelate
             "Bob Victim",
             crate::test_support::BOB_PHRASE,
             None,
-            None,
             pass,
             human_money_core::MnemonicLanguage::English,
             "inst-bob".into(),
@@ -2454,7 +2438,6 @@ async fn s07_f7_f8_restore_rejects_metadata_spoof_replace_and_preserves_unrelate
         BackupRestoreCredentials::Mnemonic {
             phrase: PHRASE,
             passphrase: None,
-            prefix: Some("pc"),
             language: human_money_core::MnemonicLanguage::English,
         },
         pass,
@@ -2486,7 +2469,6 @@ async fn s07_f7_f8_restore_rejects_metadata_spoof_replace_and_preserves_unrelate
         BackupRestoreCredentials::Mnemonic {
             phrase: PHRASE,
             passphrase: None,
-            prefix: Some("pc"),
             language: human_money_core::MnemonicLanguage::English,
         },
         pass,
@@ -3294,182 +3276,6 @@ async fn restore_n0_voucher_locks_pending_reconciliation_and_confirm_command_unl
         .with_wallet(|w| w.get_voucher_instance(&local_id).unwrap().status.clone())
         .unwrap();
     assert_eq!(status_after, VoucherStatus::Active);
-}
-
-#[test]
-fn auto_backup_isolates_sibling_subaccounts_into_subfolders_and_restores_by_credentials() {
-    let base_dir = temp_test_dir("sibling_backup_subfolders");
-    let wallet_dir = base_dir.join("wallet");
-    let shared_usb = base_dir.join("usb_backups");
-    fs::create_dir_all(&shared_usb).unwrap();
-    let pw = "TestPassword123!";
-
-    // Create Root and "firma" sibling in same wallet_dir
-    let mut svc = AppService::new(&wallet_dir).unwrap();
-    svc.create_profile(
-        "Privat",
-        PHRASE,
-        None,
-        None,
-        pw,
-        human_money_core::MnemonicLanguage::English,
-        "inst-1".to_string(),
-        true,
-        human_money_core::ProfileCreationOrigin::Fresh,
-    )
-    .unwrap();
-    let root_folder = svc.active_profile_folder_name().unwrap();
-    svc.create_profile(
-        "Firma",
-        PHRASE,
-        None,
-        Some("firma"),
-        pw,
-        human_money_core::MnemonicLanguage::English,
-        "inst-1".to_string(),
-        true,
-        human_money_core::ProfileCreationOrigin::Fresh,
-    )
-    .unwrap();
-    let firma_folder = svc.active_profile_folder_name().unwrap();
-    assert_ne!(root_folder, firma_folder);
-    svc.logout();
-
-    // Auto-backup Firma first
-    svc.login(&firma_folder, pw, false, "inst-1".to_string())
-        .unwrap();
-    svc.unlock_session(pw, 3600).unwrap();
-    let firma_state = crate::test_support::create_test_state(svc);
-    {
-        let mut s = firma_state.lock_service().unwrap();
-        firma_state
-            .mutate_security_policy(&mut s, Some(pw), |p| {
-                p.auto_backup_enabled = true;
-                p.backup_protection_mode = Some("mnemonic".to_string());
-                p.backup_sync_folder = Some(shared_usb.to_string_lossy().to_string());
-            })
-            .unwrap();
-    }
-    let firma_dto = run_auto_backup_sync_with_standards_impl(&firma_state, HashMap::new).unwrap();
-    assert_eq!(firma_dto.status, "ok");
-
-    // Re-open root and auto-backup to the same chosen folder
-    let mut svc2 = AppService::new(&wallet_dir).unwrap();
-    svc2.login(&root_folder, pw, false, "inst-1".to_string())
-        .unwrap();
-    svc2.unlock_session(pw, 3600).unwrap();
-    let root_state = crate::test_support::create_test_state(svc2);
-    {
-        let mut s = root_state.lock_service().unwrap();
-        root_state
-            .mutate_security_policy(&mut s, Some(pw), |p| {
-                p.auto_backup_enabled = true;
-                p.backup_protection_mode = Some("mnemonic".to_string());
-                p.backup_sync_folder = Some(shared_usb.to_string_lossy().to_string());
-            })
-            .unwrap();
-    }
-    let root_dto = run_auto_backup_sync_with_standards_impl(&root_state, HashMap::new).unwrap();
-    assert_eq!(root_dto.status, "ok");
-
-    assert!(shared_usb.join(&root_folder).join("manifest.enc").exists());
-    assert!(shared_usb.join(&firma_folder).join("manifest.enc").exists());
-    assert!(!shared_usb.join("manifest.enc").exists());
-
-    // Probe parent folder succeeds
-    let probe = probe_wallet_backup_impl(&shared_usb.to_string_lossy()).unwrap();
-    assert_eq!(probe.source_kind, "folder");
-
-    // Restore from parent folder selects matching subaccount by credentials
-    let mut restore_svc = AppService::new(&base_dir.join("restored")).unwrap();
-    let (_, name_firma, _) = restore_backup_impl(
-        &shared_usb,
-        BackupRestoreCredentials::Mnemonic {
-            phrase: PHRASE,
-            passphrase: None,
-            prefix: Some("firma"),
-            language: human_money_core::MnemonicLanguage::English,
-        },
-        "NewPwFirma123!",
-        "inst-r".to_string(),
-        &mut restore_svc,
-    )
-    .unwrap();
-    assert_eq!(name_firma, "Firma");
-
-    let mut restore_svc_root = AppService::new(&base_dir.join("restored_root")).unwrap();
-    let (_, name_root, _) = restore_backup_impl(
-        &shared_usb,
-        BackupRestoreCredentials::Mnemonic {
-            phrase: PHRASE,
-            passphrase: None,
-            prefix: None,
-            language: human_money_core::MnemonicLanguage::English,
-        },
-        "NewPwRoot123!",
-        "inst-r2".to_string(),
-        &mut restore_svc_root,
-    )
-    .unwrap();
-    assert_eq!(name_root, "Privat");
-}
-
-#[test]
-fn sibling_subaccount_does_not_collide_or_allow_replacement_on_restore() {
-    let base_dir = temp_test_dir("sibling_no_collision");
-    let wallet_dir = base_dir.join("wallet");
-    let pw = "TestPassword123!";
-
-    // Local profile ONLY has "firma" prefixed wallet (plus its metadata entry)
-    let mut svc = AppService::new(&wallet_dir).unwrap();
-    svc.create_profile(
-        "Firma",
-        PHRASE,
-        None,
-        Some("firma"),
-        pw,
-        human_money_core::MnemonicLanguage::English,
-        "inst-1".to_string(),
-        true,
-        human_money_core::ProfileCreationOrigin::Fresh,
-    )
-    .unwrap();
-    let firma_folder = svc.active_profile_folder_name().unwrap();
-    let firma_id = svc.with_wallet_and_identity(|_, id| id.clone()).unwrap();
-    let root_uid = human_money_core::crypto::create_user_id(&firma_id.public_key, None).unwrap();
-    let mut root_id = firma_id.clone();
-    root_id.user_id = root_uid.clone();
-
-    let mut user_ids_by_folder = HashMap::new();
-    user_ids_by_folder.insert(firma_folder.clone(), Some(firma_id.user_id.clone()));
-
-    // Root user_id must NOT collide with local "firma" folder
-    let collision = find_local_profile_collision_impl(
-        &wallet_dir,
-        &svc,
-        &root_uid,
-        Some(&root_id),
-        &user_ids_by_folder,
-    );
-    assert!(
-        collision.is_none(),
-        "Sibling subaccount must never falsely trigger local collision for Root"
-    );
-
-    // Replacing "firma" folder with restored Root identity must be rejected
-    let replace_err = super::restore::replace_local_profile_with_restored(
-        &wallet_dir,
-        &firma_folder,
-        "restored_root",
-        &root_id,
-        "Privat".to_string(),
-    )
-    .unwrap_err();
-    assert!(
-        replace_err.message.contains("different subaccount"),
-        "expected subaccount mismatch guard, got: {}",
-        replace_err.message
-    );
 }
 
 #[tokio::test]

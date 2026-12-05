@@ -10,7 +10,7 @@ This document summarizes the automated testing and verification layers that guar
 - **Tools:** `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --all -- --check`.
 - **Coverage:**
   - `crates/humoco-market`: SD-Card signing/redaction, Shamir social recovery, `HMSLOT02` compression/AEAD, PoST envelopes, and QR SVG encoding.
-  - `src-tauri`: Sync-Lock lifecycle & green-rule checkout (`checkout.rs`, `l2_lifecycle.rs`), SSRF-hardened `sync_client.rs`, `AccessMode` enforcement, backup/recovery flows, and Tauri IPC DTO parity.
+  - `src-tauri`: Sync-Lock lifecycle & green-rule checkout (`checkout/`, `l2_lifecycle/`), SSRF-hardened `sync_client/`, `AccessMode` enforcement, backup/recovery flows, and Tauri IPC DTO parity.
 
 ## 3. UI Tour & Visual Regression Check (`npm run tour` / `npm run tour:auto`)
 - **Catalog:** 31 mock-backed screens (`1.1`–`5.6`) defined in [`scripts/tour-catalog.mjs`](scripts/tour-catalog.mjs).

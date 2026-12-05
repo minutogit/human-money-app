@@ -852,9 +852,9 @@ fn test_record_contact_sync_health_preserves_deprecating_and_revoked() {
 }
 
 #[test]
-fn test_save_and_delete_own_subaccounts_and_reject_self_profile_and_self_trust() {
+fn test_save_contact_rejects_own_active_profile() {
     let temp_dir = TempDirGuard(std::env::temp_dir().join(format!(
-        "humoco_subaccount_contact_test_{}",
+        "humoco_self_contact_test_{}",
         uuid::Uuid::new_v4()
     )));
     let password = "test-password-123";
@@ -864,22 +864,18 @@ fn test_save_and_delete_own_subaccounts_and_reject_self_profile_and_self_trust()
         crate::test_support::ALICE_PHRASE,
         password,
     );
-    let (own_uid, own_vk) = alice_service
-        .with_wallet_and_identity(|w, id| {
-            (w.get_user_id().to_string(), id.signing_key.verifying_key())
-        })
+    let own_uid = alice_service
+        .with_wallet(|w| w.get_user_id().to_string())
         .unwrap();
-    let laden_uid = human_money_core::crypto::create_user_id(&own_vk, Some("laden")).unwrap();
-    let privat_uid = human_money_core::crypto::create_user_id(&own_vk, Some("privat")).unwrap();
 
     let state = crate::test_support::create_test_state(alice_service);
     let mut service = state.service.lock().unwrap();
 
-    // 1. Exact own active profile must be rejected
+    // Exact own active profile must be rejected
     let self_contact = FrontendContact {
         did: own_uid.clone(),
         profile: FrontendUserProfile {
-            id: Some(own_uid.clone()),
+            id: Some(own_uid),
             first_name: Some("Ich".to_string()),
             ..Default::default()
         },
@@ -897,103 +893,6 @@ fn test_save_and_delete_own_subaccounts_and_reject_self_profile_and_self_trust()
         .save_contact(&mut service, self_contact, Some(password))
         .unwrap_err();
     assert!(self_err.to_string().contains("active profile"));
-
-    // 2. Own subaccount with trust_level must be rejected (Self trust forbidden)
-    let rated_sub = FrontendContact {
-        did: laden_uid.clone(),
-        profile: FrontendUserProfile {
-            id: Some(laden_uid.clone()),
-            first_name: Some("Mein Laden".to_string()),
-            ..Default::default()
-        },
-        tags: vec![],
-        added_at: Utc::now().to_rfc3339(),
-        notes: None,
-        trust_level: Some(1),
-        desired_hops: None,
-        has_peer_list: false,
-        peer_list_updated_at: None,
-        syncs: vec![],
-        cosigner_veto_pub: None,
-    };
-    let trust_err = state
-        .save_contact(&mut service, rated_sub, Some(password))
-        .unwrap_err();
-    assert!(trust_err.to_string().contains("Self trust forbidden"));
-
-    // 3. Two distinct own subaccounts (trust_level: None) co-exist without overwriting each other
-    let laden_contact = FrontendContact {
-        did: laden_uid.clone(),
-        profile: FrontendUserProfile {
-            id: Some(laden_uid.clone()),
-            first_name: Some("Mein Laden".to_string()),
-            ..Default::default()
-        },
-        tags: vec![],
-        added_at: Utc::now().to_rfc3339(),
-        notes: None,
-        trust_level: None,
-        desired_hops: None,
-        has_peer_list: false,
-        peer_list_updated_at: None,
-        syncs: vec![],
-        cosigner_veto_pub: None,
-    };
-    let privat_contact = FrontendContact {
-        did: privat_uid.clone(),
-        profile: FrontendUserProfile {
-            id: Some(privat_uid.clone()),
-            first_name: Some("Mein Privat".to_string()),
-            ..Default::default()
-        },
-        tags: vec![],
-        added_at: Utc::now().to_rfc3339(),
-        notes: None,
-        trust_level: None,
-        desired_hops: None,
-        has_peer_list: false,
-        peer_list_updated_at: None,
-        syncs: vec![],
-        cosigner_veto_pub: None,
-    };
-    state
-        .save_contact(&mut service, laden_contact, Some(password))
-        .unwrap();
-    state
-        .save_contact(&mut service, privat_contact, Some(password))
-        .unwrap();
-
-    let contacts = state.load_contacts(&mut service, Some(password)).unwrap();
-    assert_eq!(
-        contacts.len(),
-        2,
-        "Both own subaccounts must stay in address book"
-    );
-    assert!(contacts
-        .iter()
-        .any(|c| c.did == laden_uid && c.trust_level.is_none()));
-    assert!(contacts
-        .iter()
-        .any(|c| c.did == privat_uid && c.trust_level.is_none()));
-
-    // 4. lookup_contact_name resolves exact subaccount name rather than sibling
-    let book = state.cache_contacts();
-    assert_eq!(
-        super::lookup_contact_name(book.as_ref(), &laden_uid).as_deref(),
-        Some("Mein Laden")
-    );
-    assert_eq!(
-        super::lookup_contact_name(book.as_ref(), &privat_uid).as_deref(),
-        Some("Mein Privat")
-    );
-
-    // 5. Deleting one subaccount must leave sibling intact
-    state
-        .delete_contact(&mut service, &privat_uid, Some(password))
-        .unwrap();
-    let remaining = state.load_contacts(&mut service, Some(password)).unwrap();
-    assert_eq!(remaining.len(), 1);
-    assert_eq!(remaining[0].did, laden_uid);
 }
 
 #[test]
@@ -1255,21 +1154,19 @@ fn test_split_config_stores_isolation_and_owner_checked_mutator() {
 }
 
 #[test]
-fn test_canonicalize_did_rejects_malformed_prefixes_and_checksums() {
+fn test_canonicalize_did_rejects_prefixed_and_malformed_dids() {
     let kp = human_money_core::test_utils::ACTORS.bob.identity.clone();
-    let root_did = human_money_core::crypto::create_user_id(&kp.public_key, None).unwrap();
-    let valid_sai =
-        human_money_core::crypto::create_user_id(&kp.public_key, Some("shop-1")).unwrap();
+    let root_did = human_money_core::crypto::create_user_id(&kp.public_key).unwrap();
 
     assert_eq!(super::canonicalize_did(&root_did).unwrap(), root_did);
     assert_eq!(
-        super::canonicalize_did(&format!("  {} \n", valid_sai)).unwrap(),
+        super::canonicalize_did(&format!("  {} \n", root_did)).unwrap(),
         root_did
     );
 
     let broken_variants = [
+        format!("shop-1:abc@{}", root_did),
         format!("fake@{}", root_did),
-        format!("shop-1:BAD@{}", root_did),
         format!(":abc@{}", root_did),
         format!("@{}", root_did),
         format!("a@b:abc@{}", root_did),
@@ -1283,335 +1180,6 @@ fn test_canonicalize_did_rejects_malformed_prefixes_and_checksums() {
             "canonicalize_did must return InvalidDid for '{invalid}', got: {err:?}"
         );
     }
-}
-
-struct BobSiblingFixture {
-    _dir: TempDirGuard,
-    state: super::AppState,
-    bob_laden: String,
-    bob_privat: String,
-    bob_can: String,
-}
-
-fn setup_bob_sibling_prefixes_fixture(label: &str, password: &str) -> BobSiblingFixture {
-    let temp_dir = TempDirGuard(crate::test_support::temp_test_dir(label));
-    let alice_service = crate::test_support::setup_test_app(
-        &temp_dir.0.join("alice"),
-        "Test Alice",
-        crate::test_support::ALICE_PHRASE,
-        password,
-    );
-    let state = crate::test_support::create_test_state(alice_service);
-    let mut service = state.service.lock().unwrap();
-
-    let bob_kp = human_money_core::test_utils::ACTORS.bob.identity.clone();
-    let bob_sk = bob_kp.signing_key.clone();
-    let bob_vk = bob_sk.verifying_key();
-    let bob_laden = human_money_core::crypto::create_user_id(&bob_vk, Some("laden")).unwrap();
-    let bob_privat = human_money_core::crypto::create_user_id(&bob_vk, Some("privat")).unwrap();
-    let bob_can = super::canonicalize_did(&bob_laden).unwrap();
-
-    let now = Utc::now().timestamp().max(0) as u64;
-    let mut card_store = humoco_market::CardStore::default();
-    for (did, url) in [
-        (&bob_laden, "https://laden.example.com/sync.php"),
-        (&bob_privat, "https://privat.example.com/sync.php"),
-    ] {
-        let card = humoco_market::sign_sd_card(
-            humoco_market::CardPayloadInput {
-                did: did.clone(),
-                v: 100,
-                valid_until: now + 86_400,
-                max_hops: 2,
-                ad_count: 0,
-                allow_inquiries: false,
-                drops: vec![humoco_market::DropDescriptor {
-                    write_url: url.to_string(),
-                    read_url: url.to_string(),
-                    slot_id: None,
-                    drop_pub: crate::test_support::test_ed25519_pub_hex(0x0a),
-                }],
-                cosigner_veto_pub: None,
-            },
-            vec![(
-                humoco_market::CardItem::Name {
-                    first_name: Some("Bob".to_string()),
-                    last_name: None,
-                },
-                1,
-            )],
-            &bob_sk,
-        )
-        .unwrap();
-        let wire = humoco_market::render_wire(&card, 1, humoco_market::WireFilter::Full).unwrap();
-        humoco_market::accept_envelope(
-            &mut card_store,
-            &humoco_market::CardEnvelope {
-                card_wire: wire,
-                hops: 1,
-            },
-            now,
-            100,
-            None,
-            &|_| false,
-        );
-    }
-    super::save_store(
-        &mut service,
-        super::STORE_MARKET_CARDS,
-        &card_store,
-        Some(password),
-    )
-    .unwrap();
-    drop(service);
-
-    BobSiblingFixture {
-        _dir: temp_dir,
-        state,
-        bob_laden,
-        bob_privat,
-        bob_can,
-    }
-}
-
-fn mk_sibling_sync(url: &str) -> FrontendSyncDescriptor {
-    FrontendSyncDescriptor {
-        write_url: url.to_string(),
-        read_url: format!("{url}/read"),
-        drop_pub: crate::test_support::test_ed25519_pub_hex(0x0b),
-        status: "active".to_string(),
-        ..Default::default()
-    }
-}
-
-fn mk_sibling_contact(
-    did: &str,
-    name: &str,
-    sync_url: &str,
-    trust_level: Option<u8>,
-) -> FrontendContact {
-    FrontendContact {
-        did: did.to_string(),
-        profile: FrontendUserProfile {
-            id: Some(did.to_string()),
-            first_name: Some(name.to_string()),
-            ..Default::default()
-        },
-        tags: vec![],
-        added_at: Utc::now().to_rfc3339(),
-        notes: None,
-        trust_level,
-        desired_hops: Some(2),
-        has_peer_list: false,
-        peer_list_updated_at: None,
-        syncs: vec![mk_sibling_sync(sync_url)],
-        cosigner_veto_pub: None,
-    }
-}
-
-#[test]
-fn test_external_sibling_prefixes_keep_separate_syncs_and_mirror_trust() {
-    let password = "test-password-123";
-    let fx = setup_bob_sibling_prefixes_fixture("ext_sib_mirror", password);
-    let mut service = fx.state.service.lock().unwrap();
-
-    fx.state
-        .save_contact(
-            &mut service,
-            mk_sibling_contact(
-                &fx.bob_laden,
-                "Bob Laden",
-                "https://sync-laden.example.com",
-                Some(2),
-            ),
-            Some(password),
-        )
-        .unwrap();
-    fx.state
-        .save_contact(
-            &mut service,
-            mk_sibling_contact(
-                &fx.bob_privat,
-                "Bob Privat",
-                "https://sync-privat.example.com",
-                None,
-            ),
-            Some(password),
-        )
-        .unwrap();
-
-    let contacts = fx
-        .state
-        .load_contacts(&mut service, Some(password))
-        .unwrap();
-    assert_eq!(contacts.len(), 2);
-    assert_eq!(
-        contacts
-            .iter()
-            .find(|c| c.did == fx.bob_laden)
-            .unwrap()
-            .trust_level,
-        Some(2)
-    );
-    assert_eq!(
-        contacts
-            .iter()
-            .find(|c| c.did == fx.bob_privat)
-            .unwrap()
-            .trust_level,
-        Some(2)
-    );
-    assert_eq!(
-        fx.state
-            .get_or_load_wot_register(&mut service, Some(password))
-            .unwrap()
-            .own_contacts
-            .get(&fx.bob_can)
-            .map(|e| e.level),
-        Some(2)
-    );
-    assert_eq!(
-        contacts
-            .iter()
-            .find(|c| c.did == fx.bob_laden)
-            .unwrap()
-            .syncs[0]
-            .write_url,
-        "https://sync-laden.example.com"
-    );
-    assert_eq!(
-        contacts
-            .iter()
-            .find(|c| c.did == fx.bob_privat)
-            .unwrap()
-            .syncs[0]
-            .write_url,
-        "https://sync-privat.example.com"
-    );
-
-    fx.state
-        .save_contact(
-            &mut service,
-            mk_sibling_contact(
-                &fx.bob_laden,
-                "Bob Laden",
-                "https://sync-laden.example.com",
-                Some(3),
-            ),
-            Some(password),
-        )
-        .unwrap();
-    let disk_book: crate::models::FrontendAddressBook =
-        super::load_store_or_default(&mut service, super::STORE_ADDRESS_BOOK, Some(password))
-            .unwrap();
-    assert_eq!(
-        disk_book.contacts.get(&fx.bob_laden).unwrap().trust_level,
-        Some(3)
-    );
-    assert_eq!(
-        disk_book.contacts.get(&fx.bob_privat).unwrap().trust_level,
-        Some(3)
-    );
-
-    assert!(fx
-        .state
-        .update_contact_from_card(
-            &mut service,
-            &fx.bob_privat,
-            &[mk_sibling_sync("https://sync-privat-2.example.com")],
-            None,
-            Some(password),
-        )
-        .unwrap());
-    let after_card = fx
-        .state
-        .load_contacts(&mut service, Some(password))
-        .unwrap();
-    assert_eq!(
-        after_card
-            .iter()
-            .find(|c| c.did == fx.bob_laden)
-            .unwrap()
-            .syncs
-            .len(),
-        1
-    );
-    assert_eq!(
-        after_card
-            .iter()
-            .find(|c| c.did == fx.bob_privat)
-            .unwrap()
-            .syncs
-            .len(),
-        3
-    );
-}
-
-#[test]
-fn test_external_sibling_prefixes_delete_preserves_then_prunes_root_trust_and_cards() {
-    let password = "test-password-123";
-    let fx = setup_bob_sibling_prefixes_fixture("ext_sib_delete", password);
-    let mut service = fx.state.service.lock().unwrap();
-
-    fx.state
-        .save_contact(
-            &mut service,
-            mk_sibling_contact(
-                &fx.bob_laden,
-                "Bob Laden",
-                "https://sync-laden.example.com",
-                Some(3),
-            ),
-            Some(password),
-        )
-        .unwrap();
-    fx.state
-        .save_contact(
-            &mut service,
-            mk_sibling_contact(
-                &fx.bob_privat,
-                "Bob Privat",
-                "https://sync-privat.example.com",
-                None,
-            ),
-            Some(password),
-        )
-        .unwrap();
-
-    fx.state
-        .delete_contact(&mut service, &fx.bob_laden, Some(password))
-        .unwrap();
-    let remaining = fx
-        .state
-        .load_contacts(&mut service, Some(password))
-        .unwrap();
-    assert_eq!(remaining.len(), 1);
-    assert_eq!(remaining[0].did, fx.bob_privat);
-    let reg_mid = fx
-        .state
-        .get_or_load_wot_register(&mut service, Some(password))
-        .unwrap();
-    assert_eq!(
-        reg_mid.own_contacts.get(&fx.bob_can).map(|e| e.level),
-        Some(3)
-    );
-    let store_mid: humoco_market::CardStore =
-        super::load_store_or_default(&mut service, super::STORE_MARKET_CARDS, Some(password))
-            .unwrap();
-    assert_eq!(store_mid.cards.len(), 2);
-
-    fx.state
-        .delete_contact(&mut service, &fx.bob_privat, Some(password))
-        .unwrap();
-    let reg_end = fx
-        .state
-        .get_or_load_wot_register(&mut service, Some(password))
-        .unwrap();
-    assert!(!reg_end.own_contacts.contains_key(&fx.bob_can));
-    let store_end: humoco_market::CardStore =
-        super::load_store_or_default(&mut service, super::STORE_MARKET_CARDS, Some(password))
-            .unwrap();
-    assert!(store_end.cards.is_empty());
 }
 
 #[test]
@@ -2980,20 +2548,19 @@ fn test_sync_wake_request_is_empty_and_merge_each_flag() {
 }
 
 #[test]
-fn wave4_prefix_canonical_card_update_display_resolution_and_wot_bridge_from_card() {
+fn wave4_card_update_display_resolution_and_wot_bridge_from_card() {
     use ed25519_dalek::SigningKey;
     use human_money_core::crypto::create_user_id;
     use human_money_core::models::profile::PublicProfile;
 
     let mut book = crate::models::FrontendAddressBook::default();
     let bob_sk = SigningKey::from_bytes(&[42u8; 32]);
-    let bob_root = create_user_id(&bob_sk.verifying_key(), None).unwrap();
-    let bob_prefixed = create_user_id(&bob_sk.verifying_key(), Some("shop")).unwrap();
+    let bob_did = create_user_id(&bob_sk.verifying_key()).unwrap();
 
     book.contacts.insert(
-        bob_root.clone(),
+        bob_did.clone(),
         crate::models::FrontendContact {
-            did: bob_root.clone(),
+            did: bob_did.clone(),
             profile: crate::models::FrontendUserProfile {
                 first_name: Some("Onkel Bob".to_string()),
                 ..Default::default()
@@ -3013,7 +2580,7 @@ fn wave4_prefix_canonical_card_update_display_resolution_and_wot_bridge_from_car
     let now = 1_750_000_000u64;
     let card = humoco_market::sign_sd_card(
         humoco_market::CardPayloadInput {
-            did: bob_prefixed.clone(),
+            did: bob_did.clone(),
             v: 1,
             valid_until: now + 86_400,
             max_hops: 2,
@@ -3051,26 +2618,26 @@ fn wave4_prefix_canonical_card_update_display_resolution_and_wot_bridge_from_car
     };
     assert!(super::apply_contact_update_from_card(
         &mut book,
-        &bob_prefixed,
+        &bob_did,
         &[drop],
         Some(&card_prof),
     ));
-    let updated_bob = book.contacts.get(&bob_root).unwrap();
+    let updated_bob = book.contacts.get(&bob_did).unwrap();
     assert_eq!(updated_bob.profile.first_name.as_deref(), Some("Onkel Bob"));
     assert_eq!(updated_bob.syncs.len(), 1);
 
     assert_eq!(
-        super::resolve_display_name(Some(&book), Some(&store), &bob_prefixed).as_deref(),
+        super::resolve_display_name(Some(&book), Some(&store), &bob_did).as_deref(),
         Some("Onkel Bob")
     );
     // CardStore fallback when contact is NOT in AddressBook
     let empty_book = crate::models::FrontendAddressBook::default();
     assert_eq!(
-        super::resolve_display_name(Some(&empty_book), Some(&store), &bob_prefixed).as_deref(),
+        super::resolve_display_name(Some(&empty_book), Some(&store), &bob_did).as_deref(),
         Some("Robert Baker")
     );
     let org_only = PublicProfile {
-        id: Some(bob_root.clone()),
+        id: Some(bob_did.clone()),
         organization: Some("Guild".to_string()),
         community: Some("Valley".to_string()),
         ..Default::default()
@@ -3113,10 +2680,9 @@ fn wave5_wot_bridge_name_resolved_from_cached_card_store() {
     );
     let alice_state = crate::test_support::create_test_state(alice_svc);
     let bob_sk = SigningKey::from_bytes(&[91u8; 32]);
-    let bob_root = create_user_id(&bob_sk.verifying_key(), None).unwrap();
-    let bob_prefixed = create_user_id(&bob_sk.verifying_key(), Some("baker")).unwrap();
+    let bob_did = create_user_id(&bob_sk.verifying_key()).unwrap();
     let carol_sk = SigningKey::from_bytes(&[77u8; 32]);
-    let carol_did = create_user_id(&carol_sk.verifying_key(), None).unwrap();
+    let carol_did = create_user_id(&carol_sk.verifying_key()).unwrap();
     let alice_did = {
         let s = alice_state.service.lock().unwrap();
         super::canonicalize_did(&s.with_wallet(|w| w.get_user_id().to_string()).unwrap()).unwrap()
@@ -3125,7 +2691,7 @@ fn wave5_wot_bridge_name_resolved_from_cached_card_store() {
     let now = chrono::Utc::now().timestamp().max(0) as u64;
     let bob_card = humoco_market::sign_sd_card(
         humoco_market::CardPayloadInput {
-            did: bob_prefixed.clone(),
+            did: bob_did.clone(),
             v: 1,
             valid_until: now + 86_400,
             max_hops: 2,
@@ -3157,12 +2723,12 @@ fn wave5_wot_bridge_name_resolved_from_cached_card_store() {
 
     let mut reg =
         humoco_wot::TrustRegister::new(&alice_did, humoco_wot::WotPolicy::default()).unwrap();
-    reg.set_contact_trust(&bob_root, 3, 2, now).unwrap();
+    reg.set_contact_trust(&bob_did, 3, 2, now).unwrap();
     let bob_signer = humoco_wot::Ed25519WotSigner::new(bob_sk).unwrap();
     let (_, bob_stored_list) =
         humoco_wot::create_and_sign_sd_jwt(&bob_signer, 1, now, 2, &[(carol_did.clone(), 2, 2)])
             .unwrap();
-    reg.raw_list_store.insert(bob_root.clone(), bob_stored_list);
+    reg.raw_list_store.insert(bob_did, bob_stored_list);
 
     let mut s = alice_state.service.lock().unwrap();
     alice_state
@@ -3188,7 +2754,7 @@ fn wave5_revocation_replacement_appends_to_third_sync_slot() {
 
     let now = chrono::Utc::now().timestamp().max(0) as u64;
     let bob_sk = SigningKey::from_bytes(&[92u8; 32]);
-    let bob_root = create_user_id(&bob_sk.verifying_key(), None).unwrap();
+    let bob_did = create_user_id(&bob_sk.verifying_key()).unwrap();
     let mut rev_book = crate::models::FrontendAddressBook::default();
     let s1 = crate::models::FrontendSyncDescriptor {
         write_url: "https://s1.example.org/sync.php".to_string(),
@@ -3205,9 +2771,9 @@ fn wave5_revocation_replacement_appends_to_third_sync_slot() {
         ..Default::default()
     };
     rev_book.contacts.insert(
-        bob_root.clone(),
+        bob_did.clone(),
         crate::models::FrontendContact {
-            did: bob_root,
+            did: bob_did,
             profile: Default::default(),
             tags: vec![],
             added_at: "2026-01-01T00:00:00Z".to_string(),
@@ -3454,17 +3020,17 @@ fn evaluate_voucher_trust_distinguishes_seal_bridges_from_contacts_and_direct_se
     let state = crate::test_support::create_test_state(svc);
 
     let seal_sk = SigningKey::from_bytes(&[71u8; 32]);
-    let seal_did = create_user_id(&seal_sk.verifying_key(), None).unwrap();
+    let seal_did = create_user_id(&seal_sk.verifying_key()).unwrap();
     let bob_sk = SigningKey::from_bytes(&[72u8; 32]);
-    let bob_did = create_user_id(&bob_sk.verifying_key(), None).unwrap();
+    let bob_did = create_user_id(&bob_sk.verifying_key()).unwrap();
     let carol_did =
-        create_user_id(&SigningKey::from_bytes(&[73u8; 32]).verifying_key(), None).unwrap();
+        create_user_id(&SigningKey::from_bytes(&[73u8; 32]).verifying_key()).unwrap();
     let dave_did =
-        create_user_id(&SigningKey::from_bytes(&[74u8; 32]).verifying_key(), None).unwrap();
+        create_user_id(&SigningKey::from_bytes(&[74u8; 32]).verifying_key()).unwrap();
     let guarantor_did =
-        create_user_id(&SigningKey::from_bytes(&[75u8; 32]).verifying_key(), None).unwrap();
+        create_user_id(&SigningKey::from_bytes(&[75u8; 32]).verifying_key()).unwrap();
     let unknown_creator_did =
-        create_user_id(&SigningKey::from_bytes(&[76u8; 32]).verifying_key(), None).unwrap();
+        create_user_id(&SigningKey::from_bytes(&[76u8; 32]).verifying_key()).unwrap();
 
     let alice_did = {
         let s = state.lock_service().unwrap();
@@ -3843,61 +3409,4 @@ fn apply_card_profile_to_contact_sets_and_clears_picture_url() {
         &mut contact,
         &explicit_none
     ));
-}
-
-#[test]
-fn find_card_in_store_isolates_prefixed_subaccounts_while_allowing_root_fallback() {
-    use ed25519_dalek::SigningKey;
-    use human_money_core::crypto::create_user_id;
-
-    let now = chrono::Utc::now().timestamp().max(0) as u64;
-    let bob_sk = SigningKey::from_bytes(&[97u8; 32]);
-    let bob_vk = bob_sk.verifying_key();
-    let bob_root = create_user_id(&bob_vk, None).unwrap();
-    let bob_firma = create_user_id(&bob_vk, Some("firma")).unwrap();
-    let bob_verein = create_user_id(&bob_vk, Some("verein")).unwrap();
-
-    let firma_card = humoco_market::sign_sd_card(
-        humoco_market::CardPayloadInput {
-            did: bob_firma.clone(),
-            v: 1,
-            valid_until: now + 86_400,
-            max_hops: 2,
-            ad_count: 0,
-            allow_inquiries: false,
-            drops: vec![],
-            cosigner_veto_pub: None,
-        },
-        vec![(
-            humoco_market::CardItem::Name {
-                first_name: Some("Bob".to_string()),
-                last_name: Some("Firma".to_string()),
-            },
-            2,
-        )],
-        &bob_sk,
-    )
-    .unwrap();
-
-    let mut store = humoco_market::CardStore::default();
-    let env = humoco_market::CardEnvelope {
-        card_wire: humoco_market::render_wire(&firma_card, 1, humoco_market::WireFilter::Full)
-            .unwrap(),
-        hops: 1,
-    };
-    assert!(matches!(
-        humoco_market::accept_envelope(&mut store, &env, now, 100, None, &|_| false),
-        humoco_market::AcceptOutcome::Accepted { .. }
-    ));
-
-    // Exact prefixed lookup returns firma card
-    let hit = super::find_card_in_store(&store, &bob_firma).expect("exact firma card");
-    assert_eq!(hit.card.payload.recipient_id(), bob_firma);
-
-    // Different prefixed sibling lookup must NOT cross-contaminate
-    assert!(super::find_card_in_store(&store, &bob_verein).is_none());
-
-    // Canonical root lookup resolves fallback when no unprefixed card exists (e.g. WoT bridge)
-    let bridge_fallback = super::find_card_in_store(&store, &bob_root).expect("root fallback");
-    assert_eq!(bridge_fallback.card.payload.recipient_id(), bob_firma);
 }

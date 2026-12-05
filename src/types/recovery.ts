@@ -29,7 +29,6 @@ export interface ExportedMnemonicKitDto {
     phrase: string;
     languageCode: number;
     hasBip39Passphrase: boolean;
-    userPrefix?: string;
     kitUri: string;
     qrSvg: string | null;
     syncUrls: string[];
@@ -141,7 +140,6 @@ export interface InspectedEmergencyKitDto {
     wordCount: number;
     language: MnemonicLanguage;
     hasBip39Passphrase: boolean;
-    userPrefix: string | null;
     syncUrls: string[];
     syncDescriptorsJson: string[];
 }

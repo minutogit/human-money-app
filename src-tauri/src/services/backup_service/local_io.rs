@@ -273,10 +273,8 @@ pub(crate) fn find_local_profile_collision_impl(
     }
 
     // Fallback when inspecting a password-protected backup before metadata recorded user_id:
-    // only match root accounts unambiguously by verifying the local integrity signature.
-    if identity_opt.is_none()
-        && human_money_core::crypto::get_prefix_from_user_id(target_user_id).is_none()
-    {
+    // match accounts unambiguously by verifying the local integrity signature.
+    if identity_opt.is_none() {
         let mut sig_matches: Vec<&ProfileInfo> = Vec::new();
         for p in &profiles {
             if !is_safe_folder_name(&p.folder_name) {
@@ -410,18 +408,15 @@ pub(crate) fn inspect_wallet_backup_impl(
     backup_password: Option<&str>,
     mnemonic: Option<&str>,
     passphrase: Option<&str>,
-    user_prefix: Option<&str>,
     language: Option<MnemonicLanguage>,
     state: &AppState,
     app: &tauri::AppHandle,
 ) -> Result<FrontendBackupInspectionDto, FrontendError> {
-    let cleaned_prefix = user_prefix.map(str::trim).filter(|s| !s.is_empty());
     let credentials = parse_credentials(
         credential_mode,
         backup_password,
         mnemonic,
         passphrase,
-        cleaned_prefix,
         language,
     )?;
 
@@ -432,7 +427,6 @@ pub(crate) fn inspect_wallet_backup_impl(
             Wallet::new_from_mnemonic(
                 phrase,
                 passphrase,
-                cleaned_prefix,
                 core_lang,
                 "inspect".to_string(),
                 false,
@@ -461,18 +455,15 @@ pub(crate) fn inspect_wallet_backup_impl(
 pub(crate) fn preview_mnemonic_identity_impl(
     mnemonic: &str,
     passphrase: Option<&str>,
-    user_prefix: Option<&str>,
     language: Option<MnemonicLanguage>,
     wallet_data_dir: &Path,
     service: &AppService,
 ) -> Result<MnemonicIdentityPreviewDto, FrontendError> {
-    let cleaned_prefix = user_prefix.map(str::trim).filter(|s| !s.is_empty());
     let core_lang: human_money_core::MnemonicLanguage =
         language.unwrap_or(MnemonicLanguage::English).into();
     let (_, identity) = Wallet::new_from_mnemonic(
         mnemonic,
         passphrase.filter(|p| !p.is_empty()),
-        cleaned_prefix,
         core_lang,
         "preview".to_string(),
         false,
@@ -497,7 +488,6 @@ pub(crate) fn preview_mnemonic_identity_impl(
 pub(crate) fn preview_mnemonic_identity_for_app_impl(
     mnemonic: &str,
     passphrase: Option<&str>,
-    user_prefix: Option<&str>,
     language: Option<MnemonicLanguage>,
     state: &AppState,
     app: &tauri::AppHandle,
@@ -507,7 +497,6 @@ pub(crate) fn preview_mnemonic_identity_for_app_impl(
     preview_mnemonic_identity_impl(
         mnemonic,
         passphrase,
-        user_prefix,
         language,
         &wallet_data_dir,
         &service,

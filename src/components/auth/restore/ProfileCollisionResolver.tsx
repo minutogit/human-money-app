@@ -21,7 +21,6 @@ export interface ProfileCollisionWithoutBackupProps {
     isBusy: boolean;
     onNewPasswordChange: (value: string) => void;
     onConfirmNewPasswordChange: (value: string) => void;
-    onSwitchToSubaccount: () => void;
     onSubmitResetPassword: (e: React.FormEvent) => void;
 }
 
@@ -31,8 +30,7 @@ export type ProfileCollisionResolverProps =
 
 /**
  * Smart local profile collision card guiding the user between resetting the
- * local password (preserving newer local state), replacing with a backup, or
- * setting a subaccount prefix.
+ * local password (preserving newer local state) and replacing with a backup.
  */
 export const ProfileCollisionResolver: React.FC<ProfileCollisionResolverProps> = (props) => {
     const { t } = useTranslation();
@@ -144,7 +142,6 @@ export const ProfileCollisionResolver: React.FC<ProfileCollisionResolverProps> =
         isBusy,
         onNewPasswordChange,
         onConfirmNewPasswordChange,
-        onSwitchToSubaccount,
         onSubmitResetPassword,
     } = props;
 
@@ -187,16 +184,7 @@ export const ProfileCollisionResolver: React.FC<ProfileCollisionResolverProps> =
                     showToggle
                     autoComplete="new-password"
                 />
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        data-testid="collision-create-subaccount-btn"
-                        onClick={onSwitchToSubaccount}
-                    >
-                        {t('backup.collisionCreateSubaccountBtn')}
-                    </Button>
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                     <Button
                         type="submit"
                         variant="primary"

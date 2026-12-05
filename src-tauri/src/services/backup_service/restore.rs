@@ -175,21 +175,19 @@ pub(super) fn replace_local_profile_with_restored(
         .is_some_and(|rec| rec.seal.payload.user_id != restored_identity.user_id)
     {
         return Err(FrontendError::from(format!(
-            "Refusing to replace folder '{}' because its sealed user_id belongs to a different subaccount",
+            "Refusing to replace folder '{}' because its sealed user_id belongs to a different profile",
             old_folder
         )));
     }
     let seal_matches =
         old_seal_opt.is_some_and(|rec| rec.seal.payload.user_id == restored_identity.user_id);
-    let integrity_matches =
-        human_money_core::crypto::get_prefix_from_user_id(&restored_identity.user_id).is_none()
-            && old_storage
-                .load_integrity()
-                .ok()
-                .flatten()
-                .is_some_and(|ir| {
-                    verify_integrity_record_signature(&ir, &restored_identity.user_id)
-                });
+    let integrity_matches = old_storage
+        .load_integrity()
+        .ok()
+        .flatten()
+        .is_some_and(|ir| {
+            verify_integrity_record_signature(&ir, &restored_identity.user_id)
+        });
 
     if !(seal_matches || integrity_matches) {
         return Err(FrontendError::from(format!(
@@ -482,7 +480,6 @@ pub(crate) async fn restore_wallet_backup_impl(
     backup_password: Option<&str>,
     mnemonic: Option<&str>,
     passphrase: Option<&str>,
-    user_prefix: Option<&str>,
     language: Option<MnemonicLanguage>,
     new_password: &str,
     local_instance_id: String,
@@ -501,13 +498,11 @@ pub(crate) async fn restore_wallet_backup_impl(
         ));
     }
 
-    let cleaned_prefix = user_prefix.map(str::trim).filter(|s| !s.is_empty());
     let credentials = parse_credentials(
         credential_mode,
         backup_password,
         mnemonic,
         passphrase,
-        cleaned_prefix,
         language,
     )?;
 

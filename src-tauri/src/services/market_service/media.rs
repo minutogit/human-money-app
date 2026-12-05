@@ -75,24 +75,16 @@ pub async fn get_ad_image_impl(
                     candidate_urls.push(d.read_url.clone());
                 }
             }
-        } else if human_money_core::crypto::get_prefix_from_user_id(&canonical_owner).is_none() {
-            if let Ok(pk) = human_money_core::crypto::get_pubkey_from_user_id(&canonical_owner) {
-                for stored_card in card_store.cards.values() {
-                    if human_money_core::crypto::get_prefix_from_user_id(
-                        stored_card.card.payload.recipient_id(),
-                    )
-                    .is_none()
-                        && human_money_core::crypto::get_pubkey_from_user_id(
-                            &stored_card.card.payload.did,
-                        )
-                        .ok()
-                        .as_ref()
-                            == Some(&pk)
-                    {
-                        for d in &stored_card.card.payload.drops {
-                            if !d.read_url.trim().is_empty() {
-                                candidate_urls.push(d.read_url.clone());
-                            }
+        } else if let Ok(pk) = human_money_core::crypto::get_pubkey_from_user_id(&canonical_owner) {
+            for stored_card in card_store.cards.values() {
+                if human_money_core::crypto::get_pubkey_from_user_id(&stored_card.card.payload.did)
+                    .ok()
+                    .as_ref()
+                    == Some(&pk)
+                {
+                    for d in &stored_card.card.payload.drops {
+                        if !d.read_url.trim().is_empty() {
+                            candidate_urls.push(d.read_url.clone());
                         }
                     }
                 }

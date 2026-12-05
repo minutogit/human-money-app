@@ -67,7 +67,7 @@ fn minimal_webp(width: u16, height: u16) -> Vec<u8> {
 #[test]
 fn test_h20_strict_picture_data_uri_and_media_owner_binding() {
     let sk = make_key(11);
-    let did = create_user_id(&sk.verifying_key(), None).unwrap();
+    let did = create_user_id(&sk.verifying_key()).unwrap();
     let payload = CardPayloadInput {
         did: did.clone(),
         v: 100,
@@ -109,7 +109,7 @@ fn test_h20_strict_picture_data_uri_and_media_owner_binding() {
     assert!(sign_sd_card(payload, vec![(CardItem::Picture(avatar_uri), 1)], &sk).is_ok());
 
     // Media blob decryption must verify owner_did matches embedded token.
-    let other_did = create_user_id(&make_key(12).verifying_key(), None).unwrap();
+    let other_did = create_user_id(&make_key(12).verifying_key()).unwrap();
     let webp = minimal_webp(320, 240);
     let (token, _blob_id, ct) = seal_media_blob(&did, &webp).unwrap();
     assert_eq!(open_media_blob(&did, &token, &ct).unwrap(), webp);
@@ -122,7 +122,7 @@ fn test_h20_strict_picture_data_uri_and_media_owner_binding() {
 #[test]
 fn test_h21_card_store_future_bounds_and_inquiry_message_validation() {
     let sk = make_key(21);
-    let did = create_user_id(&sk.verifying_key(), None).unwrap();
+    let did = create_user_id(&sk.verifying_key()).unwrap();
     let now = 1_700_000_000u64;
     let no_offender = |_: &str| false;
 
@@ -287,21 +287,19 @@ fn test_h21_card_store_future_bounds_and_inquiry_message_validation() {
 #[test]
 fn test_h16_guardian_vault_equivocation_and_share_commitment_mismatch() {
     let owner_sk = make_key(31);
-    let owner_did = create_user_id(&owner_sk.verifying_key(), None).unwrap();
+    let owner_did = create_user_id(&owner_sk.verifying_key()).unwrap();
     let kdf = RecoveryKdfParams::new_fast_test();
     let answers = ["Garten", "Lindenstrasse", "Kroatien"];
     let master_a = RecoveryMasterPayload::new(
         &owner_did,
         vec![0x11; 16],
         MnemonicLanguage::German,
-        None,
         false,
     );
     let master_b = RecoveryMasterPayload::new(
         &owner_did,
         vec![0x22; 16],
         MnemonicLanguage::German,
-        None,
         false,
     );
 
@@ -411,7 +409,6 @@ fn test_f8_and_f9_uri_boundaries_loopback_host_decode_cap_and_kit_limits() {
         version: 1,
         entropy_hex: hex::encode([0x55u8; 16]),
         language_code: 1,
-        user_prefix: Some("laptop-1".into()),
         has_bip39_passphrase: false,
         sync_descriptors: vec![],
     };
@@ -423,7 +420,7 @@ fn test_f8_and_f9_uri_boundaries_loopback_host_decode_cap_and_kit_limits() {
     );
     assert_eq!(parse_emergency_kit_uri(&wrapped_ok).unwrap(), kit_ok);
 
-    let mut kit_too_many_syncs = kit_ok.clone();
+    let mut kit_too_many_syncs = kit_ok;
     kit_too_many_syncs.sync_descriptors = (0..9)
         .map(|i| DropDescriptor {
             write_url: format!("https://s{}.example/sync.php", i),
@@ -436,13 +433,5 @@ fn test_f8_and_f9_uri_boundaries_loopback_host_decode_cap_and_kit_limits() {
     assert_validation_err(
         parse_emergency_kit_uri(&uri_too_many),
         "kit sync descriptor count 9 exceeds maximum 8",
-    );
-
-    let mut kit_bad_prefix = kit_ok;
-    kit_bad_prefix.user_prefix = Some("bad_underscore".into());
-    let uri_bad_prefix = build_emergency_kit_uri(&kit_bad_prefix).unwrap();
-    assert_validation_err(
-        parse_emergency_kit_uri(&uri_bad_prefix),
-        "Sync prefix contains invalid characters: 'bad_underscore'",
     );
 }

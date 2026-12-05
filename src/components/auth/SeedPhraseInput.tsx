@@ -10,7 +10,6 @@ import { translateError } from '../../utils/errorHelper';
 import { extractHumocoDeepLink } from '../../utils/humocoFileClassifier';
 import { Input } from '../ui/Input';
 import { HelpIcon } from '../ui/HelpIcon';
-import { PrefixInfoModal } from '../ui/PrefixInfoModal';
 import { AdvancedDisclosure } from '../ui/AdvancedDisclosure';
 import { QrScannerModal } from '../ui/QrScannerModal';
 import {
@@ -18,7 +17,6 @@ import {
     CheckCircle2,
     ChevronDown,
     AlertCircle,
-    HelpCircle,
     Languages,
     SlidersHorizontal,
     QrCode,
@@ -29,7 +27,6 @@ export interface SeedPhraseValue {
     wordCount: 12 | 24;
     language: MnemonicLanguage;
     passphrase: string;
-    userPrefix: string;
     isValid: boolean;
     detectedKit: InspectedEmergencyKitDto | null;
 }
@@ -37,11 +34,9 @@ export interface SeedPhraseValue {
 export interface SeedPhraseInputProps {
     onChange: (value: SeedPhraseValue) => void;
     allowKitUri?: boolean;
-    showUserPrefix?: boolean;
     initialPayload?: string;
     initialValue?: Partial<SeedPhraseValue>;
     forceOpenAdvanced?: boolean;
-    focusPrefixTrigger?: number;
     idPrefix?: string;
 }
 
@@ -82,11 +77,9 @@ export function detectSystemMnemonicLanguage(appLanguage?: string): MnemonicLang
 export const SeedPhraseInput: React.FC<SeedPhraseInputProps> = ({
     onChange,
     allowKitUri = true,
-    showUserPrefix = true,
     initialPayload,
     initialValue,
     forceOpenAdvanced = false,
-    focusPrefixTrigger = 0,
     idPrefix = 'seed',
 }) => {
     const { t, i18n } = useTranslation();
@@ -105,7 +98,6 @@ export const SeedPhraseInput: React.FC<SeedPhraseInputProps> = ({
             .map((_, i) => restoredWords[i] || '')
     );
     const [passphrase, setPassphrase] = useState<string>(initialValue?.passphrase ?? '');
-    const [userPrefix, setUserPrefix] = useState<string>(initialValue?.userPrefix ?? '');
     const [detectedKit, setDetectedKit] = useState<InspectedEmergencyKitDto | null>(
         initialValue?.detectedKit ?? null
     );
@@ -113,17 +105,14 @@ export const SeedPhraseInput: React.FC<SeedPhraseInputProps> = ({
     const [validationError, setValidationError] = useState<string>('');
     const [wordlist, setWordlist] = useState<string[]>([]);
     const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
-    const [showPrefixInfo, setShowPrefixInfo] = useState<boolean>(false);
     const [isQrScannerOpen, setIsQrScannerOpen] = useState<boolean>(false);
 
     const onChangeRef = useRef(onChange);
     onChangeRef.current = onChange;
 
-    const prefixInputRef = useRef<HTMLInputElement | null>(null);
     const passphraseInputRef = useRef<HTMLInputElement | null>(null);
     const blurTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const lastProcessedPayloadRef = useRef<string | null>(null);
-    const prevFocusTriggerRef = useRef<number>(focusPrefixTrigger);
 
     const cancelBlurClose = useCallback(() => {
         if (blurTimeoutRef.current) {
@@ -193,7 +182,6 @@ export const SeedPhraseInput: React.FC<SeedPhraseInputProps> = ({
                 setWordCount(nextCount);
                 setWords(Array(nextCount).fill('').map((_, i) => kitWords[i] || ''));
                 setLanguage(kit.language);
-                setUserPrefix(kit.userPrefix ?? '');
                 setDetectedKit(kit);
                 setIsValid(true);
                 setValidationError('');
@@ -221,21 +209,6 @@ export const SeedPhraseInput: React.FC<SeedPhraseInputProps> = ({
             void applyKitUri(initialPayload);
         }
     }, [allowKitUri, initialPayload, initialValue?.mnemonic, applyKitUri]);
-
-    // Focus prefix input when requested by parent (e.g. from collision card -> subaccount)
-    useEffect(() => {
-        if (
-            showUserPrefix &&
-            focusPrefixTrigger > 0 &&
-            focusPrefixTrigger !== prevFocusTriggerRef.current
-        ) {
-            prevFocusTriggerRef.current = focusPrefixTrigger;
-            const timer = setTimeout(() => {
-                prefixInputRef.current?.focus();
-            }, 60);
-            return () => clearTimeout(timer);
-        }
-    }, [focusPrefixTrigger, showUserPrefix]);
 
     // Debounced validation + auto-language detection across all 11 languages
     useEffect(() => {
@@ -298,11 +271,10 @@ export const SeedPhraseInput: React.FC<SeedPhraseInputProps> = ({
             wordCount,
             language,
             passphrase,
-            userPrefix,
             isValid: filledAll,
             detectedKit,
         });
-    }, [words, wordCount, language, passphrase, userPrefix, isValid, detectedKit]);
+    }, [words, wordCount, language, passphrase, isValid, detectedKit]);
 
     const handleWordCountChange = (nextCount: 12 | 24) => {
         setWordCount(nextCount);
@@ -379,13 +351,9 @@ export const SeedPhraseInput: React.FC<SeedPhraseInputProps> = ({
             : [];
 
     const filledCount = words.slice(0, wordCount).filter((w) => w.trim().length > 0).length;
-    const isCustomAdvanced = Boolean(
-        passphrase || (showUserPrefix && userPrefix.trim())
-    );
+    const isCustomAdvanced = Boolean(passphrase);
     const shouldForceOpenAdvanced = Boolean(
-        forceOpenAdvanced ||
-            detectedKit?.hasBip39Passphrase ||
-            focusPrefixTrigger > 0
+        forceOpenAdvanced || detectedKit?.hasBip39Passphrase
     );
 
     return (
@@ -552,14 +520,12 @@ export const SeedPhraseInput: React.FC<SeedPhraseInputProps> = ({
                 )}
             </div>
 
-            {/* Passphrase, Subaccount Prefix & Language Disclosure */}
+            {/* Passphrase & Language Disclosure */}
             <AdvancedDisclosure
                 icon={<SlidersHorizontal size={15} className="text-theme-primary" />}
                 title={
                     <span className="text-xs font-bold text-theme-secondary">
-                        {showUserPrefix
-                            ? t('backup.seedAdvancedTitleWithPrefix')
-                            : t('backup.seedAdvancedTitleNoPrefix')}
+                        {t('backup.seedAdvancedTitleNoPrefix')}
                     </span>
                 }
                 isCustom={isCustomAdvanced}
@@ -601,45 +567,6 @@ export const SeedPhraseInput: React.FC<SeedPhraseInputProps> = ({
                         )}
                     </div>
 
-                    {/* Optional Subaccount Prefix */}
-                    {showUserPrefix && (
-                        <div className="space-y-1.5">
-                            <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-1.5">
-                                    <label
-                                        htmlFor={`${idPrefix}-user-prefix`}
-                                        className="text-xs font-bold text-theme-secondary"
-                                    >
-                                        {t('profile.devicePrefixLabel')} ({t('common.optional')})
-                                    </label>
-                                    <HelpIcon topic="subaccount" size={12} />
-                                </div>
-                                <button
-                                    type="button"
-                                    onClick={() => setShowPrefixInfo(true)}
-                                    className="text-[10px] font-bold text-theme-primary hover:underline flex items-center gap-1 cursor-pointer"
-                                >
-                                    <HelpCircle size={12} />
-                                    <span>{t('profile.readInstructions')}</span>
-                                </button>
-                            </div>
-                            <Input
-                                id={`${idPrefix}-user-prefix`}
-                                ref={prefixInputRef}
-                                data-testid="seed-user-prefix-input"
-                                type="text"
-                                value={userPrefix}
-                                onChange={(e) => setUserPrefix(e.target.value)}
-                                placeholder={t('profile.backupRestoreUserPrefixPlaceholder')}
-                                className="text-xs font-mono"
-                                autoComplete="off"
-                            />
-                            <p className="text-[11px] text-theme-light leading-relaxed">
-                                {t('backup.subaccountPrefixHint')}
-                            </p>
-                        </div>
-                    )}
-
                     {/* BIP-39 Language */}
                     <div className="space-y-1.5">
                         <label
@@ -671,13 +598,6 @@ export const SeedPhraseInput: React.FC<SeedPhraseInputProps> = ({
                     </div>
                 </div>
             </AdvancedDisclosure>
-
-            {showUserPrefix && (
-                <PrefixInfoModal
-                    isOpen={showPrefixInfo}
-                    onClose={() => setShowPrefixInfo(false)}
-                />
-            )}
 
             {allowKitUri && (
                 <QrScannerModal

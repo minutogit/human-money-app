@@ -199,8 +199,7 @@ pub(super) fn enqueue_recovery_container_to_outbox(
         now_secs,
         reply_drops.to_vec(),
         container_bytes,
-    )
-    .with_recipient_did(recipient_did);
+    );
     let box_entry =
         seal_post_box(my_signing_key, recipient_pk, &envelope).map_err(FrontendError::from)?;
 
@@ -299,7 +298,6 @@ pub async fn enqueue_guardian_locator_updates_if_configured(
     let reply_drops: Vec<DropDescriptor> = collect_own_reply_syncs_with_own(
         &security_policy,
         own_sync_fe.as_ref(),
-        human_money_core::crypto::get_prefix_from_user_id(&my_identity.user_id),
     )
     .into_iter()
     .map(Into::into)

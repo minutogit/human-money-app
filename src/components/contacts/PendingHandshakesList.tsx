@@ -90,7 +90,7 @@ export const PendingHandshakesList: React.FC<PendingHandshakesListProps> = ({
                     {pendingHandshakes.map((h) => {
                         const rawName = h.senderName?.trim();
                         const name =
-                            rawName && !rawName.startsWith('did:') && !rawName.includes('@did:')
+                            rawName && !rawName.startsWith('did:')
                                 ? rawName
                                 : t('contacts.unknownPerson', 'Unbekannte Person');
                         const clampedProposed =

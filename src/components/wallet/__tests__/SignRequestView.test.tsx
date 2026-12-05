@@ -1046,11 +1046,11 @@ allowed_signature_roles = ["guarantor", "witness"]
     );
   });
 
-  it('shows warning banner when own canonical root identity already signed', async () => {
+  it('shows warning banner when own identity already signed', async () => {
     const baseImpl = (invoke as Mock).getMockImplementation();
     (invoke as Mock).mockImplementation((cmd: string, args?: Record<string, unknown>) => {
       if (cmd === 'get_user_id') {
-        return Promise.resolve('00:me@did:key:zSelfSigner');
+        return Promise.resolve('did:key:zSelfSigner');
       }
       if (baseImpl) return baseImpl(cmd, args);
       return Promise.resolve(undefined);

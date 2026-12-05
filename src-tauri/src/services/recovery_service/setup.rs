@@ -78,7 +78,7 @@ fn validate_and_normalize_guardian_dids(
 fn resolve_setup_profile_identity(
     service: &human_money_core::app_service::AppService,
     app: Option<&tauri::AppHandle>,
-) -> Result<(human_money_core::UserIdentity, Option<String>, String), FrontendError> {
+) -> Result<(human_money_core::UserIdentity, String), FrontendError> {
     let local_fallback_name = {
         let profiles = service.list_profiles().unwrap_or_default();
         if let Some(app_handle) = app {
@@ -106,8 +106,6 @@ fn resolve_setup_profile_identity(
 
     service
         .with_wallet_and_identity(|w, id| {
-            let pfx = human_money_core::crypto::get_prefix_from_user_id(&id.user_id)
-                .map(|s| s.to_string());
             let first = w.profile.first_name.as_deref().unwrap_or("").trim();
             let last = w.profile.last_name.as_deref().unwrap_or("").trim();
             let full = format!("{} {}", first, last).trim().to_string();
@@ -118,7 +116,7 @@ fn resolve_setup_profile_identity(
             } else {
                 id.user_id.clone()
             };
-            (id.clone(), pfx, name)
+            (id.clone(), name)
         })
         .map_err(|e| FrontendError::from(e.to_string()))
 }
@@ -195,7 +193,7 @@ fn read_recovery_setup_from_service(
         FrontendError::from("Mnemonic phrase required to setup social recovery".to_string())
     })?;
     let contacts = state.load_contacts(service, Some(password))?;
-    let (my_identity, my_prefix, my_profile_name) = resolve_setup_profile_identity(service, app)?;
+    let (my_identity, my_profile_name) = resolve_setup_profile_identity(service, app)?;
     validate_guardian_candidates(service, guardian_dids, &my_identity.user_id, &contacts)?;
     let old_owner_state = load_recovery_owner_state(service, Some(password))?;
 
@@ -209,7 +207,6 @@ fn read_recovery_setup_from_service(
         &owner_account_id,
         entropy.to_vec(),
         lang,
-        my_prefix,
         has_bip39_passphrase,
     );
 
@@ -257,7 +254,6 @@ fn build_prepared_recovery_setup(
     let reply_drops: Vec<DropDescriptor> = collect_own_reply_syncs_with_own(
         &security_policy,
         own_sync_fe.as_ref(),
-        human_money_core::crypto::get_prefix_from_user_id(&snap.my_identity.user_id),
     )
     .into_iter()
     .map(Into::into)
@@ -563,7 +559,6 @@ pub async fn revoke_social_recovery_impl(
         let reply_drops: Vec<DropDescriptor> = collect_own_reply_syncs_with_own(
             &security_policy,
             own_sync_fe.as_ref(),
-            human_money_core::crypto::get_prefix_from_user_id(&my_identity.user_id),
         )
         .into_iter()
         .map(Into::into)

@@ -104,13 +104,11 @@ export const RestoreBackupView: React.FC<RestoreBackupViewProps> = ({
                 isBusy={flow.isBusy}
                 onNewPasswordChange={flow.setNewPassword}
                 onConfirmNewPasswordChange={flow.setConfirmNewPassword}
-                onSwitchToSubaccount={flow.handleSwitchToSubaccountFromCollision}
                 onSubmitResetPassword={flow.handleDirectCollisionResetPassword}
             />
         ) : (
             <DirectProfileSetupForm
                 showNoSyncHint={showNoSyncHint}
-                userPrefix={flow.seedState.userPrefix}
                 profileName={flow.profileName}
                 newPassword={flow.newPassword}
                 confirmNewPassword={flow.confirmNewPassword}
@@ -278,7 +276,6 @@ export const RestoreBackupView: React.FC<RestoreBackupViewProps> = ({
                         <WordsAndSyncSourceForm
                             initialPayload={initialPayload}
                             initialSeedValue={flow.seedState}
-                            focusPrefixTrigger={flow.focusPrefixTrigger}
                             seedIsValid={flow.seedState.isValid}
                             syncInput={flow.syncInput}
                             isBusy={flow.isBusy}
@@ -294,7 +291,7 @@ export const RestoreBackupView: React.FC<RestoreBackupViewProps> = ({
                     {flow.wordsPhase === 'direct_setup' && (
                         <div className="space-y-5">
                             {renderDirectOrCollisionWithoutBackup(
-                                !flow.seedState.userPrefix.trim() && !flow.syncInput.trim()
+                                !flow.syncInput.trim()
                             )}
                         </div>
                     )}

@@ -1894,7 +1894,6 @@ mod tests {
         };
         let bob_did = human_money_core::crypto::create_user_id(
             &SigningKey::from_bytes(&[0xBB; 32]).verifying_key(),
-            None,
         )
         .unwrap();
         {

@@ -82,7 +82,6 @@ export function useRestoreBackupFlow({
     const [syncProbe, setSyncProbe] = useState<SyncBackupProbeResultDto | null>(null);
     const [resolvedSyncTargets, setResolvedSyncTargets] = useState<ResolvedSyncTargetDto[]>([]);
     const [matchedSyncKeyKind, setMatchedSyncKeyKind] = useState<string | null>(null);
-    const [focusPrefixTrigger, setFocusPrefixTrigger] = useState<number>(0);
 
     const [sourcePath, setSourcePath] = useState<string>('');
     const [probe, setProbe] = useState<BackupProbeDto | null>(null);
@@ -224,7 +223,6 @@ export function useRestoreBackupFlow({
                 syncInputs: inputsToProbe,
                 mnemonic: seedState.mnemonic,
                 passphrase: seedState.passphrase || null,
-                userPrefix: seedState.userPrefix.trim() || null,
                 language: seedState.language,
             });
             if (!mountedRef.current || seq !== opSeqRef.current) return;
@@ -287,7 +285,6 @@ export function useRestoreBackupFlow({
                 const preview = await backupService.previewMnemonicIdentity({
                     mnemonic: seedState.mnemonic,
                     passphrase: seedState.passphrase || null,
-                    userPrefix: seedState.userPrefix.trim() || null,
                     language: seedState.language,
                 });
                 setSyncProbe(null);
@@ -311,7 +308,7 @@ export function useRestoreBackupFlow({
         e.preventDefault();
         setFeedback(null);
 
-        const effectiveProfileName = profileName.trim() || seedState.userPrefix.trim();
+        const effectiveProfileName = profileName.trim();
         if (!effectiveProfileName) {
             setFeedback({ type: 'error', message: t('profile.profileNameRequired') });
             return;
@@ -330,7 +327,6 @@ export function useRestoreBackupFlow({
                     profileName: effectiveProfileName,
                     mnemonic: seedState.mnemonic,
                     passphrase: seedState.passphrase || undefined,
-                    userPrefix: seedState.userPrefix.trim() || undefined,
                     password: newPassword,
                     localInstanceId,
                     language: seedState.language,
@@ -400,13 +396,6 @@ export function useRestoreBackupFlow({
         }
     };
 
-    const handleSwitchToSubaccountFromCollision = () => {
-        setFeedback(null);
-        setActiveCollision(null);
-        setWordsPhase('input');
-        setFocusPrefixTrigger((n) => n + 1);
-    };
-
     const handleSelectSource = async (directory: boolean) => {
         setFeedback(null);
         try {
@@ -470,7 +459,7 @@ export function useRestoreBackupFlow({
         try {
             const result = await backupService.inspectBackup({
                 sourcePath,
-                ...buildBackupCredentialArgs(credentialMode, backupPassword, fileSeedState, true),
+                ...buildBackupCredentialArgs(credentialMode, backupPassword, fileSeedState),
             });
             setInspection(result);
             setActiveCollision(result.localCollision);
@@ -508,7 +497,6 @@ export function useRestoreBackupFlow({
                         effectiveCredMode,
                         backupPassword,
                         activeCredSeed,
-                        false
                     ),
                     newPassword,
                     localInstanceId,
@@ -530,7 +518,6 @@ export function useRestoreBackupFlow({
                     effectiveCredMode,
                     backupPassword,
                     activeCredSeed,
-                    true
                 ),
                 newPassword,
                 localInstanceId,
@@ -608,7 +595,6 @@ export function useRestoreBackupFlow({
         lastSyncInputs,
         setResolvedSyncTargets,
         matchedSyncKeyKind,
-        focusPrefixTrigger,
         sourcePath,
         probe,
         setProbe,
@@ -644,7 +630,6 @@ export function useRestoreBackupFlow({
         handleWordsContinue,
         handleDirectOpenProfile,
         handleDirectCollisionResetPassword,
-        handleSwitchToSubaccountFromCollision,
         handleSelectFile: () => handleSelectSource(false),
         handleSelectFolder: () => handleSelectSource(true),
         handleInlineDrop,

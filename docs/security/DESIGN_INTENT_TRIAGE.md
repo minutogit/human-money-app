@@ -9,8 +9,8 @@
 Automated AI security auditors often evaluate desktop wallets using generic web-application, SaaS cloud, or centralized ledger heuristics (e.g., OWASP Web top-10, CWE-359 *"Information Disclosure"*, or centralized auth assumptions). In a web browser talking to a single trusted backend, retaining counterparty identifiers, disabling native drag-and-drop hooks, allowing optional offline-only mode, or offering a device-bound convenience PIN can look suspicious.
 
 In **`human-money-app`**, the security model is a **local-first, zero-knowledge, thin-bridge Tauri v2 desktop client** backed by `human_money_core`, `humoco-wot`, and `humoco-market`:
-* **Thin Tauri Bridge (`human_money_core` Sovereignty):** Layer-1 cryptography, voucher validation, SST V4 traps, and wallet state belong strictly in `human_money_core`. The app bridges IPC commands (`camelCase` DTOs) and host/UI workflows without duplicating or overriding Core L1 rules.
-* **Decentralized Offline Cash & Local Forensics:** Local encrypted wallet storage and unlocked RAM caches intentionally retain immediate 1-hop counterparty DIDs for offline double-spend forensics (`human-money-core` SST V4).
+* **Thin Tauri Bridge (`human_money_core` Sovereignty):** Layer-1 cryptography, voucher validation, SST V5 traps, and wallet state belong strictly in `human_money_core`. The app bridges IPC commands (`camelCase` DTOs) and host/UI workflows without duplicating or overriding Core L1 rules.
+* **Decentralized Offline Cash & Local Forensics:** Local encrypted wallet storage and unlocked RAM caches intentionally retain immediate 1-hop counterparty DIDs for offline double-spend forensics (`human-money-core` SST V5).
 * **Zero-Knowledge Public Sync Relays:** Public `humoco-sync` channels are untrusted blind ciphertext drops (`HMSLOT02`/`HMSLOTM2`, AEAD-sealed client-side), never trusted identity servers.
 * **User-Tiered Usability vs. High-Privilege Guardrails:** Simple vs. Expert UI modes (`uiMode`), Quick PIN (`pin_keystore.rs`), and Cashier (`receiveOnly`) mode enforce explicit capability boundaries without sacrificing offline usability.
 
@@ -25,12 +25,12 @@ Before triaging findings, the auditor MUST inspect:
 2. [`docs/UX_GLOSSARY.md`](../UX_GLOSSARY.md) — Mandatory Simple/Expert terminology and strict WoT guarantor prohibition.
 3. [`docs/UI_AUDIT_GUIDE.md`](../UI_AUDIT_GUIDE.md) — Guided UI tour & automated visual/console audit catalog (`1.1`–`5.6`).
 4. [`TESTING_STRATEGY.md`](../../TESTING_STRATEGY.md) — 3-layer Vitest + Tauri IPC + E2E testing strategy.
-5. [`STATUS.md`](../../STATUS.md) — Implemented security and architecture milestones (`APP-065`–`APP-074`, `APP-UX-07`–`APP-UX-11`).
-6. [`human-money-core/docs/security/ai-audits/DESIGN_INTENT_TRIAGE.md`](../../../human-money-core/docs/security/ai-audits/DESIGN_INTENT_TRIAGE.md) — Upstream Core L1 sovereignty, SST V4, Sync-Lock, and local forensics invariants.
+5. [`STATUS.md`](../../STATUS.md) — Implemented security and architecture milestones (`APP-065`–`APP-082`, `APP-UX-07`–`APP-UX-11`).
+6. [`human-money-core/docs/security/ai-audits/DESIGN_INTENT_TRIAGE.md`](../../../human-money-core/docs/security/ai-audits/DESIGN_INTENT_TRIAGE.md) — Upstream Core L1 sovereignty, SST V5, Sync-Lock, and local forensics invariants.
 
 ---
 
-## 🏛️ Key Intentional Architectural Invariants (v0.5.16+)
+## 🏛️ Key Intentional Architectural Invariants (v0.7.0+)
 
 Auditors must evaluate candidate findings against these 10 non-negotiable architectural invariants:
 
@@ -39,7 +39,7 @@ Auditors must evaluate candidate findings against these 10 non-negotiable archit
 - **Rule:** Never flag the absence of duplicated L1 signature/ProofChain verification in TypeScript or demand Core schema changes for UI convenience (`[FALSE POSITIVE / MISINTERPRETATION]`). *(By contrast, missing `AccessMode` checks, lossy DTO mapping, or business-logic drift in `src-tauri` ARE valid defects.)*
 
 ### 2. Offline-First Local Encrypted State & Counterparty Forensics
-- **Invariant:** Encrypted local profile storage, local transaction history, and unlocked in-RAM `ActiveProfileCaches` intentionally retain immediate 1-hop counterparty DIDs to support offline double-spend forensics (`SST V4`) and dispute attribution. This local state is never transmitted unencrypted over the network.
+- **Invariant:** Encrypted local profile storage, local transaction history, and unlocked in-RAM `ActiveProfileCaches` intentionally retain immediate 1-hop counterparty DIDs to support offline double-spend forensics (`SST V5`) and dispute attribution. This local state is never transmitted unencrypted over the network.
 - **Rule:** Flagging local encrypted retention or unlocked-session RAM retention as CWE-359 information leakage (when NOT exposed to logs, error messages, DOM attributes across lock/logout, or network payloads) is an `[INTENTIONAL DESIGN REQUIREMENT]`.
 
 ### 3. Device-Bound Quick PIN & Cashier Mode (`AccessMode::{Full, DailyPay, ReceiveOnly}`, `APP-069`)
@@ -47,7 +47,7 @@ Auditors must evaluate candidate findings against these 10 non-negotiable archit
 - **Rule:** Flagging the existence of a 6–8 digit convenience PIN tier or the exclusion of `.secondary_auth.json` / `pin_keystore.json` from backups/integrity manifests as a defect is an `[INTENTIONAL DESIGN REQUIREMENT]`. *(Missing `AccessMode` enforcement, `OneShotPinGrant` bypasses, missing 5-attempt wipe, or gaining `Full` access from `DailyPay`/`ReceiveOnly` remain `[CONFIRMED VULNERABILITY]`.)*
 
 ### 4. Zero-Config Sync-Locks, Explicit `N=0` Offline-Only Mode & Safe `N=1 -> 2/3` Auto-Growth (`APP-070`–`APP-074`)
-- **Invariant:** Users may explicitly confirm `N=0` offline-only voucher creation (protected by visible TOCTOU `l2CommitteeChanged` confirmation and `explicitOfflineOnly` intent), and the creator-only background/lifecycle path (`l2_lifecycle.rs`) intentionally supports `0s`-timelock pure committee growth (`N=1 -> 2/3`) via `humoco_proto::is_pure_committee_growth` when `guarantor_mig_pubs` is empty (strictly forbidding committee shrink or server replacement).
+- **Invariant:** Users may explicitly confirm `N=0` offline-only voucher creation (protected by visible TOCTOU `l2CommitteeChanged` confirmation and `explicitOfflineOnly` intent), and the creator-only background/lifecycle path (`l2_lifecycle/`) intentionally supports `0s`-timelock pure committee growth (`N=1 -> 2/3`) via `humoco_proto::is_pure_committee_growth` when `cosigner_mig_pubs` is empty (strictly forbidding committee shrink or server replacement).
 - **Rule:** Flagging explicit user-confirmed `N=0` offline issuance or `0s`-timelock pure committee growth (`N=1 -> 2/3` without guarantors) as a missing quorum check is an `[INTENTIONAL DESIGN REQUIREMENT]`. *(Silent downgrades, shrinking, unconfirmed TOCTOU committee changes, or guarantor-protection reduction remain valid defects.)*
 
 ### 5. Z01 Fail-Closed PoS Checkout & `Quarantined` Blocking (`APP-070`/`APP-074`)
@@ -90,7 +90,7 @@ For **every** candidate finding produced during an audit pass, answer these four
 * **Rule:** Features required for offline P2P transfers, local forensics, or thin-bridge Core delegation are intentional and must not be broken to satisfy generic web heuristics.
 
 ### 3. Established Architectural Decision Check
-* **Question:** Is this behavior explicitly required by `AGENTS.md`, `UX_GLOSSARY.md`, `STATUS.md` (`APP-065`–`APP-074`, `APP-UX-07`–`APP-UX-11`), or `human-money-core`'s `DESIGN_INTENT_TRIAGE.md`?
+* **Question:** Is this behavior explicitly required by `AGENTS.md`, `UX_GLOSSARY.md`, `STATUS.md` (`APP-065`–`APP-082`, `APP-UX-07`–`APP-UX-11`), or `human-money-core`'s `DESIGN_INTENT_TRIAGE.md`?
 * **Rule:** If the behavior was deliberately designed to satisfy a documented ecosystem invariant, classify it as `[INTENTIONAL DESIGN REQUIREMENT]`.
 
 ### 4. Functional Trade-Off Evaluation
@@ -130,7 +130,7 @@ Include this summary when documenting triage decisions in `prompts/reports/` or 
 | Finding ID | Suspected CWE | Triage Outcome | Rationale / Architectural Requirement | Action Taken |
 | :--- | :--- | :--- | :--- | :--- |
 | APP-S03-01 | CWE-521 | `[INTENTIONAL DESIGN REQUIREMENT]` | 6–8 digit Quick PIN uses device-bound AES-GCM `device_pepper` (`0o600`), 5-attempt auto-wipe, and `OneShotPinGrant` step-up (`APP-069`). | Preserved; audited `AccessMode` boundaries instead. |
-| APP-S05-02 | CWE-287 | `[INTENTIONAL DESIGN REQUIREMENT]` | Creator-only `N=1 -> 2/3` pure committee growth uses `0s` timelock via `is_pure_committee_growth` when `guarantor_mig_pubs` is empty (`APP-074`). | Preserved; shrink/replacement remains blocked. |
+| APP-S05-02 | CWE-287 | `[INTENTIONAL DESIGN REQUIREMENT]` | Creator-only `N=1 -> 2/3` pure committee growth uses `0s` timelock via `is_pure_committee_growth` when `cosigner_mig_pubs` is empty (`APP-074`). | Preserved; shrink/replacement remains blocked. |
 | APP-S08-03 | CWE-862 | `[FALSE POSITIVE / MISINTERPRETATION]` | Public sync slot GETs return client-side AEAD-sealed `HMSLOT02` blobs; confidentiality relies on E2E AEAD + `drop_pub` pinning, not read auth. | Discarded as false positive. |
 | APP-S15-04 | CWE-285 | `[INTENTIONAL DESIGN REQUIREMENT]` | PoS automatic goods release remains blocked without `isGoodsReleaseAuthorized` (`DurablePurchaseBinding`) even on verified L2 observation (Z01 fail-closed). | Invariant verified in `ReceiveSuccessView`. |
 ```

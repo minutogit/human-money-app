@@ -163,7 +163,7 @@ pub async fn discover_available_syncs_impl(
         state.authorize_session(crate::state::RequiredAccess::Unlocked, password.as_deref())?;
     let pw = auth.pw();
 
-    let (own_sync_opt, contact_entries, security_policy, my_prefix, discovered_register_urls) =
+    let (own_sync_opt, contact_entries, security_policy, discovered_register_urls) =
         state.with_session_required(
             &auth.token,
             "Wallet session changed during sync discovery",
@@ -172,13 +172,6 @@ pub async fn discover_available_syncs_impl(
                 let mut contact_entries: Vec<(FrontendSyncDescriptor, Option<u8>, String)> =
                     Vec::new();
                 let now = sync_client::current_unix_timestamp();
-                let my_prefix = service
-                    .with_wallet_and_identity(|_w, id| {
-                        human_money_core::crypto::get_prefix_from_user_id(&id.user_id)
-                            .map(|s| s.to_string())
-                    })
-                    .ok()
-                    .flatten();
 
                 let own_unreachable =
                     state.read_cache_slot_for_service(service, |c| &c.own_sync_unreachable_url);
@@ -236,7 +229,6 @@ pub async fn discover_available_syncs_impl(
                         own_sync_opt,
                         contact_entries,
                         policy,
-                        my_prefix,
                         sync_state.discovered_register_urls,
                     ))
                 } else {
@@ -285,7 +277,7 @@ pub async fn discover_available_syncs_impl(
                         .read_cache_slot_for_service(service, |c| &c.sync_state)
                         .map(|s| s.discovered_register_urls)
                         .unwrap_or_default();
-                    Ok((own_sync_opt, contact_entries, policy, my_prefix, disc_regs))
+                    Ok((own_sync_opt, contact_entries, policy, disc_regs))
                 }
             },
         )?;
@@ -296,7 +288,6 @@ pub async fn discover_available_syncs_impl(
         &security_policy,
         own_sync_opt.as_ref(),
         &contact_entries,
-        my_prefix.as_deref(),
     );
 
     let results = candidates
@@ -574,7 +565,7 @@ async fn probe_single_contact_endpoint(
                 clear_revocation(ep, "unverified", now);
             }
 
-            // Always derive OUR OWN stealth pubkey + prefix rather than probing a contact's foreign slot_id.
+            // Always derive OUR OWN stealth pubkey rather than probing a contact's foreign slot_id.
             let stealth_pk_res = if effective_drop_pub.is_empty() {
                 Err(humoco_market::MarketError::Validation(
                     "Sync server ?info missing valid drop_pub".to_string(),
@@ -603,12 +594,10 @@ async fn probe_single_contact_endpoint(
                     ep.last_probed_at = Some(now);
                 }
                 Ok(stealth_pk) => {
-                    let cap_prefix = id_ctx.my_prefix.as_deref();
                     let card_cap = sync_client::head_slot_capability(
                         client,
                         &canonical_write,
                         &stealth_pk,
-                        cap_prefix,
                         "card",
                     )
                     .await;
@@ -638,7 +627,6 @@ async fn probe_single_contact_endpoint(
                             client,
                             &canonical_write,
                             &stealth_pk,
-                            cap_prefix,
                             "post",
                         )
                         .await;
@@ -849,7 +837,6 @@ pub(crate) async fn probe_contact_syncs_with_session(
         &initial_policy,
         own_sync_fe.as_ref(),
         &[],
-        id_ctx.my_prefix.as_deref(),
     )
     .into_iter()
     .filter(|c| {
@@ -1112,7 +1099,6 @@ pub(crate) async fn probe_contact_syncs_with_session(
                     policy,
                     fresh_own_sync_fe.as_ref(),
                     &[],
-                    id_ctx.my_prefix.as_deref(),
                     None,
                     Some(humoco_market::MAX_CARD_DROPS),
                 );
@@ -1318,7 +1304,6 @@ pub(crate) async fn probe_contact_syncs_with_session(
                         policy,
                         fresh_own_sync_fe.as_ref(),
                         &[],
-                        id_ctx.my_prefix.as_deref(),
                         None,
                         Some(humoco_market::MAX_CARD_DROPS),
                     );
@@ -1504,7 +1489,6 @@ async fn upload_farewell_card_to_displaced_publics(
         if let Ok(signed) = signer.sign_request(
             "PUT",
             "card",
-            id_ctx.my_prefix.as_deref(),
             now_secs,
             &sync_client::generate_sync_nonce(),
             farewell_blob,
@@ -1688,13 +1672,6 @@ pub async fn set_selected_upload_syncs_with_options_impl(
                         service,
                         auth.pw(),
                     );
-                    let my_prefix = service
-                        .with_wallet_and_identity(|_w, id| {
-                            human_money_core::crypto::get_prefix_from_user_id(&id.user_id)
-                                .map(|s| s.to_string())
-                        })
-                        .ok()
-                        .flatten();
                     let mut contact_entries =
                         collect_contact_sync_entries_from_service(state, service, auth.pw())?;
                     for d in &syncs {
@@ -1704,7 +1681,6 @@ pub async fn set_selected_upload_syncs_with_options_impl(
                         &policy,
                         own_sync_fe.as_ref(),
                         &contact_entries,
-                        my_prefix.as_deref(),
                     );
                     let mut rebuilt: Vec<FrontendSyncDescriptor> = Vec::new();
                     let mut picked_indices = HashSet::new();
@@ -1827,7 +1803,7 @@ pub(crate) fn import_decrypted_card_bundle(
             .into_iter()
             .map(|a| a.id)
             .collect();
-        before_ads_by_did.insert(sc.card.payload.recipient_id().to_string(), ids);
+        before_ads_by_did.insert(sc.card.payload.did.clone(), ids);
     }
 
     for env in &bundle.envelopes {
@@ -2000,7 +1976,7 @@ fn load_card_upload_context(
                 BTreeMap::new();
             let mut sent_log_ids_by_pk: HashMap<[u8; 32], Vec<String>> = HashMap::new();
             let is_offender_vk = |vk: &ed25519_dalek::VerifyingKey| -> bool {
-                human_money_core::crypto::create_user_id(vk, None)
+                human_money_core::crypto::create_user_id(vk)
                     .ok()
                     .is_some_and(|did| is_known_offender(service, &did))
             };
@@ -2187,7 +2163,6 @@ async fn delete_stale_card_slots(
     sync_state: &mut StoredSyncState,
     errors: &mut super::SyncErrorTracker,
 ) -> bool {
-    let delta_prefix = humoco_market::derive_delta_prefix(id_ctx.my_prefix.as_deref());
     let mut all_targets_succeeded = true;
 
     for drop_desc in upload_targets {
@@ -2213,18 +2188,17 @@ async fn delete_stale_card_slots(
             drop_desc,
         };
         let mut target_ok = true;
-        for pfx in [id_ctx.my_prefix.as_deref(), Some(delta_prefix.as_str())] {
+        for slot_ch in ["card", "card_delta"] {
             match signer.sign_request(
                 "DELETE",
-                "card",
-                pfx,
+                slot_ch,
                 now_secs,
                 &sync_client::generate_sync_nonce(),
                 b"",
             ) {
                 Ok(signed) => {
                     if let Err(e) =
-                        sync_client::delete_slot(client, &drop_desc.write_url, &signed, "card")
+                        sync_client::delete_slot(client, &drop_desc.write_url, &signed, slot_ch)
                             .await
                     {
                         target_ok = false;
@@ -2297,7 +2271,6 @@ pub(crate) async fn sync_card_upload_channel(
     let upload_targets = collect_upload_targets_for_channel(
         security_policy,
         own_sync,
-        id_ctx.my_prefix.as_deref(),
         "card",
     );
     if upload_targets.is_empty() {
@@ -2325,7 +2298,7 @@ pub(crate) async fn sync_card_upload_channel(
     if !ctx.readers.is_empty() || (active_own_card.is_some() && !ctx.evicted_reader_keys.is_empty())
     {
         let own_wire_info: Option<(String, String, u64)> = active_own_card.and_then(|own_card| {
-            let own_key = own_card.payload.recipient_id().to_string();
+            let own_key = own_card.payload.did.clone();
             humoco_market::render_wire(own_card, 1, humoco_market::WireFilter::Full)
                 .map(|wire| (own_key, wire, own_card.payload.v))
         });
@@ -2379,7 +2352,7 @@ pub(crate) async fn sync_card_upload_channel(
                 }
             }
             if let Some(env) = humoco_market::forward_envelope(sc) {
-                let card_key = sc.card.payload.recipient_id().to_string();
+                let card_key = sc.card.payload.did.clone();
                 wire_meta.insert(env.card_wire, (card_key.clone(), sc.card.payload.v));
                 card_by_did.insert(card_key, sc);
                 forward_candidates.push(sc);
@@ -2398,7 +2371,6 @@ pub(crate) async fn sync_card_upload_channel(
                 sync_state.last_readers_hash.as_deref() != Some(&ctx.readers_hash);
             let heartbeat_due = now_secs.saturating_sub(sync_state.last_upload_at.unwrap_or(0))
                 >= SYNC_HEARTBEAT_SECS;
-            let delta_prefix = humoco_market::derive_delta_prefix(id_ctx.my_prefix.as_deref());
             let mut any_card_uploaded = false;
             let mut any_card_failed = false;
             let mut any_tombstone_uploaded = false;
@@ -2425,7 +2397,6 @@ pub(crate) async fn sync_card_upload_channel(
                     sync_state,
                     id_ctx,
                     drop_desc,
-                    id_ctx.my_prefix.as_deref(),
                     "card",
                     SYNC_CARD_MAX_BYTES,
                 )
@@ -2541,7 +2512,6 @@ pub(crate) async fn sync_card_upload_channel(
                             client,
                             id_ctx,
                             drop_desc,
-                            &delta_prefix,
                             now_secs,
                         )
                         .await
@@ -2585,8 +2555,7 @@ pub(crate) async fn sync_card_upload_channel(
                         if let Some(delta_blob) = maybe_delta_blob {
                             match signer.sign_request(
                                 "PUT",
-                                "card",
-                                Some(&delta_prefix),
+                                "card_delta",
                                 now_secs,
                                 &sync_client::generate_sync_nonce(),
                                 &delta_blob,
@@ -2596,7 +2565,7 @@ pub(crate) async fn sync_card_upload_channel(
                                         client,
                                         &drop_desc.write_url,
                                         &signed,
-                                        "card",
+                                        "card_delta",
                                         &delta_blob,
                                         None,
                                     )
@@ -2605,7 +2574,7 @@ pub(crate) async fn sync_card_upload_channel(
                                         Ok(PutSlotOutcome::Saved { .. }) => {
                                             state.update_sync_quota_exceeded(
                                                 &drop_desc.write_url,
-                                                "card",
+                                                "card_delta",
                                                 false,
                                             );
                                             *uploaded_to += 1;
@@ -2637,7 +2606,7 @@ pub(crate) async fn sync_card_upload_channel(
                                             errors.record_channel_sync_error(
                                                 state,
                                                 &drop_desc.write_url,
-                                                "card",
+                                                "card_delta",
                                                 &e,
                                                 format!(
                                                     "Upload delta to {}: {}",
@@ -2669,7 +2638,6 @@ pub(crate) async fn sync_card_upload_channel(
                                     match signer.sign_request(
                                         "PUT",
                                         "card",
-                                        id_ctx.my_prefix.as_deref(),
                                         now_secs,
                                         &sync_client::generate_sync_nonce(),
                                         &base_blob,
@@ -2719,7 +2687,6 @@ pub(crate) async fn sync_card_upload_channel(
                                                             client,
                                                             id_ctx,
                                                             drop_desc,
-                                                            &delta_prefix,
                                                             now_secs,
                                                         )
                                                         .await

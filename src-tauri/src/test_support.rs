@@ -47,7 +47,6 @@ pub(crate) fn setup_test_app(
             profile_name,
             phrase,
             None,
-            Some("pc"),
             password,
             human_money_core::MnemonicLanguage::English,
             "device-drops-test".into(),
@@ -132,17 +131,25 @@ fn is_pubkey_authorized_for_channel(
     if channel_members.is_empty() {
         return members.iter().any(|m| m == pubkey);
     }
-    if channel == "media" {
-        if let Some(pks) = channel_members.get("media") {
-            return pks.iter().any(|m| m == pubkey);
+    match channel {
+        "media" => {
+            if let Some(pks) = channel_members.get("media") {
+                return pks.iter().any(|m| m == pubkey);
+            }
+            channel_members
+                .get("card")
+                .is_some_and(|pks| pks.iter().any(|m| m == pubkey))
         }
-        return channel_members
+        "card_delta" => channel_members
             .get("card")
-            .is_some_and(|pks| pks.iter().any(|m| m == pubkey));
+            .is_some_and(|pks| pks.iter().any(|m| m == pubkey)),
+        "backup_delta" => channel_members
+            .get("backup")
+            .is_some_and(|pks| pks.iter().any(|m| m == pubkey)),
+        _ => channel_members
+            .get(channel)
+            .is_some_and(|pks| pks.iter().any(|m| m == pubkey)),
     }
-    channel_members
-        .get(channel)
-        .is_some_and(|pks| pks.iter().any(|m| m == pubkey))
 }
 
 impl MockSyncServer {
@@ -347,11 +354,7 @@ impl MockSyncServer {
                                     .get(&ch)
                                     .copied()
                                     .unwrap_or(524_288);
-                                let prefix_opt = headers.get("x-drop-prefix").map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-                                let key = match prefix_opt {
-                                    Some(ref pfx) => format!("{}_{}.{}", req_pub, pfx, ch),
-                                    None => format!("{}.{}", req_pub, ch),
-                                };
+                                let key = format!("{}.{}", req_pub, ch);
                                 let auth_chs = {
                                     let cm = channel_members.lock().unwrap();
                                     let m = members.lock().unwrap();
@@ -424,9 +427,13 @@ impl MockSyncServer {
                                             }
                                             return false;
                                         }
-                                        if let Some((id_part, slot_ch)) = k.split_once('.') {
-                                            let base_pk = id_part.split_once('_').map(|(pk, _)| pk).unwrap_or(id_part);
-                                            cm_guard.get(slot_ch).map_or_else(
+                                        if let Some((base_pk, slot_ch)) = k.split_once('.') {
+                                            let lookup_ch = match slot_ch {
+                                                "card_delta" => "card",
+                                                "backup_delta" => "backup",
+                                                other => other,
+                                            };
+                                            cm_guard.get(lookup_ch).map_or_else(
                                                 || m.iter().any(|id| id == base_pk),
                                                 |pks| pks.iter().any(|id| id == base_pk),
                                             )
@@ -503,7 +510,6 @@ impl MockSyncServer {
                             } else if method == "PUT" && path.starts_with("/sync.php") {
                                 let pubkey = headers.get("x-drop-pubkey").cloned().unwrap_or_default();
                                 let channel = headers.get("x-channel").cloned().unwrap_or_else(|| "card".to_string());
-                                let prefix_opt = headers.get("x-drop-prefix").map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
                                 let media_id_opt = headers.get("x-media-id").map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
                                 let is_member = {
                                     let cm = channel_members.lock().unwrap();
@@ -524,10 +530,7 @@ impl MockSyncServer {
                                             None => format!("{}.media", pubkey),
                                         }
                                     } else {
-                                        match prefix_opt {
-                                            Some(ref pfx) => format!("{}_{}.{}", pubkey, pfx, channel),
-                                            None => format!("{}.{}", pubkey, channel),
-                                        }
+                                        format!("{}.{}", pubkey, channel)
                                     };
                                     let if_match_hdr = headers.get("if-match").cloned();
                                     let slot_exists = slots.lock().unwrap().contains_key(&key);
@@ -567,10 +570,9 @@ impl MockSyncServer {
                                             ).into_bytes()
                                         } else {
                                             let ts_now = crate::sync_client::current_unix_timestamp();
-                                            let pfx_str = prefix_opt.as_deref().unwrap_or("");
                                             let ack_msg = format!(
-                                                "HUMOCO-SLOT-ACK-V1\n{}\n{}\n{}\n{}\n{}\n{}",
-                                                lock_pub_hex, pubkey, pfx_str, channel, etag_hex, ts_now
+                                                "HUMOCO-SLOT-ACK-V1\n{}\n{}\n{}\n{}\n{}",
+                                                lock_pub_hex, pubkey, channel, etag_hex, ts_now
                                             );
                                             let ack_sig = hex::encode(lock_sk.sign(ack_msg.as_bytes()).to_bytes());
                                             let resp_json = serde_json::json!({
@@ -581,7 +583,6 @@ impl MockSyncServer {
                                                 "slot_ack": {
                                                     "lock_pub": lock_pub_hex,
                                                     "pubkey": pubkey,
-                                                    "prefix": prefix_opt,
                                                     "channel": channel,
                                                     "etag": etag_hex,
                                                     "timestamp": ts_now,
@@ -603,7 +604,6 @@ impl MockSyncServer {
                                 let pubkey = headers.get("x-drop-pubkey").cloned().unwrap_or_default();
                                 if path.contains("account") {
                                     let dot_prefix = format!("{}.", pubkey);
-                                    let under_prefix = format!("{}_", pubkey);
                                     let owned_media: HashSet<String> = {
                                         let mut mo = media_owners.lock().unwrap();
                                         let owned: HashSet<String> = mo
@@ -615,18 +615,13 @@ impl MockSyncServer {
                                         owned
                                     };
                                     slots.lock().unwrap().retain(|k, _| {
-                                        !k.starts_with(&dot_prefix)
-                                            && !k.starts_with(&under_prefix)
-                                            && !owned_media.contains(k)
+                                        !k.starts_with(&dot_prefix) && !owned_media.contains(k)
                                     });
                                     etags.lock().unwrap().retain(|k, _| {
-                                        !k.starts_with(&dot_prefix)
-                                            && !k.starts_with(&under_prefix)
-                                            && !owned_media.contains(k)
+                                        !k.starts_with(&dot_prefix) && !owned_media.contains(k)
                                     });
                                 } else {
                                     let channel = headers.get("x-channel").cloned().unwrap_or_else(|| "card".to_string());
-                                    let prefix_opt = headers.get("x-drop-prefix").map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
                                     let media_id_opt = headers.get("x-media-id").map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
                                     if channel == "media" && media_id_opt.is_none() {
                                         let media_dot = format!("{}.media", pubkey);
@@ -655,10 +650,7 @@ impl MockSyncServer {
                                             etags.lock().unwrap().remove(&key);
                                         }
                                     } else {
-                                        let key = match prefix_opt {
-                                            Some(ref pfx) => format!("{}_{}.{}", pubkey, pfx, channel),
-                                            None => format!("{}.{}", pubkey, channel),
-                                        };
+                                        let key = format!("{}.{}", pubkey, channel);
                                         slots.lock().unwrap().remove(&key);
                                         etags.lock().unwrap().remove(&key);
                                     }
@@ -669,29 +661,21 @@ impl MockSyncServer {
                                 let e_map = etags.lock().unwrap();
                                 let mut entries = Vec::new();
                                 for (k, v) in s_map.iter() {
-                                    if let Some((id_part, ch)) = k.split_once('.') {
-                                        if ch == "media" {
+                                    if let Some((id, ch)) = k.split_once('.') {
+                                        if matches!(ch, "media" | "backup" | "backup_delta") {
                                             continue;
                                         }
-                                        let (id, prefix) = match id_part.split_once('_') {
-                                            Some((pk, pfx)) => (pk, Some(pfx)),
-                                            None => (id_part, None),
-                                        };
                                         let slot_etag = e_map
                                             .get(k)
                                             .map(|e| e.trim_matches('"').to_string())
                                             .unwrap_or_else(|| hex::encode(&sha2::Sha256::digest(v)[..16]));
-                                        let mut obj = serde_json::json!({
+                                        entries.push(serde_json::json!({
                                             "id": id,
                                             "channel": ch,
                                             "mtime": 1000,
                                             "size": v.len(),
                                             "etag": slot_etag
-                                        });
-                                        if let Some(pfx) = prefix {
-                                            obj["prefix"] = serde_json::Value::String(pfx.to_string());
-                                        }
-                                        entries.push(obj);
+                                        }));
                                     }
                                 }
                                 let body_str = serde_json::to_string(&entries).unwrap();
@@ -800,7 +784,6 @@ mod s11_tests {
         let read_url = format!("{}/{}", server.base_url, server.data_dir);
         let signed = humoco_market::SignedDropHeaders {
             pubkey_hex: alice_pub.clone(),
-            prefix: None,
             timestamp: 1_700_000_000,
             nonce_hex: "aa".repeat(16),
             signature_hex: "bb".repeat(64),

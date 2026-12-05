@@ -1,9 +1,7 @@
 import React, { FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-    AlertTriangle,
     Fingerprint,
-    HelpCircle,
     Info,
     Lock,
     RefreshCw,
@@ -12,10 +10,8 @@ import {
 } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
-import { HelpIcon } from '../ui/HelpIcon';
 import { Input } from '../ui/Input';
 import { PasswordPairFields } from '../ui/PasswordPairFields';
-import { PrefixInfoModal } from '../ui/PrefixInfoModal';
 
 export interface ProfileCredentialsCardProps {
     profileName: string;
@@ -184,184 +180,52 @@ export const StandardQuickCreateStep: React.FC<StandardQuickCreateStepProps> = (
 };
 
 export interface ExpertDeviceSettingsCardProps {
-    isSubAccount: boolean;
-    userPrefix: string;
     retainMnemonic: boolean;
-    showPrefixInfo: boolean;
-    copySyncsFromSibling?: boolean;
-    copyContactsFromSibling?: boolean;
-    onSubAccountChange: (checked: boolean) => void;
-    onUserPrefixChange: (value: string) => void;
     onRetainMnemonicChange: (retain: boolean) => void;
-    onCopySyncsFromSiblingChange?: (checked: boolean) => void;
-    onCopyContactsFromSiblingChange?: (checked: boolean) => void;
-    onOpenPrefixInfo: () => void;
-    onClosePrefixInfo: () => void;
 }
 
 /**
- * Expert onboarding step 3 device settings card (sub-account prefix & mnemonic retention).
+ * Expert onboarding step 3 device settings card (mnemonic retention).
  */
 export const ExpertDeviceSettingsCard: React.FC<ExpertDeviceSettingsCardProps> = ({
-    isSubAccount,
-    userPrefix,
     retainMnemonic,
-    showPrefixInfo,
-    copySyncsFromSibling = true,
-    copyContactsFromSibling = false,
-    onSubAccountChange,
-    onUserPrefixChange,
     onRetainMnemonicChange,
-    onCopySyncsFromSiblingChange,
-    onCopyContactsFromSiblingChange,
-    onOpenPrefixInfo,
-    onClosePrefixInfo,
 }) => {
     const { t } = useTranslation();
 
     return (
-        <>
-            <Card
-                header={
-                    <div className="flex items-center gap-2">
-                        <ShieldCheck size={14} />
-                        <span className="font-black text-[10px] uppercase tracking-widest">
-                            {t('profile.deviceSettings')}
-                        </span>
-                    </div>
-                }
-            >
-                <div className="space-y-4">
-                    <div className="flex items-start gap-2.5 py-1">
-                        <input
-                            id="checkbox-sub-account"
-                            type="checkbox"
-                            checked={isSubAccount}
-                            onChange={(e) => onSubAccountChange(e.target.checked)}
-                            className="mt-1 h-4.5 w-4.5 rounded border-theme-subtle text-theme-primary focus:ring-theme-primary/30 cursor-pointer"
-                        />
-                        <div className="flex flex-col">
-                            <div className="flex items-center gap-1.5">
-                                <label
-                                    htmlFor="checkbox-sub-account"
-                                    className="text-xs font-bold text-theme-secondary cursor-pointer select-none"
-                                >
-                                    {t('profile.subAccountOption')}
-                                </label>
-                                <HelpIcon topic="subaccount" size={12} />
-                            </div>
-                            <p className="text-[10px] font-medium text-theme-light leading-normal mt-0.5">
-                                {t('profile.subAccountDescription')}
-                            </p>
-                        </div>
-                    </div>
-
-                    {isSubAccount && (
-                        <>
-                            <div className="space-y-2 pt-2 border-t border-theme-primary/5 animate-in fade-in duration-300">
-                                <div className="flex items-center justify-between">
-                                    <label className="text-[10px] font-black text-theme-light uppercase tracking-widest flex items-center gap-1.5">
-                                        {t('profile.subAccountName')}
-                                    </label>
-                                    <button
-                                        type="button"
-                                        onClick={onOpenPrefixInfo}
-                                        className="text-[9px] font-black uppercase tracking-widest text-theme-primary hover:bg-theme-primary/10 transition-all flex items-center gap-1.5 bg-theme-primary/5 px-2.5 py-1 rounded-full border border-theme-primary/20"
-                                    >
-                                        <HelpCircle size={12} />
-                                        <span>{t('profile.readInstructions')}</span>
-                                    </button>
-                                </div>
-                                <Input
-                                    value={userPrefix}
-                                    onChange={(e) => onUserPrefixChange(e.target.value)}
-                                    placeholder={t('profile.prefixPlaceholder')}
-                                />
-                            </div>
-
-                            <div className="space-y-1.5 p-3.5 bg-theme-subtle/20 border border-theme-subtle rounded-2xl animate-in fade-in duration-300">
-                                <p className="text-[10px] text-theme-secondary leading-relaxed">
-                                    {t('profile.prefixDescription')}
-                                </p>
-                                <p className="text-[9px] font-black text-rose-600 flex items-start gap-1.5 leading-tight italic">
-                                    <AlertTriangle size={10} className="shrink-0 mt-0.5" />
-                                    {t('profile.criticalPrefix')}
-                                </p>
-                            </div>
-
-                            {onCopySyncsFromSiblingChange && onCopyContactsFromSiblingChange && (
-                                <div className="space-y-2.5 pt-2 border-t border-theme-primary/5 animate-in fade-in duration-300">
-                                    <div className="flex items-start gap-2.5">
-                                        <input
-                                            id="checkbox-copy-syncs-sibling"
-                                            data-testid="checkbox-copy-syncs-sibling"
-                                            type="checkbox"
-                                            checked={copySyncsFromSibling}
-                                            onChange={(e) => onCopySyncsFromSiblingChange(e.target.checked)}
-                                            className="mt-0.5 h-4 w-4 rounded border-theme-subtle text-theme-primary focus:ring-theme-primary/30 cursor-pointer"
-                                        />
-                                        <div className="flex flex-col">
-                                            <label
-                                                htmlFor="checkbox-copy-syncs-sibling"
-                                                className="text-xs font-bold text-theme-secondary cursor-pointer select-none"
-                                            >
-                                                {t('profile.copySyncsFromSiblingLabel')}
-                                            </label>
-                                            <p className="text-[10px] font-medium text-theme-light leading-normal mt-0.5">
-                                                {t('profile.copySyncsFromSiblingHint')}
-                                            </p>
-                                        </div>
-                                    </div>
-                                    <div className="flex items-start gap-2.5">
-                                        <input
-                                            id="checkbox-copy-contacts-sibling"
-                                            data-testid="checkbox-copy-contacts-sibling"
-                                            type="checkbox"
-                                            checked={copyContactsFromSibling}
-                                            onChange={(e) => onCopyContactsFromSiblingChange(e.target.checked)}
-                                            className="mt-0.5 h-4 w-4 rounded border-theme-subtle text-theme-primary focus:ring-theme-primary/30 cursor-pointer"
-                                        />
-                                        <div className="flex flex-col">
-                                            <label
-                                                htmlFor="checkbox-copy-contacts-sibling"
-                                                className="text-xs font-bold text-theme-secondary cursor-pointer select-none"
-                                            >
-                                                {t('profile.copyContactsFromSiblingLabel')}
-                                            </label>
-                                            <p className="text-[10px] font-medium text-theme-light leading-normal mt-0.5">
-                                                {t('profile.copyContactsFromSiblingHint')}
-                                            </p>
-                                        </div>
-                                    </div>
-                                </div>
-                            )}
-                        </>
-                    )}
-
-                    <div className="flex items-start gap-2.5 py-1 pt-2 border-t border-theme-primary/5">
-                        <input
-                            id="checkbox-retain-mnemonic"
-                            type="checkbox"
-                            checked={!retainMnemonic}
-                            onChange={(e) => onRetainMnemonicChange(!e.target.checked)}
-                            className="mt-1 h-4.5 w-4.5 rounded border-theme-subtle text-theme-primary focus:ring-theme-primary/30 cursor-pointer"
-                        />
-                        <div className="flex flex-col">
-                            <label
-                                htmlFor="checkbox-retain-mnemonic"
-                                className="text-xs font-bold text-theme-secondary cursor-pointer select-none"
-                            >
-                                {t('auth.doNotRetainMnemonic')}
-                            </label>
-                            <p className="text-[10px] font-medium text-theme-light leading-normal mt-0.5">
-                                {t('auth.doNotRetainMnemonicHint')}
-                            </p>
-                        </div>
+        <Card
+            header={
+                <div className="flex items-center gap-2">
+                    <ShieldCheck size={14} />
+                    <span className="font-black text-[10px] uppercase tracking-widest">
+                        {t('profile.deviceSettings')}
+                    </span>
+                </div>
+            }
+        >
+            <div className="space-y-4">
+                <div className="flex items-start gap-2.5 py-1">
+                    <input
+                        id="checkbox-retain-mnemonic"
+                        type="checkbox"
+                        checked={!retainMnemonic}
+                        onChange={(e) => onRetainMnemonicChange(!e.target.checked)}
+                        className="mt-1 h-4.5 w-4.5 rounded border-theme-subtle text-theme-primary focus:ring-theme-primary/30 cursor-pointer"
+                    />
+                    <div className="flex flex-col">
+                        <label
+                            htmlFor="checkbox-retain-mnemonic"
+                            className="text-xs font-bold text-theme-secondary cursor-pointer select-none"
+                        >
+                            {t('auth.doNotRetainMnemonic')}
+                        </label>
+                        <p className="text-[10px] font-medium text-theme-light leading-normal mt-0.5">
+                            {t('auth.doNotRetainMnemonicHint')}
+                        </p>
                     </div>
                 </div>
-            </Card>
-
-            <PrefixInfoModal isOpen={showPrefixInfo} onClose={onClosePrefixInfo} />
-        </>
+            </div>
+        </Card>
     );
 };

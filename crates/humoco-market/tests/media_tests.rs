@@ -611,26 +611,24 @@ fn test_image_token_validation_and_derivations() {
     );
 
     let sk = make_key(1);
-    let did = create_user_id(&sk.verifying_key(), None).unwrap();
-    let shop_did = create_user_id(&sk.verifying_key(), Some("shop")).unwrap();
-    let privat_did = create_user_id(&sk.verifying_key(), Some("privat")).unwrap();
+    let did = create_user_id(&sk.verifying_key()).unwrap();
+    let other_sk = make_key(2);
+    let other_did = create_user_id(&other_sk.verifying_key()).unwrap();
     let webp = make_vp8_webp(200, 200);
     let computed_token = compute_image_token(&did, &webp).unwrap();
-    let shop_token = compute_image_token(&shop_did, &webp).unwrap();
-    let privat_token = compute_image_token(&privat_did, &webp).unwrap();
+    let other_token = compute_image_token(&other_did, &webp).unwrap();
     assert!(is_valid_image_token(&computed_token));
-    assert_ne!(shop_token, computed_token);
-    assert_ne!(shop_token, privat_token);
+    assert_ne!(other_token, computed_token);
     assert_ne!(
-        derive_media_blob_id(&shop_token).unwrap(),
-        derive_media_blob_id(&privat_token).unwrap()
+        derive_media_blob_id(&computed_token).unwrap(),
+        derive_media_blob_id(&other_token).unwrap()
     );
 }
 
 #[test]
 fn test_seal_open_media_blob_roundtrip_and_tampering() {
     let sk = make_key(42);
-    let did = create_user_id(&sk.verifying_key(), None).unwrap();
+    let did = create_user_id(&sk.verifying_key()).unwrap();
     let webp_bytes = make_vp8_webp(800, 600);
 
     let (token, blob_id, ciphertext) = seal_media_blob(&did, &webp_bytes).unwrap();
@@ -653,7 +651,7 @@ fn test_seal_open_media_blob_roundtrip_and_tampering() {
     );
 
     // Wrong owner DID fails content-owner token binding
-    let other_did = create_user_id(&make_key(43).verifying_key(), None).unwrap();
+    let other_did = create_user_id(&make_key(43).verifying_key()).unwrap();
     let err = open_media_blob(&other_did, &token, &ciphertext).unwrap_err();
     assert!(
         matches!(&err, MarketError::Crypto(msg) if msg.contains("Media image_token does not match owner DID and content")),
@@ -695,7 +693,7 @@ fn test_seal_open_media_blob_roundtrip_and_tampering() {
 #[test]
 fn test_resigning_card_preserves_image_token_and_decryptability() {
     let sk = make_key(7);
-    let did = create_user_id(&sk.verifying_key(), None).unwrap();
+    let did = create_user_id(&sk.verifying_key()).unwrap();
     let webp_bytes = make_vp8_webp(400, 300);
 
     let (token, blob_id, ciphertext) = seal_media_blob(&did, &webp_bytes).unwrap();
@@ -773,7 +771,7 @@ fn test_resigning_card_preserves_image_token_and_decryptability() {
 #[test]
 fn test_fit_bytes_wire_filter_excludes_picture_and_ad() {
     let sk = make_key(99);
-    let did = create_user_id(&sk.verifying_key(), None).unwrap();
+    let did = create_user_id(&sk.verifying_key()).unwrap();
 
     let avatar_webp = make_vp8l_webp(96, 96);
     let avatar_uri = format!("{}{}", MEDIA_DATA_URI_PREFIX, STANDARD.encode(&avatar_webp));

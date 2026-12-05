@@ -1098,9 +1098,9 @@ mod tests {
         assert_eq!(from_str.message, "Wallet is locked.");
 
         let pubkey_err =
-            FrontendError::from(human_money_core::crypto::GetPubkeyError::InvalidPrefix);
+            FrontendError::from(human_money_core::crypto::GetPubkeyError::InvalidDidFormat);
         assert_eq!(pubkey_err.code, "error.internal.unknown");
-        assert!(pubkey_err.message.contains("Invalid prefix"));
+        assert!(pubkey_err.message.contains("Invalid"));
     }
 
     #[test]

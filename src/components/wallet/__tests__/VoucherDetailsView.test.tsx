@@ -438,7 +438,6 @@ describe('VoucherDetailsView L2 unreachable holder guidance (S04-Q2)', () => {
             people: [
                 {
                     did: 'did:key:zIssuer',
-                    recipientDid: 'did:key:zIssuer',
                     profile: { id: 'did:key:zIssuer', firstName: 'Alice', lastName: 'Issuer' },
                     skills: [],
                     activeAds: [{ id: 'ad-1', kind: 'offer', title: 'Bread', publishedAt: 1000, expiresAt: 9999999999, allowInquiries: true }],
@@ -569,8 +568,8 @@ describe('VoucherDetailsView L2 unreachable holder guidance (S04-Q2)', () => {
         ).toBeInTheDocument();
     });
 
-    it('treats prefixed ownUserId and bare root creator.id as own voucher across actions and market banner', async () => {
-        vi.mocked(profileService.getUserId).mockResolvedValue('privat:abc@did:key:zSelfRoot');
+    it('treats own bare root creator.id as own voucher across actions and market banner', async () => {
+        vi.mocked(profileService.getUserId).mockResolvedValue('did:key:zSelfRoot');
         vi.mocked(voucherService.getDetails).mockResolvedValue({
             ...mockAnchoredDetails,
             status: 'expired',
@@ -600,7 +599,6 @@ describe('VoucherDetailsView L2 unreachable holder guidance (S04-Q2)', () => {
             people: [
                 {
                     did: 'did:key:zSelfRoot',
-                    recipientDid: 'did:key:zSelfRoot',
                     profile: { id: 'did:key:zSelfRoot', firstName: 'Self', lastName: 'Creator' },
                     skills: [],
                     activeAds: [
@@ -647,8 +645,8 @@ describe('VoucherDetailsView L2 unreachable holder guidance (S04-Q2)', () => {
         expect(screen.queryByTestId('claim-at-guarantor-btn')).not.toBeInTheDocument();
     });
 
-    it('excludes own guarantor signature across prefix forms when checking claim eligibility', async () => {
-        vi.mocked(profileService.getUserId).mockResolvedValue('privat:abc@did:key:zSelfGuarantor');
+    it('excludes own guarantor signature when checking claim eligibility', async () => {
+        vi.mocked(profileService.getUserId).mockResolvedValue('did:key:zSelfGuarantor');
         vi.mocked(voucherService.getDetails).mockResolvedValue({
             ...mockAnchoredDetails,
             status: 'active',

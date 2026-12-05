@@ -31,7 +31,6 @@ use super::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PostDispatchOutcome {
     Handled,
-    IgnoredForeignSubaccount,
     RetryLater,
     UnsupportedPayload { payload_type: String },
 }
@@ -547,21 +546,10 @@ async fn handle_transaction_bundle(
                 ));
                 return PostDispatchOutcome::Handled;
             }
-            let is_sibling_subaccount = matches!(
-                &e,
-                human_money_core::Error::BundleRecipientMismatch { expected, found }
-                    if crate::state::canonicalize_did(expected)
-                        .ok()
-                        .is_some_and(|ce| {
-                            crate::state::canonicalize_did(found).ok().as_ref() == Some(&ce)
-                        })
-            );
             let is_duplicate = matches!(e, human_money_core::Error::BundleAlreadyProcessed { .. });
             if is_duplicate {
                 queue_ack_receipt(ctx, post_state, None);
                 PostDispatchOutcome::Handled
-            } else if is_sibling_subaccount {
-                PostDispatchOutcome::IgnoredForeignSubaccount
             } else {
                 stats
                     .errors

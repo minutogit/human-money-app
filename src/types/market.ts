@@ -130,7 +130,6 @@ export type FrontendTrustTier = 'trusted' | 'unknown' | 'hidden';
 
 export interface FrontendBoardItem {
     ownerDid: string;
-    recipientDid?: string;
     ownerName: string;
     trust: FrontendTrustTier;
     ad: Ad;
@@ -193,7 +192,6 @@ export interface FrontendSyncDescriptor {
 
 export interface FrontendMarketPerson {
     did: string;
-    recipientDid?: string;
     profile: FrontendUserProfile;
     skills: FrontendMarketSkill[];
     activeAds: Ad[];

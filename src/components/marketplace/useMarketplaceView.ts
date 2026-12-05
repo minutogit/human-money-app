@@ -25,7 +25,7 @@ import {
     showTransientSyncToast,
     SYNC_STATUS_UPDATED_EVENT,
 } from '../../utils/syncEvents';
-import { isExactSameUserId, isSameRootIdentity } from '../../utils/userIdHelper';
+import { isExactSameUserId } from '../../utils/userIdHelper';
 
 export type MarketplaceTab = 'board' | 'people' | 'mine';
 
@@ -504,8 +504,7 @@ export function useMarketplaceView({
             (tItem) =>
                 tItem.context.kind === 'ad' &&
                 tItem.context.adId === ad.id &&
-                (isExactSameUserId(tItem.counterpartyDid, ownerDid) ||
-                    isSameRootIdentity(tItem.counterpartyDid, ownerDid)),
+                isExactSameUserId(tItem.counterpartyDid, ownerDid),
         );
         if (existingThread) {
             navigate({ view: 'messages', initialThreadId: existingThread.threadId });
@@ -525,7 +524,7 @@ export function useMarketplaceView({
                 await protectAction(async (pwd) => {
                     const cfg = await settingsService.getConfig();
                     const existing = cfg.uiPreferences.mutedMarketDids ?? [];
-                    const next = existing.some((d) => isSameRootIdentity(d, did))
+                    const next = existing.some((d) => isExactSameUserId(d, did))
                         ? existing
                         : [...existing, did];
                     await settingsService.patchUiPreferences(
@@ -533,7 +532,7 @@ export function useMarketplaceView({
                         pwd || undefined,
                     );
                 });
-                if (selectedPersonDid && isSameRootIdentity(selectedPersonDid, did)) {
+                if (selectedPersonDid && isExactSameUserId(selectedPersonDid, did)) {
                     setSelectedPersonDid(null);
                     setInquiryTargetAd(null);
                 }
@@ -553,7 +552,7 @@ export function useMarketplaceView({
                 await protectAction(async (pwd) => {
                     const cfg = await settingsService.getConfig();
                     const existing = cfg.uiPreferences.mutedMarketDids ?? [];
-                    const next = existing.filter((d) => !isSameRootIdentity(d, did));
+                    const next = existing.filter((d) => !isExactSameUserId(d, did));
                     await settingsService.patchUiPreferences(
                         { mutedMarketDids: next },
                         pwd || undefined,
@@ -571,14 +570,7 @@ export function useMarketplaceView({
 
     const selectedPerson = useMemo(() => {
         if (!selectedPersonDid || !snapshot) return null;
-        return (
-            snapshot.people.find((p) =>
-                isExactSameUserId(p.recipientDid || p.did, selectedPersonDid),
-            ) ||
-            snapshot.people.find((p) => isExactSameUserId(p.did, selectedPersonDid)) ||
-            snapshot.people.find((p) => isSameRootIdentity(p.did, selectedPersonDid)) ||
-            null
-        );
+        return snapshot.people.find((p) => isExactSameUserId(p.did, selectedPersonDid)) || null;
     }, [selectedPersonDid, snapshot]);
 
     const currentProfile = myProfile || DEFAULT_EMPTY_PROFILE;

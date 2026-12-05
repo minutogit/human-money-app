@@ -98,48 +98,19 @@ describe('humocoUri Utilities', () => {
       ]);
     });
 
-    it('parses a standalone did:key string with surrounding whitespace', () => {
-      const raw = `   \n  ${sampleDid}  \t `;
-      const result = parseContactCard(raw);
-      expect(result).toEqual({ did: sampleDid });
-    });
-
-    it('parses a standalone SAI did string', () => {
-      const raw = ` ${sampleSai} `;
-      const result = parseContactCard(raw);
-      expect(result).toEqual({ did: sampleSai });
-    });
-
-    it('extracts embedded did:key or SAI did from chat message with surrounding text', () => {
-      const chatText = `Hi! Here is my ID:\n"${sampleDid}"\nSee you tomorrow!`;
-      expect(parseContactCard(chatText)).toEqual({ did: sampleDid });
-
-      const saiChatText = `My work account is ${sampleSai} thanks!`;
-      expect(parseContactCard(saiChatText)).toEqual({ did: sampleSai });
-    });
-
-    it('strips surrounding quotes/backticks on standalone IDs and rejects malformed subaccount prefixes instead of falling back to root DID', () => {
-      expect(parseContactCard(`"kasse:7x9@${sampleDid}"`)).toEqual({
-        did: `kasse:7x9@${sampleDid}`,
+    it('parses standalone and embedded bare did:key strings and strictly rejects legacy @-prefixed IDs', () => {
+      expect(parseContactCard(`   \n  ${sampleDid}  \t `)).toEqual({ did: sampleDid });
+      expect(parseContactCard(`Hi! Here is my ID:\n"${sampleDid}"\nSee you tomorrow!`)).toEqual({
+        did: sampleDid,
       });
-      expect(parseContactCard(`Bitte zahle an \`kasse:7x9@${sampleDid}\``)).toEqual({
-        did: `kasse:7x9@${sampleDid}`,
-      });
-      expect(parseContactCard(`Bitte zahle an kasse@${sampleDid}`)).toBeNull();
-      expect(parseContactCard(`kasse:7x9@\n${sampleDid}`)).toEqual({
-        did: `kasse:7x9@${sampleDid}`,
-      });
-      expect(parseContactCard(`kasse:7x9@ \r\n  ${sampleDid}`)).toEqual({
-        did: `kasse:7x9@${sampleDid}`,
-      });
-      expect(parseContactCard(`kasse@\n${sampleDid}`)).toBeNull();
-      expect(parseContactCard(`kasse:7x9@ ${sampleDid}`)).toBeNull();
-      expect(parseContactCard(`Bitte zahle an kasse:7x9@\n${sampleDid} danke`)).toEqual({
-        did: `kasse:7x9@${sampleDid}`,
-      });
-      expect(parseContactCard(`Bitte zahle an bad@\n${sampleDid}`)).toBeNull();
-      expect(parseContactCard(`Bitte zahle an kasse:7x9@ ${sampleDid}`)).toBeNull();
       expect(parseContactCard(`"${sampleDid}"`)).toEqual({ did: sampleDid });
+      expect(parseContactCard(` ${sampleSai} `)).toBeNull();
+      expect(parseContactCard(`My work account is ${sampleSai} thanks!`)).toBeNull();
+      expect(parseContactCard(`"kasse:7x9@${sampleDid}"`)).toBeNull();
+      expect(parseContactCard(`Bitte zahle an \`kasse:7x9@${sampleDid}\``)).toBeNull();
+      expect(parseContactCard(`Bitte zahle an kasse@${sampleDid}`)).toBeNull();
+      expect(parseContactCard(`kasse:7x9@\n${sampleDid}`)).toBeNull();
+      expect(parseContactCard(`humoco://contact?did=${encodeURIComponent(sampleSai)}&name=Bob`)).toBeNull();
     });
 
     it('returns null for arbitrary text or invalid did', () => {
@@ -357,10 +328,10 @@ describe('humocoUri Utilities', () => {
         .replace(/\//g, '_')
         .replace(/=+$/, '');
 
-    it('isValidUserIdFormat accepts valid DIDs and SAIs and rejects malformed inputs', () => {
+    it('isValidUserIdFormat accepts bare did:key DIDs and rejects prefixed or malformed inputs', () => {
       expect(isValidUserIdFormat(sampleDid)).toBe(true);
-      expect(isValidUserIdFormat(sampleSai)).toBe(true);
-      expect(isValidUserIdFormat('kasse:7x9@did:key:z6MkuT52y5aBqB9R5e6v18c8P4h5M8Z7v')).toBe(true);
+      expect(isValidUserIdFormat(sampleSai)).toBe(false);
+      expect(isValidUserIdFormat('kasse:7x9@did:key:z6MkuT52y5aBqB9R5e6v18c8P4h5M8Z7v')).toBe(false);
 
       expect(isValidUserIdFormat('')).toBe(false);
       expect(isValidUserIdFormat('did:key:short')).toBe(false);
@@ -417,8 +388,9 @@ describe('humocoUri Utilities', () => {
         },
       });
 
-      const didRes = parseHumocoInput(`Meine ID im Chat lautet "${sampleSai}", bitte melden.`);
-      expect(didRes).toEqual({ kind: 'did', did: sampleSai });
+      const didRes = parseHumocoInput(`Meine ID im Chat lautet "${sampleDid}", bitte melden.`);
+      expect(didRes).toEqual({ kind: 'did', did: sampleDid });
+      expect(parseHumocoInput(`Meine ID im Chat lautet "${sampleSai}", bitte melden.`)).toBeNull();
 
       const header = toBase64Url({ alg: 'EdDSA' });
       const payload = toBase64Url({ did: sampleDid });
@@ -460,25 +432,24 @@ describe('humocoUri Utilities', () => {
       const cardB64 = toBase64Url(JSON.parse(cardJson));
 
       expect(normalizeUserIdInput(`humoco://pay?to=${encodeURIComponent(sampleDid)}&amount=5`)).toBe(sampleDid);
-      expect(normalizeUserIdInput(`humoco://contact?did=${encodeURIComponent(sampleSai)}`)).toBe(sampleSai);
+      expect(normalizeUserIdInput(`humoco://contact?did=${encodeURIComponent(sampleSai)}`)).toBeNull();
+      expect(normalizeUserIdInput(`humoco://contact?did=${encodeURIComponent(sampleDid)}`)).toBe(sampleDid);
       expect(normalizeUserIdInput(`humoco://card?env=${cardB64}`)).toBeNull();
       expect(normalizeUserIdInput(cardJson)).toBeNull();
       expect(normalizeUserIdInput(`Sende an ${sampleDid}!`)).toBe(sampleDid);
       expect(normalizeUserIdInput(`kasse@${sampleDid}`)).toBeNull();
     });
 
-    it('handles typographic quotes, backticks, @ line breaks, and case-insensitive did:key prefixes while preserving Base58 case', () => {
+    it('handles typographic quotes, backticks, and case-insensitive did:key prefixes while preserving Base58 case and rejecting prefixed DIDs', () => {
       const mixedCaseDid = `DID:KEY:z6MkuT52y5aBqB9R5e6v18c8P4h5M8Z7v`;
       expect(parseContactCard(`„${sampleDid}“`)).toEqual({ did: sampleDid });
-      expect(parseContactCard(`«${sampleSai}»`)).toEqual({ did: sampleSai });
+      expect(parseContactCard(`«${sampleSai}»`)).toBeNull();
       expect(parseContactCard(`\`${mixedCaseDid}\``)).toEqual({ did: sampleDid });
-      expect(parseContactCard(`Bitte zahlen an ALICE:3K4@DID:KEY:z6MkuT52y5aBqB9R5e6v18c8P4h5M8Z7v!`)).toEqual({
-        did: 'alice:3K4@did:key:z6MkuT52y5aBqB9R5e6v18c8P4h5M8Z7v',
-      });
+      expect(parseContactCard(`Bitte zahlen an ALICE:3K4@DID:KEY:z6MkuT52y5aBqB9R5e6v18c8P4h5M8Z7v!`)).toBeNull();
 
-      const wrappedPay = `Bitte überweise:\nhumoco://pay?to=alice:work\n@did:key:z6MkuT52y5aBqB9R5e6v18c8P4h5M8Z7v&amount=10`;
+      const wrappedPay = `Bitte überweise:\nhumoco://pay?to=did:key:\nz6MkuT52y5aBqB9R5e6v18c8P4h5M8Z7v&amount=10`;
       const payParsed = parsePaymentRequest(wrappedPay);
-      expect(payParsed?.to).toBe(sampleSai);
+      expect(payParsed?.to).toBe(sampleDid);
       expect(payParsed?.amount).toBe('10');
 
       const quotedContact = `»HUMOCO://contact?did=${encodeURIComponent(mixedCaseDid)}&name=Bob«`;
@@ -488,7 +459,7 @@ describe('humocoUri Utilities', () => {
         syncUrls: undefined,
       });
 
-      // Shortened prefix without checksum must remain rejected (fail-closed)
+      // Legacy prefixed IDs must remain rejected (fail-closed)
       expect(parseContactCard(`„kasse@${sampleDid}“`)).toBeNull();
     });
 

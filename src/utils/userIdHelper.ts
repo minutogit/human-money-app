@@ -1,22 +1,14 @@
 /**
- * Helper functions for handling User IDs in both SAI (prefix:checksum@did:key:...)
- * and Root (did:key:...) formats.
+ * Helper functions for handling bare `did:key:...` User IDs.
  */
 
 const DID_KEY_PREFIX = "did:key:";
 
 /**
- * Extracts a human-readable display name from a User ID.
- * 
- * - SAI: "alice:abc@did:key:zABC..." -> "alice"
- * - Root: "did:key:zABC..." -> "zABC12" (first 6 chars of the key)
+ * Extracts a human-readable display name from a User ID (`did:key:zABC...` -> `zABC...`).
  */
 export function extractDisplayName(userId: string): string {
     if (!userId) return "Unknown";
-
-    if (userId.includes('@')) {
-        return userId.split('@')[0].split(':')[0];
-    }
 
     if (userId.startsWith(DID_KEY_PREFIX)) {
         const key = userId.substring(DID_KEY_PREFIX.length);
@@ -27,24 +19,10 @@ export function extractDisplayName(userId: string): string {
 }
 
 /**
- * Truncates a User ID for UI display.
- * 
- * - SAI: "alice:abc@did:key:zABC..." -> "alice:abc@...zABC"
- * - Root: "did:key:zABC..." -> "did:key:zABC...ABC"
+ * Truncates a User ID for UI display (`did:key:zABC...` -> `did:key:zABC...ABC`).
  */
 export function truncateUserId(userId: string): string {
     if (!userId) return "";
-
-    if (userId.includes('@')) {
-        const parts = userId.split('@');
-        const prefix = parts[0];
-        const key = parts[1];
-        if (key.length > 25) {
-            const afterDidKey = key.startsWith(DID_KEY_PREFIX) ? key.substring(DID_KEY_PREFIX.length) : key;
-            return `${prefix}@${DID_KEY_PREFIX}${afterDidKey.substring(0, 12)}...${key.substring(key.length - 5)}`;
-        }
-        return userId;
-    }
 
     if (userId.startsWith(DID_KEY_PREFIX)) {
         const key = userId.substring(DID_KEY_PREFIX.length);
@@ -62,24 +40,10 @@ export function truncateUserId(userId: string): string {
 }
 
 /**
- * Suggests a safe filename based on a User ID.
- * 
- * - SAI: "alice:abc@did:key:z..." -> "alice"
- * - Root: "did:key:zABC..." -> "zABC123"
+ * Suggests a safe filename based on a User ID (`did:key:zABC...` -> `zABC1234`).
  */
 export function suggestFilename(userId: string): string {
     if (!userId) return "transfer";
-
-    if (userId.includes('@')) {
-        const namePart = userId.split('@')[0].split(':')[0];
-        const sanitized = namePart.replace(/[^a-z0-9_-]/gi, '_');
-        if (sanitized) return sanitized;
-        const canonical = extractCanonicalDid(userId);
-        if (canonical !== userId) {
-            return suggestFilename(canonical);
-        }
-        return "transfer";
-    }
 
     if (userId.startsWith(DID_KEY_PREFIX)) {
         const key = userId.substring(DID_KEY_PREFIX.length);
@@ -114,30 +78,7 @@ export function buildTransferFilename(
 }
 
 /**
- * Extracts the subaccount/profile prefix from a prefixed SAI User ID (`prefix:chk@did:key:...`),
- * or returns `null` for prefix-free root DIDs.
- */
-export function extractUserIdPrefix(userId: string): string | null {
-    const trimmed = (userId || "").trim();
-    const atIdx = trimmed.indexOf('@');
-    if (atIdx <= 0) return null;
-    const prefixPart = trimmed.slice(0, atIdx).split(':')[0].trim();
-    return prefixPart || null;
-}
-
-/**
- * Extracts the canonical root `did:key:...` part from either a plain DID
- * or an SAI/subaccount User ID (`prefix:checksum@did:key:...`).
- */
-export function extractCanonicalDid(userId: string): string {
-    const trimmed = (userId || "").trim();
-    if (!trimmed) return "";
-    const atIdx = trimmed.lastIndexOf('@');
-    return atIdx !== -1 ? trimmed.slice(atIdx + 1).trim() : trimmed;
-}
-
-/**
- * Returns true when two User IDs refer to the exact same profile (including prefix).
+ * Returns true when two User IDs match exactly after trimming.
  */
 export function isExactSameUserId(a: string, b: string): boolean {
     const ta = (a || "").trim();
@@ -146,27 +87,15 @@ export function isExactSameUserId(a: string, b: string): boolean {
 }
 
 /**
- * Returns true when two User IDs share the same underlying root `did:key:...` identity
- * (either identical profile or sibling subaccount/root).
- */
-export function isSameRootIdentity(a: string, b: string): boolean {
-    const ca = extractCanonicalDid(a);
-    const cb = extractCanonicalDid(b);
-    return Boolean(ca && cb && ca.startsWith(DID_KEY_PREFIX) && ca === cb);
-}
-
-/**
- * Returns true when two User IDs refer to the same identity, either by exact match
- * or by sharing the same canonical root `did:key:...`.
+ * Returns true when two User IDs refer to the same bare `did:key:...` identity.
  */
 export function isSameIdentity(a?: string | null, b?: string | null): boolean {
     if (!a || !b) return false;
-    return isExactSameUserId(a, b) || isSameRootIdentity(a, b);
+    return isExactSameUserId(a, b);
 }
 
 /**
- * Finds a matching contact by exact DID first, falling back to canonical root DID
- * so prefixed IDs (`shop@did:key:...`) and bare root IDs (`did:key:...`) resolve reliably.
+ * Finds a matching contact by exact DID.
  */
 export function findContactByDid<T extends { did: string }>(
     contacts: readonly T[],
@@ -174,14 +103,11 @@ export function findContactByDid<T extends { did: string }>(
 ): T | undefined {
     const trimmed = (did || "").trim();
     if (!trimmed) return undefined;
-    return (
-        contacts.find((c) => isExactSameUserId(c.did, trimmed)) ??
-        contacts.find((c) => isSameRootIdentity(c.did, trimmed))
-    );
+    return contacts.find((c) => isExactSameUserId(c.did, trimmed));
 }
 
 /**
- * Looks up a value in a DID-keyed Map by exact DID first, falling back to canonical root DID.
+ * Looks up a value in a DID-keyed Map by exact DID.
  */
 export function findByDidKey<V>(
     map: ReadonlyMap<string, V>,
@@ -189,17 +115,5 @@ export function findByDidKey<V>(
 ): V | undefined {
     const trimmed = (did || "").trim();
     if (!trimmed) return undefined;
-    if (map.has(trimmed)) {
-        return map.get(trimmed);
-    }
-    const ca = extractCanonicalDid(trimmed);
-    if (ca && map.has(ca)) {
-        return map.get(ca);
-    }
-    for (const [k, v] of map.entries()) {
-        if (isSameRootIdentity(k, trimmed)) {
-            return v;
-        }
-    }
-    return undefined;
+    return map.get(trimmed);
 }

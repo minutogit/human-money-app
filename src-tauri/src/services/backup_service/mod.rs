@@ -202,7 +202,6 @@ fn parse_credentials<'a>(
     backup_password: Option<&'a str>,
     mnemonic: Option<&'a str>,
     passphrase: Option<&'a str>,
-    user_prefix: Option<&'a str>,
     language: Option<MnemonicLanguage>,
 ) -> Result<BackupRestoreCredentials<'a>, FrontendError> {
     match credential_mode {
@@ -229,7 +228,6 @@ fn parse_credentials<'a>(
             Ok(BackupRestoreCredentials::Mnemonic {
                 phrase,
                 passphrase,
-                prefix: user_prefix,
                 language: lang,
             })
         }

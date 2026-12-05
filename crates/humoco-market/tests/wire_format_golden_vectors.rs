@@ -60,7 +60,7 @@ fn golden_v1_sd_card_recovery_and_kit_vectors_verify() {
 #[test]
 fn unknown_v1x_sd_card_disclosure_is_validated_preserved_and_distance_stripped() {
     let sk = SigningKey::from_bytes(&[17u8; 32]);
-    let did = create_user_id(&sk.verifying_key(), None).unwrap();
+    let did = create_user_id(&sk.verifying_key()).unwrap();
 
     // Known disclosure at max_distance=3 + unknown future v1.x disclosure at max_distance=2.
     let known_raw = URL_SAFE_NO_PAD.encode(
@@ -99,7 +99,6 @@ fn unknown_v1x_sd_card_disclosure_is_validated_preserved_and_distance_stripped()
     let pay_b64 = URL_SAFE_NO_PAD.encode(
         serde_json::to_vec(&CardPayload {
             did,
-            recipient_did: None,
             v: 1_795_000_000,
             valid_until: 1_895_000_000,
             max_hops: 3,
@@ -228,7 +227,6 @@ fn reject_future_versions_and_magics_with_unsupported_future_format() {
         "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
         vec![0x42; 16],
         MnemonicLanguage::English,
-        None,
         false,
     );
     master.version = 2;
@@ -284,7 +282,7 @@ fn build_signed_sd_card_from_raw_disclosures(
     raw_disclosures: &[String],
     ad_count: u8,
 ) -> String {
-    let did = create_user_id(&sk.verifying_key(), None).unwrap();
+    let did = create_user_id(&sk.verifying_key()).unwrap();
     let mut sd: Vec<String> = raw_disclosures
         .iter()
         .map(|r| compute_digest128(r))
@@ -298,7 +296,6 @@ fn build_signed_sd_card_from_raw_disclosures(
     let pay_b64 = URL_SAFE_NO_PAD.encode(
         serde_json::to_vec(&CardPayload {
             did,
-            recipient_did: None,
             v: 1_795_000_000,
             valid_until: 1_895_000_000,
             max_hops: 3,
@@ -369,14 +366,13 @@ fn slot_and_post_magic_digit_and_multi_digit_version_boundaries() {
 #[test]
 fn recovery_and_kit_zero_boundary_and_future_uri_precheck() {
     let owner_sk = SigningKey::from_bytes(&[23u8; 32]);
-    let owner_did = create_user_id(&owner_sk.verifying_key(), None).unwrap();
+    let owner_did = create_user_id(&owner_sk.verifying_key()).unwrap();
 
     // Master payload v1 baseline vs v0
     let master_v1 = RecoveryMasterPayload::new(
         &owner_did,
         vec![0x42; 16],
         MnemonicLanguage::English,
-        None,
         false,
     );
     let sealed_v1 = seal_recovery_master_payload(&master_v1, &[3u8; 32]).unwrap();
@@ -480,7 +476,6 @@ fn recovery_and_kit_zero_boundary_and_future_uri_precheck() {
         version: 0,
         entropy_hex: "0102030405060708090a0b0c0d0e0f10".to_string(),
         language_code: 11,
-        user_prefix: None,
         has_bip39_passphrase: false,
         sync_descriptors: vec![],
     };
@@ -737,7 +732,7 @@ fn golden_ad_category_wire_format_and_strict_deserialization() {
 
     // Signing and verifying through SdCard must preserve the non-default category
     let sk = SigningKey::from_bytes(&[0x55; 32]);
-    let did = create_user_id(&sk.verifying_key(), None).unwrap();
+    let did = create_user_id(&sk.verifying_key()).unwrap();
     let card = sign_sd_card(
         CardPayloadInput {
             did,

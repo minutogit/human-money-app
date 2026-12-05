@@ -101,14 +101,12 @@ pub(crate) fn persist_channel_max_bytes_diff(
 pub(crate) fn collect_upload_targets_for_channel(
     security_policy: &SecurityPolicy,
     own_sync: Option<&FrontendSyncDescriptor>,
-    my_prefix: Option<&str>,
     channel: &str,
 ) -> Vec<humoco_market::DropDescriptor> {
     crate::services::sync_endpoints::resolve_active_prioritized_sync_descriptors(
         security_policy,
         own_sync,
         &[],
-        my_prefix,
         Some(channel),
         Some(humoco_market::MAX_CARD_DROPS),
     )
@@ -122,7 +120,6 @@ pub(crate) async fn ensure_cached_channel_max_bytes(
     sync_state: &mut StoredSyncState,
     id_ctx: &SyncIdentityContext,
     drop_desc: &humoco_market::DropDescriptor,
-    prefix: Option<&str>,
     channel: &str,
     default_max: usize,
 ) -> usize {
@@ -141,7 +138,6 @@ pub(crate) async fn ensure_cached_channel_max_bytes(
             client,
             &drop_desc.write_url,
             &slot_pk,
-            prefix,
             channel,
         )
         .await
@@ -159,7 +155,6 @@ pub(crate) async fn delete_delta_card_slot(
     client: &reqwest::Client,
     id_ctx: &SyncIdentityContext,
     drop_desc: &humoco_market::DropDescriptor,
-    delta_prefix: &str,
     now_secs: u64,
 ) -> bool {
     let nonce = sync_client::generate_sync_nonce();
@@ -169,10 +164,10 @@ pub(crate) async fn delete_delta_card_slot(
         my_ed_sk: &id_ctx.my_ed_sk,
         drop_desc,
     })
-    .sign_request("DELETE", "card", Some(delta_prefix), now_secs, &nonce, b"") else {
+    .sign_request("DELETE", "card_delta", now_secs, &nonce, b"") else {
         return false;
     };
-    sync_client::delete_slot(client, &drop_desc.write_url, &del_signed, "card")
+    sync_client::delete_slot(client, &drop_desc.write_url, &del_signed, "card_delta")
         .await
         .is_ok()
 }
@@ -408,7 +403,7 @@ pub(crate) async fn check_revocations(
     revoked_own_syncs
 }
 
-type DirectPollTarget = (String, String, Option<String>);
+type DirectPollTarget = (String, String);
 type PollTargetSets = (Vec<DirectPollTarget>, Vec<String>);
 
 pub(super) fn collect_poll_targets(
@@ -416,10 +411,9 @@ pub(super) fn collect_poll_targets(
     service: &mut human_money_core::app_service::AppService,
     ui_prefs: &UiPreferences,
     security_policy: &SecurityPolicy,
-    my_prefix: Option<&str>,
     password: Option<&str>,
 ) -> PollTargetSets {
-    let mut direct_fetches: Vec<(String, String, Option<String>)> = Vec::new();
+    let mut direct_fetches: Vec<(String, String)> = Vec::new();
     let mut index_urls = Vec::new();
     let disabled_set: HashSet<String> = security_policy
         .disabled_sync_urls
@@ -433,11 +427,7 @@ pub(super) fn collect_poll_targets(
     {
         if !crate::services::sync_endpoints::is_url_in_disabled_set(&disabled_set, &own_desc) {
             if let Some(ref sid) = own_desc.slot_id {
-                direct_fetches.push((
-                    own_desc.read_url,
-                    sid.clone(),
-                    my_prefix.map(str::to_string),
-                ));
+                direct_fetches.push((own_desc.read_url, sid.clone()));
             } else {
                 index_urls.push(own_desc.read_url);
             }
@@ -449,11 +439,7 @@ pub(super) fn collect_poll_targets(
             && !crate::services::sync_endpoints::is_url_in_disabled_set(&disabled_set, d)
         {
             if let Some(ref sid) = d.slot_id {
-                direct_fetches.push((
-                    d.read_url.clone(),
-                    sid.clone(),
-                    my_prefix.map(|s| s.to_string()),
-                ));
+                direct_fetches.push((d.read_url.clone(), sid.clone()));
             } else {
                 index_urls.push(d.read_url.clone());
             }
@@ -481,7 +467,6 @@ pub(super) fn collect_poll_targets(
                 }
             });
             if lvl >= ui_prefs.share_min_level {
-                let c_prefix = human_money_core::crypto::get_prefix_from_user_id(&c.did);
                 for d in c.syncs {
                     if !is_endpoint_revoked(&d.status)
                         && !crate::services::sync_endpoints::is_url_in_disabled_set(
@@ -492,12 +477,9 @@ pub(super) fn collect_poll_targets(
                     {
                         if let Some(ref sid) = d.slot_id {
                             let sid_trimmed = sid.trim();
-                            if humoco_market::parse_slot_id(sid_trimmed).is_ok() {
-                                direct_fetches.push((
-                                    d.read_url.clone(),
-                                    sid_trimmed.to_string(),
-                                    c_prefix.map(str::to_string),
-                                ));
+                            if humoco_market::parse_ed25519_pubkey_hex64(sid_trimmed).is_ok() {
+                                direct_fetches
+                                    .push((d.read_url.clone(), sid_trimmed.to_ascii_lowercase()));
                             }
                         } else {
                             index_urls.push(d.read_url.clone());
@@ -535,10 +517,6 @@ pub(super) fn collect_poll_targets(
                 0
             };
             if lvl >= ui_prefs.share_min_level {
-                let sc_prefix = human_money_core::crypto::get_prefix_from_user_id(
-                    sc.card.payload.recipient_id(),
-                )
-                .map(str::to_string);
                 for d in sanitize_untrusted_sync_descriptors(
                     &sc.card.payload.drops,
                     humoco_market::MAX_CARD_DROPS,
@@ -547,7 +525,7 @@ pub(super) fn collect_poll_targets(
                         continue;
                     }
                     if let Some(sid) = d.slot_id {
-                        direct_fetches.push((d.read_url, sid, sc_prefix.clone()));
+                        direct_fetches.push((d.read_url, sid));
                     } else {
                         index_urls.push(d.read_url);
                     }
@@ -570,10 +548,10 @@ pub(super) fn collect_poll_targets(
 
     let mut deduped_direct = Vec::new();
     let mut seen_direct = HashSet::new();
-    for (read_url, sid, pfx) in direct_fetches {
+    for (read_url, sid) in direct_fetches {
         let norm = normalize_sync_url(&read_url);
-        if !norm.is_empty() && seen_direct.insert((norm.clone(), sid.clone(), pfx.clone())) {
-            deduped_direct.push((norm, sid, pfx));
+        if !norm.is_empty() && seen_direct.insert((norm.clone(), sid.clone())) {
+            deduped_direct.push((norm, sid));
         }
     }
 
@@ -591,25 +569,19 @@ pub(crate) fn index_etag_key(read_url: &str) -> String {
     format!("index:{}", normalize_sync_url(read_url))
 }
 
-pub(crate) fn direct_card_full_etag_key(read_url: &str, base_slot_pk: &str, pfx: &str) -> String {
+pub(crate) fn direct_card_full_etag_key(read_url: &str, base_slot_pk: &str) -> String {
     format!(
-        "direct_card_full:{}:{}:{}",
+        "direct_card_full:{}:{}",
         normalize_sync_url(read_url),
-        base_slot_pk,
-        pfx
+        base_slot_pk
     )
 }
 
-pub(crate) fn direct_card_delta_etag_key(
-    read_url: &str,
-    base_slot_pk: &str,
-    delta_pfx: &str,
-) -> String {
+pub(crate) fn direct_card_delta_etag_key(read_url: &str, base_slot_pk: &str) -> String {
     format!(
-        "direct_card_delta:{}:{}:{}",
+        "direct_card_delta:{}:{}",
         normalize_sync_url(read_url),
-        base_slot_pk,
-        delta_pfx
+        base_slot_pk
     )
 }
 
@@ -621,12 +593,12 @@ pub(crate) fn direct_wot_etag_key(read_url: &str, base_slot_pk: &str) -> String 
     )
 }
 
-pub(crate) fn index_card_etag_key(read_url: &str, entry_id: &str, pfx: &str) -> String {
+pub(crate) fn index_card_etag_key(read_url: &str, entry_id: &str, channel: &str) -> String {
     format!(
         "index_card:{}:{}:{}",
         normalize_sync_url(read_url),
         entry_id,
-        pfx
+        channel
     )
 }
 
@@ -642,12 +614,12 @@ pub(crate) fn prune_index_slot_etags(
     let norm = normalize_sync_url(read_url);
     let present_keys: HashSet<String> = entries
         .iter()
-        .filter(|e| e.channel == "card" || e.channel == "wot")
+        .filter(|e| matches!(e.channel.as_str(), "card" | "card_delta" | "wot"))
         .map(|e| {
             if e.channel == "wot" {
                 index_wot_etag_key(read_url, &e.id)
             } else {
-                index_card_etag_key(read_url, &e.id, e.prefix.as_deref().unwrap_or(""))
+                index_card_etag_key(read_url, &e.id, &e.channel)
             }
         })
         .collect();
@@ -773,7 +745,6 @@ pub(crate) async fn poll_sync_channels(
                 service,
                 ui_prefs,
                 security_policy,
-                id_ctx.my_prefix.as_deref(),
                 password,
             ))
         })
@@ -781,8 +752,7 @@ pub(crate) async fn poll_sync_channels(
         return outcome;
     };
 
-    let own_wot_targets =
-        collect_upload_targets_for_channel(security_policy, own_sync, None, "wot");
+    let own_wot_targets = collect_upload_targets_for_channel(security_policy, own_sync, "wot");
     let mut own_wot_slot_fetches: Vec<(String, String, String)> = Vec::new();
     let mut seen_own_wot: HashSet<(String, String)> = HashSet::new();
     for t in &own_wot_targets {
@@ -816,7 +786,7 @@ pub(crate) async fn poll_sync_channels(
         errors,
     };
 
-    // 0. Own shared `wot` slot fetches (for multi-subaccount LWW self-sync across siblings)
+    // 0. Own shared `wot` slot fetches
     for (read_url, norm_write_url, own_stealth_pk) in own_wot_slot_fetches {
         if !state.is_generation_current(session.generation) {
             break;
@@ -833,7 +803,6 @@ pub(crate) async fn poll_sync_channels(
             client,
             &read_url,
             &own_stealth_pk,
-            None,
             "wot",
             wot_cached_etag,
         )
@@ -879,7 +848,7 @@ pub(crate) async fn poll_sync_channels(
     }
 
     // 1. Direct O(1) fetches
-    for (read_url, slot_id, prefix_opt) in direct_slot_fetches {
+    for (read_url, slot_id) in direct_slot_fetches {
         if !state.is_generation_current(session.generation) {
             break;
         }
@@ -890,8 +859,8 @@ pub(crate) async fn poll_sync_channels(
             ));
             continue;
         }
-        let (base_slot_pk, slot_prefix) = match humoco_market::parse_slot_id(&slot_id) {
-            Ok(parsed) => parsed,
+        let base_slot_pk = match humoco_market::parse_ed25519_pubkey_hex64(&slot_id) {
+            Ok(pk) => hex::encode(pk),
             Err(e) => {
                 decode_ctx.errors.push(format!(
                     "Skipping invalid direct slot_id '{}' for {}: {}",
@@ -901,11 +870,9 @@ pub(crate) async fn poll_sync_channels(
             }
         };
         decode_ctx.outcome.polled_syncs += 1;
-        let card_prefix = slot_prefix.as_deref().or(prefix_opt.as_deref());
 
         if ui_prefs.market_sync_enabled {
-            let base_pfx_str = card_prefix.unwrap_or("");
-            let base_etag_key = direct_card_full_etag_key(&read_url, &base_slot_pk, base_pfx_str);
+            let base_etag_key = direct_card_full_etag_key(&read_url, &base_slot_pk);
             let base_cached_etag = decode_ctx
                 .sync_state
                 .slot_etags
@@ -915,7 +882,6 @@ pub(crate) async fn poll_sync_channels(
                 client,
                 &read_url,
                 &base_slot_pk,
-                card_prefix,
                 "card",
                 base_cached_etag,
             )
@@ -963,8 +929,7 @@ pub(crate) async fn poll_sync_channels(
                 }
             }
 
-            let delta_pfx = humoco_market::derive_delta_prefix(card_prefix);
-            let delta_etag_key = direct_card_delta_etag_key(&read_url, &base_slot_pk, &delta_pfx);
+            let delta_etag_key = direct_card_delta_etag_key(&read_url, &base_slot_pk);
             let delta_cached_etag = decode_ctx
                 .sync_state
                 .slot_etags
@@ -974,8 +939,7 @@ pub(crate) async fn poll_sync_channels(
                 client,
                 &read_url,
                 &base_slot_pk,
-                Some(&delta_pfx),
-                "card",
+                "card_delta",
                 delta_cached_etag,
             )
             .await
@@ -1024,7 +988,6 @@ pub(crate) async fn poll_sync_channels(
             client,
             &read_url,
             &base_slot_pk,
-            None,
             "wot",
             wot_cached_etag,
         )
@@ -1128,22 +1091,11 @@ pub(crate) async fn poll_sync_channels(
                 }
 
                 // Order Base card entries before Delta card entries
-                entries.sort_by_key(|e| {
-                    let ch_rank = match e.channel.as_str() {
-                        "card" => 0u8,
-                        "wot" => 1u8,
-                        _ => 2u8,
-                    };
-                    let delta_rank = if e.channel == "card"
-                        && e.prefix
-                            .as_deref()
-                            .is_some_and(|p| p == "delta" || p.ends_with("-delta"))
-                    {
-                        1u8
-                    } else {
-                        0u8
-                    };
-                    (ch_rank, delta_rank)
+                entries.sort_by_key(|e| match e.channel.as_str() {
+                    "card" => 0u8,
+                    "card_delta" => 1u8,
+                    "wot" => 2u8,
+                    _ => 3u8,
                 });
 
                 // Prune ONLY index-listed slot ETags for entries no longer advertised by this read_url index;
@@ -1154,21 +1106,18 @@ pub(crate) async fn poll_sync_channels(
                     if !state.is_generation_current(session.generation) {
                         break;
                     }
-                    if entry.channel != "card" && entry.channel != "wot" {
+                    if !matches!(entry.channel.as_str(), "card" | "card_delta" | "wot") {
                         continue;
                     }
-                    if entry.channel == "card" && !ui_prefs.market_sync_enabled {
+                    if matches!(entry.channel.as_str(), "card" | "card_delta")
+                        && !ui_prefs.market_sync_enabled
+                    {
                         continue;
                     }
-                    let pfx_opt = if entry.channel == "wot" {
-                        None
-                    } else {
-                        entry.prefix.as_deref()
-                    };
                     let etag_key = if entry.channel == "wot" {
                         index_wot_etag_key(&read_url, &entry.id)
                     } else {
-                        index_card_etag_key(&read_url, &entry.id, pfx_opt.unwrap_or(""))
+                        index_card_etag_key(&read_url, &entry.id, &entry.channel)
                     };
                     let cached_slot_etag = decode_ctx
                         .sync_state
@@ -1192,7 +1141,6 @@ pub(crate) async fn poll_sync_channels(
                         client,
                         &read_url,
                         &entry.id,
-                        pfx_opt,
                         &entry.channel,
                         cached_slot_etag,
                     )
@@ -1202,13 +1150,13 @@ pub(crate) async fn poll_sync_channels(
                             if let Some(et) = etag.or_else(|| entry.etag.clone()) {
                                 decode_ctx.sync_state.slot_etags.insert(etag_key, et);
                             }
-                            if entry.channel == "card" {
+                            if entry.channel == "card" || entry.channel == "card_delta" {
                                 process_card_slot_blob(
                                     &mut decode_ctx,
                                     &blob,
                                     &read_url,
                                     &entry.id,
-                                    false,
+                                    entry.channel == "card_delta",
                                 );
                             } else {
                                 process_wot_slot_blob(
@@ -1341,7 +1289,6 @@ async fn probe_public_sync_capabilities(
     probe_client: &reqwest::Client,
     canonical_url: &str,
     access_pubkey: &str,
-    my_prefix: Option<&str>,
     state: &AppState,
     session: &SessionToken,
     password: Option<&str>,
@@ -1355,16 +1302,10 @@ async fn probe_public_sync_capabilities(
         if state.is_origin_cooling_down(canonical_url, std::time::Instant::now()) {
             break;
         }
-        let ch_prefix = if ch == "wot" || ch == "lock" {
-            None
-        } else {
-            my_prefix
-        };
         match sync_client::head_slot_capability(
             probe_client,
             canonical_url,
             access_pubkey,
-            ch_prefix,
             ch,
         )
         .await
@@ -1439,7 +1380,6 @@ pub async fn probe_public_sync_impl(
                 &probe_client,
                 &canonical_url,
                 &stealth_pk,
-                id_ctx.my_prefix.as_deref(),
                 state,
                 &auth.token,
                 pw,
@@ -1457,7 +1397,6 @@ pub async fn probe_public_sync_impl(
                 &probe_client,
                 &canonical_url,
                 &access_pubkey,
-                id_ctx.my_prefix.as_deref(),
                 state,
                 &auth.token,
                 pw,
@@ -1647,7 +1586,6 @@ pub async fn save_public_sync_with_metadata_for_generation_impl(
             &probe_client,
             &canonical_url,
             &r_pub,
-            id_ctx.my_prefix.as_deref(),
             state,
             &auth.token,
             pw,
@@ -1665,7 +1603,6 @@ pub async fn save_public_sync_with_metadata_for_generation_impl(
                 &probe_client,
                 &canonical_url,
                 &stealth_pk,
-                id_ctx.my_prefix.as_deref(),
                 state,
                 &auth.token,
                 pw,
@@ -1691,7 +1628,6 @@ pub async fn save_public_sync_with_metadata_for_generation_impl(
                     &probe_client,
                     &canonical_url,
                     &derived_r,
-                    id_ctx.my_prefix.as_deref(),
                     state,
                     &auth.token,
                     pw,
@@ -2189,20 +2125,12 @@ pub async fn remove_public_sync_impl(
                 .map_err(|e| FrontendError::from(e.to_string()))?;
         let client = sync_client::create_sync_http_client();
         let now = sync_client::current_unix_timestamp();
-        let my_prefix = id_ctx.my_prefix.as_deref();
-        let delta_prefix = humoco_market::derive_delta_prefix(my_prefix);
 
-        let slot_targets: [(&str, Option<&str>); 5] = [
-            ("card", my_prefix),
-            ("card", Some(delta_prefix.as_str())),
-            ("backup", my_prefix),
-            ("backup", Some(delta_prefix.as_str())),
-            ("post", my_prefix),
-        ];
-        for (channel, pfx) in slot_targets {
+        let slot_targets: [&str; 5] = ["card", "card_delta", "backup", "backup_delta", "post"];
+        for channel in slot_targets {
             let nonce = sync_client::generate_sync_nonce();
             let signed = humoco_market::sign_member_request_direct(
-                &r_sk, "DELETE", channel, pfx, now, &nonce, b"",
+                &r_sk, "DELETE", channel, now, &nonce, b"",
             )
             .map_err(|e| FrontendError::from(e.to_string()))?;
             sync_client::delete_slot(&client, &canonical_url, &signed, channel)
@@ -2213,7 +2141,7 @@ pub async fn remove_public_sync_impl(
             let media_ch = format!("media:{}", blob_id);
             let nonce = sync_client::generate_sync_nonce();
             let signed = humoco_market::sign_member_request_direct(
-                &r_sk, "DELETE", &media_ch, None, now, &nonce, b"",
+                &r_sk, "DELETE", &media_ch, now, &nonce, b"",
             )
             .map_err(|e| FrontendError::from(e.to_string()))?;
             sync_client::delete_media_blob(&client, &canonical_url, &signed, Some(blob_id))
@@ -2548,13 +2476,13 @@ mod tests {
         let url1 = "https://sync1.example.org/sync.php";
         let url2 = "https://sync2.example.org/sync.php";
 
-        let keep_card = index_card_etag_key(url1, "slot-1", "p1");
-        let stale_card = index_card_etag_key(url1, "slot-stale", "p2");
+        let keep_card = index_card_etag_key(url1, "slot-1", "card");
+        let stale_card = index_card_etag_key(url1, "slot-stale", "card_delta");
         let keep_wot = index_wot_etag_key(url1, "wot-1");
         let stale_wot = index_wot_etag_key(url1, "wot-stale");
-        let other_server_card = index_card_etag_key(url2, "slot-9", "p9");
-        let direct_full = direct_card_full_etag_key(url1, "pk1", "pfx1");
-        let direct_delta = direct_card_delta_etag_key(url1, "pk1", "dpfx1");
+        let other_server_card = index_card_etag_key(url2, "slot-9", "card");
+        let direct_full = direct_card_full_etag_key(url1, "pk1");
+        let direct_delta = direct_card_delta_etag_key(url1, "pk1");
         let direct_wot = direct_wot_etag_key(url1, "hash1");
 
         for key in [
@@ -2574,7 +2502,6 @@ mod tests {
             crate::sync_client::SyncIndexEntry {
                 id: "slot-1".to_string(),
                 channel: "card".to_string(),
-                prefix: Some("p1".to_string()),
                 mtime: 100,
                 size: 128,
                 etag: None,
@@ -2582,7 +2509,6 @@ mod tests {
             crate::sync_client::SyncIndexEntry {
                 id: "wot-1".to_string(),
                 channel: "wot".to_string(),
-                prefix: None,
                 mtime: 100,
                 size: 64,
                 etag: None,
@@ -2590,7 +2516,6 @@ mod tests {
             crate::sync_client::SyncIndexEntry {
                 id: "slot-stale".to_string(),
                 channel: "post".to_string(),
-                prefix: Some("p2".to_string()),
                 mtime: 100,
                 size: 32,
                 etag: None,
@@ -2817,7 +2742,7 @@ mod tests {
             .insert(index_card_etag_key(target_read, "s1", "p1"), "se1".into());
         sync_state
             .slot_etags
-            .insert(index_card_etag_key(sibling_read, "s1", "p1"), "se2".into());
+            .insert(index_card_etag_key(sibling_read, "s1", "card"), "se2".into());
         sync_state
             .channel_max_bytes_by_write_url
             .insert(channel_max_bytes_key(target_write, "card"), 1024);
@@ -2877,7 +2802,7 @@ mod tests {
         assert_eq!(sync_state.slot_etags.len(), 1);
         assert!(sync_state
             .slot_etags
-            .contains_key(&index_card_etag_key(sibling_read, "s1", "p1")));
+            .contains_key(&index_card_etag_key(sibling_read, "s1", "card")));
         assert_eq!(sync_state.last_modified_by_read_url.len(), 1);
         assert!(sync_state
             .last_modified_by_read_url
@@ -2983,7 +2908,7 @@ mod tests {
             ],
             ..Default::default()
         };
-        let targets = collect_upload_targets_for_channel(&policy, None, None, "card");
+        let targets = collect_upload_targets_for_channel(&policy, None, "card");
         assert_eq!(targets.len(), 3);
         assert_eq!(targets[0].write_url, target_write);
         assert_eq!(targets[1].write_url, other_write);
@@ -3732,15 +3657,7 @@ mod tests {
                                     })
                                     .unwrap_or("")
                                     .trim();
-                                let pfx = head
-                                    .lines()
-                                    .find_map(|l| {
-                                        l.strip_prefix("X-Drop-Prefix: ")
-                                            .or_else(|| l.strip_prefix("x-drop-prefix: "))
-                                    })
-                                    .unwrap_or("")
-                                    .trim();
-                                rec.lock().unwrap().push(format!("{}|ch={}|pfx={}", first_line, ch, pfx));
+                                rec.lock().unwrap().push(format!("{}|ch={}", first_line, ch));
                             }
                             write_http_response(&mut stream, "200 OK", "", "application/json", "{}").await;
                         });
@@ -3753,7 +3670,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn remove_public_sync_deletes_only_active_prefix_slots_preserving_wot_and_account() {
+    async fn remove_public_sync_deletes_user_data_slots_preserving_wot_and_account() {
         let dir_guard = TempDirGuard(crate::test_support::temp_test_dir("rm_pub_sync_pfx"));
         let pw = "StrongPassword123!";
         let mut svc = human_money_core::app_service::AppService::new(&dir_guard.0).unwrap();
@@ -3761,7 +3678,6 @@ mod tests {
             "Firma",
             crate::test_support::ALICE_PHRASE,
             None,
-            Some("firma"),
             pw,
             human_money_core::MnemonicLanguage::English,
             "inst-1".to_string(),
@@ -3794,15 +3710,11 @@ mod tests {
 
         let deletes = recorded.lock().unwrap().clone();
         assert_eq!(deletes.len(), 5);
-        assert!(deletes.iter().any(|d| d.contains("ch=card|pfx=firma")));
-        assert!(deletes
-            .iter()
-            .any(|d| d.contains("ch=card|pfx=firma-delta")));
-        assert!(deletes.iter().any(|d| d.contains("ch=backup|pfx=firma")));
-        assert!(deletes
-            .iter()
-            .any(|d| d.contains("ch=backup|pfx=firma-delta")));
-        assert!(deletes.iter().any(|d| d.contains("ch=post|pfx=firma")));
+        assert!(deletes.iter().any(|d| d.ends_with("|ch=card")));
+        assert!(deletes.iter().any(|d| d.ends_with("|ch=card_delta")));
+        assert!(deletes.iter().any(|d| d.ends_with("|ch=backup")));
+        assert!(deletes.iter().any(|d| d.ends_with("|ch=backup_delta")));
+        assert!(deletes.iter().any(|d| d.ends_with("|ch=post")));
         assert!(!deletes.iter().any(|d| d.contains("ch=wot")));
         assert!(!deletes.iter().any(|d| d.contains("?account")));
 
@@ -3878,7 +3790,6 @@ mod tests {
             .unwrap();
         let bob_did = human_money_core::crypto::create_user_id(
             &ed25519_dalek::SigningKey::from_bytes(&[0xBB; 32]).verifying_key(),
-            None,
         )
         .unwrap();
         let sealed_entry = humoco_market::GuardianVaultEntry {

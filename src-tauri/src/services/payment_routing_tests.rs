@@ -42,9 +42,9 @@ impl humoco_wot::WotSigner for TestWotSigner<'_> {
     }
 }
 
-fn actor_identity(seed: u8, prefix: Option<&str>) -> (SigningKey, String) {
+fn actor_identity(seed: u8) -> (SigningKey, String) {
     let sk = SigningKey::from_bytes(&[seed; 32]);
-    let did = create_user_id(&sk.verifying_key(), prefix).unwrap();
+    let did = create_user_id(&sk.verifying_key()).unwrap();
     (sk, did)
 }
 
@@ -134,10 +134,10 @@ fn prepare_transfer_plan_geo_and_ephemeral_wot_invariants() {
     let alice_id = alice_svc
         .with_wallet(|w| w.get_user_id().to_string())
         .unwrap();
-    let (_charlie_sk, charlie_did) = actor_identity(21, Some("ch"));
-    let (bob_sk, bob_did) = actor_identity(22, Some("bo"));
-    let (dave_sk, dave_did) = actor_identity(23, Some("da"));
-    let (_eve_sk, eve_did) = actor_identity(24, Some("ev"));
+    let (_charlie_sk, charlie_did) = actor_identity(21);
+    let (bob_sk, bob_did) = actor_identity(22);
+    let (dave_sk, dave_did) = actor_identity(23);
+    let (_eve_sk, eve_did) = actor_identity(24);
 
     let valid_future = (Utc::now() + Duration::days(300)).to_rfc3339();
     {
@@ -251,7 +251,7 @@ fn prepare_transfer_plan_returns_round_up_options_on_split_and_roundtrips_split_
     let alice_id = alice_svc
         .with_wallet(|w| w.get_user_id().to_string())
         .unwrap();
-    let (_bob_sk, bob_did) = actor_identity(31, Some("bo"));
+    let (_bob_sk, bob_did) = actor_identity(31);
 
     let valid_future = (Utc::now() + Duration::days(300)).to_rfc3339();
     {
@@ -353,7 +353,7 @@ async fn setup_post_pay_req_party(
     let desc = FrontendSyncDescriptor {
         write_url: wurl,
         read_url: rurl,
-        slot_id: Some(humoco_market::format_slot_id(&saved.access_pubkey, Some("pc")).unwrap()),
+        slot_id: Some(saved.access_pubkey.clone()),
         drop_pub: admin_hex.to_string(),
         status: "active".into(),
         ..Default::default()
@@ -464,8 +464,8 @@ async fn send_payment_request_via_post_enforces_own_list_only_and_hard_geo_lock(
     let (alice_state, alice_did, _server_a, bob_state, bob_did, _server_b, bob_sync_desc) =
         setup_alice_and_bob_post_pay_fixture(&dir.0).await;
 
-    let (_friend_sk, friend_did) = actor_identity(31, Some("fr"));
-    let (charlie_sk, charlie_real_did) = actor_identity(32, Some("ch"));
+    let (_friend_sk, friend_did) = actor_identity(31);
+    let (charlie_sk, charlie_real_did) = actor_identity(32);
     let charlie_jwt = sign_own_wot_sd_jwt(&charlie_sk, &charlie_real_did, vec![(&friend_did, 2)]);
     {
         let mut s = alice_state.service.lock().unwrap();
@@ -596,7 +596,7 @@ async fn incoming_payment_request_rejects_spoofed_to_did_mismatch() {
         .with_wallet(|w| w.get_user_id().to_string())
         .unwrap();
 
-    let (eve_sk, eve_did) = actor_identity(33, Some("ev"));
+    let (eve_sk, eve_did) = actor_identity(33);
     save_unrated_contact(&bob_state, &eve_did, "Eve", vec![]);
     let spoof = humoco_market::PaymentRequestPostPayload {
         request_id: "spoof-1".into(),
@@ -645,7 +645,7 @@ async fn incoming_payment_request_rejects_spoofed_to_did_mismatch() {
         .slots
         .lock()
         .unwrap()
-        .insert(format!("{}_pc.post", bob_access_pk), slot_blob);
+        .insert(format!("{}.post", bob_access_pk), slot_blob);
 
     let spoof_res = sync_post_channels_with_options_impl(
         None,
@@ -674,8 +674,8 @@ async fn incoming_payment_request_rejects_spoofed_to_did_mismatch() {
 fn creator_balances_and_post_expiry_details_report_accurate_values() {
     let dir = TempDirGuard(temp_test_dir("creator_bal_expiry"));
     let mut alice_svc = setup_test_app(&dir.0, "Alice", ALICE_PHRASE, TEST_PW);
-    let (_bob_sk, bob_did) = actor_identity(41, Some("bo"));
-    let (_charlie_sk, charlie_did) = actor_identity(42, Some("ch"));
+    let (_bob_sk, bob_did) = actor_identity(41);
+    let (_charlie_sk, charlie_did) = actor_identity(42);
 
     let alice_id = alice_svc
         .with_wallet_and_identity(|_, id| id.clone())

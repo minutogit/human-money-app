@@ -13,7 +13,6 @@ import { recoveryService } from '../../services/recoveryService';
 import { postService } from '../../services/postService';
 import { GuardianRecoveryRequestInspectionDto, ApproveGuardianRecoveryResultDto } from '../../types';
 import { copyToClipboard } from '../../utils/clipboard';
-import { extractUserIdPrefix } from '../../utils/userIdHelper';
 import { translateError } from '../../utils/errorHelper';
 import { openFileAsBytes, saveBytesToFile } from '../../utils/fileIo';
 import {
@@ -530,16 +529,11 @@ export const GuardianReleaseModal: React.FC<GuardianReleaseModalProps> = ({
                                             <option value="">
                                                 {t('backup.selectWardPlaceholder')}
                                             </option>
-                                            {inspection.wards.map((ward) => {
-                                                const pfx = extractUserIdPrefix(ward.ownerDid);
-                                                return (
-                                                    <option key={ward.ownerDid} value={ward.ownerDid}>
-                                                        {pfx
-                                                            ? `${ward.ownerDisplayName} [${pfx}] (${ward.thresholdM}/${ward.totalN})`
-                                                            : `${ward.ownerDisplayName} (${ward.thresholdM}/${ward.totalN})`}
-                                                    </option>
-                                                );
-                                            })}
+                                            {inspection.wards.map((ward) => (
+                                                <option key={ward.ownerDid} value={ward.ownerDid}>
+                                                    {`${ward.ownerDisplayName} (${ward.thresholdM}/${ward.totalN})`}
+                                                </option>
+                                            ))}
                                         </select>
                                     </div>
                                 )}
@@ -550,14 +544,6 @@ export const GuardianReleaseModal: React.FC<GuardianReleaseModalProps> = ({
                                             <span className="font-bold text-theme-secondary truncate">
                                                 {inspection.wards[0].ownerDisplayName}
                                             </span>
-                                            {extractUserIdPrefix(inspection.wards[0].ownerDid) && (
-                                                <span
-                                                    data-testid="guardian-ward-prefix-badge"
-                                                    className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 font-mono shrink-0"
-                                                >
-                                                    {extractUserIdPrefix(inspection.wards[0].ownerDid)}
-                                                </span>
-                                            )}
                                         </div>
                                         <span className="text-theme-light shrink-0">
                                             {t('backup.wardThresholdInfo', {

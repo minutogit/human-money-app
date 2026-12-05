@@ -38,7 +38,6 @@ pub struct MarketSkill {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MarketPerson {
     pub did: String,
-    pub recipient_did: String,
     pub profile: PublicProfile,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub coordinates: Option<String>,
@@ -57,7 +56,6 @@ pub struct MarketPerson {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BoardItem {
     pub owner_did: String,
-    pub recipient_did: String,
     pub owner_name: String,
     pub trust: TrustTier,
     pub ad: Ad,
@@ -166,12 +164,11 @@ pub fn build_market_view<'a>(
             }
         }
 
-        let canonical_did = match create_user_id(&creator_pk, None) {
+        let canonical_did = match create_user_id(&creator_pk) {
             Ok(did) => did,
             Err(_) => continue,
         };
-        let account_key = crate::recovery::canonicalize_owner_account_id(creator_id)
-            .unwrap_or_else(|_| canonical_did.clone());
+        let account_key = canonical_did.clone();
 
         let as_of = DateTime::parse_from_rfc3339(&voucher.creation_date)
             .map(|dt| dt.timestamp().max(0) as u64)
@@ -232,11 +229,11 @@ pub fn build_market_view<'a>(
             }
         }
 
-        let canonical_did = match create_user_id(&card_pk, None) {
+        let canonical_did = match create_user_id(&card_pk) {
             Ok(did) => did,
             Err(_) => continue,
         };
-        let account_key = stored.card.payload.recipient_id().to_string();
+        let account_key = stored.card.payload.did.clone();
 
         if let Some(entry) = merged.get_mut(&account_key) {
             if let Some(ref existing_card) = entry.card_data {
@@ -358,23 +355,10 @@ pub fn build_market_view<'a>(
             (None, None) => continue,
         };
 
-        let recipient_did = if let Some(c) = active_card {
-            c.card.payload.recipient_id().to_string()
-        } else if let Some(ref v) = entry.voucher_data {
-            v.newest_profile
-                .id
-                .as_deref()
-                .and_then(|id| crate::recovery::canonicalize_owner_account_id(id).ok())
-                .unwrap_or_else(|| entry.canonical_did.clone())
-        } else {
-            entry.canonical_did.clone()
-        };
-
         let coordinates = active_card.and_then(|c| extract_card_coordinates(&c.card));
 
         persons.push(MarketPerson {
             did: entry.canonical_did,
-            recipient_did,
             profile,
             coordinates,
             skills,
@@ -402,7 +386,6 @@ pub fn build_market_view<'a>(
             .cmp(&tier_rank(b.trust))
             .then_with(|| b.as_of.cmp(&a.as_of))
             .then_with(|| a.did.cmp(&b.did))
-            .then_with(|| a.recipient_did.cmp(&b.recipient_did))
     });
 
     persons
@@ -443,7 +426,6 @@ pub fn build_ad_board(people: &[MarketPerson]) -> Vec<BoardItem> {
         for ad in &person.active_ads {
             board.push(BoardItem {
                 owner_did: person.did.clone(),
-                recipient_did: person.recipient_did.clone(),
                 owner_name: owner_name.clone(),
                 trust: person.trust,
                 ad: ad.clone(),

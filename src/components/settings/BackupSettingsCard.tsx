@@ -69,6 +69,12 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
     );
     const [backupStatus, setBackupStatus] = useState<FrontendAutoBackupStatusDto | null>(null);
     const [recoveryProtectionStatus, setRecoveryProtectionStatus] = useState<RecoveryProtectionStatusDto | null>(null);
+    const [isExporting, setIsExporting] = useState(false);
+    const [isSyncing, setIsSyncing] = useState(false);
+    const [isSyncingBackup, setIsSyncingBackup] = useState(false);
+    const [syncOverview, setSyncOverview] = useState<FrontendSyncOverviewStatus | null>(null);
+    const [optionsOpen, setOptionsOpen] = useState(false);
+    const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
     useEffect(() => {
         let active = true;
@@ -133,13 +139,6 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
         config?.securityPolicy.backupSyncFolder,
         config?.securityPolicy.backupProtectionMode,
     ]);
-
-    const [isExporting, setIsExporting] = useState(false);
-    const [isSyncing, setIsSyncing] = useState(false);
-    const [isSyncingBackup, setIsSyncingBackup] = useState(false);
-    const [syncOverview, setSyncOverview] = useState<FrontendSyncOverviewStatus | null>(null);
-    const [optionsOpen, setOptionsOpen] = useState(false);
-    const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
     const validateCustomPassword = (): boolean => {
         if (protectionMode !== 'custom_password') return true;

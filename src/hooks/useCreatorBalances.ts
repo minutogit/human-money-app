@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { voucherService } from '../services/voucherService';
 import { APP_EVENTS, useAppEvent } from '../utils/appEvents';
-import { isExactSameUserId, isSameRootIdentity } from '../utils/userIdHelper';
+import { isExactSameUserId } from '../utils/userIdHelper';
 import type { CreatorBalanceSummary } from '../types';
 
 export interface ResolvedCreatorBalance {
@@ -46,9 +46,7 @@ export function useCreatorBalances() {
     const getActiveBalanceForDid = useCallback(
         (targetDid: string | undefined | null): ResolvedCreatorBalance | null => {
             if (!targetDid || summaries.length === 0) return null;
-            const summary =
-                summaries.find((s) => isExactSameUserId(s.creatorDid, targetDid)) ||
-                summaries.find((s) => isSameRootIdentity(s.creatorDid, targetDid));
+            const summary = summaries.find((s) => isExactSameUserId(s.creatorDid, targetDid));
             if (!summary) return null;
             const preferred =
                 summary.balances.find((b) => !b.isTestVoucher && b.activeCount > 0) ||

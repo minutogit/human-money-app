@@ -8,7 +8,7 @@ schema_version = 1
 [immutable.identity]
 uuid = "b8f3c6a2-4d91-4f7a-9b2e-1c5d8a3f6e90"
 name = "FreeTaler"
-issuer_id = "0:8mp@did:key:z6Mkea1UhGgahJn59UEhv6CvYDPzYTofk32wbQcGjnDsNBsE"
+issuer_id = "did:key:z6Mkj6QSa92eE5E2g8cxEFgKWQAzmCLteqTCinfoQGRjSzjt"
 [immutable.blueprint]
 unit = "Taler"
 abbreviation = "Taler"
@@ -81,4 +81,4 @@ unit_plural = "Taler"
 
 [signature]
 # The final Base58-encoded Ed25519 signature bound to immutable.identity.issuer_id.
-signature = "4dWbXP5p4RoJJgu7Y9qoYTQak9oABucWusgYVgRiFLYvxyHQEmoqQstmzzr6ttswkM7jb6TfpxTkE2dkVTSn7nSf"
+signature = "4pWmFybun9t2e5rz19Cva6gQBsKUQXVpZfQpQcZPWXBbJioRUhMBzDpqzBhjMWKorK6LMEJe5BwgAhYattwXBWea"

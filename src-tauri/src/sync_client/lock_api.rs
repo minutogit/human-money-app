@@ -534,7 +534,6 @@ pub async fn request_genesis_ticket_with_slot(
                 sk,
                 "POST",
                 "lock_ticket",
-                None,
                 now_secs,
                 &nonce,
                 &raw_bytes,
@@ -545,7 +544,7 @@ pub async fn request_genesis_ticket_with_slot(
                     e
                 ))
             })?;
-            req = apply_signed_headers(req, &signed, false);
+            req = apply_signed_headers(req, &signed);
         }
         LockTicketAuth::Stealth {
             wallet_ed_sk,
@@ -557,7 +556,6 @@ pub async fn request_genesis_ticket_with_slot(
                 drop_pub_hex,
                 "POST",
                 "lock_ticket",
-                None,
                 now_secs,
                 &nonce,
                 &raw_bytes,
@@ -568,7 +566,7 @@ pub async fn request_genesis_ticket_with_slot(
                     e
                 ))
             })?;
-            req = apply_signed_headers(req, &signed, false);
+            req = apply_signed_headers(req, &signed);
         }
         LockTicketAuth::Pow { .. } => {}
     }

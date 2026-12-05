@@ -12,7 +12,6 @@ use human_money_core::Wallet;
 struct SyncCandidateTask {
     read_url: String,
     pubkey_hex: String,
-    prefix_opt: Option<String>,
     kind: String,
     fallback_target: Option<ResolvedSyncTargetDto>,
 }
@@ -38,19 +37,18 @@ impl CollectedProbeCandidates {
         &mut self,
         read_url: String,
         pubkey_hex: String,
-        prefix_opt: Option<String>,
         kind: &str,
         fallback_target: Option<ResolvedSyncTargetDto>,
     ) {
         if !read_url.is_empty()
-            && !self.candidate_tasks.iter().any(|t| {
-                t.read_url == read_url && t.pubkey_hex == pubkey_hex && t.prefix_opt == prefix_opt
-            })
+            && !self
+                .candidate_tasks
+                .iter()
+                .any(|t| t.read_url == read_url && t.pubkey_hex == pubkey_hex)
         {
             self.candidate_tasks.push(SyncCandidateTask {
                 read_url,
                 pubkey_hex,
-                prefix_opt,
                 kind: kind.to_string(),
                 fallback_target,
             });
@@ -85,10 +83,8 @@ async fn collect_sync_probe_candidates(
     non_empty_inputs: Vec<PastedSyncInput>,
     my_ed_sk: &ed25519_dalek::SigningKey,
     master_seed: &[u8; 32],
-    normalized_prefix: Option<&str>,
 ) -> CollectedProbeCandidates {
     let probe_client = crate::sync_client::create_sync_probe_client();
-    let normalized_prefix_owned = normalized_prefix.map(str::to_string);
     let mut collected = CollectedProbeCandidates {
         resolved_sync_targets: Vec::new(),
         candidate_tasks: Vec::new(),
@@ -142,7 +138,6 @@ async fn collect_sync_probe_candidates(
                     collected.push_candidate(
                         info.read_url.clone(),
                         stealth_pk,
-                        normalized_prefix_owned.clone(),
                         "stealth",
                         None,
                     );
@@ -157,7 +152,6 @@ async fn collect_sync_probe_candidates(
                             collected.push_candidate(
                                 info.read_url.clone(),
                                 grace_pk.clone(),
-                                normalized_prefix_owned.clone(),
                                 "grace",
                                 None,
                             );
@@ -165,7 +159,6 @@ async fn collect_sync_probe_candidates(
                                 collected.push_candidate(
                                     p_read.clone(),
                                     grace_pk,
-                                    normalized_prefix_owned.clone(),
                                     "grace",
                                     None,
                                 );
@@ -181,7 +174,6 @@ async fn collect_sync_probe_candidates(
                     collected.push_candidate(
                         info.read_url.clone(),
                         r_hex,
-                        normalized_prefix_owned.clone(),
                         "public",
                         None,
                     );
@@ -189,18 +181,17 @@ async fn collect_sync_probe_candidates(
 
                 // 4. Explicit slot_id from descriptor
                 if let Some(ref sid) = pasted.slot_id {
-                    let (base_pk, sid_pfx) =
-                        humoco_market::parse_slot_id(sid).unwrap_or_else(|_| (sid.clone(), None));
-                    let eff_pfx = sid_pfx.or_else(|| normalized_prefix_owned.clone());
+                    let base_pk = humoco_market::parse_ed25519_pubkey_hex64(sid)
+                        .map(hex::encode)
+                        .unwrap_or_else(|_| sid.clone());
                     collected.push_candidate(
                         info.read_url.clone(),
                         base_pk.clone(),
-                        eff_pfx.clone(),
                         "slot_id",
                         None,
                     );
                     if let Some(ref p_read) = pasted.read_url {
-                        collected.push_candidate(p_read.clone(), base_pk, eff_pfx, "slot_id", None);
+                        collected.push_candidate(p_read.clone(), base_pk, "slot_id", None);
                     }
                 }
 
@@ -219,14 +210,12 @@ async fn collect_sync_probe_candidates(
                     collected.push_candidate(
                         own_read_url,
                         own_stealth.clone(),
-                        normalized_prefix_owned.clone(),
                         "own",
                         None,
                     );
                     collected.push_candidate(
                         info.read_url,
                         own_stealth,
-                        normalized_prefix_owned.clone(),
                         "own",
                         None,
                     );
@@ -249,7 +238,6 @@ async fn collect_sync_probe_candidates(
                         collected.push_candidate(
                             r_url.clone(),
                             stealth_pk,
-                            normalized_prefix_owned.clone(),
                             "stealth",
                             Some(fallback_target.clone()),
                         );
@@ -260,19 +248,17 @@ async fn collect_sync_probe_candidates(
                         collected.push_candidate(
                             r_url.clone(),
                             r_hex,
-                            normalized_prefix_owned.clone(),
                             "public",
                             Some(fallback_target.clone()),
                         );
                     }
                     if let Some(ref sid) = pasted.slot_id {
-                        let (base_pk, sid_pfx) = humoco_market::parse_slot_id(sid)
-                            .unwrap_or_else(|_| (sid.clone(), None));
-                        let eff_pfx = sid_pfx.or_else(|| normalized_prefix_owned.clone());
+                        let base_pk = humoco_market::parse_ed25519_pubkey_hex64(sid)
+                            .map(hex::encode)
+                            .unwrap_or_else(|_| sid.clone());
                         collected.push_candidate(
                             r_url,
                             base_pk,
-                            eff_pfx,
                             "slot_id",
                             Some(fallback_target),
                         );
@@ -298,12 +284,7 @@ async fn download_backup_candidates(
         set.spawn(async move {
             let bytes_opt = tokio::time::timeout(
                 std::time::Duration::from_millis(5000),
-                fetch_and_merge_backup_slot(
-                    &cl,
-                    &task.read_url,
-                    &task.pubkey_hex,
-                    task.prefix_opt.as_deref(),
-                ),
+                fetch_and_merge_backup_slot(&cl, &task.read_url, &task.pubkey_hex),
             )
             .await
             .ok()
@@ -433,7 +414,6 @@ pub(crate) async fn probe_sync_backup_impl(
     sync_inputs: Vec<String>,
     mnemonic: String,
     passphrase: Option<String>,
-    user_prefix: Option<String>,
     language: Option<MnemonicLanguage>,
     wallet_data_dir: &Path,
     tmp_restore_dir: &Path,
@@ -444,7 +424,6 @@ pub(crate) async fn probe_sync_backup_impl(
         parsed_inputs,
         mnemonic,
         passphrase,
-        user_prefix,
         language,
         wallet_data_dir,
         tmp_restore_dir,
@@ -458,7 +437,6 @@ pub(crate) async fn probe_sync_backup_from_inputs(
     parsed_inputs: Vec<PastedSyncInput>,
     mnemonic: String,
     passphrase: Option<String>,
-    user_prefix: Option<String>,
     language: Option<MnemonicLanguage>,
     wallet_data_dir: &Path,
     tmp_restore_dir: &Path,
@@ -478,16 +456,11 @@ pub(crate) async fn probe_sync_backup_from_inputs(
     }
 
     let start_generation = state.current_session_generation();
-    let cleaned_prefix = user_prefix
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
     let lang_enum = language.unwrap_or(MnemonicLanguage::English);
     let core_lang: human_money_core::MnemonicLanguage = lang_enum.into();
     let (_, identity) = Wallet::new_from_mnemonic(
         &mnemonic,
         passphrase.as_deref().filter(|p| !p.is_empty()),
-        cleaned_prefix,
         core_lang,
         "probe".to_string(),
         false,
@@ -496,7 +469,6 @@ pub(crate) async fn probe_sync_backup_from_inputs(
 
     let my_ed_sk = identity.signing_key.clone();
     let master_seed = zeroize::Zeroizing::new(my_ed_sk.to_bytes());
-    let normalized_prefix = cleaned_prefix.map(str::to_lowercase);
     let user_ids = user_ids_from_metadata_dir(wallet_data_dir);
     let local_collision = {
         let service = state.lock_service()?;
@@ -513,7 +485,6 @@ pub(crate) async fn probe_sync_backup_from_inputs(
         parsed_inputs,
         &my_ed_sk,
         &master_seed,
-        normalized_prefix.as_deref(),
     )
     .await;
     let mut resolved_sync_targets = collected.resolved_sync_targets;
@@ -526,7 +497,6 @@ pub(crate) async fn probe_sync_backup_from_inputs(
     let credentials = BackupRestoreCredentials::Mnemonic {
         phrase: &mnemonic,
         passphrase: passphrase.as_deref().filter(|p| !p.is_empty()),
-        prefix: cleaned_prefix,
         language: core_lang,
     };
 
@@ -598,7 +568,6 @@ pub(crate) async fn probe_sync_backup_for_app_impl(
     sync_inputs: Vec<String>,
     mnemonic: String,
     passphrase: Option<String>,
-    user_prefix: Option<String>,
     language: Option<MnemonicLanguage>,
     state: &AppState,
     app: &tauri::AppHandle,
@@ -611,7 +580,6 @@ pub(crate) async fn probe_sync_backup_for_app_impl(
         sync_inputs,
         mnemonic,
         passphrase,
-        user_prefix,
         language,
         &wallet_data_dir,
         &tmp_restore_dir,

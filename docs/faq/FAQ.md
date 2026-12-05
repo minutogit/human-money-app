@@ -257,7 +257,7 @@ The app supports multiple languages for mnemonic phrases, including a custom hig
 
 ### Can I have multiple identities?
 
-The app supports **multi-profile management** and **Separated Account Identity (SAI)**, which allows strict account separation (e.g., one identity for your PC, another for your phone) derived from a single mnemonic. This prevents state inconsistencies across devices while maintaining a single root identity.
+Yes — the app supports **multi-profile management**, allowing you to create and switch between independent profiles (each derived from its own seed phrase or distinct BIP-39 passphrase and bound to a canonical `did:key`). To move a profile between devices (such as desktop and phone), use the built-in **Device Handover** workflow so only one active copy runs at a time.
 
 ---
 
@@ -392,14 +392,15 @@ The app is fully localized in **5 languages**: English, German, Spanish, French,
 
 ### What platforms does the app run on?
 
-The app is a cross-platform desktop application built with [Tauri v2](https://tauri.app/), available for:
+The app is a cross-platform application built with [Tauri v2](https://tauri.app/), available for:
 - **Windows** (10/11)
 - **macOS** (Apple Silicon and Intel)
 - **Linux** (AppImage, .deb)
+- **Android** (APK)
 
 ### Can I use the app on my phone?
 
-Not yet. The current MVP is a desktop application. However, the underlying [`human_money_core`](https://github.com/minutogit/human-money-core) Rust library is designed to be platform-agnostic, making it possible for developers to build mobile clients in the future.
+Yes — Android builds are supported directly via Tauri v2 alongside Desktop (`Windows`, `macOS`, `Linux`), sharing the same Rust core and Web of Trust crates.
 
 ---
 
@@ -434,22 +435,19 @@ The core library provides a high-level `AppService` facade that handles session 
 
 ### How is data stored?
 
-All data is stored as **encrypted JSON files** on the local filesystem. There is no external database. The `human_money_core` library uses a storage-agnostic trait (`Storage`) with a default encrypted implementation (`FileStorage`). This means:
+All data is stored as **encrypted JSON files** on the local filesystem using `human_money_core`'s concrete `FileStorage` with atomic `WalletSeal` rollback protection (no external database). This means:
 
-- Your wallet data never leaves your device unless you explicitly share it.
-- **A note on backups:** Although your raw wallet files can be manually copied, restoring older file backups is dangerous and strongly discouraged. Because the wallet relies on strict state tracking, restoring an old wallet state can cause accidental double-spending of vouchers you have already transferred. This would trigger the NIZK trap, revealing your real identity and flagging you as a fraudster. Dedicated, safe backup tools that prevent state rollbacks are planned for future versions.
+- Your wallet data never leaves your device unless you explicitly create encrypted backups (`.hmcbackup`, zero-knowledge `humoco-sync`, or Social Recovery shares).
+- **A note on backups:** Always use the built-in backup/restore and Device Handover workflows rather than manually copying old wallet directories. Restoring an outdated file copy manually can cause accidental double-spending of already transferred vouchers.
 - No database server to install or maintain.
 
 ### What is the Layer 2 concept?
 
-Layer 2 is an **optional, future enhancement** — not required for the system to work. The concept:
+Layer 2 is an **optional enhancement** — not required for the system to work:
 
-- A decentralized online registry where voucher fingerprints can be checked.
-- Enables **preventive** double-spend detection (before accepting a voucher, check if it has already been spent elsewhere).
-- Requires **no global consensus** — just a simple fingerprint lookup.
-- The core library is already prepared for this, but it is not yet implemented.
-
-This layer would add the familiar feeling of "guaranteed payment" without sacrificing the offline-first, decentralized nature of the system. Once established, it will allow the creation of highly performant currency systems that are in no way inferior to the comfort and speed of modern fiat payment systems.
+- Decentralized `humoco-sync` Sync-Lock committees (1–5 blind collision lock servers, PHP shared hosting or Rust daemon) check spent output commitments blindly.
+- Enables **preventive** double-spend protection before accepting a voucher, shown as a simple traffic-light risk indicator.
+- Requires **no blockchain or global consensus** — and every core flow still works 100% offline.
 
 ### How do I run the test suite?
 
@@ -481,25 +479,20 @@ Not yet. This is an **early-stage MVP / Prototype** — the first software to ma
 
 ### What is the current development status?
 
-The app is in **beta** (v0.1.0-beta). The following features are complete and functional:
-- ✅ Profile creation and encrypted storage
+The app is in **beta** (`v0.7.0-beta`). Core and comfort features implemented and tested include:
+- ✅ Profile creation, Device Handover, Quick-PIN / Cashier modes, and encrypted `FileStorage`
 - ✅ Voucher creation, signing, and multi-signature workflows
-- ✅ Sending and receiving value transfers (3 encryption modes)
-- ✅ Transaction history and audit logs
-- ✅ Decentralized fraud/conflict detection and management
-- ✅ Address book with contact trust management
-- ✅ Wallet recovery via mnemonic seed phrases
-- ✅ WalletSeal rollback protection
-- ✅ Device binding and anti-cloning
-- ✅ Localization in 5 languages
+- ✅ Sending and receiving value transfers (3 encryption modes + Stealth Mode)
+- ✅ Offline-First Web of Trust trust ratings, `<TrustBadge />`, `.wot` containers & transaction piggybacking
+- ✅ Optional Sync-Lock L2 double-spend protection, zero-knowledge comfort sync (`humoco-sync`), Marketplace & Social Recovery
+- ✅ Decentralized fraud/conflict detection and management (`SST V5`)
+- ✅ Localization in 5 languages (`EN`, `DE`, `ES`, `FR`, `IT`)
 
 ### What is planned for the future?
 
-- 🔜 Layer 2 integration for preventive fraud checks
-- 🔜 Trust level badges and Web of Trust integration
-- 🔜 BLE/NFC-based face-to-face contact exchange
-- 🔜 Mobile clients (leveraging the core Rust library)
-- 🔜 Session timeout UX improvements
+- 🔜 Real-world field testing across Desktop, Android, and shared PHP hosters (`v1.0` readiness)
+- 🔜 BLE/NFC-based face-to-face stranger discovery and offline exchange
+- 🔜 Optional peer-to-peer `human-money-node` L2 upgrade path when operator networks form
 
 ### How can I support the project?
 

@@ -110,7 +110,7 @@ pub(crate) fn validate_upload_sync_descriptor(
         FrontendError::from(format!("Invalid drop_pub '{}': {}", d.drop_pub, e.message))
     })?;
     if let Some(ref sid) = d.slot_id {
-        humoco_market::parse_slot_id(sid.trim())
+        humoco_market::parse_ed25519_pubkey_hex64(sid.trim())
             .map_err(|e| FrontendError::from(format!("Invalid slot_id '{}': {}", sid, e)))?;
     }
     if let Some(ref rep) = d.replacement {
@@ -151,7 +151,7 @@ pub(crate) fn validate_contact_sync_descriptor(
     }
     if let Some(ref sid) = d.slot_id {
         if !sid.trim().is_empty() {
-            humoco_market::parse_slot_id(sid.trim()).map_err(|e| {
+            humoco_market::parse_ed25519_pubkey_hex64(sid.trim()).map_err(|e| {
                 FrontendError::from(format!("Invalid sync slotId '{}': {}", sid, e))
             })?;
         }
@@ -202,10 +202,10 @@ pub(crate) fn sanitize_untrusted_sync_descriptors(
             .filter(|s| !s.is_empty())
         {
             Some(sid) => {
-                if humoco_market::parse_slot_id(sid).is_err() {
+                if humoco_market::parse_ed25519_pubkey_hex64(sid).is_err() {
                     continue;
                 }
-                Some(sid.to_string())
+                Some(sid.to_ascii_lowercase())
             }
             None => None,
         };
@@ -261,10 +261,10 @@ pub(crate) fn sanitize_untrusted_frontend_sync_descriptors(
             .filter(|s| !s.is_empty())
         {
             Some(sid) => {
-                if humoco_market::parse_slot_id(sid).is_err() {
+                if humoco_market::parse_ed25519_pubkey_hex64(sid).is_err() {
                     continue;
                 }
-                Some(sid.to_string())
+                Some(sid.to_ascii_lowercase())
             }
             None => None,
         };
@@ -400,7 +400,7 @@ fn is_valid_usable_descriptor(d: &FrontendSyncDescriptor) -> bool {
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
-        if humoco_market::parse_slot_id(sid).is_err() {
+        if humoco_market::parse_ed25519_pubkey_hex64(sid).is_err() {
             return false;
         }
     }
@@ -415,7 +415,6 @@ pub(crate) fn resolve_all_sync_candidates(
     policy: &crate::settings::SecurityPolicy,
     own_sync: Option<&FrontendSyncDescriptor>,
     contact_entries: &[(FrontendSyncDescriptor, Option<u8>, String)],
-    my_prefix: Option<&str>,
 ) -> Vec<ResolvedSyncCandidate> {
     let disabled_set: std::collections::HashSet<String> = policy
         .disabled_sync_urls
@@ -703,9 +702,7 @@ pub(crate) fn resolve_all_sync_candidates(
         let clean_read = pd.read_url.trim().to_string();
         let clean_drop_pub =
             canonical_drop_pub_hex(&pd.drop_pub).unwrap_or_else(|_| pd.drop_pub.clone());
-        let slot_id = canonical_drop_pub_hex(&pd.access_pubkey)
-            .ok()
-            .and_then(|pk| humoco_market::format_slot_id(&pk, my_prefix).ok());
+        let slot_id = canonical_drop_pub_hex(&pd.access_pubkey).ok();
         let raw_status = if pd.status.trim().is_empty() {
             if pd.enabled && (!pd.authorized_channels.is_empty() || pd.status.is_empty()) {
                 "active".to_string()
@@ -970,11 +967,10 @@ pub(crate) fn resolve_active_prioritized_sync_descriptors(
     policy: &crate::settings::SecurityPolicy,
     own_sync: Option<&FrontendSyncDescriptor>,
     contact_entries: &[(FrontendSyncDescriptor, Option<u8>, String)],
-    my_prefix: Option<&str>,
     channel_filter: Option<&str>,
     max_count: Option<usize>,
 ) -> Vec<FrontendSyncDescriptor> {
-    let candidates = resolve_all_sync_candidates(policy, own_sync, contact_entries, my_prefix);
+    let candidates = resolve_all_sync_candidates(policy, own_sync, contact_entries);
     let eligible: Vec<ResolvedSyncCandidate> = candidates
         .into_iter()
         .filter(|c| {
@@ -1082,7 +1078,7 @@ mod tests {
     fn test_validate_upload_sync_descriptor_strict_gates() {
         let valid_pub = test_ed25519_pub_hex(0x11);
         let valid_pub2 = test_ed25519_pub_hex(0x22);
-        let valid_slot = format!("{}_work", valid_pub2);
+        let valid_slot = valid_pub2.clone();
 
         let valid_upload = FrontendSyncDescriptor {
             write_url: "https://upload.example.org/sync.php".to_string(),
@@ -1335,7 +1331,7 @@ mod tests {
     fn test_sanitize_untrusted_sync_descriptors_filters_dedups_and_caps() {
         let valid_pub = test_ed25519_pub_hex(0x11);
         let valid_pub2 = test_ed25519_pub_hex(0x22);
-        let slot1 = format!("{}_work", valid_pub2);
+        let slot1 = valid_pub2.clone();
 
         let raw_drops = vec![
             humoco_market::DropDescriptor {
@@ -1407,7 +1403,7 @@ mod tests {
     fn test_sanitize_untrusted_frontend_sync_descriptors_revoked_dedup_and_replacement() {
         let valid_pub = test_ed25519_pub_hex(0x11);
         let valid_pub2 = test_ed25519_pub_hex(0x22);
-        let slot1 = format!("{}_home", valid_pub2);
+        let slot1 = valid_pub2.clone();
 
         let raw_fe = vec![
             FrontendSyncDescriptor {
@@ -1557,7 +1553,7 @@ mod tests {
         ];
 
         // 1. Default Auto-Order: Own (#1) > WoT-3 Contact (#2) > WoT-1 Contact (#3 Reserve) > Public (Standby)
-        let resolved = resolve_all_sync_candidates(&policy, Some(&own), &contacts, Some("pc"));
+        let resolved = resolve_all_sync_candidates(&policy, Some(&own), &contacts);
         assert_eq!(resolved.len(), 4);
         assert_eq!(resolved[0].norm_key, "https://own.example.org/sync.php");
         assert_eq!(resolved[0].active_rank, Some(1));
@@ -1572,7 +1568,7 @@ mod tests {
         policy
             .disabled_sync_urls
             .insert("https://own.example.org/sync.php".to_string());
-        let paused_res = resolve_all_sync_candidates(&policy, Some(&own), &contacts, Some("pc"));
+        let paused_res = resolve_all_sync_candidates(&policy, Some(&own), &contacts);
         assert!(paused_res[0].is_paused);
         assert_eq!(paused_res[0].active_rank, None);
         assert_eq!(paused_res[1].active_rank, Some(1));
@@ -1585,7 +1581,7 @@ mod tests {
 
         // 3. Unpausing #1 restores Own back to #1 and pushes Public back to Standby
         policy.disabled_sync_urls.clear();
-        let resumed_res = resolve_all_sync_candidates(&policy, Some(&own), &contacts, Some("pc"));
+        let resumed_res = resolve_all_sync_candidates(&policy, Some(&own), &contacts);
         assert_eq!(resumed_res[0].norm_key, "https://own.example.org/sync.php");
         assert_eq!(resumed_res[0].active_rank, Some(1));
         assert_eq!(resumed_res[3].active_rank, None);
@@ -1599,7 +1595,6 @@ mod tests {
             &policy,
             Some(&own),
             &contacts,
-            Some("pc"),
             Some("post"),
             Some(3),
         );
@@ -1615,7 +1610,6 @@ mod tests {
             &policy,
             Some(&own),
             &contacts,
-            Some("pc"),
             Some("post"),
             Some(3),
         );
@@ -1655,7 +1649,7 @@ mod tests {
             ..Default::default()
         };
 
-        let all = resolve_all_sync_candidates(&policy, None, &[], Some("pc"));
+        let all = resolve_all_sync_candidates(&policy, None, &[]);
         let ranked_urls: Vec<&str> = all
             .iter()
             .filter(|c| c.active_rank.is_some())
@@ -1674,7 +1668,6 @@ mod tests {
             &policy,
             None,
             &[],
-            Some("pc"),
             Some("card"),
             Some(3),
         );
@@ -1715,7 +1708,7 @@ mod tests {
         };
 
         let contacts = vec![(contact_sync.clone(), Some(2), "Alice".to_string())];
-        let candidates = resolve_all_sync_candidates(&policy, None, &contacts, Some("pc"));
+        let candidates = resolve_all_sync_candidates(&policy, None, &contacts);
         assert_eq!(candidates.len(), 1);
         let c = &candidates[0];
         assert_eq!(c.kind, SyncEndpointKind::Contact);
@@ -1749,7 +1742,7 @@ mod tests {
             (ep2.clone(), Some(3), "Alice".to_string()),
         ];
 
-        let candidates = resolve_all_sync_candidates(&policy, None, &contacts, Some("pc"));
+        let candidates = resolve_all_sync_candidates(&policy, None, &contacts);
         assert_eq!(
             candidates.len(),
             2,
@@ -1792,7 +1785,7 @@ mod tests {
             ..Default::default()
         };
 
-        let candidates = resolve_all_sync_candidates(&policy, None, &[], Some("pc"));
+        let candidates = resolve_all_sync_candidates(&policy, None, &[]);
         assert_eq!(candidates.len(), 1);
         let c = &candidates[0];
         assert_eq!(c.kind, SyncEndpointKind::Public);
@@ -1839,7 +1832,6 @@ mod tests {
             &policy,
             None,
             &[(contact_desc, Some(2), "Alice".to_string())],
-            Some("pc"),
         );
         assert_eq!(candidates.len(), 1);
         let c = &candidates[0];

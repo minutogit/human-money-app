@@ -598,7 +598,6 @@ describe('CreateNewProfile Component', () => {
           profileName: 'Alice',
           mnemonic: mockSeed12,
           passphrase: undefined,
-          userPrefix: undefined,
           password: 'password123',
           localInstanceId: 'test-instance-id',
           language: 'english',
@@ -679,67 +678,6 @@ describe('CreateNewProfile Component', () => {
           })
         );
         expect(mockOnProfileCreated).toHaveBeenCalled();
-      });
-    });
-
-    it('renders sibling sync and contact inheritance checkboxes under expert subaccount mode', async () => {
-      render(
-        <CreateNewProfile
-          defaultExpertMode={true}
-          onProfileCreated={mockOnProfileCreated}
-          onSwitchToLogin={mockOnSwitchToLogin}
-        />
-      );
-
-      await waitFor(() => {
-        const nextBtn = screen.getByText("I've Saved My Recovery Words");
-        expect(nextBtn).not.toBeDisabled();
-        fireEvent.click(nextBtn);
-      }, { timeout: 3000 });
-
-      const words = mockSeed12.split(' ');
-      const wordLabels = await screen.findAllByTestId(/word-input-/);
-      wordLabels.forEach((input) => {
-        const match = (input.getAttribute('data-testid') || '').match(/word-input-(\d+)/);
-        expect(match).not.toBeNull();
-        fireEvent.change(input, { target: { value: words[parseInt(match![1], 10)] } });
-      });
-      fireEvent.click(screen.getByText('Confirm Words'));
-
-      await screen.findByTestId('onboarding-finish-button', {}, { timeout: 4000 });
-      fireEvent.click(screen.getByLabelText(/Set up as sub-account/i));
-
-      const copySyncs = await screen.findByTestId('checkbox-copy-syncs-sibling');
-      const copyContacts = screen.getByTestId('checkbox-copy-contacts-sibling');
-      expect(copySyncs).toBeChecked();
-      expect(copyContacts).not.toBeChecked();
-
-      fireEvent.click(copySyncs);
-      fireEvent.click(copyContacts);
-      expect(copySyncs).not.toBeChecked();
-      expect(copyContacts).toBeChecked();
-
-      fireEvent.change(screen.getByPlaceholderText(/laptop, phone, or my-company/i), {
-        target: { value: 'firma' },
-      });
-      fireEvent.change(screen.getByPlaceholderText(/My Secure Profile/i), {
-        target: { value: 'Firma Profil' },
-      });
-      const pwInputs = screen.getAllByPlaceholderText('••••••••');
-      fireEvent.change(pwInputs[0], { target: { value: 'StrongPw123!' } });
-      fireEvent.change(pwInputs[1], { target: { value: 'StrongPw123!' } });
-      fireEvent.click(screen.getByTestId('onboarding-finish-button'));
-
-      await waitFor(() => {
-        expect(invoke).toHaveBeenCalledWith(
-          'create_profile',
-          expect.objectContaining({
-            profileName: 'Firma Profil',
-            userPrefix: 'firma',
-            copySyncsFromSibling: false,
-            copyContactsFromSibling: true,
-          })
-        );
       });
     });
   });

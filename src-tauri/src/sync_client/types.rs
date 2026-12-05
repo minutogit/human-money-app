@@ -182,8 +182,6 @@ impl std::error::Error for SyncClientError {}
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct SyncIndexEntry {
     pub id: String, // 64-hex pubkey
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub prefix: Option<String>,
     pub channel: String,
     pub mtime: u64,
     pub size: usize,
@@ -473,8 +471,6 @@ pub struct SyncCapabilityResult {
 pub struct SlotAckReceipt {
     pub lock_pub: String,
     pub pubkey: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub prefix: Option<String>,
     pub channel: String,
     pub etag: String,
     pub timestamp: u64,
@@ -486,15 +482,12 @@ impl SlotAckReceipt {
         &self,
         expected_lock_pub: &str,
         expected_pubkey: &str,
-        expected_prefix: Option<&str>,
         expected_channel: &str,
         expected_etag: &str,
     ) -> bool {
         if self.timestamp == 0 || has_outer_ws_or_control(&self.lock_pub) {
             return false;
         }
-        let norm_expected_pfx = expected_prefix.filter(|s| !s.is_empty());
-        let norm_self_pfx = self.prefix.as_deref().filter(|s| !s.is_empty());
         let Some(clean_expected_etag) = normalize_etag_token(expected_etag) else {
             return false;
         };
@@ -503,7 +496,6 @@ impl SlotAckReceipt {
         };
         if !self.lock_pub.eq_ignore_ascii_case(expected_lock_pub.trim())
             || self.pubkey != expected_pubkey
-            || norm_self_pfx != norm_expected_pfx
             || self.channel != expected_channel
             || clean_self_etag != clean_expected_etag
         {
@@ -516,13 +508,8 @@ impl SlotAckReceipt {
             return false;
         };
         let msg = format!(
-            "HUMOCO-SLOT-ACK-V1\n{}\n{}\n{}\n{}\n{}\n{}",
-            self.lock_pub,
-            self.pubkey,
-            norm_self_pfx.unwrap_or(""),
-            self.channel,
-            self.etag,
-            self.timestamp
+            "HUMOCO-SLOT-ACK-V1\n{}\n{}\n{}\n{}\n{}",
+            self.lock_pub, self.pubkey, self.channel, self.etag, self.timestamp
         );
         verify_ed25519_strict(&pk_bytes, msg.as_bytes(), &sig_bytes)
     }

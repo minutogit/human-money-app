@@ -1,12 +1,18 @@
 ---
 project: human-money-app
-version: "0.6.2"
+version: "0.7.0"
 phase: "beta"
 health: "green"
-last_updated: "2026-11-30"
+last_updated: "2026-12-05"
 blocks: []
 blocked_by: []
 priority_tasks:
+  - id: "APP-082"
+    title: "Complete Removal of Subaccount Prefix System (`v0.7.0` / `humoco-market v0.3.0`) & Fixed Delta Sync Channels"
+    status: "completed"
+    priority: "critical"
+    depends_on: ["APP-081", "WOT-018", "SYNC-015", "CORE-029"]
+    description: "Executed the clean-break KISS & `zero-compat` removal of `<prefix>:<checksum>@` subaccounts and `@` prefix slots across `crates/humoco-market v0.3.0`, `src-tauri v0.7.0` (`package.json`, `tauri.conf.json`, Android `tauri.properties` `0.7.0`/`7000`, `Cargo.lock`), React 19 UI/TS, and all 5 locales (`de`/`en`/`es`/`fr`/`it`, `3030` keys): 1) Migrated `sync_client`, `profileService`, `backup_service`, `market_service`, `post_service`, `recovery_service`, and `sync_engine` to bare `did:key:z...` identities and fixed 6-line `HUMOCO-DROP-REQ-V1` / `HUMOCO-SLOT-ACK-V1` auth without `X-Drop-Prefix`, replacing dynamic delta slot prefixes with fixed `card_delta` and `backup_delta` channels (including `backup_delta` `index.json` exclusion and `PUT ?members` pruning tests); 2) Adopted the prefix-free re-signed `minuto_v1` & `freetaler_v1` standards; 3) Removed `PrefixInfoModal`, subaccount profile creation/inheritance UI, sibling-prefix dedup, and legacy `@` URI acceptance (`humocoUri.ts` fails closed on `@` DIDs)."
   - id: "APP-081"
     title: "v0.6.0 End-to-End Frontend UI/UX Polish, Bugfix Sweep, 5-Locale Glossary Cleanup & Tour Sync"
     status: "completed"
@@ -607,13 +613,13 @@ priority_tasks:
 
 ## Current Focus
 
-Tauri v2 Desktop/Mobile wallet (`v0.5.16` Beta). Launch Sync-Lock double-spend protection (`APP-070`–`APP-072`), 4-channel `humoco-sync` comfort sync (`card`, `wot`, `backup`, `post` + `media` + revocation), GF(256) Shamir Social Recovery + Quick-PIN/Cashier `AccessMode` (`APP-065`–`APP-069`), Simple/Expert `uiMode` + `UX_GLOSSARY.md` (`APP-UX-01`–`APP-UX-11`), Offline-First `humoco-wot` (`BinaryFuse64` seals, Drop-Sync subpackages, `ServerOffenderList`), and full Universal Audit Loop consolidation (`APP-076`, `21/21` slices `🟢 Clean`) are completed across all 5 locales (`en`, `de`, `es`, `fr`, `it`).
+Tauri v2 Desktop/Mobile wallet (`v0.7.0` Beta). Subaccount prefix removal & fixed delta channels (`APP-082`, `humoco-market v0.3.0`), `v0.6.0` UI/UX polish (`APP-081`), `v1.0` update handling & Android readiness (`APP-080`), Launch Sync-Lock double-spend protection (`APP-070`–`APP-079`), `humoco-sync` channels (`card`, `card_delta`, `wot`, `backup`, `backup_delta`, `post`, `media`, `lock` + revocation), GF(256) Shamir Social Recovery + Quick-PIN/Cashier `AccessMode` (`APP-065`–`APP-069`), Simple/Expert `uiMode` + `UX_GLOSSARY.md` (`APP-UX-01`–`APP-UX-11`), and Offline-First `humoco-wot` (`BinaryFuse64` seals, Drop-Sync subpackages, `ServerOffenderList`) are completed across all 5 locales (`en`, `de`, `es`, `fr`, `it`).
 
 ## Architecture
 
-- **Frontend (`src/`)**: React 19 + TypeScript + Tailwind CSS v4 (`@tailwindcss/vite`), 3 contexts (`SessionContext`, `NavigationContext`, `UiModeContext`), typed `src/services/` + `commandPolicy.ts`, 15 component subdirectories, and 5 locales (`2501` keys).
-- **Host Bridge (`src-tauri/src/`)**: Thin Tauri v2 adapter across 17 command modules (`auth`, `backup`, `contacts`, `integrity`, `l2`, `market`, `post`, `profile`, `queries`, `recovery`, `settings_cmd`, `standards`, `sync`, `transfers`, `utils`, `vouchers`, `wot`), 14 `camelCase` DTO modules in `models/`, `services/` (incl. `sync_engine/`, `post_service/`), modular `state/`, `l2_lifecycle.rs`, `sync_client.rs`, and `sync_zip.rs`.
-- **Rust Libraries**: `human_money_core` (L1 vouchers, SST V4, `FileStorage`), `humoco-wot` (subjective WoT), and local `#![forbid(unsafe_code)]` crate `crates/humoco-market` (SD-Cards, QR SVG, Shamir Social Recovery, `HMSLOT02`, PoST). Sibling `path` / `[patch]` overrides in `Cargo.toml` support local multi-repo development and must be converted to release tags/versions before tagged GitHub builds.
+- **Frontend (`src/`)**: React 19 + TypeScript + Tailwind CSS v4 (`@tailwindcss/vite`), 3 contexts (`SessionContext`, `NavigationContext`, `UiModeContext`), typed `src/services/` + `commandPolicy.ts`, 15 component subdirectories, and 5 locales (`3030` keys).
+- **Host Bridge (`src-tauri/src/`)**: Thin Tauri v2 adapter across 18 command modules (`auth`, `backup`, `contacts`, `integrity`, `l2`, `market`, `post`, `profile`, `queries`, `recovery`, `settings_cmd`, `standards`, `sync`, `transfers`, `update`, `utils`, `vouchers`, `wot`), 14 `camelCase` DTO modules in `models/`, `services/` (incl. `sync_engine/`, `post_service/`), modular `state/`, `checkout/`, `l2_lifecycle/`, `sync_client/`, and `sync_zip.rs`.
+- **Rust Libraries**: `human_money_core` (L1 vouchers, SST V5, `FileStorage`), `humoco-wot` (subjective WoT), and local `#![forbid(unsafe_code)]` crate `crates/humoco-market` (SD-Cards, QR SVG, Shamir Social Recovery, `HMSLOT02`, PoST). Sibling `path` / `[patch]` overrides in `Cargo.toml` support local multi-repo development and must be converted to release tags/versions before tagged GitHub builds.
 
 ## Known Issues
 
@@ -731,7 +737,7 @@ Tauri v2 Desktop/Mobile wallet (`v0.5.16` Beta). Launch Sync-Lock double-spend p
 - [ ] **Real-World Everyday Testing (v1.0 Readiness):** Desktop + Mobile field testing across real PHP shared hosters (`humoco-sync`), offline payments, backups, and social recovery.
 - [ ] **Post-MVP (`APP-003`, `APP-004`):** Optional BLE/NFC stranger discovery and extended production-scale L2 sync hardening.
 
-*(Historical MVP milestones `APP-041`–`APP-076` are tracked in YAML `priority_tasks` above and summarized in `../MASTER_OVERVIEW.md`.)*
+*(Historical MVP milestones `APP-041`–`APP-082` are tracked in YAML `priority_tasks` above and summarized in `../MASTER_OVERVIEW.md`.)*
 
 ### 2026-10-30 — v0.3.0: Encrypted Backups, Serverless-Ready L2 UX & Session Stabilization
 

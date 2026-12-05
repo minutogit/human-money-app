@@ -43,7 +43,6 @@ pub async fn head_slot_capability(
     client: &reqwest::Client,
     write_url: &str,
     pubkey_hex64: &str,
-    prefix: Option<&str>,
     channel: &str,
 ) -> Result<SyncCapabilityResult, SyncClientError> {
     let clean_url = validated_sync_url(write_url)?;
@@ -53,17 +52,11 @@ pub async fn head_slot_capability(
             channel
         )));
     }
-    let clean_prefix = humoco_market::validate_sync_prefix(prefix)
-        .map_err(|e| SyncClientError::LocalValidation(format!("Invalid slot prefix: {}", e)))?;
 
-    let mut req = client
+    let req = client
         .head(clean_url)
         .header("X-Drop-Pubkey", pubkey_hex64)
         .header("X-Channel", channel);
-
-    if let Some(p) = clean_prefix.as_deref() {
-        req = req.header("X-Drop-Prefix", p);
-    }
 
     let resp = req.send().await.map_err(|e| {
         SyncClientError::Transport(format!(
@@ -119,7 +112,7 @@ pub async fn put_slot(
             channel
         )));
     }
-    let mut req = apply_signed_headers(client.put(clean_url), signed_headers, true)
+    let mut req = apply_signed_headers(client.put(clean_url), signed_headers)
         .header("X-Channel", channel)
         .header("Content-Type", "application/octet-stream");
 
@@ -155,7 +148,7 @@ pub async fn delete_slot(
             channel
         )));
     }
-    let req = apply_signed_headers(client.delete(clean_url), signed_headers, true)
+    let req = apply_signed_headers(client.delete(clean_url), signed_headers)
         .header("X-Channel", channel);
     send_delete_request(req, "deleting slot").await
 }
@@ -166,7 +159,7 @@ pub async fn delete_account(
     signed_headers: &SignedDropHeaders,
 ) -> Result<(), SyncClientError> {
     let url = append_sync_query(write_url, "account")?;
-    let req = apply_signed_headers(client.delete(&url), signed_headers, false);
+    let req = apply_signed_headers(client.delete(&url), signed_headers);
     send_delete_request(req, "deleting account").await
 }
 
@@ -184,7 +177,7 @@ pub async fn put_media_blob(
             blob_id
         )));
     }
-    let resp = apply_signed_headers(client.put(clean_url), signed_headers, false)
+    let resp = apply_signed_headers(client.put(clean_url), signed_headers)
         .header("X-Channel", "media")
         .header("X-Media-Id", blob_id)
         .header("Content-Type", "application/octet-stream")
@@ -213,7 +206,7 @@ pub async fn delete_media_blob(
             )));
         }
     }
-    let mut req = apply_signed_headers(client.delete(clean_url), signed_headers, false)
+    let mut req = apply_signed_headers(client.delete(clean_url), signed_headers)
         .header("X-Channel", "media");
     if let Some(id) = blob_id {
         req = req.header("X-Media-Id", id);
@@ -375,7 +368,6 @@ pub async fn get_slot_bounded(
     client: &reqwest::Client,
     read_url: &str,
     id: &str,
-    prefix: Option<&str>,
     channel: &str,
     cached_etag: Option<&str>,
     max_bytes: usize,
@@ -386,19 +378,13 @@ pub async fn get_slot_bounded(
             id
         )));
     }
-    let clean_prefix = humoco_market::validate_sync_prefix(prefix)
-        .map_err(|e| SyncClientError::LocalValidation(format!("Invalid slot prefix: {}", e)))?;
     if !is_valid_sync_channel(channel) {
         return Err(SyncClientError::LocalValidation(format!(
             "Invalid sync channel '{}'",
             channel
         )));
     }
-    let slot_key = match clean_prefix.as_deref() {
-        Some(p) => format!("{}_{}", id, p),
-        None => id.to_string(),
-    };
-    let url = append_sync_path(read_url, &format!("{}.{}.bin", slot_key, channel))?;
+    let url = append_sync_path(read_url, &format!("{}.{}.bin", id, channel))?;
 
     let mut req = client.get(&url);
     if let Some(etag) = cached_etag.and_then(normalize_etag_token) {
@@ -427,7 +413,6 @@ pub async fn get_slot(
     client: &reqwest::Client,
     read_url: &str,
     id: &str,
-    prefix: Option<&str>,
     channel: &str,
     cached_etag: Option<&str>,
 ) -> Result<SlotFetchResult, SyncClientError> {
@@ -435,7 +420,6 @@ pub async fn get_slot(
         client,
         read_url,
         id,
-        prefix,
         channel,
         cached_etag,
         MAX_SLOT_BLOB_BODY_BYTES,
@@ -458,7 +442,6 @@ pub async fn get_media_blob(
         client,
         read_url,
         blob_id,
-        None,
         "media",
         None,
         MAX_MEDIA_BLOB_BODY_BYTES,

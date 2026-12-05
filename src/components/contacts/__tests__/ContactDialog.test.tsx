@@ -324,7 +324,7 @@ describe('ContactDialog Component', () => {
     expect(screen.queryByPlaceholderText(/https:\/\/sync-server\./i)).not.toBeInTheDocument();
   });
 
-  it('blocks saving exact own active profile and hides trust rating for own subaccount', async () => {
+  it('blocks saving exact own active profile', async () => {
     vi.mocked(profileService.getUserId).mockResolvedValue('did:key:zOwnRootIdentity999999');
 
     render(
@@ -338,34 +338,16 @@ describe('ContactDialog Component', () => {
     const didInput = screen.getByTestId('contact-did-input');
     const saveBtn = screen.getByRole('button', { name: /contacts\.saveContact|Kontakt speichern|Save Contact/i });
 
-    // 1. Exact own active profile -> warning shown, save disabled
+    // Exact own active profile -> warning shown, save disabled
     fireEvent.change(didInput, { target: { value: 'did:key:zOwnRootIdentity999999' } });
     await waitFor(() => {
       expect(screen.getByTestId('self-active-profile-warning')).toBeInTheDocument();
     });
     expect(saveBtn).toBeDisabled();
-
-    // 2. Own subaccount (different prefix, same root) -> trust rating hidden, save allowed with trustLevel: null
-    fireEvent.change(didInput, { target: { value: 'laden:abc@did:key:zOwnRootIdentity999999' } });
-    await waitFor(() => {
-      expect(screen.getByTestId('own-subaccount-trust-notice')).toBeInTheDocument();
-    });
-    expect(screen.queryByTestId('self-active-profile-warning')).not.toBeInTheDocument();
     expect(marketService.previewContactTrustChange).not.toHaveBeenCalled();
-    expect(saveBtn).not.toBeDisabled();
-
-    fireEvent.click(saveBtn);
-    await waitFor(() => {
-      expect(mockOnSave).toHaveBeenCalledWith(
-        expect.objectContaining({
-          did: 'laden:abc@did:key:zOwnRootIdentity999999',
-          trustLevel: null,
-        })
-      );
-    });
   });
 
-  it('normalizes quoted and mixed-case DIDs without whitespace in ContactDialog input', () => {
+  it('normalizes quoted and mixed-case bare DIDs without whitespace in ContactDialog input', () => {
     render(
       <ContactDialog
         isOpen={true}
@@ -376,52 +358,9 @@ describe('ContactDialog Component', () => {
 
     const didInput = screen.getByTestId('contact-did-input');
     fireEvent.change(didInput, {
-      target: { value: '„ALICE:3K4@DID:KEY:z6MkuT52y5aBqB9R5e6v18c8P4h5M8Z7v“' },
+      target: { value: '„DID:KEY:z6MkuT52y5aBqB9R5e6v18c8P4h5M8Z7v“' },
     });
-    expect(didInput).toHaveValue('alice:3K4@did:key:z6MkuT52y5aBqB9R5e6v18c8P4h5M8Z7v');
-  });
-
-  it('detects sibling prefix, shows shared-trust notice, and prefills trustLevel on save', async () => {
-    const sibling: Contact = {
-      did: 'laden:abc@did:key:zSiblingKey999',
-      profile: {
-        id: 'laden:abc@did:key:zSiblingKey999',
-        firstName: 'Lisa',
-        lastName: 'Laden',
-      },
-      tags: [],
-      trustLevel: 2,
-      addedAt: '2026-01-01',
-      syncs: [],
-    };
-    vi.mocked(contactService.getContacts).mockResolvedValue([sibling]);
-
-    render(
-      <ContactDialog
-        isOpen={true}
-        onClose={mockOnClose}
-        onSave={mockOnSave}
-      />
-    );
-
-    const didInput = screen.getByTestId('contact-did-input');
-    fireEvent.change(didInput, { target: { value: 'privat:def@did:key:zSiblingKey999' } });
-
-    await waitFor(() => {
-      expect(screen.getByTestId('sibling-prefix-trust-notice')).toHaveTextContent('Lisa Laden');
-    });
-
-    const saveBtn = screen.getByRole('button', { name: /contacts\.saveContact|Kontakt speichern|Save Contact/i });
-    fireEvent.click(saveBtn);
-
-    await waitFor(() => {
-      expect(mockOnSave).toHaveBeenCalledWith(
-        expect.objectContaining({
-          did: 'privat:def@did:key:zSiblingKey999',
-          trustLevel: 2,
-        })
-      );
-    });
+    expect(didInput).toHaveValue('did:key:z6MkuT52y5aBqB9R5e6v18c8P4h5M8Z7v');
   });
 
   it('H12: disables Save while resolving card URI and discards stale resolve result after newer edit', async () => {

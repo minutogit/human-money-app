@@ -394,7 +394,7 @@ mod tests {
         for idx in 0..count {
             let (pk, sk) =
                 crypto::generate_ed25519_keypair_for_tests(Some(&format!("app-sybil-{idx}")));
-            let uid = crypto::create_user_id(&pk, None).unwrap();
+            let uid = crypto::create_user_id(&pk).unwrap();
             let id = UserIdentity {
                 signing_key: sk,
                 public_key: pk,

@@ -55,8 +55,6 @@ pub struct ExportedMnemonicKitDto {
     pub phrase: String,
     pub language_code: u8,
     pub has_bip39_passphrase: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub user_prefix: Option<String>,
     pub kit_uri: String,
     pub qr_svg: Option<String>,
     pub sync_urls: Vec<String>,
@@ -219,7 +217,6 @@ pub struct InspectedEmergencyKitDto {
     pub word_count: usize,
     pub language: crate::models::MnemonicLanguage,
     pub has_bip39_passphrase: bool,
-    pub user_prefix: Option<String>,
     pub sync_urls: Vec<String>,
     pub sync_descriptors_json: Vec<String>,
 }

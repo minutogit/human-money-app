@@ -24,19 +24,12 @@ pub(crate) fn load_drops_from_settings(
             }
             fe
         });
-    let my_prefix = service
-        .with_wallet_and_identity(|_w, id| {
-            human_money_core::crypto::get_prefix_from_user_id(&id.user_id).map(|s| s.to_string())
-        })
-        .ok()
-        .flatten();
     if let Some(sel) = selected_override {
         security_policy.market_selected_syncs = sel.to_vec();
     }
     Ok(build_card_drops_for_policy(
         &security_policy,
         own_sync_fe.as_ref(),
-        my_prefix.as_deref(),
     ))
 }
 

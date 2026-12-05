@@ -114,25 +114,15 @@ pub(super) fn append_sync_path(base_url: &str, path: &str) -> Result<String, Syn
     Ok(format!("{}/{}", clean, rel))
 }
 
-/// Attaches `X-Drop-*` authentication headers (and optionally `X-Drop-Prefix`) to `req`.
+/// Attaches `X-Drop-*` authentication headers to `req`.
 pub(super) fn apply_signed_headers(
     req: reqwest::RequestBuilder,
     headers: &SignedDropHeaders,
-    include_prefix: bool,
 ) -> reqwest::RequestBuilder {
-    let mut req = req
-        .header("X-Drop-Pubkey", &headers.pubkey_hex)
+    req.header("X-Drop-Pubkey", &headers.pubkey_hex)
         .header("X-Drop-Timestamp", headers.timestamp.to_string())
         .header("X-Drop-Nonce", &headers.nonce_hex)
-        .header("X-Drop-Signature", &headers.signature_hex);
-    if include_prefix {
-        if let Some(ref prefix) = headers.prefix {
-            if !prefix.is_empty() {
-                req = req.header("X-Drop-Prefix", prefix);
-            }
-        }
-    }
-    req
+        .header("X-Drop-Signature", &headers.signature_hex)
 }
 
 /// Signs an admin operation with a fresh timestamp/nonce and attaches `X-Drop-*` headers.
@@ -147,7 +137,7 @@ pub(super) fn apply_admin_headers(
     let nonce = generate_sync_nonce();
     let signed =
         humoco_market::sign_admin_request(admin_sk, action, channel, timestamp, &nonce, body);
-    apply_signed_headers(req, &signed, false)
+    apply_signed_headers(req, &signed)
 }
 
 /// Parses a trimmed ASCII header value into `T`, returning `None` if missing or invalid.

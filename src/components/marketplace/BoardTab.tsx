@@ -7,7 +7,7 @@ import { AdCard, resolveAuthorHops } from './AdCard';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { calculateDistanceKm, normalizeCoordinates } from '../../utils/geoUtils';
-import { findByDidKey, isExactSameUserId, isSameRootIdentity } from '../../utils/userIdHelper';
+import { findByDidKey, isExactSameUserId } from '../../utils/userIdHelper';
 import { useCreatorBalances } from '../../hooks/useCreatorBalances';
 
 export interface BoardTabProps {
@@ -38,12 +38,7 @@ function resolveOwnerPerson(
     item: FrontendBoardItem,
 ): FrontendMarketPerson | undefined {
     if (!people || people.length === 0) return undefined;
-    const targetDid = item.recipientDid || item.ownerDid;
-    return (
-        people.find((p) => isExactSameUserId(p.recipientDid || p.did, targetDid)) ||
-        people.find((p) => isExactSameUserId(p.did, item.ownerDid)) ||
-        people.find((p) => isSameRootIdentity(p.did, targetDid))
-    );
+    return people.find((p) => isExactSameUserId(p.did, item.ownerDid));
 }
 
 export const BoardTab: React.FC<BoardTabProps> = ({
@@ -81,9 +76,6 @@ export const BoardTab: React.FC<BoardTabProps> = ({
         if (!people) return map;
         for (const p of people) {
             const hops = resolveAuthorHops(p.sources);
-            if (p.recipientDid) {
-                map.set(p.recipientDid, hops);
-            }
             if (!map.has(p.did)) {
                 map.set(p.did, hops);
             }
@@ -311,7 +303,7 @@ export const BoardTab: React.FC<BoardTabProps> = ({
             {filteredItems.length > 0 ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                     {filteredItems.map((item) => {
-                        const targetOwnerDid = item.recipientDid || item.ownerDid;
+                        const targetOwnerDid = item.ownerDid;
                         const ownerPerson = resolveOwnerPerson(people, item);
                         const ownerCity = ownerPerson?.profile.address?.city?.trim() || null;
                         const ownerCoords = ownerPerson?.profile.coordinates;

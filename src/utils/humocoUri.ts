@@ -200,34 +200,14 @@ function canonicalizeUserIdCandidate(value: string): string {
   const cleaned = stripSurroundingWrappers(value);
   if (!cleaned) return '';
 
-  const atIdx = cleaned.lastIndexOf('@');
-  if (atIdx === -1) {
-    if (/^did:key:/i.test(cleaned)) {
-      return `did:key:${cleaned.slice(8)}`;
-    }
-    return cleaned;
+  if (/^did:key:/i.test(cleaned)) {
+    return `did:key:${cleaned.slice(8)}`;
   }
-
-  const hrp = cleaned.slice(0, atIdx);
-  const didPart = cleaned.slice(atIdx + 1);
-  const normDid = /^did:key:/i.test(didPart) ? `did:key:${didPart.slice(8)}` : didPart;
-  const colonIdx = hrp.indexOf(':');
-  if (colonIdx <= 0) {
-    return `${hrp}@${normDid}`;
-  }
-  const prefix = hrp.slice(0, colonIdx).toLowerCase();
-  const checksum = hrp.slice(colonIdx + 1);
-  return `${prefix}:${checksum}@${normDid}`;
+  return cleaned;
 }
 
 export function isValidUserIdFormat(id: string): boolean {
-  if (/^did:key:z[1-9A-HJ-NP-Za-km-z]{32,64}$/.test(id)) return true;
-  const atIdx = id.indexOf('@');
-  if (atIdx <= 0) return false;
-  const hrp = id.slice(0, atIdx);
-  const didPart = id.slice(atIdx + 1);
-  if (!/^did:key:z[1-9A-HJ-NP-Za-km-z]{32,64}$/.test(didPart)) return false;
-  return /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,62}:[1-9A-HJ-NP-Za-km-z]{2,8}$/.test(hrp);
+  return /^did:key:z[1-9A-HJ-NP-Za-km-z]{32,64}$/.test(id);
 }
 
 /**
@@ -235,7 +215,7 @@ export function isValidUserIdFormat(id: string): boolean {
  * 
  * Handles:
  * 1. Embedded humoco://contact?did=...&name=...&sync=... inside multiline emails/chat messages
- * 2. Standalone DID string (did:key:... or prefix:tag@did:key:...)
+ * 2. Standalone DID string (did:key:...)
  */
 export function parseContactCard(input: string): ParsedContactCard | null {
   if (!input || typeof input !== 'string') return null;
@@ -269,30 +249,29 @@ export function parseContactCard(input: string): ParsedContactCard | null {
     return null;
   }
 
-  // Normalize accidental line wraps before/after '@' and mid-DID without ever stripping broken prefixes.
+  // Normalize accidental line wraps mid-DID while rejecting legacy '@' prefixed IDs.
   const normalizedInput = normalizeCopiedText(input)
     .replace(/([a-z0-9:-])[ \t]*\r?\n[ \t]*@/gi, '$1@')
     .replace(/@[ \t]*\r?\n[ \t]*(?=did:key:)/gi, '@')
     .replace(/(did:key:z[1-9A-HJ-NP-Za-km-z]{6,})\r?\n[ \t]*([1-9A-HJ-NP-Za-km-z]{4,})/gi, '$1$2');
   const standalone = canonicalizeUserIdCandidate(normalizedInput);
-  // Check if the trimmed/unwrapped input is a standalone DID or subaccount ID
-  if (standalone && !/\s/.test(standalone) && (standalone.startsWith('did:') || standalone.includes('@did:'))) {
+  // Check if the trimmed/unwrapped input is a standalone bare DID
+  if (standalone && !/\s/.test(standalone) && standalone.startsWith('did:')) {
     return isValidUserIdFormat(standalone) ? { did: standalone } : null;
   }
 
-  // Fallback: extract embedded user ID (including any prefix before @did:key:) from chat/email text.
-  // Never strip an invalid prefix or whitespace-separated '@' prefix and fall back to the root DID.
+  // Extract embedded bare did:key:... ID from chat/email text; reject any '@did:key:' prefixed token.
   const trimmedNormalized = normalizedInput.trim();
   const embeddedDidMatch = trimmedNormalized.match(
     /(?:^|[\s"'`„“”‚‘’«»‹›<([])((?:[^\s"'`„“”‚‘’«»‹›<([\]]+@)?did:key:[a-zA-Z0-9]+)/i
   );
   if (embeddedDidMatch?.[1]) {
     const candidate = canonicalizeUserIdCandidate(embeddedDidMatch[1]);
-    if (!candidate) return null;
+    if (!candidate || candidate.includes('@')) return null;
     const tokenStart =
       (embeddedDidMatch.index ?? 0) + (embeddedDidMatch[0].length - embeddedDidMatch[1].length);
     const beforeToken = trimmedNormalized.slice(0, tokenStart);
-    if (!candidate.includes('@') && /@[ \t\r\n]*$/.test(beforeToken)) {
+    if (/@[ \t\r\n]*$/.test(beforeToken)) {
       return null;
     }
     return isValidUserIdFormat(candidate) ? { did: candidate } : null;
@@ -632,7 +611,7 @@ export function parseHumocoInput(raw: string): ParsedHumocoInput | null {
 }
 
 /**
- * Extracts and validates a canonical User ID (`did:key:z...` or `prefix:checksum@did:key:z...`)
+ * Extracts and validates a canonical User ID (`did:key:z...`)
  * from URIs, contact links, or chat/email paste.
  * Signed card envelopes require canonical Ed25519 verification via `marketService.resolveCardRecipient`.
  */
@@ -664,6 +643,15 @@ export function buildSyncShareUri(rawUrl: string): string {
   return `humoco://sync?url=${encodeURIComponent(compact)}`;
 }
 
+function hasControlOrWhitespace(value: string): boolean {
+  if (/\s/.test(value)) return true;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
 /**
  * Parses a `humoco://sync?url=...` deep-link from pasted/scanned text and safely normalizes
  * the embedded server or `.json` list URL without appending `/sync.php` to `.json` lists.
@@ -678,7 +666,7 @@ export function parseSyncUri(input: string): ParsedSyncUri | null {
   try {
     const searchParams = new URLSearchParams(stripTrailingPunctuation(match[1]));
     const rawTarget = searchParams.get('url')?.trim();
-    if (!rawTarget || /[\s\x00-\x1f\x7f]/.test(rawTarget)) return null;
+    if (!rawTarget || hasControlOrWhitespace(rawTarget)) return null;
     const normalized = normalizeSyncUrlInput(rawTarget);
     if (!normalized) return null;
     return {

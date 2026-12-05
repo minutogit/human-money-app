@@ -97,36 +97,19 @@ impl AppState {
         let can_did = canonicalize_did(&contact.did)
             .map_err(|e| AppFacadeError::ValidationFailed(format!("Invalid contact DID: {}", e)))?;
 
-        let own_ids: Option<(String, String)> = service
-            .with_wallet(|w| {
-                let uid = w.get_user_id().trim().to_string();
-                let can = canonicalize_did(&uid).unwrap_or_else(|_| uid.clone());
-                (uid, can)
-            })
+        let own_uid: Option<String> = service
+            .with_wallet(|w| w.get_user_id().trim().to_string())
             .ok();
 
-        if own_ids
+        if own_uid
             .as_ref()
-            .is_some_and(|(own_uid, _)| contact.did == *own_uid)
+            .is_some_and(|uid| contact.did == *uid || can_did == *uid)
         {
             return Err(AppFacadeError::ValidationFailed(
                 "Cannot add your own active profile as a contact".to_string(),
             ));
         }
 
-        let is_own_root = own_ids
-            .as_ref()
-            .is_some_and(|(_, own_can)| *own_can == can_did);
-
-        if is_own_root && contact.trust_level.is_some() {
-            return Err(AppFacadeError::ValidationFailed(
-                "Self trust forbidden: cannot assign a trust level to your own subaccount"
-                    .to_string(),
-            ));
-        }
-
-        // Keep distinct prefixes separate for both own subaccounts and external contacts;
-        // each prefix can carry its own sync endpoints while sharing root WoT trust.
         let keys_to_remove: Vec<String> = address_book
             .contacts
             .keys()
@@ -276,13 +259,10 @@ impl AppState {
             }
         }
 
-        // Synchronize TrustRegister if wallet is unlocked (skip for own subaccounts: self-trust is forbidden)
+        // Synchronize TrustRegister if wallet is unlocked
         let mut updated_wot_reg: Option<humoco_wot::TrustRegister> = None;
         let mut updated_sync_state: Option<super::StoredSyncState> = None;
-        if is_own_root {
-            contact.trust_level = None;
-            contact.desired_hops = None;
-        } else if service.with_wallet(|_| ()).is_ok() {
+        if service.with_wallet(|_| ()).is_ok() {
             let mut reg = self.get_or_load_wot_register(service, password)?;
             let mut sync_state: super::StoredSyncState =
                 load_store_or_default(service, super::STORE_MARKET_SYNC, password)?;
@@ -391,15 +371,6 @@ impl AppState {
             })
             .collect();
 
-        if !is_own_root {
-            for sibling in address_book.contacts.values_mut() {
-                if canonicalize_did(&sibling.did).ok().as_deref() == Some(can_did.as_str()) {
-                    sibling.trust_level = contact.trust_level;
-                    sibling.desired_hops = contact.desired_hops;
-                }
-            }
-        }
-
         address_book.contacts.insert(contact.did.clone(), contact);
 
         batch.contacts(address_book.clone());
@@ -445,7 +416,7 @@ impl AppState {
             .with_wallet(|w| canonicalize_did(w.get_user_id()).ok())
             .ok()
             .flatten();
-        let is_own_root = can_target.is_some() && own_can_did == can_target;
+        let is_own = can_target.is_some() && own_can_did == can_target;
 
         let keys_to_remove: Vec<String> = address_book
             .contacts
@@ -463,14 +434,7 @@ impl AppState {
             }
         }
 
-        let has_remaining_sibling = can_target.as_ref().is_some_and(|ct| {
-            address_book
-                .contacts
-                .keys()
-                .any(|k| canonicalize_did(k).ok().as_ref() == Some(ct))
-        });
-
-        if !is_own_root && !has_remaining_sibling && service.with_wallet(|_| ()).is_ok() {
+        if !is_own && service.with_wallet(|_| ()).is_ok() {
             let mut reg = self.get_or_load_wot_register(service, password)?;
             let target_key = can_target.as_deref().unwrap_or(did);
             let prev_entry = reg.own_contacts.get(target_key).cloned();
@@ -988,32 +952,16 @@ pub(crate) fn find_card_in_store<'a>(
             return Some(exact);
         }
     }
-    if human_money_core::crypto::get_prefix_from_user_id(trimmed).is_some() {
-        return store.cards.get(trimmed);
-    }
     let can_target = canonicalize_did(trimmed).ok()?;
-    // Canonical lookups (e.g., WoT bridges) prefer unprefixed root cards and fall back to the
-    // newest root-matching subaccount card only when no unprefixed card exists.
     store
         .cards
         .values()
         .filter(|sc| {
             !sc.card.disclosures.is_empty()
-                && human_money_core::crypto::get_prefix_from_user_id(sc.card.payload.recipient_id())
-                    .is_none()
                 && canonicalize_did(&sc.card.payload.did).ok().as_ref() == Some(&can_target)
         })
         .max_by_key(|sc| sc.card.payload.v)
-        .or_else(|| {
-            store
-                .cards
-                .values()
-                .filter(|sc| {
-                    !sc.card.disclosures.is_empty()
-                        && canonicalize_did(&sc.card.payload.did).ok().as_ref() == Some(&can_target)
-                })
-                .max_by_key(|sc| sc.card.payload.v)
-        })
+        .or_else(|| store.cards.get(&can_target))
         .or_else(|| store.cards.get(trimmed))
 }
 

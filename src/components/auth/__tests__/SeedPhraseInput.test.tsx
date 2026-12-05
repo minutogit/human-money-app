@@ -83,7 +83,6 @@ describe('SeedPhraseInput Component', () => {
             wordCount: 12,
             language: 'german',
             hasBip39Passphrase: true,
-            userPrefix: 'mobil',
             syncUrls: ['https://sync.humoco.org/sync.php'],
             syncDescriptorsJson: [],
         });
@@ -91,7 +90,7 @@ describe('SeedPhraseInput Component', () => {
         render(<SeedPhraseInput onChange={onChange} allowKitUri idPrefix="test" />);
 
         fireEvent.change(screen.getByTestId('test-word-0'), {
-            target: { value: 'humoco://kit?v=1&ent=abcd&lang=1&pfx=mobil&pp=1' },
+            target: { value: 'humoco://kit?v=1&ent=abcd&lang=1&pp=1' },
         });
 
         await waitFor(() => {
@@ -99,7 +98,6 @@ describe('SeedPhraseInput Component', () => {
             expect(screen.getByTestId('test-word-11')).toHaveValue('lemon');
             expect(screen.getByTestId('seed-advanced-content')).toBeInTheDocument();
             expect(screen.getByTestId('kit-passphrase-required-hint')).toBeInTheDocument();
-            expect(screen.getByTestId('seed-user-prefix-input')).toHaveValue('mobil');
         });
 
         // Toggle passphrase visibility with the eye icon
@@ -137,31 +135,16 @@ describe('SeedPhraseInput Component', () => {
         });
     });
 
-    it('auto-opens disclosure and respects showUserPrefix=false & focusPrefixTrigger', async () => {
-        const { rerender } = render(
+    it('auto-opens disclosure when forceOpenAdvanced is true', () => {
+        render(
             <SeedPhraseInput
                 onChange={onChange}
-                showUserPrefix={false}
                 forceOpenAdvanced
-                idPrefix="nopfx"
+                idPrefix="adv"
             />
         );
 
         expect(screen.getByTestId('seed-advanced-content')).toBeInTheDocument();
-        expect(screen.queryByTestId('seed-user-prefix-input')).not.toBeInTheDocument();
-
-        rerender(
-            <SeedPhraseInput
-                onChange={onChange}
-                showUserPrefix
-                focusPrefixTrigger={1}
-                idPrefix="withpfx"
-            />
-        );
-
-        await waitFor(() => {
-            expect(screen.getByTestId('seed-user-prefix-input')).toBeInTheDocument();
-        });
     });
 
     it('marks mnemonic invalid and renders error when validation fails across all 11 BIP-39 languages', async () => {

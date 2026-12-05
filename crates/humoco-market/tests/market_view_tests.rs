@@ -104,82 +104,10 @@ fn make_named_ad_card(
 }
 
 #[test]
-fn test_prefix_variants_separate_profiles_and_merge_within_prefix() {
-    let sk = create_keypair();
-    let pk = sk.verifying_key();
-    let canonical_did = create_user_id(&pk, None).unwrap();
-    let prefix1_id = create_user_id(&pk, Some("alice")).unwrap();
-    let prefix2_id = create_user_id(&pk, Some("bob")).unwrap();
-
-    let v1 = make_test_voucher(
-        &prefix1_id,
-        "2026-01-01T10:00:00Z",
-        Some("Web Design"),
-        None,
-        "Minuto",
-        "std-1",
-        false,
-    );
-    let v2 = make_test_voucher(
-        &prefix2_id,
-        "2026-02-01T10:00:00Z",
-        Some("Updated Web Design"),
-        Some("Logo Design"),
-        "FreeTaler",
-        "std-2",
-        false,
-    );
-    let v3 = make_test_voucher(
-        &prefix1_id,
-        "2026-01-15T10:00:00Z",
-        None,
-        None,
-        "Minuto",
-        "std-1", // duplicate standard uuid within prefix1
-        false,
-    );
-
-    let vouchers = vec![v1, v2, v3];
-    let own_sk = create_keypair();
-    let own_did = create_user_id(&own_sk.verifying_key(), None).unwrap();
-
-    let classify = |_did: &str| TrustTier::Trusted;
-    let persons = build_market_view(&vouchers, &[], &own_did, &classify, 1700000000);
-
-    // Distinct prefixes stay separate MarketPerson entries while sharing canonical root did & trust
-    assert_eq!(persons.len(), 2);
-
-    let bob_person = persons
-        .iter()
-        .find(|p| p.recipient_did == prefix2_id)
-        .expect("prefix2 entry");
-    assert_eq!(bob_person.did, canonical_did);
-    assert_eq!(bob_person.as_of, 1769940000); // 2026-02-01T10:00:00Z
-    assert_eq!(bob_person.trust, TrustTier::Trusted);
-    assert_eq!(bob_person.sources, vec![EntrySource::Voucher]);
-    assert_eq!(bob_person.standards.len(), 1);
-    assert_eq!(bob_person.standards[0].uuid, "std-2");
-    assert_eq!(bob_person.skills.len(), 1);
-    assert_eq!(bob_person.skills[0].title, "Updated Web Design");
-    assert_eq!(bob_person.skills[0].origin, SkillOrigin::Voucher);
-    assert_eq!(bob_person.profile.needs.as_deref(), Some("Logo Design"));
-
-    let alice_person = persons
-        .iter()
-        .find(|p| p.recipient_did == prefix1_id)
-        .expect("prefix1 entry");
-    assert_eq!(alice_person.did, canonical_did);
-    assert_eq!(alice_person.trust, TrustTier::Trusted);
-    // Same-prefix vouchers merge and deduplicate std-1
-    assert_eq!(alice_person.standards.len(), 1);
-    assert_eq!(alice_person.standards[0].uuid, "std-1");
-}
-
-#[test]
 fn test_newest_creation_date_profile_wins() {
     let sk = create_keypair();
     let pk = sk.verifying_key();
-    let did = create_user_id(&pk, None).unwrap();
+    let did = create_user_id(&pk).unwrap();
 
     let v1 = make_test_voucher(
         &did,
@@ -212,7 +140,7 @@ fn test_newest_creation_date_profile_wins() {
 fn test_test_vouchers_ignored() {
     let sk = create_keypair();
     let pk = sk.verifying_key();
-    let did = create_user_id(&pk, None).unwrap();
+    let did = create_user_id(&pk).unwrap();
 
     let v_real = make_test_voucher(
         &did,
@@ -244,14 +172,13 @@ fn test_test_vouchers_ignored() {
 }
 
 #[test]
-fn test_own_did_excluded_even_with_prefix() {
+fn test_own_did_excluded() {
     let own_sk = create_keypair();
     let own_pk = own_sk.verifying_key();
-    let own_did_prefixed = create_user_id(&own_pk, Some("my-account")).unwrap();
-    let own_did_canonical = create_user_id(&own_pk, None).unwrap();
+    let own_did_canonical = create_user_id(&own_pk).unwrap();
 
     let other_sk = create_keypair();
-    let other_did = create_user_id(&other_sk.verifying_key(), None).unwrap();
+    let other_did = create_user_id(&other_sk.verifying_key()).unwrap();
 
     let v_own = make_test_voucher(
         &own_did_canonical,
@@ -297,7 +224,7 @@ fn test_own_did_excluded_even_with_prefix() {
     let persons = build_market_view(
         &vouchers,
         &[own_stored_card],
-        &own_did_prefixed,
+        &own_did_canonical,
         &classify,
         now,
     );
@@ -308,10 +235,10 @@ fn test_own_did_excluded_even_with_prefix() {
 #[test]
 fn test_hidden_trust_tier_excluded() {
     let sk1 = create_keypair();
-    let did1 = create_user_id(&sk1.verifying_key(), None).unwrap();
+    let did1 = create_user_id(&sk1.verifying_key()).unwrap();
 
     let sk2 = create_keypair();
-    let did2 = create_user_id(&sk2.verifying_key(), None).unwrap();
+    let did2 = create_user_id(&sk2.verifying_key()).unwrap();
 
     let v1 = make_test_voucher(
         &did1,
@@ -349,7 +276,7 @@ fn test_hidden_trust_tier_excluded() {
 #[test]
 fn test_person_without_skills_is_included() {
     let sk = create_keypair();
-    let did = create_user_id(&sk.verifying_key(), None).unwrap();
+    let did = create_user_id(&sk.verifying_key()).unwrap();
 
     let v = make_test_voucher(
         &did,
@@ -372,7 +299,7 @@ fn test_person_without_skills_is_included() {
 #[test]
 fn test_word_boundary_truncation_rules() {
     let sk = create_keypair();
-    let did = create_user_id(&sk.verifying_key(), None).unwrap();
+    let did = create_user_id(&sk.verifying_key()).unwrap();
 
     // Exactly 60 chars (title only, text None)
     let text_60 = "a".repeat(60);
@@ -519,16 +446,16 @@ fn test_word_boundary_truncation_rules() {
 #[test]
 fn test_sorting_order() {
     let sk1 = create_keypair();
-    let did1 = create_user_id(&sk1.verifying_key(), None).unwrap();
+    let did1 = create_user_id(&sk1.verifying_key()).unwrap();
 
     let sk2 = create_keypair();
-    let did2 = create_user_id(&sk2.verifying_key(), None).unwrap();
+    let did2 = create_user_id(&sk2.verifying_key()).unwrap();
 
     let sk3 = create_keypair();
-    let did3 = create_user_id(&sk3.verifying_key(), None).unwrap();
+    let did3 = create_user_id(&sk3.verifying_key()).unwrap();
 
     let sk4 = create_keypair();
-    let did4 = create_user_id(&sk4.verifying_key(), None).unwrap();
+    let did4 = create_user_id(&sk4.verifying_key()).unwrap();
 
     let v1 = make_test_voucher(
         &did1,
@@ -592,7 +519,7 @@ fn test_sorting_order() {
 #[test]
 fn test_skills_deduplication_and_needs_preservation() {
     let sk = create_keypair();
-    let did = create_user_id(&sk.verifying_key(), None).unwrap();
+    let did = create_user_id(&sk.verifying_key()).unwrap();
 
     // 1. Voucher with service_offer "Organic Apples" and needs "Tools"
     let v = make_test_voucher(
@@ -699,7 +626,7 @@ fn test_filter_expired_ads_and_board_sorting() {
     let now = 1700000000;
 
     let sk1 = create_keypair();
-    let did1 = create_user_id(&sk1.verifying_key(), None).unwrap();
+    let did1 = create_user_id(&sk1.verifying_key()).unwrap();
     let card1 = sign_sd_card(
         CardPayloadInput {
             did: did1.clone(),
@@ -756,7 +683,7 @@ fn test_filter_expired_ads_and_board_sorting() {
     .unwrap();
 
     let sk2 = create_keypair();
-    let did2 = create_user_id(&sk2.verifying_key(), None).unwrap();
+    let did2 = create_user_id(&sk2.verifying_key()).unwrap();
     let card2 = sign_sd_card(
         CardPayloadInput {
             did: did2.clone(),
@@ -792,7 +719,7 @@ fn test_filter_expired_ads_and_board_sorting() {
     .unwrap();
 
     let sk3 = create_keypair();
-    let did3 = create_user_id(&sk3.verifying_key(), None).unwrap();
+    let did3 = create_user_id(&sk3.verifying_key()).unwrap();
     let card_expired_at_boundary = make_named_ad_card(
         &sk3,
         &did3,
@@ -853,7 +780,7 @@ proptest! {
     #[test]
     fn proptest_truncation_invariants(input in "\\PC*") {
         let sk = create_keypair();
-        let did = create_user_id(&sk.verifying_key(), None).unwrap();
+        let did = create_user_id(&sk.verifying_key()).unwrap();
         let v = make_test_voucher(&did, "2026-01-01T10:00:00Z", Some(&input), None, "M", "1", false);
         let persons = build_market_view(&[v], &[], "did:key:other", &|_| TrustTier::Trusted, 1700000000);
 
@@ -877,7 +804,7 @@ proptest! {
 fn test_empty_redacted_card_hides_person_and_ads_in_market_view() {
     let now = 1_700_000_000;
     let alice_sk = create_keypair();
-    let alice_did = create_user_id(&alice_sk.verifying_key(), None).unwrap();
+    let alice_did = create_user_id(&alice_sk.verifying_key()).unwrap();
 
     // v1 published at max_hops = 3 with Name + Ad
     let card_v1 = make_named_ad_card(
@@ -970,7 +897,7 @@ fn test_empty_redacted_card_hides_person_and_ads_in_market_view() {
 fn test_empty_redacted_card_blocks_stale_v1_zombie_replay() {
     let now = 1_700_000_000;
     let alice_sk = create_keypair();
-    let alice_did = create_user_id(&alice_sk.verifying_key(), None).unwrap();
+    let alice_did = create_user_id(&alice_sk.verifying_key()).unwrap();
 
     let card_v1 = make_named_ad_card(
         &alice_sk,
@@ -1061,186 +988,9 @@ fn test_empty_redacted_card_blocks_stale_v1_zombie_replay() {
 }
 
 #[test]
-fn test_subaccount_card_preserves_recipient_did_for_market_and_board() {
-    let now = 1_700_000_000;
-    let anna_sk = create_keypair();
-    let anna_root_did = create_user_id(&anna_sk.verifying_key(), None).unwrap();
-    let anna_shop_did = create_user_id(&anna_sk.verifying_key(), Some("laden")).unwrap();
-
-    let card = make_named_ad_card(
-        &anna_sk,
-        &anna_shop_did,
-        100,
-        now + 30 * 86_400,
-        2,
-        2,
-        "Anna Laden",
-        make_test_ad("0000000000000099", "Bio Brot", now - 5, now + 86_400),
-        vec![],
-    );
-
-    assert_eq!(card.payload.did, anna_root_did);
-    assert_eq!(
-        card.payload.recipient_did.as_deref(),
-        Some(anna_shop_did.as_str())
-    );
-    assert_eq!(card.payload.recipient_id(), anna_shop_did);
-
-    let wire = render_wire(&card, 1, WireFilter::Full).unwrap();
-    let verified = verify_sd_card(&wire).unwrap();
-    assert_eq!(verified.payload.did, anna_root_did);
-    assert_eq!(verified.payload.recipient_id(), anna_shop_did);
-
-    let stored = StoredCard {
-        card_wire: wire,
-        card: verified,
-        hops: 1,
-        received_at: now,
-    };
-    let persons = build_market_view(
-        &[],
-        &[stored],
-        "did:key:bernd",
-        &|_| TrustTier::Trusted,
-        now,
-    );
-    assert_eq!(persons.len(), 1);
-    assert_eq!(persons[0].did, anna_root_did);
-    assert_eq!(persons[0].recipient_did, anna_shop_did);
-
-    let board = build_ad_board(&persons);
-    assert_eq!(board.len(), 1);
-    assert_eq!(board[0].owner_did, anna_root_did);
-    assert_eq!(board[0].recipient_did, anna_shop_did);
-}
-
-#[test]
-fn test_multi_prefix_cards_coexist_with_shared_trust_and_offender_hiding() {
-    let now = 1_700_000_000;
-    let sk = create_keypair();
-    let vk = sk.verifying_key();
-    let root_did = create_user_id(&vk, None).unwrap();
-    let shop_did = create_user_id(&vk, Some("laden")).unwrap();
-    let priv_did = create_user_id(&vk, Some("privat")).unwrap();
-
-    let mut store = CardStore::default();
-    for (idx, (did, name, ad_title, url)) in [
-        (
-            &root_did,
-            "Anna Basis",
-            "Honig",
-            "https://basis.example.com",
-        ),
-        (&shop_did, "Anna Laden", "Brot", "https://laden.example.com"),
-        (
-            &priv_did,
-            "Anna Privat",
-            "Fahrrad",
-            "https://privat.example.com",
-        ),
-    ]
-    .iter()
-    .enumerate()
-    {
-        let card = make_named_ad_card(
-            &sk,
-            did,
-            100 + idx as u64,
-            now + 30 * 86_400,
-            2,
-            2,
-            name,
-            make_test_ad(
-                &format!("000000000000001{}", idx),
-                ad_title,
-                now - 5,
-                now + 86_400,
-            ),
-            vec![DropDescriptor {
-                write_url: (*url).to_string(),
-                read_url: (*url).to_string(),
-                slot_id: None,
-                drop_pub: hex::encode([9u8; 32]),
-            }],
-        );
-        let wire = render_wire(&card, 1, WireFilter::Full).unwrap();
-        let res = accept_envelope(
-            &mut store,
-            &CardEnvelope {
-                card_wire: wire,
-                hops: 1,
-            },
-            now,
-            500,
-            None,
-            &|_| false,
-        );
-        assert_eq!(
-            res,
-            AcceptOutcome::Accepted {
-                did: (*did).clone(),
-                replaced: false,
-            }
-        );
-    }
-
-    assert_eq!(store.cards.len(), 3);
-    let stored_vec: Vec<StoredCard> = store.cards.values().cloned().collect();
-    let persons = build_market_view(
-        &[],
-        &stored_vec,
-        "did:key:other",
-        &|_| TrustTier::Trusted,
-        now,
-    );
-    assert_eq!(persons.len(), 3);
-    assert!(persons
-        .iter()
-        .all(|p| p.did == root_did && p.trust == TrustTier::Trusted));
-    assert_eq!(
-        persons
-            .iter()
-            .find(|p| p.recipient_did == shop_did)
-            .unwrap()
-            .card_drops[0]
-            .read_url,
-        "https://laden.example.com"
-    );
-    assert_eq!(
-        persons
-            .iter()
-            .find(|p| p.recipient_did == priv_did)
-            .unwrap()
-            .card_drops[0]
-            .read_url,
-        "https://privat.example.com"
-    );
-
-    let board = build_ad_board(&persons);
-    assert_eq!(board.len(), 3);
-
-    // KnownOffender (TrustTier::Hidden on canonical root DID) hides ALL 3 profiles
-    let hidden_persons = build_market_view(
-        &[],
-        &stored_vec,
-        "did:key:other",
-        &|d| {
-            if d == root_did {
-                TrustTier::Hidden
-            } else {
-                TrustTier::Trusted
-            }
-        },
-        now,
-    );
-    assert!(hidden_persons.is_empty());
-}
-
-#[test]
 fn test_ad_board_owner_name_formatting_and_id_tiebreaker() {
     let make_person = |suffix: &str, profile: PublicProfile, ads: Vec<Ad>| MarketPerson {
         did: format!("did:key:z6MkPerson{suffix}"),
-        recipient_did: format!("did:key:z6MkPerson{suffix}"),
         profile,
         coordinates: None,
         skills: vec![],

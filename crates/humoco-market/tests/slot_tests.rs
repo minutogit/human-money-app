@@ -1,13 +1,12 @@
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use human_money_core::crypto::{create_user_id, ed25519_sk_to_x25519_sk};
 use humoco_market::{
-    accept_envelope_with_writer, build_card_bundle, derive_delta_prefix,
-    open_multi_class_slot_blob, open_slot_blob, open_slot_payload, pad_backup_slot_bytes,
-    seal_multi_class_slot_blob, seal_slot_blob, seal_slot_payload, sign_card_bundle, sign_sd_card,
-    unpad_backup_slot_bytes, validate_sync_prefix, AcceptOutcome, CardEnvelope, CardItem,
-    CardPayload, CardPayloadInput, CardStore, MarketError, SdCard, Skill, StoredCard,
-    BACKUP_PAD_BLOCK_BYTES, BACKUP_SLOT_MAGIC, CARD_SD_PADDED_LEN, DROP_BACKUP_MAX_BYTES,
-    MAX_DECOMPRESSED_SLOT_BYTES, SLOT_MAGIC, SLOT_MULTI_MAGIC,
+    accept_envelope_with_writer, build_card_bundle, open_multi_class_slot_blob, open_slot_blob,
+    open_slot_payload, pad_backup_slot_bytes, seal_multi_class_slot_blob, seal_slot_blob,
+    seal_slot_payload, sign_card_bundle, sign_sd_card, unpad_backup_slot_bytes, AcceptOutcome,
+    CardEnvelope, CardItem, CardPayload, CardPayloadInput, CardStore, MarketError, SdCard, Skill,
+    StoredCard, BACKUP_PAD_BLOCK_BYTES, BACKUP_SLOT_MAGIC, CARD_SD_PADDED_LEN,
+    DROP_BACKUP_MAX_BYTES, MAX_DECOMPRESSED_SLOT_BYTES, SLOT_MAGIC, SLOT_MULTI_MAGIC,
 };
 use proptest::prelude::*;
 
@@ -92,7 +91,6 @@ fn dummy_sd_card(did: &str, v: u64) -> SdCard {
         jws: format!("header.{}.signature", did),
         payload: CardPayload {
             did: did.to_string(),
-            recipient_did: None,
             v,
             valid_until: 1800000000,
             max_hops: 2,
@@ -111,7 +109,7 @@ fn dummy_sd_card(did: &str, v: u64) -> SdCard {
 #[test]
 fn test_slot_blob_seal_open_and_unauthorized() {
     let writer_sk = SigningKey::from_bytes(&[9u8; 32]);
-    let writer_did = create_user_id(&writer_sk.verifying_key(), None).unwrap();
+    let writer_did = create_user_id(&writer_sk.verifying_key()).unwrap();
 
     let reader_sk = SigningKey::from_bytes(&[1u8; 32]);
     let reader_vk = reader_sk.verifying_key();
@@ -145,7 +143,7 @@ fn test_slot_blob_seal_open_and_unauthorized() {
 #[test]
 fn test_recipient_padding_bucket_sizes() {
     let writer_sk = SigningKey::from_bytes(&[10u8; 32]);
-    let writer_did = create_user_id(&writer_sk.verifying_key(), None).unwrap();
+    let writer_did = create_user_id(&writer_sk.verifying_key()).unwrap();
     let bundle = sign_card_bundle(vec![], &writer_did, &writer_sk).unwrap();
 
     let generate_readers = |n: usize| -> Vec<VerifyingKey> {
@@ -194,11 +192,11 @@ fn test_recipient_padding_bucket_sizes() {
 fn test_slot_blob_contains_no_plaintext_dids() {
     let reader_sk = SigningKey::from_bytes(&[5u8; 32]);
     let reader_vk = reader_sk.verifying_key();
-    let reader_did = create_user_id(&reader_vk, None).unwrap();
+    let reader_did = create_user_id(&reader_vk).unwrap();
 
     let author_sk = SigningKey::from_bytes(&[6u8; 32]);
     let author_vk = author_sk.verifying_key();
-    let author_did = create_user_id(&author_vk, None).unwrap();
+    let author_did = create_user_id(&author_vk).unwrap();
 
     let bundle = sign_card_bundle(
         vec![CardEnvelope {
@@ -228,7 +226,7 @@ fn test_build_card_bundle_sorting_and_trimming() {
         seed[0] = i as u8;
         let sk = SigningKey::from_bytes(&seed);
         let vk = sk.verifying_key();
-        let did = create_user_id(&vk, None).unwrap();
+        let did = create_user_id(&vk).unwrap();
 
         let card = dummy_sd_card(&did, i as u64);
         store.cards.insert(
@@ -251,7 +249,7 @@ fn test_build_card_bundle_sorting_and_trimming() {
     };
 
     let writer_sk = SigningKey::from_bytes(&[77u8; 32]);
-    let writer_did = create_user_id(&writer_sk.verifying_key(), None).unwrap();
+    let writer_did = create_user_id(&writer_sk.verifying_key()).unwrap();
 
     let now = 1_700_000_000;
     let card_refs: Vec<&StoredCard> = store.cards.values().collect();
@@ -292,7 +290,7 @@ fn test_build_card_bundle_sorting_and_trimming() {
 #[test]
 fn test_slot_deflate_compression_and_zip_bomb_cap() {
     let writer_sk = SigningKey::from_bytes(&[30u8; 32]);
-    let writer_did = create_user_id(&writer_sk.verifying_key(), None).unwrap();
+    let writer_did = create_user_id(&writer_sk.verifying_key()).unwrap();
 
     let reader_sk = SigningKey::from_bytes(&[31u8; 32]);
     let reader_vk = reader_sk.verifying_key();
@@ -336,7 +334,7 @@ fn test_build_card_bundle_fair_hop_interleave_and_geo_remote_priority() {
     let make_signed = |seed_byte: u8, coords: Option<&str>, remote: bool| -> StoredCard {
         let sk = SigningKey::from_bytes(&[seed_byte; 32]);
         let vk = sk.verifying_key();
-        let did = create_user_id(&vk, None).unwrap();
+        let did = create_user_id(&vk).unwrap();
         let mut items = Vec::new();
         if let Some(c) = coords {
             items.push((CardItem::Coordinates(c.to_string()), 3));
@@ -388,7 +386,7 @@ fn test_build_card_bundle_fair_hop_interleave_and_geo_remote_priority() {
     let h2_far_did = h2_far.card.payload.did.clone();
 
     let writer_sk = SigningKey::from_bytes(&[78u8; 32]);
-    let writer_did = create_user_id(&writer_sk.verifying_key(), None).unwrap();
+    let writer_did = create_user_id(&writer_sk.verifying_key()).unwrap();
     let refs = vec![&h1_far, &h1_near, &h2_far, &h2_remote];
     let trust_level = |_did: &str| -> u8 { 2 };
     let berlin = Some((52.52, 13.405));
@@ -441,19 +439,6 @@ fn test_build_card_bundle_fair_hop_interleave_and_geo_remote_priority() {
             .did
             == h2_far_did
     );
-}
-
-#[test]
-fn test_derive_delta_prefix_valid_under_sync_spec() {
-    assert_eq!(derive_delta_prefix(None), "delta");
-    assert_eq!(derive_delta_prefix(Some("")), "delta");
-    assert_eq!(derive_delta_prefix(Some("work")), "work-delta");
-
-    let long_prefix = "a".repeat(63);
-    let derived = derive_delta_prefix(Some(&long_prefix));
-    assert!(derived.len() <= 63);
-    assert!(derived.ends_with("-delta"));
-    assert!(validate_sync_prefix(Some(&derived)).is_ok());
 }
 
 #[test]
@@ -804,7 +789,7 @@ fn test_open_slot_blob_supports_multi_class_tombstone_separation() {
     let evicted_x_sk = ed25519_sk_to_x25519_sk(&evicted_sk);
 
     let author_sk = SigningKey::from_bytes(&[33u8; 32]);
-    let author_did = create_user_id(&author_sk.verifying_key(), None).unwrap();
+    let author_did = create_user_id(&author_sk.verifying_key()).unwrap();
     let card = sign_sd_card(
         CardPayloadInput {
             did: author_did.clone(),
@@ -868,9 +853,9 @@ fn test_open_slot_blob_supports_multi_class_tombstone_separation() {
 #[test]
 fn s02_x1_card_bundle_writer_attestation_rejects_tampered_and_mismatched_signers() {
     let writer_sk = SigningKey::from_bytes(&[41u8; 32]);
-    let writer_did = create_user_id(&writer_sk.verifying_key(), Some("shop")).unwrap();
+    let writer_did = create_user_id(&writer_sk.verifying_key()).unwrap();
     let other_sk = SigningKey::from_bytes(&[42u8; 32]);
-    let other_did = create_user_id(&other_sk.verifying_key(), None).unwrap();
+    let other_did = create_user_id(&other_sk.verifying_key()).unwrap();
 
     let reader_sk = SigningKey::from_bytes(&[43u8; 32]);
     let reader_vk = reader_sk.verifying_key();
@@ -1031,13 +1016,13 @@ fn s02_x1_forwarded_card_claiming_hops_1_clamped_by_writer_did() {
     let valid_until = now + 30 * 86_400;
 
     let bob_sk = SigningKey::from_bytes(&[51u8; 32]);
-    let bob_did = create_user_id(&bob_sk.verifying_key(), Some("bob")).unwrap();
+    let bob_did = create_user_id(&bob_sk.verifying_key()).unwrap();
 
     let carol_sk = SigningKey::from_bytes(&[52u8; 32]);
-    let carol_did = create_user_id(&carol_sk.verifying_key(), None).unwrap();
+    let carol_did = create_user_id(&carol_sk.verifying_key()).unwrap();
 
     let dave_sk = SigningKey::from_bytes(&[53u8; 32]);
-    let dave_did = create_user_id(&dave_sk.verifying_key(), None).unwrap();
+    let dave_did = create_user_id(&dave_sk.verifying_key()).unwrap();
 
     let alice_sk = SigningKey::from_bytes(&[54u8; 32]);
     let alice_vk = alice_sk.verifying_key();
@@ -1072,7 +1057,7 @@ fn s02_x1_forwarded_card_claiming_hops_1_clamped_by_writer_did() {
             1,
         )],
     );
-    let bob_card_did = create_user_id(&bob_sk.verifying_key(), Some("shop")).unwrap();
+    let bob_card_did = bob_did.clone();
     let bob_wire = sign_rendered_card(
         &bob_card_did,
         &bob_sk,

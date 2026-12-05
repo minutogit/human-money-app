@@ -1336,38 +1336,35 @@ mod tests {
             .with_wallet(|w| w.get_user_id().to_string())
             .unwrap();
         let own_canonical = crate::state::canonicalize_did(&own_did).unwrap();
-        let own_vk = human_money_core::crypto::get_pubkey_from_user_id(&own_canonical).unwrap();
-        let own_sub = human_money_core::crypto::create_user_id(&own_vk, Some("sub1")).unwrap();
 
-        // Self-mute must fail with exact error (both canonical and subaccount-prefixed)
-        for self_variant in [own_canonical.clone(), own_sub] {
-            let err = patch_ui_preferences_impl(
-                UiPreferencesPatch {
-                    muted_market_dids: Some(vec![self_variant]),
-                    ..Default::default()
-                },
-                Some(pw.to_string()),
-                &state,
-            )
-            .unwrap_err();
-            assert_eq!(err.message, "Cannot mute your own identity");
-        }
+        // Self-mute must fail with exact error
+        let err = patch_ui_preferences_impl(
+            UiPreferencesPatch {
+                muted_market_dids: Some(vec![own_canonical]),
+                ..Default::default()
+            },
+            Some(pw.to_string()),
+            &state,
+        )
+        .unwrap_err();
+        assert_eq!(err.message, "Cannot mute your own identity");
 
-        // Positive baseline: valid peer DIDs (including subaccount prefix + duplicate) canonicalize and dedup
+        // Positive baseline: valid peer DIDs canonicalize and dedup
         let peer_sk_1 = ed25519_dalek::SigningKey::from_bytes(&[0x31; 32]);
         let peer_sk_2 = ed25519_dalek::SigningKey::from_bytes(&[0x32; 32]);
         let peer1_can =
-            human_money_core::crypto::create_user_id(&peer_sk_1.verifying_key(), None).unwrap();
-        let peer1_sub =
-            human_money_core::crypto::create_user_id(&peer_sk_1.verifying_key(), Some("shop"))
-                .unwrap();
+            human_money_core::crypto::create_user_id(&peer_sk_1.verifying_key()).unwrap();
         let peer2_can =
-            human_money_core::crypto::create_user_id(&peer_sk_2.verifying_key(), None).unwrap();
+            human_money_core::crypto::create_user_id(&peer_sk_2.verifying_key()).unwrap();
 
         reset_wake(&state);
         let updated = patch_ui_preferences_impl(
             UiPreferencesPatch {
-                muted_market_dids: Some(vec![peer1_sub, peer1_can.clone(), peer2_can.clone()]),
+                muted_market_dids: Some(vec![
+                    peer1_can.clone(),
+                    peer1_can.clone(),
+                    peer2_can.clone(),
+                ]),
                 ..Default::default()
             },
             Some(pw.to_string()),

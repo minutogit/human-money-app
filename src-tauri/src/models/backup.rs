@@ -78,7 +78,7 @@ pub struct ResolvedSyncTargetDto {
     pub register_url: Option<String>,
 }
 
-/// Preview of the cryptographic identity derived from mnemonic + optional passphrase/prefix.
+/// Preview of the cryptographic identity derived from mnemonic + optional passphrase.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct MnemonicIdentityPreviewDto {

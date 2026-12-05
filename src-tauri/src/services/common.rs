@@ -3,7 +3,6 @@ use crate::services::fs_helpers::collect_custom_standards;
 use crate::settings::InternalLifecycleState;
 use crate::AppState;
 use human_money_core::app_service::AppService;
-use human_money_core::crypto::get_prefix_from_user_id;
 use human_money_core::humoco_proto::crypto::DEFAULT_LOCK_POW_BASE_BITS;
 use human_money_core::models::voucher_standard_definition::VoucherStandardDefinition;
 use human_money_core::FileVoucherArchive;
@@ -15,7 +14,6 @@ pub(crate) struct SyncIdentityContext {
     pub my_did: String,
     pub my_ed_sk: ed25519_dalek::SigningKey,
     pub master_seed: zeroize::Zeroizing<[u8; 32]>,
-    pub my_prefix: Option<String>,
 }
 
 impl SyncIdentityContext {
@@ -30,12 +28,10 @@ impl SyncIdentityContext {
                 |_w, id| {
                     let my_ed_sk = id.signing_key.clone();
                     let master_seed = zeroize::Zeroizing::new(my_ed_sk.to_bytes());
-                    let my_prefix = get_prefix_from_user_id(&id.user_id).map(|s| s.to_string());
                     Self {
                         my_did: id.user_id.clone(),
                         my_ed_sk,
                         master_seed,
-                        my_prefix,
                     }
                 },
             )
@@ -87,7 +83,6 @@ impl<'a> DropChannelSigner<'a> {
         &self,
         method: &str,
         channel: &str,
-        prefix: Option<&str>,
         now_secs: u64,
         nonce: &str,
         payload: &[u8],
@@ -99,7 +94,7 @@ impl<'a> DropChannelSigner<'a> {
             )
             .map_err(|e| format!("Public drop key derivation error: {}", e))?;
             humoco_market::sign_member_request_direct(
-                &r_sk, method, channel, prefix, now_secs, nonce, payload,
+                &r_sk, method, channel, now_secs, nonce, payload,
             )
             .map_err(|e| format!("Direct signing error: {}", e))
         } else {
@@ -108,7 +103,6 @@ impl<'a> DropChannelSigner<'a> {
                 &self.drop_desc.drop_pub,
                 method,
                 channel,
-                prefix,
                 now_secs,
                 nonce,
                 payload,
@@ -118,13 +112,13 @@ impl<'a> DropChannelSigner<'a> {
     }
 }
 
-/// Compares two User IDs after strict syntax/checksum validation via their underlying root public key.
+/// Compares two User IDs after strict syntax/checksum validation.
 pub(crate) fn are_dids_equal(a: &str, b: &str) -> bool {
     match (
         human_money_core::ValidatedUserId::parse(a),
         human_money_core::ValidatedUserId::parse(b),
     ) {
-        (Ok(va), Ok(vb)) => va.same_root_identity(&vb),
+        (Ok(va), Ok(vb)) => va.as_str() == vb.as_str(),
         _ => false,
     }
 }
@@ -214,7 +208,6 @@ pub(crate) fn load_active_own_sync_descriptor(
 pub(crate) fn collect_backup_sync_targets(
     security_policy: &crate::settings::SecurityPolicy,
     own_sync_descriptor: Option<&humoco_market::DropDescriptor>,
-    user_prefix: Option<&str>,
     max_count: Option<usize>,
 ) -> Vec<humoco_market::DropDescriptor> {
     let own_fe: Option<crate::models::FrontendSyncDescriptor> = own_sync_descriptor.map(|d| {
@@ -228,7 +221,6 @@ pub(crate) fn collect_backup_sync_targets(
         security_policy,
         own_fe.as_ref(),
         &[],
-        user_prefix,
         Some("backup"),
         max_count,
     );
@@ -255,14 +247,9 @@ pub(crate) fn collect_backup_sync_targets_with_service(
         .get_or_load_security_policy(service, password)
         .map_err(FrontendError::from)?;
     let own_desc = state.get_or_load_own_sync_descriptor(service, password)?;
-    let user_prefix = service
-        .with_wallet(|w| get_prefix_from_user_id(w.get_user_id()).map(|s| s.to_string()))
-        .ok()
-        .flatten();
     Ok(collect_backup_sync_targets(
         &security_policy,
         own_desc.as_ref(),
-        user_prefix.as_deref(),
         max_count,
     ))
 }
@@ -962,7 +949,6 @@ mod tests {
         let capped = collect_backup_sync_targets(
             &policy,
             Some(&own),
-            Some("pc"),
             Some(humoco_market::MAX_RECOVERY_SYNC_DESCRIPTORS),
         );
         assert_eq!(
@@ -979,10 +965,7 @@ mod tests {
         assert!(capped
             .iter()
             .all(|d| !d.write_url.contains("revoked") && !d.write_url.contains("evil")));
-        assert!(capped[2]
-            .slot_id
-            .as_deref()
-            .is_some_and(|s| s.ends_with("_pc")));
+        assert_eq!(capped[2].slot_id.as_deref(), Some(acc2.as_str()));
     }
 
     #[test]
@@ -1032,16 +1015,11 @@ mod tests {
             ..Default::default()
         };
 
-        // Even with an invalid prefix (which makes format_slot_id fail), public_syncs must NOT fall back to raw access_pubkey!
-        let bad_prefix_targets =
-            collect_backup_sync_targets(&policy, Some(&bad_own), Some("BAD--PREFIX"), None);
-        assert!(bad_prefix_targets.is_empty());
-
-        // With valid prefix, invalid own/public targets are skipped and only good.example.org remains
-        let targets = collect_backup_sync_targets(&policy, Some(&bad_own), Some("pc"), None);
+        // Invalid own/public targets are skipped and only good.example.org remains
+        let targets = collect_backup_sync_targets(&policy, Some(&bad_own), None);
         assert_eq!(targets.len(), 1);
         assert_eq!(targets[0].write_url, "https://good.example.org/sync.php");
-        assert_eq!(targets[0].slot_id, Some(format!("{}_pc", valid_acc)));
+        assert_eq!(targets[0].slot_id, Some(valid_acc));
         assert_eq!(targets[0].drop_pub, valid_pub);
     }
 
@@ -1049,11 +1027,9 @@ mod tests {
     fn test_common_did_equality_pow_bits_and_locator_delegation_resolution() {
         let sk1 = SigningKey::from_bytes(&[0x15u8; 32]);
         let sk2 = SigningKey::from_bytes(&[0x16u8; 32]);
-        let did1 = human_money_core::crypto::create_user_id(&sk1.verifying_key(), None).unwrap();
-        let did1_sub =
-            human_money_core::crypto::create_user_id(&sk1.verifying_key(), Some("shop")).unwrap();
-        let did2 = human_money_core::crypto::create_user_id(&sk2.verifying_key(), None).unwrap();
-        assert!(are_dids_equal(&did1, &did1_sub));
+        let did1 = human_money_core::crypto::create_user_id(&sk1.verifying_key()).unwrap();
+        let did2 = human_money_core::crypto::create_user_id(&sk2.verifying_key()).unwrap();
+        assert!(are_dids_equal(&did1, &did1));
         assert!(!are_dids_equal(&did1, &did2));
         assert!(!are_dids_equal(&did1, "not-a-did"));
 

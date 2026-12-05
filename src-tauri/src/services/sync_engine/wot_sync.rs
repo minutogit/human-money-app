@@ -408,7 +408,6 @@ async fn pull_and_merge_wot_self_on_412(
         ctx.client,
         &drop_desc.read_url,
         &stealth_pk,
-        None,
         "wot",
         None,
     )
@@ -501,7 +500,6 @@ async fn upload_wot_subpackages_to_target(
         ctx.sync_state,
         ctx.id_ctx,
         drop_desc,
-        None,
         "wot",
         SYNC_WOT_MAX_BYTES,
     )
@@ -630,7 +628,6 @@ async fn upload_wot_subpackages_to_target(
                         match signer.sign_request(
                             "PUT",
                             "wot",
-                            None,
                             ctx.now_secs,
                             &sync_client::generate_sync_nonce(),
                             &blob,
@@ -722,7 +719,6 @@ async fn upload_wot_subpackages_to_target(
                                                     ctx.sync_state,
                                                     ctx.id_ctx,
                                                     drop_desc,
-                                                    None,
                                                     "wot",
                                                     SYNC_WOT_MAX_BYTES,
                                                 )
@@ -853,7 +849,6 @@ async fn upload_wot_self_or_tombstones(
             ctx.sync_state,
             ctx.id_ctx,
             drop_desc,
-            None,
             "wot",
             SYNC_WOT_MAX_BYTES,
         )
@@ -912,7 +907,6 @@ async fn upload_wot_self_or_tombstones(
             let signed = match signer.sign_request(
                 "PUT",
                 "wot",
-                None,
                 ctx.now_secs,
                 &sync_client::generate_sync_nonce(),
                 &blob,
@@ -1060,7 +1054,6 @@ async fn delete_unshared_wot_slots(
         match signer.sign_request(
             "DELETE",
             "wot",
-            None,
             ctx.now_secs,
             &sync_client::generate_sync_nonce(),
             b"",
@@ -1129,7 +1122,6 @@ pub(crate) async fn sync_wot_upload_channel(
     let wot_upload_targets = collect_upload_targets_for_channel(
         security_policy,
         own_sync,
-        id_ctx.my_prefix.as_deref(),
         "wot",
     );
     let ctx_data =
@@ -1417,7 +1409,7 @@ mod tests {
 
     fn make_test_did(seed: u8) -> String {
         let vk = ed25519_dalek::SigningKey::from_bytes(&[seed; 32]).verifying_key();
-        human_money_core::crypto::create_user_id(&vk, None).unwrap()
+        human_money_core::crypto::create_user_id(&vk).unwrap()
     }
 
     fn make_test_reg(self_did: &str) -> humoco_wot::TrustRegister {

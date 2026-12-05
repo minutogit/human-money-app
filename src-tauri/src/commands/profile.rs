@@ -98,15 +98,8 @@ pub fn get_my_quick_contact_impl(
         profile_display_name
     };
 
-    let can_did = crate::state::canonicalize_did(&raw_did)
+    let own_did = crate::state::canonicalize_did(&raw_did)
         .map_err(|e| FrontendError::from(format!("Invalid own user ID: {}", e)))?;
-    let trimmed_raw = raw_did.trim();
-    let own_did = if let Some((prefix_part, _)) = trimmed_raw.rsplit_once('@') {
-        format!("{}@{}", prefix_part, can_did)
-    } else {
-        can_did
-    };
-    let my_prefix = human_money_core::crypto::get_prefix_from_user_id(&own_did);
 
     let policy = state
         .get_or_load_security_policy(&mut service, None)
@@ -127,7 +120,6 @@ pub fn get_my_quick_contact_impl(
             &policy,
             own_sync_fe.as_ref(),
             &[],
-            my_prefix,
             None,
             Some(humoco_market::MAX_CARD_DROPS),
         )
@@ -254,8 +246,8 @@ mod tests {
             get_my_quick_contact_impl(&state, None).expect("get_my_quick_contact should succeed");
 
         assert!(
-            quick.did.starts_with("pc:") && quick.did.contains("@did:key:"),
-            "Expected subaccount prefix from setup_test_app in quick.did, got {}",
+            quick.did.starts_with("did:key:"),
+            "Expected bare did:key in quick.did, got {}",
             quick.did
         );
         assert_eq!(quick.name, "Alice Schnell");
@@ -268,7 +260,7 @@ mod tests {
             "QuickContact must export compact write_url without https:// and /sync.php"
         );
         assert!(quick.uri.starts_with("humoco://contact?"));
-        assert!(quick.uri.contains("did=pc%3A") && quick.uri.contains("%40did%3Akey%3A"));
+        assert!(quick.uri.contains("did=did%3Akey%3A"));
         assert!(quick.uri.contains("name=Alice+Schnell"));
         assert!(quick.uri.contains("sync=own.example.com"));
         assert!(quick.uri.contains("sync=sync.example.com"));
@@ -297,52 +289,16 @@ mod tests {
     }
 
     #[test]
-    fn test_get_my_quick_contact_preserves_subaccount_prefix() {
+    fn test_get_my_quick_contact_exports_bare_did_key() {
         let temp_dir = TempDirGuard(
-            std::env::temp_dir().join(format!("humoco_quick_sub_test_{}", uuid::Uuid::new_v4())),
-        );
-        let password = "test-password-123";
-        let mut service = human_money_core::app_service::AppService::new(&temp_dir.0).unwrap();
-        service
-            .create_profile(
-                "Alice Laden",
-                crate::test_support::ALICE_PHRASE,
-                None,
-                Some("laden"),
-                password,
-                human_money_core::MnemonicLanguage::English,
-                "inst-sub-1".to_string(),
-                true,
-                human_money_core::ProfileCreationOrigin::Fresh,
-            )
-            .unwrap();
-        service.unlock_session(password, 3600).unwrap();
-
-        let state = crate::test_support::create_test_state(service);
-        let quick = get_my_quick_contact_impl(&state, None)
-            .expect("subaccount quick contact should succeed");
-        assert!(
-            quick.did.starts_with("laden:"),
-            "Expected subaccount prefix in quick.did, got {}",
-            quick.did
-        );
-        assert!(quick.did.contains("@did:key:"));
-        assert!(
-            quick.uri.contains("did=laden%3A"),
-            "Expected URL-encoded prefix in URI, got {}",
-            quick.uri
-        );
-
-        // Also explicitly verify a pure root profile (prefix = None) exports bare did:key:...
-        let root_dir = TempDirGuard(
             std::env::temp_dir().join(format!("humoco_quick_root_test_{}", uuid::Uuid::new_v4())),
         );
-        let mut root_service = human_money_core::app_service::AppService::new(&root_dir.0).unwrap();
+        let password = "test-password-123";
+        let mut root_service = human_money_core::app_service::AppService::new(&temp_dir.0).unwrap();
         root_service
             .create_profile(
                 "Alice Pure Root",
                 crate::test_support::ALICE_PHRASE,
-                None,
                 None,
                 password,
                 human_money_core::MnemonicLanguage::English,
@@ -373,7 +329,6 @@ mod tests {
             .create_profile(
                 "Alice Quick",
                 crate::test_support::ALICE_PHRASE,
-                None,
                 None,
                 pw,
                 human_money_core::MnemonicLanguage::English,
@@ -583,7 +538,6 @@ mod tests {
             .create_profile(
                 "Alice Fallback",
                 crate::test_support::ALICE_PHRASE,
-                None,
                 None,
                 password,
                 human_money_core::MnemonicLanguage::English,

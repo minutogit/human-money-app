@@ -45,7 +45,7 @@ pub struct DropMembersStats {
 
 fn canonicalize_did(did: &str) -> Option<String> {
     let pk = get_pubkey_from_user_id(did.trim()).ok()?;
-    create_user_id(&pk, None).ok()
+    create_user_id(&pk).ok()
 }
 
 pub fn compute_drop_members_with_stats(
@@ -466,43 +466,9 @@ pub fn derive_public_drop_keypair(
 //  CANONICAL HTTP REQUEST SIGNING & VERIFICATION HELPERS
 // =========================================================================
 
-pub fn validate_sync_prefix(prefix: Option<&str>) -> Result<Option<String>, MarketError> {
-    match prefix {
-        None => Ok(None),
-        Some("") => Ok(None),
-        Some(p) => {
-            if p.is_empty() || p.len() > 63 {
-                return Err(MarketError::Validation(format!(
-                    "Sync prefix must be 1..=63 characters, got {}",
-                    p.len()
-                )));
-            }
-            if p.starts_with('-') || p.ends_with('-') {
-                return Err(MarketError::Validation(
-                    "Sync prefix must not start or end with a hyphen".to_string(),
-                ));
-            }
-            if p.contains("--") {
-                return Err(MarketError::Validation(
-                    "Sync prefix must not contain consecutive hyphens ('--')".to_string(),
-                ));
-            }
-            if !p.chars().all(|c| matches!(c, 'a'..='z' | '0'..='9' | '-')) {
-                return Err(MarketError::Validation(format!(
-                    "Sync prefix contains invalid characters: '{}' (only lowercase a-z, 0-9, and hyphen allowed)",
-                    p
-                )));
-            }
-            Ok(Some(p.to_string()))
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SignedDropHeaders {
     pub pubkey_hex: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub prefix: Option<String>,
     pub timestamp: u64,
     pub nonce_hex: String,
     pub signature_hex: String,
@@ -511,17 +477,14 @@ pub struct SignedDropHeaders {
 pub fn format_member_request_message(
     method: &str,
     channel: &str,
-    prefix: Option<&str>,
     timestamp: u64,
     nonce_hex: &str,
     body: &[u8],
 ) -> String {
-    let pfx = prefix.unwrap_or("");
     format!(
-        "HUMOCO-DROP-REQ-V1\n{}\n{}\n{}\n{}\n{}\n{}",
+        "HUMOCO-DROP-REQ-V1\n{}\n{}\n{}\n{}\n{}",
         method,
         channel,
-        pfx,
         timestamp,
         nonce_hex,
         sha256_hex(body)
@@ -575,31 +538,20 @@ pub fn format_lock_delegate_signature_message(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn sign_member_request_stealth(
     member_ed_sk: &SigningKey,
     drop_pub_hex64: &str,
     method: &str,
     channel: &str,
-    prefix: Option<&str>,
     timestamp: u64,
     nonce_hex: &str,
     body: &[u8],
 ) -> Result<SignedDropHeaders, MarketError> {
-    let normalized_prefix = validate_sync_prefix(prefix)?;
-    let msg = format_member_request_message(
-        method,
-        channel,
-        normalized_prefix.as_deref(),
-        timestamp,
-        nonce_hex,
-        body,
-    );
+    let msg = format_member_request_message(method, channel, timestamp, nonce_hex, body);
     let (pubkey_hex, signature_hex) =
         sign_member_stealth_message(member_ed_sk, drop_pub_hex64, msg.as_bytes())?;
     Ok(SignedDropHeaders {
         pubkey_hex,
-        prefix: normalized_prefix,
         timestamp,
         nonce_hex: nonce_hex.to_string(),
         signature_hex,
@@ -610,24 +562,14 @@ pub fn sign_member_request_direct(
     signing_key: &SigningKey,
     method: &str,
     channel: &str,
-    prefix: Option<&str>,
     timestamp: u64,
     nonce_hex: &str,
     body: &[u8],
 ) -> Result<SignedDropHeaders, MarketError> {
-    let normalized_prefix = validate_sync_prefix(prefix)?;
-    let msg = format_member_request_message(
-        method,
-        channel,
-        normalized_prefix.as_deref(),
-        timestamp,
-        nonce_hex,
-        body,
-    );
+    let msg = format_member_request_message(method, channel, timestamp, nonce_hex, body);
     let sig = signing_key.sign(msg.as_bytes());
     Ok(SignedDropHeaders {
         pubkey_hex: hex::encode(signing_key.verifying_key().as_bytes()),
-        prefix: normalized_prefix,
         timestamp,
         nonce_hex: nonce_hex.to_string(),
         signature_hex: hex::encode(sig.to_bytes()),
@@ -646,66 +588,9 @@ pub fn sign_admin_request(
     let sig = admin_sk.sign(msg.as_bytes());
     SignedDropHeaders {
         pubkey_hex: hex::encode(admin_sk.verifying_key().as_bytes()),
-        prefix: None,
         timestamp,
         nonce_hex: nonce_hex.to_string(),
         signature_hex: hex::encode(sig.to_bytes()),
-    }
-}
-
-/// Format a card `DropDescriptor.slot_id` (`<pubkey_hex>` or `<pubkey_hex>_<prefix>`).
-pub fn format_slot_id(pubkey_hex: &str, prefix: Option<&str>) -> Result<String, MarketError> {
-    parse_ed25519_pubkey_hex64(pubkey_hex)?;
-    match validate_sync_prefix(prefix)? {
-        Some(p) => Ok(format!("{}_{}", pubkey_hex, p)),
-        None => Ok(pubkey_hex.to_string()),
-    }
-}
-
-/// Parse a card `DropDescriptor.slot_id` into `(pubkey_hex64, Option<prefix>)`.
-pub fn parse_slot_id(slot_id: &str) -> Result<(String, Option<String>), MarketError> {
-    if let Some((base_pk, raw_prefix)) = slot_id.split_once('_') {
-        parse_ed25519_pubkey_hex64(base_pk)?;
-        if raw_prefix.is_empty() {
-            return Err(MarketError::Validation(
-                "slot_id must not end with '_' without a prefix".to_string(),
-            ));
-        }
-        let prefix = validate_sync_prefix(Some(raw_prefix))?;
-        Ok((base_pk.to_string(), prefix))
-    } else {
-        parse_ed25519_pubkey_hex64(slot_id)?;
-        Ok((slot_id.to_string(), None))
-    }
-}
-
-/// Derive the `X-Drop-Prefix` used for the differential card bundle slot (`delta` or `<pfx>-delta`).
-pub fn derive_delta_prefix(base_prefix: Option<&str>) -> String {
-    match base_prefix.map(str::trim).filter(|p| !p.is_empty()) {
-        None => "delta".to_string(),
-        Some(pfx) => {
-            let clean = pfx.trim_end_matches('-');
-            if clean.is_empty() {
-                return "delta".to_string();
-            }
-            if clean.len() + 6 <= 63 {
-                format!("{}-delta", clean)
-            } else {
-                let mut truncated = String::with_capacity(57);
-                for ch in clean.chars() {
-                    if truncated.len() + ch.len_utf8() > 57 {
-                        break;
-                    }
-                    truncated.push(ch);
-                }
-                let trimmed = truncated.trim_end_matches('-');
-                if trimmed.is_empty() {
-                    "delta".to_string()
-                } else {
-                    format!("{}-delta", trimmed)
-                }
-            }
-        }
     }
 }
 
@@ -715,11 +600,10 @@ pub fn sign_delete_account_request(
     timestamp: u64,
     nonce_hex: &str,
 ) -> SignedDropHeaders {
-    let msg = format_member_request_message("DELETE_ACCOUNT", "", None, timestamp, nonce_hex, &[]);
+    let msg = format_member_request_message("DELETE_ACCOUNT", "", timestamp, nonce_hex, &[]);
     let sig = signing_key.sign(msg.as_bytes());
     SignedDropHeaders {
         pubkey_hex: hex::encode(signing_key.verifying_key().as_bytes()),
-        prefix: None,
         timestamp,
         nonce_hex: nonce_hex.to_string(),
         signature_hex: hex::encode(sig.to_bytes()),

@@ -540,7 +540,7 @@ pub fn is_valid_image_token(token: &str) -> bool {
     token.len() == 32 && token.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
 }
 
-/// Computes the 128-bit image token (32 lowercase hex chars) from the full normalized owner DID (including subaccount prefix) and WebP bytes.
+/// Computes the 128-bit image token (32 lowercase hex chars) from the normalized owner DID and WebP bytes.
 pub fn compute_image_token(owner_did: &str, webp_bytes: &[u8]) -> Result<String, MarketError> {
     let validated = human_money_core::ValidatedUserId::parse(owner_did)
         .map_err(|e| MarketError::Identity(format!("Invalid owner DID: {}", e)))?;

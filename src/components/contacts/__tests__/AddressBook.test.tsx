@@ -1022,7 +1022,7 @@ describe('AddressBook Component', () => {
       if (cmd === 'get_known_card_names') {
         return Promise.resolve([
           {
-            did: 'shop:ab12@did:key:z123',
+            did: 'did:key:z123',
             canonicalDid: 'did:key:z123',
             displayName: 'John Card',
             pictureUrl: null,
@@ -1041,27 +1041,17 @@ describe('AddressBook Component', () => {
 
     expect(mockNavigate).toHaveBeenCalledWith({
       view: 'marketplace',
-      selectedDid: 'shop:ab12@did:key:z123',
+      selectedDid: 'did:key:z123',
     });
   });
 
-  it('shows clickable unrated warning indicators for unrated external contacts, omits them for own subaccounts and rated contacts, and keeps pending handshakes expanded', async () => {
+  it('shows clickable unrated warning indicators for unrated external contacts, omits them for rated contacts, and keeps pending handshakes expanded', async () => {
     (invoke as Mock).mockImplementation((cmd: string) => {
-      if (cmd === 'get_user_id') {
-        return Promise.resolve('did:key:zOwnRoot123');
-      }
       if (cmd === 'get_contacts') {
         return Promise.resolve([
           {
             did: 'did:key:zExternalUnrated',
             profile: { id: 'did:key:zExternalUnrated', firstName: 'Unrated', lastName: 'Person' },
-            tags: [],
-            addedAt: '2026-01-01',
-            trustLevel: null,
-          },
-          {
-            did: 'shop:sub1@did:key:zOwnRoot123',
-            profile: { id: 'shop:sub1@did:key:zOwnRoot123', firstName: 'Own', lastName: 'Shop' },
             tags: [],
             addedAt: '2026-01-01',
             trustLevel: null,

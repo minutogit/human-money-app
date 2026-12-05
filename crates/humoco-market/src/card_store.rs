@@ -1,6 +1,6 @@
 use human_money_core::crypto::get_pubkey_from_user_id;
 
-use crate::model::{CardEnvelope, CardStore, StoredCard, WireFilter, MAX_CARDS_PER_PUBKEY};
+use crate::model::{CardEnvelope, CardStore, StoredCard, WireFilter};
 use crate::sd_card::{
     decoded_items, merge, strip_disclosures_beyond_distance, verify_sd_card, CardItem,
 };
@@ -174,7 +174,7 @@ fn accept_envelope_inner(
 
     let effective_hops = derive_effective_hops(env.hops, &card.payload.did, slot_writer_did);
 
-    let pk = match get_pubkey_from_user_id(&card.payload.did) {
+    let _pk = match get_pubkey_from_user_id(&card.payload.did) {
         Ok(pk) => pk,
         Err(e) => return AcceptOutcome::Invalid(format!("Invalid DID pubkey: {}", e)),
     };
@@ -218,7 +218,7 @@ fn accept_envelope_inner(
         return AcceptOutcome::RejectedOffender;
     }
 
-    let card_key = card.payload.recipient_id().to_string();
+    let card_key = card.payload.did.clone();
     if respect_deletion_tombstones
         && store
             .deleted_card_versions
@@ -234,7 +234,6 @@ fn accept_envelope_inner(
     // Purge expired cards before enforcing per-pubkey and global capacity limits
     store.cards.retain(|_, c| c.card.payload.valid_until > now);
 
-    let pk_bytes = *pk.as_bytes();
     let existing = store.cards.get_mut(&card_key);
 
     let replaced = match existing {
@@ -291,42 +290,6 @@ fn accept_envelope_inner(
             }
         }
     };
-
-    // Enforce max MAX_CARDS_PER_PUBKEY cards per root public key:
-    // Evict tombstones before active cards, then larger hops, then older versions.
-    let same_pubkey = |c: &StoredCard| -> bool {
-        get_pubkey_from_user_id(&c.card.payload.did)
-            .ok()
-            .map(|k| *k.as_bytes())
-            == Some(pk_bytes)
-    };
-    let mut sibling_count = store.cards.values().filter(|c| same_pubkey(c)).count();
-    while sibling_count > MAX_CARDS_PER_PUBKEY {
-        let victim_key = store
-            .cards
-            .iter()
-            .filter(|(_, c)| same_pubkey(c))
-            .max_by(|(k1, c1), (k2, c2)| {
-                let t1 = c1.card.disclosures.is_empty();
-                let t2 = c2.card.disclosures.is_empty();
-                t1.cmp(&t2)
-                    .then_with(|| c1.hops.cmp(&c2.hops))
-                    .then_with(|| c2.card.payload.v.cmp(&c1.card.payload.v))
-                    .then_with(|| c2.received_at.cmp(&c1.received_at))
-                    .then_with(|| k1.cmp(k2))
-            })
-            .map(|(k, _)| k.clone());
-
-        if let Some(vk) = victim_key {
-            store.cards.remove(&vk);
-            sibling_count -= 1;
-            if vk == card_key {
-                return AcceptOutcome::IgnoredStale;
-            }
-        } else {
-            break;
-        }
-    }
 
     // Enforce max_stored_cards limit:
     // Evict card maximizing:

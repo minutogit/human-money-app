@@ -52,7 +52,6 @@ pub fn inspect_emergency_kit_uri_impl(
         word_count,
         language: core_lang.into(),
         has_bip39_passphrase: kit.has_bip39_passphrase,
-        user_prefix: kit.user_prefix.clone(),
         sync_urls,
         sync_descriptors_json,
     })
@@ -66,7 +65,7 @@ pub fn export_profile_mnemonic_impl(
     password: String,
     state: &AppState,
 ) -> Result<Option<ExportedMnemonicKitDto>, FrontendError> {
-    let (phrase, lang, has_bip39_passphrase, user_prefix, active_descriptors, guardian_names) = {
+    let (phrase, lang, has_bip39_passphrase, active_descriptors, guardian_names) = {
         let mut service =
             state.authorize_and_lock(crate::state::RequiredAccess::Full, Some(&password))?;
         let exported = service
@@ -75,13 +74,6 @@ pub fn export_profile_mnemonic_impl(
         let Some((phrase, lang, has_bip39_passphrase)) = exported else {
             return Ok(None);
         };
-        let user_prefix = service
-            .with_wallet_and_identity(|_w, id| {
-                human_money_core::crypto::get_prefix_from_user_id(&id.user_id)
-                    .map(|s| s.to_string())
-            })
-            .ok()
-            .flatten();
         let active_descriptors = collect_backup_sync_targets_with_service(
             state,
             &mut service,
@@ -95,7 +87,6 @@ pub fn export_profile_mnemonic_impl(
             phrase,
             lang,
             has_bip39_passphrase,
-            user_prefix,
             active_descriptors,
             guardian_names,
         )
@@ -111,7 +102,6 @@ pub fn export_profile_mnemonic_impl(
         version: 1,
         entropy_hex: (*entropy_hex).clone(),
         language_code: mnemonic_language_to_code(lang),
-        user_prefix: user_prefix.clone(),
         has_bip39_passphrase,
         sync_descriptors: active_descriptors.clone(),
     };
@@ -127,7 +117,6 @@ pub fn export_profile_mnemonic_impl(
         phrase,
         language_code: kit.language_code,
         has_bip39_passphrase,
-        user_prefix,
         kit_uri,
         qr_svg,
         sync_urls,

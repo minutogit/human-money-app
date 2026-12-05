@@ -237,7 +237,6 @@ describe('AddContactModal Component', () => {
       people: [
         {
           did: 'did:key:zTest',
-          recipientDid: 'did:key:zTest',
           profile: { id: 'did:key:zTest', firstName: 'Lena', lastName: 'Bauer', pictureUrl: 'data:image/webp;base64,AA==' },
           skills: [],
           activeAds: [],

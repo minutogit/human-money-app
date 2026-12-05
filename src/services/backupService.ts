@@ -18,14 +18,12 @@ export interface ProbeSyncBackupArgs {
     syncInputs: string[];
     mnemonic: string;
     passphrase?: string | null;
-    userPrefix?: string | null;
     language?: MnemonicLanguage | null;
 }
 
 export interface PreviewMnemonicIdentityArgs {
     mnemonic: string;
     passphrase?: string | null;
-    userPrefix?: string | null;
     language?: MnemonicLanguage | null;
 }
 
@@ -61,7 +59,6 @@ export interface InspectBackupArgs {
     backupPassword?: string | null;
     mnemonic?: string | null;
     passphrase?: string | null;
-    userPrefix?: string | null;
     language?: MnemonicLanguage | null;
 }
 
@@ -71,7 +68,6 @@ export interface RestoreBackupArgs {
     backupPassword?: string | null;
     mnemonic?: string | null;
     passphrase?: string | null;
-    userPrefix?: string | null;
     language?: MnemonicLanguage | null;
     newPassword: string;
     localInstanceId: string;
@@ -114,7 +110,6 @@ export const backupService = {
             backupPassword: args.backupPassword ?? null,
             mnemonic: args.mnemonic ?? null,
             passphrase: args.passphrase ?? null,
-            userPrefix: args.userPrefix ?? null,
             language: args.language ?? null,
         });
     },
@@ -126,7 +121,6 @@ export const backupService = {
             backupPassword: args.backupPassword ?? null,
             mnemonic: args.mnemonic ?? null,
             passphrase: args.passphrase ?? null,
-            userPrefix: args.userPrefix ?? null,
             language: args.language ?? null,
             newPassword: args.newPassword,
             localInstanceId: args.localInstanceId,
@@ -152,7 +146,6 @@ export const backupService = {
         return await invoke<MnemonicIdentityPreviewDto>("preview_mnemonic_identity", {
             mnemonic: args.mnemonic,
             passphrase: args.passphrase ?? null,
-            userPrefix: args.userPrefix ?? null,
             language: args.language ?? null,
         });
     },
@@ -180,7 +173,6 @@ export const backupService = {
             syncInputs: args.syncInputs,
             mnemonic: args.mnemonic,
             passphrase: args.passphrase ?? null,
-            userPrefix: args.userPrefix ?? null,
             language: args.language ?? null,
         });
     },

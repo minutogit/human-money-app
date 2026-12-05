@@ -295,19 +295,10 @@ pub(crate) async fn fetch_and_merge_backup_slot(
     client: &reqwest::Client,
     read_url: &str,
     pubkey_hex: &str,
-    base_prefix: Option<&str>,
 ) -> Option<Vec<u8>> {
-    let delta_prefix = humoco_market::derive_delta_prefix(base_prefix);
     let (base_res, delta_res) = tokio::join!(
-        crate::sync_client::get_slot(client, read_url, pubkey_hex, base_prefix, "backup", None),
-        crate::sync_client::get_slot(
-            client,
-            read_url,
-            pubkey_hex,
-            Some(delta_prefix.as_str()),
-            "backup",
-            None
-        ),
+        crate::sync_client::get_slot(client, read_url, pubkey_hex, "backup", None),
+        crate::sync_client::get_slot(client, read_url, pubkey_hex, "backup_delta", None),
     );
 
     let base_slot_bytes = match base_res {
@@ -347,7 +338,6 @@ pub(super) struct AuthorizedBackupTarget {
     norm_write_url: String,
     cap_pubkey: String,
     is_public: bool,
-    base_prefix: Option<String>,
     remote_base_etag: Option<String>,
     remote_delta_etag: Option<String>,
     ttl_days: Option<u32>,
@@ -414,7 +404,6 @@ struct BackupSyncReady {
     security_policy: crate::settings::SecurityPolicy,
     my_ed_sk: ed25519_dalek::SigningKey,
     master_seed: zeroize::Zeroizing<[u8; 32]>,
-    my_prefix: Option<String>,
     own_admin_opt: Option<crate::state::StoredSyncAdmin>,
 }
 
@@ -482,12 +471,8 @@ fn load_backup_sync_prep(
             if ui_prefs.market_poll_wifi_only && is_wifi == Some(false) {
                 return Ok(BackupSyncPrep::SkipWifi);
             }
-            let (my_ed_sk, my_prefix) = service
-                .with_wallet_and_identity(|_w, id| {
-                    let pfx = human_money_core::crypto::get_prefix_from_user_id(&id.user_id)
-                        .map(|s| s.to_string());
-                    (id.signing_key.clone(), pfx)
-                })
+            let my_ed_sk = service
+                .with_wallet_and_identity(|_w, id| id.signing_key.clone())
                 .map_err(FrontendError::from)?;
             let master_seed = zeroize::Zeroizing::new(my_ed_sk.to_bytes());
             let own_admin_opt =
@@ -496,7 +481,6 @@ fn load_backup_sync_prep(
                 security_policy,
                 my_ed_sk,
                 master_seed,
-                my_prefix,
                 own_admin_opt,
             })))
         },
@@ -508,24 +492,19 @@ async fn discover_authorized_backup_targets(
     probe_client: &reqwest::Client,
     candidate_targets: Vec<humoco_market::DropDescriptor>,
     my_ed_sk: &ed25519_dalek::SigningKey,
-    my_prefix: Option<&str>,
 ) -> (Vec<AuthorizedBackupTarget>, Vec<String>, Option<u64>) {
     let mut authorized_targets = Vec::new();
     let mut probe_errors = Vec::new();
     let mut max_retry_after_secs: Option<u64> = None;
     for sync_desc in candidate_targets {
-        let (cap_pubkey, is_public, cap_prefix) = if let Some(ref slot_id) = sync_desc.slot_id {
-            match humoco_market::parse_slot_id(slot_id) {
-                Ok((base_pk, sid_pfx)) => (
-                    base_pk,
-                    true,
-                    sid_pfx.or_else(|| my_prefix.map(str::to_string)),
-                ),
-                Err(_) => (slot_id.clone(), true, my_prefix.map(str::to_string)),
-            }
+        let (cap_pubkey, is_public) = if let Some(ref slot_id) = sync_desc.slot_id {
+            let clean_sid = humoco_market::parse_ed25519_pubkey_hex64(slot_id)
+                .map(hex::encode)
+                .unwrap_or_else(|_| slot_id.clone());
+            (clean_sid, true)
         } else {
             match humoco_market::derive_member_stealth_pubkey(my_ed_sk, &sync_desc.drop_pub) {
-                Ok(pk) => (pk, false, my_prefix.map(str::to_string)),
+                Ok(pk) => (pk, false),
                 Err(_) => continue,
             }
         };
@@ -542,20 +521,17 @@ async fn discover_authorized_backup_targets(
             probe_client,
             &sync_desc.write_url,
             &cap_pubkey,
-            cap_prefix.as_deref(),
             "backup",
         )
         .await
         {
             Ok(cap) => {
                 if cap.authorized {
-                    let delta_pfx = humoco_market::derive_delta_prefix(cap_prefix.as_deref());
                     let remote_delta_etag = crate::sync_client::head_slot_capability(
                         probe_client,
                         &sync_desc.write_url,
                         &cap_pubkey,
-                        Some(delta_pfx.as_str()),
-                        "backup",
+                        "backup_delta",
                     )
                     .await
                     .ok()
@@ -566,7 +542,6 @@ async fn discover_authorized_backup_targets(
                         norm_write_url,
                         cap_pubkey,
                         is_public,
-                        base_prefix: cap_prefix,
                         remote_base_etag: cap.slot_etag,
                         remote_delta_etag,
                         ttl_days: cap.ttl_days,
@@ -684,7 +659,6 @@ async fn inspect_remote_mirrors_for_anomalies(
                 probe_client,
                 &target.desc.read_url,
                 &target.cap_pubkey,
-                target.base_prefix.as_deref(),
             )
             .await
             else {
@@ -1029,7 +1003,6 @@ async fn upload_backup_to_target(
         return;
     }
     let upload_now_secs = crate::sync_client::current_unix_timestamp();
-    let target_delta_prefix = humoco_market::derive_delta_prefix(target.base_prefix.as_deref());
     let can_use_delta = payloads.base_padded_bytes.is_none()
         && payloads.delta_padded_opt.as_ref().is_some_and(|d| {
             target_can_use_delta(
@@ -1041,16 +1014,16 @@ async fn upload_backup_to_target(
             )
         });
 
-    let (upload_prefix, upload_bytes, is_delta_upload, if_match_val) = if can_use_delta {
+    let (upload_channel, upload_bytes, is_delta_upload, if_match_val) = if can_use_delta {
         (
-            Some(target_delta_prefix.as_str()),
+            "backup_delta",
             payloads.delta_padded_opt.as_ref().expect("checked above"),
             true,
             target.remote_delta_etag.as_deref().unwrap_or("none"),
         )
     } else if let Some(ref base_bytes) = payloads.base_padded_bytes {
         (
-            target.base_prefix.as_deref(),
+            "backup",
             base_bytes,
             false,
             target.remote_base_etag.as_deref().unwrap_or("none"),
@@ -1078,8 +1051,7 @@ async fn upload_backup_to_target(
     let nonce = crate::sync_client::generate_sync_nonce();
     let signed_res = signer.sign_request(
         "PUT",
-        "backup",
-        upload_prefix,
+        upload_channel,
         upload_now_secs,
         &nonce,
         upload_bytes,
@@ -1091,14 +1063,14 @@ async fn upload_backup_to_target(
                 client,
                 &target.desc.write_url,
                 &signed,
-                "backup",
+                upload_channel,
                 upload_bytes,
                 Some(if_match_val),
             )
             .await
             {
                 Ok(crate::sync_client::PutSlotOutcome::Saved { etag, slot_ack }) => {
-                    state.update_sync_quota_exceeded(&target.desc.write_url, "backup", false);
+                    state.update_sync_quota_exceeded(&target.desc.write_url, upload_channel, false);
                     stats.uploaded_to += 1;
                     stats.last_uploaded_bytes = stats.last_uploaded_bytes.max(upload_bytes.len());
                     stats.state_dirty = true;
@@ -1112,7 +1084,7 @@ async fn upload_backup_to_target(
                         ) else {
                             return false;
                         };
-                        ack.verify(expected_lp, &target.cap_pubkey, upload_prefix, "backup", e)
+                        ack.verify(expected_lp, &target.cap_pubkey, upload_channel, e)
                     });
                     let anomaly = inspection
                         .mirror_anomalies
@@ -1153,8 +1125,7 @@ async fn upload_backup_to_target(
                             let del_nonce = crate::sync_client::generate_sync_nonce();
                             if let Ok(del_signed) = signer.sign_request(
                                 "DELETE",
-                                "backup",
-                                Some(target_delta_prefix.as_str()),
+                                "backup_delta",
                                 del_now_secs,
                                 &del_nonce,
                                 b"",
@@ -1163,7 +1134,7 @@ async fn upload_backup_to_target(
                                     client,
                                     &target.desc.write_url,
                                     &del_signed,
-                                    "backup",
+                                    "backup_delta",
                                 )
                                 .await
                                 .is_ok();
@@ -1372,7 +1343,6 @@ pub(crate) async fn sync_backup_with_standards_impl(
     let candidate_targets = collect_backup_sync_targets(
         &prep.security_policy,
         own_desc_opt,
-        prep.my_prefix.as_deref(),
         None,
     );
 
@@ -1395,7 +1365,6 @@ pub(crate) async fn sync_backup_with_standards_impl(
         &probe_client,
         candidate_targets,
         &prep.my_ed_sk,
-        prep.my_prefix.as_deref(),
     )
     .await;
 
@@ -1538,7 +1507,6 @@ mod tests {
             norm_write_url,
             cap_pubkey: "cc".repeat(32),
             is_public: true,
-            base_prefix: None,
             remote_base_etag: Some("etag1".to_string()),
             remote_delta_etag: None,
             ttl_days: Some(10), // half TTL = 5 days (< 7 day BACKUP_BASE_TTL_SECS)

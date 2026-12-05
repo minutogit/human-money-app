@@ -18,7 +18,7 @@ import { postService } from "../../services/postService";
 import { APP_EVENTS } from "../../utils/appEvents";
 import { translateError } from "../../utils/errorHelper";
 import { logger } from "../../utils/log";
-import { isExactSameUserId, isSameRootIdentity } from "../../utils/userIdHelper";
+import { isExactSameUserId } from "../../utils/userIdHelper";
 import { buildPaymentRequestUri } from "../../utils/humocoUri";
 import ContactDialog from "../contacts/ContactDialog";
 import { Button } from "../ui/Button";
@@ -190,14 +190,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
 
     const hasKnownCardForDid = useCallback(
         (did: string) =>
-            Boolean(
-                marketSnapshot?.people?.some(
-                    (p) =>
-                        isExactSameUserId(p.recipientDid || p.did, did) ||
-                        isExactSameUserId(p.did, did) ||
-                        isSameRootIdentity(p.did, did)
-                )
-            ),
+            Boolean(marketSnapshot?.people?.some((p) => isExactSameUserId(p.did, did))),
         [marketSnapshot]
     );
 
@@ -446,8 +439,8 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                             {t("messages.paymentRequestsTitle", "Zahlungsaufforderungen")}
                         </h3>
                         {inbox.pendingPaymentRequests.map((req) => {
-                            const matchedContact = contacts.find(
-                                (c) => isExactSameUserId(c.did, req.senderDid) || isSameRootIdentity(c.did, req.senderDid)
+                            const matchedContact = contacts.find((c) =>
+                                isExactSameUserId(c.did, req.senderDid)
                             );
                             const senderLabel =
                                 req.senderName ||

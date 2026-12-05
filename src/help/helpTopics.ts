@@ -62,7 +62,6 @@ export type HelpTopicId =
     // Für Fortgeschrittene / For Advanced Users
     | 'profileSeal'
     | 'passphrase'
-    | 'subaccount'
     | 'handover'
     | 'deviceBinding'
     | 'l2Protection';
@@ -133,7 +132,7 @@ export const HELP_TOPICS: Record<HelpTopicId, HelpTopic> = {
         shortKey: 'help.benutzerId.short',
         longKey: 'help.benutzerId.long',
         deepDiveKey: 'help.benutzerId.deepDive',
-        related: ['profile', 'subaccount', 'mnemonic'],
+        related: ['profile', 'mnemonic'],
     },
     uiModes: {
         id: 'uiModes',
@@ -466,7 +465,7 @@ export const HELP_TOPICS: Record<HelpTopicId, HelpTopic> = {
         titleKey: 'help.multiDevice.title',
         shortKey: 'help.multiDevice.short',
         longKey: 'help.multiDevice.long',
-        related: ['handover', 'subaccount', 'profileSeal', 'conflicts'],
+        related: ['handover', 'profileSeal', 'conflicts'],
     },
     connection: {
         id: 'connection',
@@ -537,16 +536,6 @@ export const HELP_TOPICS: Record<HelpTopicId, HelpTopic> = {
         longKey: 'help.passphrase.long',
         related: ['mnemonic', 'backup'],
     },
-    subaccount: {
-        id: 'subaccount',
-        group: 'expert',
-        audience: 'expert',
-        titleKey: 'help.subaccount.title',
-        shortKey: 'help.subaccount.short',
-        longKey: 'help.subaccount.long',
-        deepDiveKey: 'help.subaccount.deepDive',
-        related: ['multiDevice', 'handover', 'deviceBinding', 'benutzerId'],
-    },
     handover: {
         id: 'handover',
         group: 'expert',
@@ -555,7 +544,7 @@ export const HELP_TOPICS: Record<HelpTopicId, HelpTopic> = {
         shortKey: 'help.handover.short',
         longKey: 'help.handover.long',
         deepDiveKey: 'help.handover.deepDive',
-        related: ['multiDevice', 'subaccount', 'deviceBinding', 'offlineProtection'],
+        related: ['multiDevice', 'deviceBinding', 'offlineProtection'],
     },
     deviceBinding: {
         id: 'deviceBinding',

@@ -4,9 +4,9 @@ use humoco_market::{
     canonicalize_write_url, derive_drop_admin_keypair, derive_drop_admin_seed,
     derive_drop_data_dir, derive_member_stealth_pubkey, derive_member_stealth_pubkey_admin,
     derive_public_drop_keypair, format_admin_request_message, format_member_request_message,
-    format_slot_id, parse_slot_id, sign_admin_request, sign_delete_account_request,
-    sign_member_request_direct, sign_member_request_stealth, sign_member_stealth_message,
-    validate_sync_prefix, MarketError, MemberPolicy, SignedDropHeaders,
+    sign_admin_request, sign_delete_account_request, sign_member_request_direct,
+    sign_member_request_stealth, sign_member_stealth_message, MarketError, MemberPolicy,
+    SignedDropHeaders,
 };
 
 fn assert_validation_err<T: std::fmt::Debug>(res: Result<T, MarketError>, expected_substr: &str) {
@@ -107,7 +107,7 @@ fn test_drop_access_deterministic_vectors() {
     for m_seed in member_seeds {
         let member_sk = SigningKey::from_bytes(&m_seed);
         let member_vk = member_sk.verifying_key();
-        let member_did = create_user_id(&member_vk, None).unwrap();
+        let member_did = create_user_id(&member_vk).unwrap();
 
         let stealth_pk_admin = derive_member_stealth_pubkey_admin(&admin_sk, &member_vk).unwrap();
         let stealth_pk_member = derive_member_stealth_pubkey(&member_sk, &admin_pub).unwrap();
@@ -152,7 +152,6 @@ fn test_drop_access_deterministic_vectors() {
     let sample_member_request_message = format_member_request_message(
         "PUT",
         "card",
-        None,
         1700000000,
         "0123456789abcdef0123456789abcdef",
         sample_body,
@@ -270,16 +269,15 @@ fn test_http_request_signers() {
     let nonce = "11223344556677881122334455667788";
     let body = b"test payload";
 
-    // Stealth member signer (None prefix)
-    let stealth_headers = sign_member_request_stealth(
-        &member_sk, &admin_pub, "PUT", "card", None, timestamp, nonce, body,
-    )
-    .unwrap();
+    // Stealth member signer
+    let stealth_headers =
+        sign_member_request_stealth(&member_sk, &admin_pub, "PUT", "card", timestamp, nonce, body)
+            .unwrap();
     assert_eq!(stealth_headers.timestamp, timestamp);
     assert_eq!(stealth_headers.nonce_hex, nonce);
-    assert_eq!(stealth_headers.prefix, None);
 
-    let expected_msg = format_member_request_message("PUT", "card", None, timestamp, nonce, body);
+    let expected_msg = format_member_request_message("PUT", "card", timestamp, nonce, body);
+    assert_eq!(expected_msg.lines().count(), 6);
     assert!(verify_ed25519_detached_hex(
         &stealth_headers.pubkey_hex,
         expected_msg.as_bytes(),
@@ -287,15 +285,13 @@ fn test_http_request_signers() {
     )
     .is_ok());
 
-    // Direct member signer (for public drop user R, None prefix)
+    // Direct member signer (for public drop user R)
     let direct_headers =
-        sign_member_request_direct(&member_sk, "PUT", "card", None, timestamp, nonce, body)
-            .unwrap();
+        sign_member_request_direct(&member_sk, "PUT", "card", timestamp, nonce, body).unwrap();
     assert_eq!(
         direct_headers.pubkey_hex,
         hex::encode(member_sk.verifying_key().as_bytes())
     );
-    assert_eq!(direct_headers.prefix, None);
     assert!(verify_ed25519_detached_hex(
         &direct_headers.pubkey_hex,
         expected_msg.as_bytes(),
@@ -303,61 +299,11 @@ fn test_http_request_signers() {
     )
     .is_ok());
 
-    // Stealth member signer with Some("alice-1")
-    let stealth_pfx_headers = sign_member_request_stealth(
-        &member_sk,
-        &admin_pub,
-        "PUT",
-        "card",
-        Some("alice-1"),
-        timestamp,
-        nonce,
-        body,
-    )
-    .unwrap();
-    assert_eq!(stealth_pfx_headers.prefix, Some("alice-1".to_string()));
-    let expected_pfx_msg =
-        format_member_request_message("PUT", "card", Some("alice-1"), timestamp, nonce, body);
-    assert!(expected_pfx_msg.contains("HUMOCO-DROP-REQ-V1\nPUT\ncard\nalice-1\n1700000000\n"));
-    assert!(verify_ed25519_detached_hex(
-        &stealth_pfx_headers.pubkey_hex,
-        expected_pfx_msg.as_bytes(),
-        &stealth_pfx_headers.signature_hex
-    )
-    .is_ok());
-
-    // Direct member signer with Some("bob-2")
-    let direct_pfx_headers = sign_member_request_direct(
-        &member_sk,
-        "PUT",
-        "card",
-        Some("bob-2"),
-        timestamp,
-        nonce,
-        body,
-    )
-    .unwrap();
-    assert_eq!(direct_pfx_headers.prefix, Some("bob-2".to_string()));
-    let expected_bob_msg =
-        format_member_request_message("PUT", "card", Some("bob-2"), timestamp, nonce, body);
-    assert!(expected_bob_msg.contains("HUMOCO-DROP-REQ-V1\nPUT\ncard\nbob-2\n1700000000\n"));
-    assert!(verify_ed25519_detached_hex(
-        &direct_pfx_headers.pubkey_hex,
-        expected_bob_msg.as_bytes(),
-        &direct_pfx_headers.signature_hex
-    )
-    .is_ok());
-
-    // JSON serialization / deserialization roundtrip and prefix omission
+    // JSON serialization / deserialization roundtrip (no prefix field)
     let json_none = serde_json::to_string(&direct_headers).unwrap();
     assert!(!json_none.contains("\"prefix\""));
     let de_none: SignedDropHeaders = serde_json::from_str(&json_none).unwrap();
-    assert_eq!(de_none.prefix, None);
-
-    let json_some = serde_json::to_string(&direct_pfx_headers).unwrap();
-    assert!(json_some.contains("\"prefix\":\"bob-2\""));
-    let de_some: SignedDropHeaders = serde_json::from_str(&json_some).unwrap();
-    assert_eq!(de_some.prefix, Some("bob-2".to_string()));
+    assert_eq!(de_none, direct_headers);
 
     // Admin request signer
     let admin_headers =
@@ -373,84 +319,24 @@ fn test_http_request_signers() {
 }
 
 #[test]
-fn test_validate_sync_prefix_rules() {
-    // None and empty string return Ok(None)
-    assert_eq!(validate_sync_prefix(None).unwrap(), None);
-    assert_eq!(validate_sync_prefix(Some("")).unwrap(), None);
-
-    // Valid prefixes
-    assert_eq!(
-        validate_sync_prefix(Some("a")).unwrap(),
-        Some("a".to_string())
-    );
-    assert_eq!(
-        validate_sync_prefix(Some("alice")).unwrap(),
-        Some("alice".to_string())
-    );
-    assert_eq!(
-        validate_sync_prefix(Some("alice-123")).unwrap(),
-        Some("alice-123".to_string())
-    );
-    assert_eq!(
-        validate_sync_prefix(Some("alice-bob-charlie")).unwrap(),
-        Some("alice-bob-charlie".to_string())
-    );
-
-    let max_len_63 = "a".repeat(63);
-    assert_eq!(
-        validate_sync_prefix(Some(&max_len_63)).unwrap(),
-        Some(max_len_63)
-    );
-
-    // > 63 chars rejected
-    let too_long_64 = "a".repeat(64);
-    assert_validation_err(
-        validate_sync_prefix(Some(&too_long_64)),
-        "Sync prefix must be 1..=63 characters, got 64",
-    );
-
-    // Leading and trailing hyphens rejected
-    for bad in ["-alice", "alice-", "-"] {
-        assert_validation_err(
-            validate_sync_prefix(Some(bad)),
-            "Sync prefix must not start or end with a hyphen",
-        );
-    }
-
-    // Consecutive hyphens rejected
-    assert_validation_err(
-        validate_sync_prefix(Some("alice--bob")),
-        "Sync prefix must not contain consecutive hyphens ('--')",
-    );
-
-    // Invalid characters rejected
-    for bad in ["Alice", "alice_bob", "alice.bob", "alice@bob", "alice bob"] {
-        assert_validation_err(
-            validate_sync_prefix(Some(bad)),
-            "Sync prefix contains invalid characters",
-        );
-    }
-}
-
-#[test]
 fn test_compute_drop_members_rules() {
     let sk1 = SigningKey::from_bytes(&[10u8; 32]);
-    let did1 = create_user_id(&sk1.verifying_key(), None).unwrap();
+    let did1 = create_user_id(&sk1.verifying_key()).unwrap();
 
     let sk2 = SigningKey::from_bytes(&[20u8; 32]);
-    let did2 = create_user_id(&sk2.verifying_key(), None).unwrap();
+    let did2 = create_user_id(&sk2.verifying_key()).unwrap();
 
     let sk3 = SigningKey::from_bytes(&[30u8; 32]);
-    let did3 = create_user_id(&sk3.verifying_key(), None).unwrap();
+    let did3 = create_user_id(&sk3.verifying_key()).unwrap();
 
     let sk4 = SigningKey::from_bytes(&[40u8; 32]);
-    let did4 = create_user_id(&sk4.verifying_key(), None).unwrap();
+    let did4 = create_user_id(&sk4.verifying_key()).unwrap();
 
     let sk_deny = SigningKey::from_bytes(&[50u8; 32]);
-    let did_deny = create_user_id(&sk_deny.verifying_key(), None).unwrap();
+    let did_deny = create_user_id(&sk_deny.verifying_key()).unwrap();
 
     let sk_hop0 = SigningKey::from_bytes(&[60u8; 32]);
-    let did_hop0 = create_user_id(&sk_hop0.verifying_key(), None).unwrap();
+    let did_hop0 = create_user_id(&sk_hop0.verifying_key()).unwrap();
 
     let direct = vec![
         (did1.clone(), 2),     // meets direct_min = 2
@@ -554,61 +440,23 @@ proptest! {
 }
 
 #[test]
-fn test_format_and_parse_slot_id() {
-    let sk = SigningKey::from_bytes(&[42u8; 32]);
-    let pk_hex = hex::encode(sk.verifying_key().as_bytes());
-
-    let unprefixed = format_slot_id(&pk_hex, None).unwrap();
-    assert_eq!(unprefixed, pk_hex);
-    assert_eq!(parse_slot_id(&unprefixed).unwrap(), (pk_hex.clone(), None));
-
-    let empty_pfx = format_slot_id(&pk_hex, Some("")).unwrap();
-    assert_eq!(empty_pfx, pk_hex);
-
-    let prefixed = format_slot_id(&pk_hex, Some("alice-1")).unwrap();
-    assert_eq!(prefixed, format!("{}_alice-1", pk_hex));
-    assert_eq!(
-        parse_slot_id(&prefixed).unwrap(),
-        (pk_hex.clone(), Some("alice-1".to_string()))
-    );
-
-    assert_validation_err(
-        parse_slot_id(&format!("{}_", pk_hex)),
-        "slot_id must not end with '_' without a prefix",
-    );
-    assert_validation_err(
-        parse_slot_id(&format!("{}_BAD", pk_hex)),
-        "Sync prefix contains invalid characters: 'BAD'",
-    );
-    assert_validation_err(
-        parse_slot_id(&format!("{}_a_b", pk_hex)),
-        "Sync prefix contains invalid characters: 'a_b'",
-    );
-    assert_validation_err(
-        parse_slot_id("not-a-pubkey"),
-        "Public key must be a 64-character lowercase hex string",
-    );
-}
-
-#[test]
 fn test_sign_delete_account_request_matches_spec() {
     let sk = SigningKey::from_bytes(&[7u8; 32]);
     let headers = sign_delete_account_request(&sk, 1700000123, "abcdef0123456789abcdef0123456789");
     let expected_msg = format_member_request_message(
         "DELETE_ACCOUNT",
         "",
-        None,
         1700000123,
         "abcdef0123456789abcdef0123456789",
         &[],
     );
-    verify_ed25519_detached_hex(
+    assert_eq!(expected_msg.lines().count(), 6);
+    assert!(verify_ed25519_detached_hex(
         &headers.pubkey_hex,
         expected_msg.as_bytes(),
         &headers.signature_hex,
     )
-    .unwrap();
-    assert_eq!(headers.prefix, None);
+    .is_ok());
 }
 
 #[test]

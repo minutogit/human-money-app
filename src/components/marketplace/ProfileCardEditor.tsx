@@ -20,7 +20,6 @@ import { ProfileCardMediaSection } from './ProfileCardMediaSection';
 import { ProfileCardContactSection } from './ProfileCardContactSection';
 import { ProfileCardBioSkillsSection } from './ProfileCardBioSkillsSection';
 import { ProfileCardPreview } from './ProfileCardPreview';
-import { extractUserIdPrefix } from '../../utils/userIdHelper';
 
 export type { CardPresetId };
 export { CARD_VISIBILITY_PRESETS, detectCardPreset };
@@ -77,8 +76,6 @@ export const ProfileCardEditor: React.FC<ProfileCardEditorProps> = ({
         handleSubmit,
     } = useProfileCardEditor({ isOpen, myProfile, onSave, onClose });
 
-    const activePrefix = extractUserIdPrefix(myProfile.profile.id || '');
-
     return (
         <ModalShell
             isOpen={isOpen}
@@ -129,7 +126,6 @@ export const ProfileCardEditor: React.FC<ProfileCardEditorProps> = ({
                     onPublishedChange={setPublished}
                     visibility={visibility}
                     onApplyPreset={applyPreset}
-                    activePrefix={activePrefix}
                 />
 
                 <div className="flex lg:hidden bg-bg-app p-1 rounded-xl border border-theme-subtle">

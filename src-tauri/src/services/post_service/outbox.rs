@@ -261,7 +261,6 @@ fn collect_flush_context(
                 let own_targets = super::collect_post_upload_targets_with_own(
                     &security_policy,
                     own_sync_fe.as_ref(),
-                    id_ctx.my_prefix.as_deref(),
                 );
                 let own_target_by_norm: std::collections::HashMap<String, DropDescriptor> =
                     own_targets
@@ -723,7 +722,6 @@ async fn upload_single_post_target(
     let signed = signer.sign_request(
         "PUT",
         "post",
-        id_ctx.my_prefix.as_deref(),
         now_secs,
         &nonce,
         &packed.blob,
@@ -751,7 +749,6 @@ async fn upload_single_post_target(
                 client,
                 &sync_desc.read_url,
                 &id,
-                id_ctx.my_prefix.as_deref(),
                 "post",
                 None,
             )
@@ -788,7 +785,6 @@ async fn upload_single_post_target(
             let retry_signed = signer.sign_request(
                 "PUT",
                 "post",
-                id_ctx.my_prefix.as_deref(),
                 now_secs,
                 &retry_nonce,
                 &merged.blob,
@@ -999,7 +995,6 @@ async fn flush_post_slots_with_scope(
                 &mut flush_ctx.sync_state,
                 &flush_ctx.id_ctx,
                 sync_desc,
-                flush_ctx.id_ctx.my_prefix.as_deref(),
                 "post",
                 DROP_POST_MAX_BYTES,
             )
@@ -1153,7 +1148,6 @@ async fn flush_post_slots_with_scope(
                                     &mut flush_ctx.sync_state,
                                     &flush_ctx.id_ctx,
                                     sync_desc,
-                                    flush_ctx.id_ctx.my_prefix.as_deref(),
                                     "post",
                                     DROP_POST_MAX_BYTES,
                                 )
@@ -1764,7 +1758,6 @@ pub(crate) async fn send_wot_handshake_via_post_with_session(
                 let reply_syncs = super::collect_own_reply_syncs_with_own(
                     &security_policy,
                     own_sync_fe.as_ref(),
-                    human_money_core::crypto::get_prefix_from_user_id(&my_did),
                 );
                 let now_secs = sync_client::current_unix_timestamp();
 

@@ -106,7 +106,7 @@ export function MarketplaceView({
         return (
             <>
                 <MarketPersonView
-                    key={view.selectedPerson.recipientDid || view.selectedPerson.did}
+                    key={view.selectedPerson.did}
                     person={view.selectedPerson}
                     initialInquiryAd={view.inquiryTargetAd}
                     mediaAutoLoadMaxHops={view.mediaAutoLoadMaxHops}
@@ -320,7 +320,7 @@ export function MarketplaceView({
                             maxDistanceKm={view.maxDistanceKm}
                             onMaxDistanceChange={view.setMaxDistanceKm}
                             onSelectPerson={(person) =>
-                                view.setSelectedPersonDid(person.recipientDid || person.did)
+                                view.setSelectedPersonDid(person.did)
                             }
                         />
                     )}

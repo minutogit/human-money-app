@@ -62,7 +62,6 @@ describe('WalletRecovery Component', () => {
                     wordCount: 12,
                     language: 'english',
                     hasBip39Passphrase: false,
-                    userPrefix: null,
                     syncUrls: [],
                     syncDescriptorsJson: [],
                 });
@@ -100,7 +99,7 @@ describe('WalletRecovery Component', () => {
         expect(mockOnSwitchToLogin).toHaveBeenCalled();
     });
 
-    it('switches to words mode via SeedPhraseInput without prefix field and resets password', async () => {
+    it('switches to words mode via SeedPhraseInput and resets password', async () => {
         render(
             <WalletRecovery
                 onRecoverySuccess={mockOnRecoverySuccess}
@@ -116,9 +115,8 @@ describe('WalletRecovery Component', () => {
         fireEvent.click(screen.getByTestId('wallet-recovery-choose-words'));
 
         expect(screen.getAllByTestId(/^recovery-word-word-/)).toHaveLength(12);
-        // Subaccount prefix should not appear in local password reset
         fireEvent.click(screen.getByTestId('seed-advanced-toggle'));
-        expect(screen.queryByTestId('seed-user-prefix-input')).not.toBeInTheDocument();
+        expect(screen.getByTestId('seed-passphrase-input')).toBeInTheDocument();
 
         fireEvent.change(screen.getByTestId('recovery-word-word-0'), {
             target: { value: mockSeed12 },

@@ -159,14 +159,14 @@ describe('RestoreBackupView', () => {
         });
     });
 
-    it('handles subaccount creation with userPrefix and sync not_found adopting initialSyncTargets', async () => {
+    it('handles direct words recovery when sync returns not_found and adopts initialSyncTargets', async () => {
         vi.mocked(backupService.probeSyncBackup).mockResolvedValue({
             status: 'not_found',
             stagedPath: null,
             matchedKeyKind: null,
             sourceUrl: null,
             inspection: null,
-            userId: 'mobil:did:key:z6MkAlice',
+            userId: 'did:key:z6MkAlice',
             localCollision: null,
             resolvedSyncTargets: [
                 {
@@ -192,10 +192,6 @@ describe('RestoreBackupView', () => {
             target: { value: VALID_12 },
         });
 
-        fireEvent.click(screen.getByTestId('seed-advanced-toggle'));
-        fireEvent.change(screen.getByTestId('seed-user-prefix-input'), {
-            target: { value: 'mobil' },
-        });
         fireEvent.change(screen.getByTestId('restore-sync-input'), {
             target: { value: 'https://sync.humoco.org/sync.php' },
         });
@@ -224,7 +220,6 @@ describe('RestoreBackupView', () => {
             expect(profileService.createProfile).toHaveBeenCalledWith(
                 expect.objectContaining({
                     profileName: 'Alice Mobil',
-                    userPrefix: 'mobil',
                     isSeedRecovery: true,
                     initialSyncTargets: [
                         expect.objectContaining({ writeUrl: 'https://sync.humoco.org/sync.php' }),
@@ -518,45 +513,6 @@ describe('RestoreBackupView', () => {
             );
             expect(backupService.restoreBackup).not.toHaveBeenCalled();
             expect(onRestoreSuccess).toHaveBeenCalled();
-        });
-    });
-
-    it('allows switching collision without backup to subaccount setup', async () => {
-        vi.mocked(backupService.previewMnemonicIdentity).mockResolvedValue({
-            userId: 'did:key:z6MkAlice',
-            localCollision: {
-                folderName: 'alice_local',
-                profileName: 'Alice',
-                userId: 'did:key:z6MkAlice',
-                localEpoch: 0,
-                localTxNonce: 1,
-                isLockedOrConflicted: false,
-            },
-        });
-
-        render(
-            <RestoreBackupView
-                onRestoreSuccess={onRestoreSuccess}
-                onBack={onBack}
-                initialMethod="words_or_sheet"
-            />
-        );
-
-        fireEvent.change(screen.getByTestId('restore-words-word-0'), {
-            target: { value: VALID_12 },
-        });
-        await waitFor(() => expect(screen.getByTestId('words-continue-btn')).not.toBeDisabled());
-        fireEvent.click(screen.getByTestId('words-continue-btn'));
-
-        await waitFor(() => {
-            expect(screen.getByTestId('local-collision-card')).toBeInTheDocument();
-            expect(screen.getByTestId('collision-create-subaccount-btn')).toBeInTheDocument();
-        });
-
-        fireEvent.click(screen.getByTestId('collision-create-subaccount-btn'));
-
-        await waitFor(() => {
-            expect(screen.getByTestId('seed-user-prefix-input')).toBeInTheDocument();
         });
     });
 

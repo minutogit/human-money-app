@@ -83,16 +83,15 @@ describe('useContactResolver', () => {
         expect(result.current.resolveIdentity(null, '  ')).toBe('Unknown Sender');
     });
 
-    it('matches prefixed subaccount DIDs via canonical root, resolves CardStore names, and never leaks raw DIDs', async () => {
+    it('matches exact DIDs via address book, resolves CardStore names, and never leaks raw DIDs', async () => {
         const rootDid = 'did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH';
-        const subDid = `shop:ab12@${rootDid}`;
         const cardDid = 'did:key:z6MkhaXGzCsKoDbKyW31111111111111111111111';
         vi.mocked(contactService.getContacts).mockResolvedValue([
             { ...alice, did: rootDid, profile: { ...alice.profile, id: rootDid } },
         ]);
         vi.mocked(marketService.getKnownCardNames).mockResolvedValue([
             {
-                did: `cafe:cd34@${cardDid}`,
+                did: cardDid,
                 canonicalDid: cardDid,
                 displayName: 'Cafe Card',
                 pictureUrl: null,
@@ -106,8 +105,8 @@ describe('useContactResolver', () => {
             expect(result.current.isLoading).toBe(false);
         });
 
-        expect(result.current.isKnownContact(subDid)).toBe(true);
-        expect(result.current.resolveIdentity(subDid)).toBe('Alice Wonder');
+        expect(result.current.isKnownContact(rootDid)).toBe(true);
+        expect(result.current.resolveIdentity(rootDid)).toBe('Alice Wonder');
         expect(result.current.resolveIdentity(cardDid, 'Anonymous')).toBe('Cafe Card');
         expect(result.current.resolveIdentity('did:key:z6MkUnrelated11111111111111111111111111', 'Anonymous')).toMatch(/Unknown person|Unbekannte Person/i);
     });

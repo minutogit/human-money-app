@@ -23,7 +23,6 @@ import { parseHumocoInput } from '../../utils/humocoUri';
 import {
     findContactByDid,
     isExactSameUserId,
-    isSameRootIdentity,
 } from '../../utils/userIdHelper';
 import { notifySyncStatusUpdated } from '../../utils/syncEvents';
 import { useSession } from '../../context/SessionContext';
@@ -200,11 +199,8 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
                                 ? await marketService.getMarketView().catch(() => null)
                                 : null;
                         if (!isStillCurrent()) return;
-                        const matchedPerson = snap?.people?.find(
-                            (p) =>
-                                isExactSameUserId(p.recipientDid || p.did, res.did!) ||
-                                isExactSameUserId(p.did, res.did!) ||
-                                isSameRootIdentity(p.did, res.did!),
+                        const matchedPerson = snap?.people?.find((p) =>
+                            isExactSameUserId(p.did, res.did!),
                         );
                         if (matchedPerson?.profile) {
                             initialProfile = {
@@ -223,11 +219,7 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
                     if (!initialProfile && typeof marketService.getKnownCardNames === 'function') {
                         const cards = await marketService.getKnownCardNames().catch(() => []);
                         if (!isStillCurrent()) return;
-                        const known = cards.find(
-                            (c) =>
-                                isExactSameUserId(c.did, res.did!) ||
-                                isSameRootIdentity(c.did, res.did!),
-                        );
+                        const known = cards.find((c) => isExactSameUserId(c.did, res.did!));
                         if (known?.displayName) {
                             const parts = known.displayName.trim().split(/\s+/);
                             initialProfile =

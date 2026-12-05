@@ -12,7 +12,7 @@ import { recoveryService } from '../../services/recoveryService';
 import { Contact } from '../../types';
 import { translateError } from '../../utils/errorHelper';
 import { logger } from '../../utils/log';
-import { extractCanonicalDid, isExactSameUserId, isSameRootIdentity } from '../../utils/userIdHelper';
+import { isExactSameUserId } from '../../utils/userIdHelper';
 import { RECOVERY_QUESTION_CATALOG } from '../../constants/recoveryQuestions';
 import { ShieldCheck, Users, CheckCircle2, AlertTriangle, KeyRound } from 'lucide-react';
 
@@ -108,20 +108,19 @@ export const GuardianSetupModal: React.FC<GuardianSetupModalProps> = ({
                 const list = await contactService.getContacts();
                 if (!active) return;
                 const { initialGuardianDids: initDids, initialThresholdM: initM } = initialPropsRef.current;
-                // Filter eligible contacts: trustLevel >= 1 and at most one profile per canonical root identity
+                // Filter eligible contacts: trustLevel >= 1 and deduplicate by exact DID
                 const eligibleRaw = (list || []).filter(
                     (c) => (c.trustLevel ?? 0) >= 1
                 );
-                const initSet = new Set((initDids || []).map((d) => d.trim()));
-                const byRoot = new Map<string, Contact>();
+                const seenDids = new Set<string>();
+                const deduplicated: Contact[] = [];
                 for (const c of eligibleRaw) {
-                    const rootKey = extractCanonicalDid(c.did) || c.did.trim();
-                    const prev = byRoot.get(rootKey);
-                    if (!prev || (initSet.has(c.did.trim()) && !initSet.has(prev.did.trim()))) {
-                        byRoot.set(rootKey, c);
+                    const key = c.did.trim();
+                    if (key && !seenDids.has(key)) {
+                        seenDids.add(key);
+                        deduplicated.push(c);
                     }
                 }
-                const deduplicated = Array.from(byRoot.values());
                 const reputationResults = await Promise.all(
                     deduplicated.map(async (c) => {
                         try {
@@ -143,12 +142,7 @@ export const GuardianSetupModal: React.FC<GuardianSetupModalProps> = ({
                     const preselected = Array.from(
                         new Set(
                             (initDids || [])
-                                .map((did) => {
-                                    const matched =
-                                        eligible.find((c) => isExactSameUserId(c.did, did)) ||
-                                        eligible.find((c) => isSameRootIdentity(c.did, did));
-                                    return matched?.did ?? null;
-                                })
+                                .map((did) => eligible.find((c) => isExactSameUserId(c.did, did))?.did ?? null)
                                 .filter((d): d is string => Boolean(d)),
                         ),
                     );

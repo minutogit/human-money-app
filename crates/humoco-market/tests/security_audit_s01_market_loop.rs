@@ -8,7 +8,7 @@ use human_money_core::services::mnemonic::MnemonicLanguage;
 use humoco_market::{
     build_recovery_request_uri, canonicalize_write_url, compute_drop_members_with_stats,
     compute_rehearsal_verifiers, compute_share_commitment, create_social_recovery_vault_bundle,
-    derive_delta_prefix, derive_recovery_key, encode_post_slot, guardian_entry_signing_bytes,
+    derive_recovery_key, encode_post_slot, guardian_entry_signing_bytes,
     open_and_verify_guardian_release_reply, open_multi_class_slot_blob, open_slot_payload,
     pack_post_slot, parse_ed25519_pubkey_hex64, parse_emergency_kit_uri,
     parse_recovery_request_uri, prepare_post_senders, recover_master_payload_from_shares,
@@ -16,11 +16,11 @@ use humoco_market::{
     seal_recovery_master_payload, seal_slot_payload, sign_member_request_direct, split_secret_32,
     try_open_post_box_prepared, unseal_recovery_master_payload, validate_kdf_params,
     validate_message_thread_reply, validate_message_thread_start, validate_post_delivery_receipt,
-    validate_sync_prefix, validate_wot_handshake_assertion, verify_guardian_vault_entry,
-    verify_rehearsal_answers, DropDescriptor, GuardianLocatorUpdate, GuardianReleasePayload,
-    GuardianRevoke, GuardianVaultEntry, GuardianVaultStore, MarketError, MemberPolicy,
-    MessageRateTracker, MessageThreadReply, MessageThreadStart, PostBoxEntry, PostDeliveryReceipt,
-    PostEnvelope, RecoveryKdfParams, RecoveryMasterPayload, RecoveryRequestLink, ThreadContext,
+    validate_wot_handshake_assertion, verify_guardian_vault_entry, verify_rehearsal_answers,
+    DropDescriptor, GuardianLocatorUpdate, GuardianReleasePayload, GuardianRevoke,
+    GuardianVaultEntry, GuardianVaultStore, MarketError, MemberPolicy, MessageRateTracker,
+    MessageThreadReply, MessageThreadStart, PostBoxEntry, PostDeliveryReceipt, PostEnvelope,
+    RecoveryKdfParams, RecoveryMasterPayload, RecoveryRequestLink, ThreadContext,
     WotHandshakeAssertion, DROP_POST_MAX_BYTES, MAX_GUARDIAN_WARDS, SLOT_MAGIC, SLOT_MULTI_MAGIC,
 };
 
@@ -155,7 +155,7 @@ fn s01_f2_rejects_small_order_keys_and_reports_payload_tampering() {
 fn s01_f2_prepare_post_senders_skips_non_contributory_sender() {
     let alice_sk = make_key(31);
     let alice_vk = alice_sk.verifying_key();
-    let alice_did = create_user_id(&alice_vk, None).unwrap();
+    let alice_did = create_user_id(&alice_vk).unwrap();
 
     let bob_sk = make_key(32);
     let bob_vk = bob_sk.verifying_key();
@@ -163,7 +163,6 @@ fn s01_f2_prepare_post_senders_skips_non_contributory_sender() {
     let env = PostEnvelope {
         msg_id: "msg-resilience".to_string(),
         sender_did: alice_did.clone(),
-        recipient_did: None,
         created_at: 1_700_000_000,
         reply_drops: vec![DropDescriptor {
             write_url: "https://drop.example/sync.php".to_string(),
@@ -207,7 +206,7 @@ fn valid_drop(tag: &str) -> DropDescriptor {
 #[test]
 fn s01_f4_kdf_parallelism_bounds_and_rehearsal_validation() {
     // Invariant: Argon2id KDF enforces m_kib >= 8 * p_cost and rehearsal verifiers reject invalid question IDs or KDF bounds.
-    let owner_did = create_user_id(&make_key(41).verifying_key(), None).unwrap();
+    let owner_did = create_user_id(&make_key(41).verifying_key()).unwrap();
     let answers = ["Garten", "Lindenstrasse", "Kroatien"];
 
     // 1. m_kib < 8 * p_cost must be rejected by validate_kdf_params
@@ -274,14 +273,13 @@ fn s01_f4_kdf_parallelism_bounds_and_rehearsal_validation() {
 fn s01_f3_guardian_vault_store_locator_monotonicity_canonical_ids_and_watermark_caps() {
     // Invariant: GuardianVaultStore enforces monotonic timestamps/epochs, canonical owner DIDs, and watermark bounds.
     let owner_sk = make_key(42);
-    let owner_did = create_user_id(&owner_sk.verifying_key(), None).unwrap();
+    let owner_did = create_user_id(&owner_sk.verifying_key()).unwrap();
     let kdf = RecoveryKdfParams::new_fast_test();
     let answers = ["Garten", "Lindenstrasse", "Kroatien"];
     let payload = RecoveryMasterPayload::new(
         &owner_did,
         vec![0x11; 16],
         MnemonicLanguage::German,
-        None,
         false,
     );
     let bundle = create_social_recovery_vault_bundle(
@@ -363,7 +361,7 @@ fn s01_f3_guardian_vault_store_locator_monotonicity_canonical_ids_and_watermark_
     //    while revoking the already-stored active ward still succeeds!
     for idx in 1..=(MAX_GUARDIAN_WARDS * 4 - 1) as u32 {
         let sk = make_indexed_key(idx);
-        let did = create_user_id(&sk.verifying_key(), None).unwrap();
+        let did = create_user_id(&sk.verifying_key()).unwrap();
         assert!(store
             .revoke_ward(&GuardianRevoke {
                 owner_did: did,
@@ -371,7 +369,7 @@ fn s01_f3_guardian_vault_store_locator_monotonicity_canonical_ids_and_watermark_
             })
             .unwrap());
     }
-    let extra_did = create_user_id(&make_indexed_key(999).verifying_key(), None).unwrap();
+    let extra_did = create_user_id(&make_indexed_key(999).verifying_key()).unwrap();
     assert!(matches!(
         store.revoke_ward(&GuardianRevoke {
             owner_did: extra_did,
@@ -391,14 +389,13 @@ fn s01_f3_guardian_vault_store_locator_monotonicity_canonical_ids_and_watermark_
 fn s01_f5_unseal_recovery_master_payload_rejects_bad_version_entropy_and_trailing_bytes() {
     // Invariant: unseal_recovery_master_payload enforces version == 1, 16|32 byte entropy, and rejects trailing bincode bytes.
     let owner_sk = make_key(51);
-    let owner_did = create_user_id(&owner_sk.verifying_key(), None).unwrap();
+    let owner_did = create_user_id(&owner_sk.verifying_key()).unwrap();
     let s = [9u8; 32];
 
     let valid_master = RecoveryMasterPayload::new(
         &owner_did,
         vec![0x11; 16],
         MnemonicLanguage::German,
-        None,
         false,
     );
     let r_valid = seal_recovery_master_payload(&valid_master, &s).unwrap();
@@ -426,7 +423,6 @@ fn s01_f5_unseal_recovery_master_payload_rejects_bad_version_entropy_and_trailin
         &owner_did,
         vec![0x11; 10],
         MnemonicLanguage::German,
-        None,
         false,
     );
     let r_bad_ent = seal_recovery_master_payload(&bad_ent, &s).unwrap();
@@ -465,14 +461,13 @@ fn s01_f5_unseal_recovery_master_payload_rejects_bad_version_entropy_and_trailin
 fn s01_f5_guardian_vault_entry_limits_and_reply_aad_binding() {
     // Invariant: guardian vault entries enforce descriptor/name/r_enc bounds and release replies bind eph_pk via AAD.
     let owner_sk = make_key(51);
-    let owner_did = create_user_id(&owner_sk.verifying_key(), None).unwrap();
+    let owner_did = create_user_id(&owner_sk.verifying_key()).unwrap();
     let kdf = RecoveryKdfParams::new_fast_test();
     let answers = ["Garten", "Lindenstrasse", "Kroatien"];
     let valid_master = RecoveryMasterPayload::new(
         &owner_did,
         vec![0x11; 16],
         MnemonicLanguage::German,
-        None,
         false,
     );
     let bundle = create_social_recovery_vault_bundle(
@@ -584,14 +579,13 @@ fn s01_f5_guardian_vault_entry_limits_and_reply_aad_binding() {
 fn s01_f5_and_q2_stale_future_links_share_mismatch_and_kit_limits() {
     // Invariant: recovery URIs enforce freshness and size limits, and recovery rejects mismatched question_ids.
     let owner_sk = make_key(51);
-    let owner_did = create_user_id(&owner_sk.verifying_key(), None).unwrap();
+    let owner_did = create_user_id(&owner_sk.verifying_key()).unwrap();
     let kdf = RecoveryKdfParams::new_fast_test();
     let answers = ["Garten", "Lindenstrasse", "Kroatien"];
     let valid_master = RecoveryMasterPayload::new(
         &owner_did,
         vec![0x11; 16],
         MnemonicLanguage::German,
-        None,
         false,
     );
 
@@ -749,18 +743,17 @@ fn s01_f6_canonicalize_write_url_rejects_malformed_authority_credentials_and_nor
 }
 
 #[test]
-fn s01_f7_and_q1_membership_denied_bridge_max_level_allow_cap_and_delta_prefix_utf8() {
-    // Invariant: denied bridges confer zero Hop-2 access, deduplicated IDs keep max trust, allow caps at max_members, and prefix validation rejects invalid chars.
+fn s01_f7_and_q1_membership_denied_bridge_max_level_and_allow_cap() {
+    // Invariant: denied bridges confer zero Hop-2 access, deduplicated IDs keep max trust, allow caps at max_members, and member requests use 6-line canonical signing.
     let bridge_sk = make_key(61);
-    let bridge_did = create_user_id(&bridge_sk.verifying_key(), None).unwrap();
+    let bridge_did = create_user_id(&bridge_sk.verifying_key()).unwrap();
     let hop2_sk = make_key(62);
-    let hop2_did = create_user_id(&hop2_sk.verifying_key(), None).unwrap();
+    let hop2_did = create_user_id(&hop2_sk.verifying_key()).unwrap();
 
     let d1_sk = make_key(63);
-    let d1_root = create_user_id(&d1_sk.verifying_key(), None).unwrap();
-    let d1_sub = create_user_id(&d1_sk.verifying_key(), Some("shop")).unwrap();
+    let d1_root = create_user_id(&d1_sk.verifying_key()).unwrap();
     let d2_sk = make_key(64);
-    let d2_did = create_user_id(&d2_sk.verifying_key(), None).unwrap();
+    let d2_did = create_user_id(&d2_sk.verifying_key()).unwrap();
 
     let stats_bridge = compute_drop_members_with_stats(
         &[],
@@ -773,7 +766,7 @@ fn s01_f7_and_q1_membership_denied_bridge_max_level_allow_cap_and_delta_prefix_u
     assert!(!stats_bridge.member_dids.contains(&hop2_did));
 
     let stats_dedup = compute_drop_members_with_stats(
-        &[(d1_root.clone(), 3), (d1_sub, 2), (d2_did.clone(), 2)],
+        &[(d1_root.clone(), 3), (d1_root.clone(), 2), (d2_did.clone(), 2)],
         &[],
         &MemberPolicy::default(),
         &[],
@@ -783,7 +776,7 @@ fn s01_f7_and_q1_membership_denied_bridge_max_level_allow_cap_and_delta_prefix_u
     assert_eq!(stats_dedup.member_dids, vec![d1_root]);
 
     let allow_5: Vec<String> = (1..=5)
-        .map(|i| create_user_id(&make_indexed_key(500 + i).verifying_key(), None).unwrap())
+        .map(|i| create_user_id(&make_indexed_key(500 + i).verifying_key()).unwrap())
         .collect();
     let stats_capped =
         compute_drop_members_with_stats(&[], &[], &MemberPolicy::default(), &allow_5, &[], 3);
@@ -791,55 +784,21 @@ fn s01_f7_and_q1_membership_denied_bridge_max_level_allow_cap_and_delta_prefix_u
     assert_eq!(stats_capped.direct_count, 3);
     assert_eq!(stats_capped.member_dids.len(), 3);
 
-    let utf8_prefix = "ä".repeat(40);
-    let delta_utf8 = derive_delta_prefix(Some(&utf8_prefix));
-    assert!(delta_utf8.len() <= 63);
-    assert!(delta_utf8.ends_with("-delta"));
-
-    let trailing_hyphen = derive_delta_prefix(Some("work-"));
-    assert_eq!(trailing_hyphen, "work-delta");
-    assert_eq!(
-        validate_sync_prefix(Some(&trailing_hyphen)).unwrap(),
-        Some("work-delta".to_string())
-    );
-
     let signer = make_key(65);
     let ok_headers = sign_member_request_direct(
         &signer,
         "PUT",
-        "card",
-        Some("work"),
+        "card_delta",
         1_700_000_000,
         "0123456789abcdef0123456789abcdef",
         b"body",
     )
     .unwrap();
-    assert_eq!(ok_headers.prefix.as_deref(), Some("work"));
-
-    assert!(matches!(
-        sign_member_request_direct(
-            &signer,
-            "PUT",
-            "card",
-            Some("bad\nprefix"),
-            1_700_000_000,
-            "0123456789abcdef0123456789abcdef",
-            b"body",
-        ),
-        Err(MarketError::Validation(ref msg)) if msg.contains("Sync prefix contains invalid characters:")
-    ));
-    assert!(matches!(
-        sign_member_request_direct(
-            &signer,
-            "PUT",
-            "card",
-            Some("BAD"),
-            1_700_000_000,
-            "0123456789abcdef0123456789abcdef",
-            b"body",
-        ),
-        Err(MarketError::Validation(ref msg)) if msg.contains("Sync prefix contains invalid characters:")
-    ));
+    assert_eq!(
+        ok_headers.pubkey_hex,
+        hex::encode(signer.verifying_key().as_bytes())
+    );
+    assert_eq!(ok_headers.timestamp, 1_700_000_000);
 }
 
 #[test]
@@ -889,7 +848,7 @@ fn s01_f9_post_tier_and_payload_validation() {
         Err(MarketError::Validation(ref msg)) if msg.contains("bundle_id must be non-empty and <= 128 bytes")
     ));
 
-    let alice_did = create_user_id(&make_key(92).verifying_key(), None).unwrap();
+    let alice_did = create_user_id(&make_key(92).verifying_key()).unwrap();
     let long_name_handshake = WotHandshakeAssertion {
         sender_did: alice_did,
         sender_name: Some("N".repeat(129)),

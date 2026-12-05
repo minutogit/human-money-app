@@ -71,11 +71,13 @@ return [
 
     // Configured channels: max byte sizes and retention TTL
     'channels' => [
-        'card'   => ['max_bytes' => 524288,  'ttl_days' => 30],
-        'wot'    => ['max_bytes' => 524288,  'ttl_days' => 30],
-        'backup' => ['max_bytes' => 5242880, 'ttl_days' => 180],
-        'post'   => ['max_bytes' => 524288,  'ttl_days' => 21],
-        'media'  => [
+        'card'         => ['max_bytes' => 524288,  'ttl_days' => 30],
+        'card_delta'   => ['max_bytes' => 131072,  'ttl_days' => 30],
+        'wot'          => ['max_bytes' => 524288,  'ttl_days' => 30],
+        'backup'       => ['max_bytes' => 5242880, 'ttl_days' => 180],
+        'backup_delta' => ['max_bytes' => 524288,  'ttl_days' => 180],
+        'post'         => ['max_bytes' => 524288,  'ttl_days' => 21],
+        'media'        => [
             'max_bytes'      => 524288,
             'max_user_count' => 12,
             'max_user_bytes' => {},

@@ -197,7 +197,7 @@ fn s02_f6_drop_urls_and_loopback_validation() {
 
     // 3. Positive baseline: valid HTTPS DropDescriptor signs and verifies cleanly
     let sk = make_key(61);
-    let did = create_user_id(&sk.verifying_key(), None).unwrap();
+    let did = create_user_id(&sk.verifying_key()).unwrap();
     let valid_drop_pub = hex::encode(make_key(62).verifying_key().as_bytes());
     let valid_payload = CardPayloadInput {
         did: did.clone(),
@@ -257,7 +257,6 @@ fn s02_f6_drop_urls_and_loopback_validation() {
         // Also check verify_sd_card on a manually signed JWS containing the bad DropDescriptor
         let bad_payload_struct = CardPayload {
             did: did.clone(),
-            recipient_did: None,
             v: 100,
             valid_until: 1_800_000_000,
             max_hops: 2,
@@ -340,7 +339,7 @@ fn s02_f7_sd_card_rejects_unknown_json_fields() {
 #[test]
 fn s02_f7_sd_card_rejects_malformed_sd_digest_length() {
     let sk = make_key(71);
-    let did = create_user_id(&sk.verifying_key(), None).unwrap();
+    let did = create_user_id(&sk.verifying_key()).unwrap();
     let hdr = serde_json::to_string(&CardJwsHeader {
         alg: SD_CARD_ALG.to_string(),
         typ: SD_CARD_TYP.to_string(),
@@ -354,7 +353,6 @@ fn s02_f7_sd_card_rejects_malformed_sd_digest_length() {
     valid_sd.sort();
     let ok_payload = CardPayload {
         did: did.clone(),
-        recipient_did: None,
         v: 100,
         valid_until: 1_800_000_000,
         max_hops: 2,
@@ -378,7 +376,6 @@ fn s02_f7_sd_card_rejects_malformed_sd_digest_length() {
     bad_sd.sort();
     let bad_sd_payload = CardPayload {
         did,
-        recipient_did: None,
         v: 100,
         valid_until: 1_800_000_000,
         max_hops: 2,
@@ -409,7 +406,7 @@ fn s02_f7_sd_card_rejects_malformed_sd_digest_length() {
 #[test]
 fn s02_f7_sd_card_validates_profile_url_and_raw_field_lengths() {
     let sk = make_key(71);
-    let did = create_user_id(&sk.verifying_key(), None).unwrap();
+    let did = create_user_id(&sk.verifying_key()).unwrap();
     let base_input = CardPayloadInput {
         did,
         v: 100,
@@ -563,7 +560,7 @@ fn s02_f7_sd_card_validates_profile_url_and_raw_field_lengths() {
 #[test]
 fn s02_f7_sd_card_enforces_strict_wire_framing() {
     let sk = make_key(71);
-    let did = create_user_id(&sk.verifying_key(), None).unwrap();
+    let did = create_user_id(&sk.verifying_key()).unwrap();
     let base_input = CardPayloadInput {
         did,
         v: 100,
@@ -611,7 +608,7 @@ fn build_split_signed_wires(
     valid_until: u64,
     groups: &[Vec<(CardItem, u8)>],
 ) -> Vec<String> {
-    let did = create_user_id(&sk.verifying_key(), None).unwrap();
+    let did = create_user_id(&sk.verifying_key()).unwrap();
     let mut sd_digests = Vec::new();
     let mut raw_groups: Vec<Vec<String>> = Vec::with_capacity(groups.len());
     let mut counter = 1u8;
@@ -638,7 +635,6 @@ fn build_split_signed_wires(
 
     let payload = CardPayload {
         did,
-        recipient_did: None,
         v,
         valid_until,
         max_hops: 2,
@@ -891,7 +887,7 @@ fn s02_f3_merge_rejects_invariant_violations_without_mutating_stored_card() {
             ),
             AcceptOutcome::Accepted { .. }
         ));
-        let card_key = c1_snapshot.payload.recipient_id().to_string();
+        let card_key = c1_snapshot.payload.did.clone();
         let stored_before = store.cards.get(&card_key).unwrap().clone();
         let out2 = accept_envelope(
             &mut store,
@@ -936,7 +932,7 @@ fn s02_f3_same_jws_merge_recovers_corrupted_zero_hops() {
     );
     let mut store = CardStore::default();
     let card0 = verify_sd_card(&valid_wires[0]).unwrap();
-    let key = card0.payload.recipient_id().to_string();
+    let key = card0.payload.did.clone();
     store.cards.insert(
         key.clone(),
         StoredCard {
@@ -971,7 +967,7 @@ fn s02_f4_global_eviction_returns_ignored_stale_and_preserves_tombstone() {
     let mut store = CardStore::default();
     for seed in [91u8, 92u8] {
         let sk = make_key(seed);
-        let did = create_user_id(&sk.verifying_key(), None).unwrap();
+        let did = create_user_id(&sk.verifying_key()).unwrap();
         let card = sign_sd_card(
             CardPayloadInput {
                 did,
@@ -1011,7 +1007,7 @@ fn s02_f4_global_eviction_returns_ignored_stale_and_preserves_tombstone() {
     }
 
     let sk_c = make_key(93);
-    let did_c = create_user_id(&sk_c.verifying_key(), None).unwrap();
+    let did_c = create_user_id(&sk_c.verifying_key()).unwrap();
     mark_card_deleted(&mut store, &did_c, 50);
     let card_c = sign_sd_card(
         CardPayloadInput {
@@ -1052,100 +1048,11 @@ fn s02_f4_global_eviction_returns_ignored_stale_and_preserves_tombstone() {
 }
 
 #[test]
-fn s02_f4_per_pubkey_eviction_returns_ignored_stale_and_preserves_tombstone() {
-    let now = 1_700_000_000u64;
-    let valid_until = now + 30 * 86_400;
-
-    let mut pk_store = CardStore::default();
-    let sk_multi = make_key(94);
-    let vk_multi = sk_multi.verifying_key();
-    for (idx, pfx) in ["one", "two", "three"].iter().enumerate() {
-        let did = create_user_id(&vk_multi, Some(pfx)).unwrap();
-        let card = sign_sd_card(
-            CardPayloadInput {
-                did,
-                v: 100 + idx as u64 * 10,
-                valid_until,
-                max_hops: 2,
-                ad_count: 0,
-                allow_inquiries: false,
-                drops: vec![],
-                cosigner_veto_pub: None,
-            },
-            vec![(
-                CardItem::Name {
-                    first_name: Some((*pfx).to_string()),
-                    last_name: None,
-                },
-                1,
-            )],
-            &sk_multi,
-        )
-        .unwrap();
-        let wire = render_wire(&card, 1, WireFilter::Full).unwrap();
-        assert!(matches!(
-            accept_envelope(
-                &mut pk_store,
-                &CardEnvelope {
-                    card_wire: wire,
-                    hops: 1
-                },
-                now,
-                100,
-                None,
-                &|_| false
-            ),
-            AcceptOutcome::Accepted { .. }
-        ));
-    }
-
-    let did_d4 = create_user_id(&vk_multi, Some("four")).unwrap();
-    mark_card_deleted(&mut pk_store, &did_d4, 50);
-    let card_d4 = sign_sd_card(
-        CardPayloadInput {
-            did: did_d4.clone(),
-            v: 55,
-            valid_until,
-            max_hops: 2,
-            ad_count: 0,
-            allow_inquiries: false,
-            drops: vec![],
-            cosigner_veto_pub: None,
-        },
-        vec![(
-            CardItem::Name {
-                first_name: Some("Four".to_string()),
-                last_name: None,
-            },
-            1,
-        )],
-        &sk_multi,
-    )
-    .unwrap();
-    let wire_d4 = render_wire(&card_d4, 1, WireFilter::Full).unwrap();
-    let out_pubkey = accept_envelope(
-        &mut pk_store,
-        &CardEnvelope {
-            card_wire: wire_d4,
-            hops: 1,
-        },
-        now,
-        100,
-        None,
-        &|_| false,
-    );
-    assert_eq!(out_pubkey, AcceptOutcome::IgnoredStale);
-    assert!(!pk_store.cards.contains_key(&did_d4));
-    assert_eq!(pk_store.deleted_card_versions.get(&did_d4), Some(&50));
-}
-
-#[test]
-fn s02_f5_forward_envelope_hop_bounds_and_subaccount_writer_matching() {
+fn s02_f5_forward_envelope_hop_bounds_and_author_writer_matching() {
     let sk = make_key(95);
     let vk = sk.verifying_key();
-    let root_did = create_user_id(&vk, None).unwrap();
-    let prefixed_did = create_user_id(&vk, Some("laden")).unwrap();
-    let other_did = create_user_id(&make_key(96).verifying_key(), None).unwrap();
+    let root_did = create_user_id(&vk).unwrap();
+    let other_did = create_user_id(&make_key(96).verifying_key()).unwrap();
 
     let card = sign_sd_card(
         CardPayloadInput {
@@ -1187,9 +1094,8 @@ fn s02_f5_forward_envelope_hop_bounds_and_subaccount_writer_matching() {
     };
     assert!(forward_envelope(&stored_zero).is_none());
 
-    // derive_effective_hops treats same-keypair root & subaccount DIDs as same author (1)
-    assert_eq!(derive_effective_hops(2, &root_did, Some(&prefixed_did)), 1);
-    assert_eq!(derive_effective_hops(2, &prefixed_did, Some(&root_did)), 1);
+    // derive_effective_hops treats same-keypair DIDs as same author (1)
+    assert_eq!(derive_effective_hops(2, &root_did, Some(&root_did)), 1);
     assert_eq!(derive_effective_hops(1, &root_did, Some(&other_did)), 2);
 }
 
@@ -1197,7 +1103,7 @@ fn s02_f5_forward_envelope_hop_bounds_and_subaccount_writer_matching() {
 fn s02_f9_market_view_filters_expired_cards_and_respects_newer_tombstone() {
     let now = 1_700_000_000u64;
     let sk = make_key(97);
-    let did = create_user_id(&sk.verifying_key(), None).unwrap();
+    let did = create_user_id(&sk.verifying_key()).unwrap();
 
     // 1. Expired card ignored when no voucher exists
     let expired_card = sign_sd_card(

@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import { contactService } from '../../services/contactService';
 import { marketService } from '../../services/marketService';
 import { postService } from '../../services/postService';
-import { profileService } from '../../services/profileService';
 import { recoveryService } from '../../services/recoveryService';
 import { settingsService } from '../../services/settingsService';
 import { wotService } from '../../services/wotService';
@@ -35,11 +34,7 @@ import {
     showTransientSyncToast,
     SYNC_STATUS_UPDATED_EVENT,
 } from '../../utils/syncEvents';
-import {
-    extractCanonicalDid,
-    isExactSameUserId,
-    isSameRootIdentity,
-} from '../../utils/userIdHelper';
+import { isExactSameUserId } from '../../utils/userIdHelper';
 
 export interface AddressBookFeedback {
     type: 'success' | 'error' | 'warning' | 'info';
@@ -78,7 +73,6 @@ export function useAddressBook({
     const navigation = useOptionalNavigation();
 
     const [contacts, setContacts] = useState<Contact[]>([]);
-    const [ownUserId, setOwnUserId] = useState<string>('');
     const [wotSummary, setWotSummary] = useState<WotSummaryDto | null>(null);
     const [providers, setProviders] = useState<WotProviderDto[]>([]);
     const [syncOverview, setSyncOverview] = useState<FrontendSyncOverviewStatus | null>(null);
@@ -146,7 +140,7 @@ export function useAddressBook({
         const seq = ++loadSeqRef.current;
         setIsLoading(true);
         try {
-            const [contactsResult, summaryResult, providersResult, postInbox, dropStatus, protectionStatus, cardNames, loadedOwnUserId] =
+            const [contactsResult, summaryResult, providersResult, postInbox, dropStatus, protectionStatus, cardNames] =
                 await Promise.all([
                     contactService.getContacts(),
                     wotService.getSummary().catch((e) => {
@@ -163,14 +157,10 @@ export function useAddressBook({
                     typeof marketService?.getKnownCardNames === 'function'
                         ? marketService.getKnownCardNames().catch(() => [] as FrontendKnownCardSummary[])
                         : Promise.resolve([] as FrontendKnownCardSummary[]),
-                    typeof profileService?.getUserId === 'function'
-                        ? Promise.resolve(profileService.getUserId()).catch(() => '')
-                        : Promise.resolve(''),
                 ]);
 
             if (!mountedRef.current || seq !== loadSeqRef.current) return;
             setContacts(contactsResult);
-            setOwnUserId(typeof loadedOwnUserId === 'string' ? loadedOwnUserId : '');
             setKnownCards(Array.isArray(cardNames) ? cardNames : []);
             setWotSummary(summaryResult ?? null);
             setProviders(providersResult ?? []);
@@ -668,10 +658,7 @@ export function useAddressBook({
 
     const findKnownCardForContact = useCallback(
         (did: string): FrontendKnownCardSummary | undefined => {
-            return (
-                knownCards.find((card) => isExactSameUserId(card.did, did)) ||
-                knownCards.find((card) => isSameRootIdentity(card.did, did))
-            );
+            return knownCards.find((card) => isExactSameUserId(card.did, did));
         },
         [knownCards],
     );
@@ -689,20 +676,14 @@ export function useAddressBook({
 
     const isGuardianFor = useCallback(
         (did: string): boolean => {
-            const can = extractCanonicalDid(did);
-            return Array.from(guardianDids).some(
-                (g) => isExactSameUserId(g, did) || (can !== '' && extractCanonicalDid(g) === can),
-            );
+            return Array.from(guardianDids).some((g) => isExactSameUserId(g, did));
         },
         [guardianDids],
     );
 
     const isWardFor = useCallback(
         (did: string): boolean => {
-            const can = extractCanonicalDid(did);
-            return Array.from(guardianWardDids).some(
-                (w) => isExactSameUserId(w, did) || (can !== '' && extractCanonicalDid(w) === can),
-            );
+            return Array.from(guardianWardDids).some((w) => isExactSameUserId(w, did));
         },
         [guardianWardDids],
     );
@@ -727,16 +708,10 @@ export function useAddressBook({
 
     const currentMaxHops = wotSummary?.ownListMaxHops ?? 2;
 
-    const isOwnSubaccount = useCallback(
-        (did: string) => Boolean(ownUserId) && isSameRootIdentity(did, ownUserId),
-        [ownUserId],
-    );
-
     return {
         navigation,
         protectAction,
         contacts,
-        isOwnSubaccount,
         wotSummary,
         providers,
         activeTab,

@@ -27,7 +27,6 @@ export interface ContactListItemProps {
     contact: Contact;
     isGuardian: boolean;
     isGuardianWard: boolean;
-    isOwnSubaccount?: boolean;
     knownCard?: FrontendKnownCardSummary;
     creatorBalance?: ResolvedCreatorBalance | null;
     onOpenCard?: (did: string) => void;
@@ -114,7 +113,6 @@ export const ContactListItem: React.FC<ContactListItemProps> = ({
     contact,
     isGuardian,
     isGuardianWard,
-    isOwnSubaccount = false,
     knownCard,
     creatorBalance,
     onOpenCard,
@@ -135,7 +133,7 @@ export const ContactListItem: React.FC<ContactListItemProps> = ({
         contact.trustLevel !== null && contact.trustLevel !== undefined
             ? TRUST_BADGE_STYLES[contact.trustLevel]
             : undefined;
-    const isUnratedActionable = !trustBadge && !isOwnSubaccount;
+    const isUnratedActionable = !trustBadge;
 
     const isPeerListStale =
         Boolean(contact.peerListUpdatedAt) &&

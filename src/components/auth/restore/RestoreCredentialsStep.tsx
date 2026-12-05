@@ -142,7 +142,6 @@ export const FileUnlockCredentialsCard: React.FC<FileUnlockCredentialsCardProps>
                 ) : (
                     <SeedPhraseInput
                         allowKitUri={true}
-                        showUserPrefix
                         idPrefix="restore-file"
                         onChange={onFileSeedChange}
                     />
@@ -384,7 +383,6 @@ export const DevicePasswordRestoreForm: React.FC<DevicePasswordRestoreFormProps>
 
 export interface DirectProfileSetupFormProps {
     showNoSyncHint: boolean;
-    userPrefix: string;
     profileName: string;
     newPassword: string;
     confirmNewPassword: string;
@@ -402,7 +400,6 @@ export interface DirectProfileSetupFormProps {
  */
 export const DirectProfileSetupForm: React.FC<DirectProfileSetupFormProps> = ({
     showNoSyncHint,
-    userPrefix,
     profileName,
     newPassword,
     confirmNewPassword,
@@ -423,9 +420,7 @@ export const DirectProfileSetupForm: React.FC<DirectProfileSetupFormProps> = ({
             <div className="space-y-1">
                 <h3 className="text-sm font-black uppercase tracking-wider text-theme-secondary flex items-center gap-2">
                     <Sparkles size={16} className="text-theme-primary" />
-                    {userPrefix.trim()
-                        ? t('backup.directSubaccountTitle', { prefix: userPrefix.trim() })
-                        : t('backup.directOpenProfileTitle')}
+                    {t('backup.directOpenProfileTitle')}
                 </h3>
                 <p className="text-xs text-theme-light">
                     {t('backup.directOpenProfileDesc')}

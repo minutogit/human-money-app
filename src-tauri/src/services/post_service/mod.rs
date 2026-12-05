@@ -530,13 +530,11 @@ pub(crate) fn save_post_state(
 pub(crate) fn collect_own_reply_syncs_with_own(
     security_policy: &SecurityPolicy,
     own_sync: Option<&FrontendSyncDescriptor>,
-    my_prefix: Option<&str>,
 ) -> Vec<FrontendSyncDescriptor> {
     crate::services::sync_endpoints::resolve_active_prioritized_sync_descriptors(
         security_policy,
         own_sync,
         &[],
-        my_prefix,
         Some("post"),
         Some(humoco_market::MAX_CARD_DROPS),
     )
@@ -546,13 +544,11 @@ pub(crate) fn collect_own_reply_syncs_with_own(
 pub(crate) fn collect_post_upload_targets_with_own(
     security_policy: &SecurityPolicy,
     own_sync: Option<&FrontendSyncDescriptor>,
-    my_prefix: Option<&str>,
 ) -> Vec<humoco_market::DropDescriptor> {
     crate::services::sync_endpoints::resolve_active_prioritized_sync_descriptors(
         security_policy,
         own_sync,
         &[],
-        my_prefix,
         Some("post"),
         Some(humoco_market::MAX_CARD_DROPS),
     )
@@ -588,7 +584,6 @@ pub(crate) fn load_post_signing_context_for_service(
     let own_reply_syncs = collect_own_reply_syncs_with_own(
         &security_policy,
         own_sync_fe.as_ref(),
-        sync_ctx.my_prefix.as_deref(),
     );
     Ok(PostSigningContext {
         identity,
@@ -1012,8 +1007,7 @@ pub(crate) fn enqueue_post_envelope(
         now_secs,
         own_reply_syncs.iter().cloned().map(Into::into).collect(),
         container_bytes,
-    )
-    .with_recipient_did(recipient_did);
+    );
     let entry = seal_post_box(my_ed_sk, recipient_ed_pk, &envelope).map_err(|e| match e {
         humoco_market::MarketError::PayloadTooLarge(msg) => {
             FrontendError::with_code("error.post.payloadTooLarge", msg)

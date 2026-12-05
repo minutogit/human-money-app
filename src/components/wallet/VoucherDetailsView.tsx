@@ -16,7 +16,7 @@ import type { VoucherStatus } from '../../types';
 import { useNavigation } from '../../context/NavigationContext';
 import { marketService } from '../../services/marketService';
 import { getMissingProfileHint, getRequiredSignatureProgress } from '../../utils/signatureHints';
-import { findContactByDid, isExactSameUserId, isSameIdentity, isSameRootIdentity } from '../../utils/userIdHelper';
+import { findContactByDid, isExactSameUserId, isSameIdentity } from '../../utils/userIdHelper';
 import { resolveStandardLocale } from '../../utils/standardI18n';
 import { Card } from '../ui/Card';
 import { HelpIcon } from '../ui/HelpIcon';
@@ -90,15 +90,12 @@ export function VoucherDetailsView() {
             .getMarketView()
             .then((snapshot) => {
                 if (!active) return;
-                const match = (snapshot?.people || []).find(
-                    (p) =>
-                        isExactSameUserId(p.recipientDid || p.did, creatorIdForMarket) ||
-                        isExactSameUserId(p.did, creatorIdForMarket) ||
-                        isSameRootIdentity(p.did, creatorIdForMarket),
+                const match = (snapshot?.people || []).find((p) =>
+                    isExactSameUserId(p.did, creatorIdForMarket),
                 );
                 if (match) {
                     setCreatorMarketPerson({
-                        did: match.recipientDid || match.did,
+                        did: match.did,
                         activeAdsCount: match.activeAds?.length ?? 0,
                     });
                 } else {
@@ -362,10 +359,8 @@ export function VoucherDetailsView() {
                             creator={voucher.creator}
                             trustStatus={state.trustStatus}
                             isOwnVoucher={isOwnVoucher}
-                            isContact={state.contacts.some(
-                                (c) =>
-                                    isExactSameUserId(c.did, voucher.creator.id) ||
-                                    isSameRootIdentity(c.did, voucher.creator.id),
+                            isContact={state.contacts.some((c) =>
+                                isExactSameUserId(c.did, voucher.creator.id),
                             )}
                             onManageContact={() => {
                                 state.setPendingContactDID(voucher.creator.id);

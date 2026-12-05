@@ -14,7 +14,7 @@ use super::storage::{
 use crate::models::{
     ExportedRecoveryPackageDto, FrontendError, GuardianAssignmentStatus, ImportedRecoveryPackageDto,
 };
-use crate::services::common::{are_dids_equal, SyncIdentityContext};
+use crate::services::common::are_dids_equal;
 use crate::services::post_service::{
     collect_own_reply_syncs_with_own, load_post_state_with_service, merge_and_save_post_state,
 };
@@ -330,12 +330,10 @@ pub async fn import_recovery_package_impl(
                     let own_sync = crate::services::common::load_active_own_sync_descriptor(
                         state, service, pw,
                     );
-                    let sync_ctx = SyncIdentityContext::from_service(service, pw)?;
                     let reply_drops: Vec<humoco_market::DropDescriptor> =
                         collect_own_reply_syncs_with_own(
                             &policy,
                             own_sync.as_ref(),
-                            sync_ctx.my_prefix.as_deref(),
                         )
                         .into_iter()
                         .map(Into::into)

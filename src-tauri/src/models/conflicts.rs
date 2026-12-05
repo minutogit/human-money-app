@@ -233,11 +233,11 @@ mod tests {
     #[test]
     fn s06_f15_conflict_attribution_requires_valid_user_id() {
         let (pk, _) = generate_ed25519_keypair_for_tests(Some("s06-f15-valid"));
-        let canonical_did = create_user_id(&pk, None).unwrap();
-        let prefixed_did = create_user_id(&pk, Some("shop")).unwrap();
+        let canonical_did = create_user_id(&pk).unwrap();
 
-        // Positive baselines: canonical and prefixed did:key user IDs are cryptographically attributed
-        for valid_id in [&canonical_did, &prefixed_did] {
+        // Positive baseline: canonical did:key user ID is cryptographically attributed
+        {
+            let valid_id = &canonical_did;
             let fe_summary = FrontendProofOfDoubleSpendSummary::from(make_dummy_summary(
                 valid_id,
                 ConflictRole::Victim,
@@ -280,7 +280,7 @@ mod tests {
     #[test]
     fn test_conflict_dto_conversions_sort_rfc3339_map_roles_witnesses_and_trust() {
         let (pk, _) = generate_ed25519_keypair_for_tests(Some("dto-conv"));
-        let valid_did = create_user_id(&pk, None).unwrap();
+        let valid_did = create_user_id(&pk).unwrap();
 
         let victim_summary = FrontendProofOfDoubleSpendSummary::from(make_dummy_summary(
             &valid_did,

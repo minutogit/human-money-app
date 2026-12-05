@@ -23,7 +23,6 @@ export const EMPTY_SEED_STATE: SeedPhraseValue = {
     wordCount: 12,
     language: 'english',
     passphrase: '',
-    userPrefix: '',
     isValid: false,
     detectedKit: null,
 };
@@ -86,21 +85,12 @@ export function buildBackupCredentialArgs(
     credentialMode: 'password' | 'mnemonic',
     backupPassword: string,
     seed: SeedPhraseValue,
-    includeUserPrefix = true
 ) {
     return {
         credentialMode,
         backupPassword: credentialMode === 'password' ? backupPassword : null,
         mnemonic: credentialMode === 'mnemonic' ? seed.mnemonic : null,
         passphrase: credentialMode === 'mnemonic' && seed.passphrase ? seed.passphrase : null,
-        ...(includeUserPrefix
-            ? {
-                  userPrefix:
-                      credentialMode === 'mnemonic' && seed.userPrefix.trim()
-                          ? seed.userPrefix.trim()
-                          : null,
-              }
-            : {}),
         language: credentialMode === 'mnemonic' ? seed.language : null,
     };
 }

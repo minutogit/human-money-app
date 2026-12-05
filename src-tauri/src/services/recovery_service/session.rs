@@ -83,17 +83,18 @@ pub(super) fn resolve_ward_display_name(
     }
 
     let trimmed_fallback = fallback_name.trim();
-    let is_prefixed_subaccount =
-        human_money_core::crypto::get_prefix_from_user_id(trimmed_owner).is_some();
-    if is_prefixed_subaccount && !trimmed_fallback.is_empty() && trimmed_fallback != trimmed_owner {
-        return trimmed_fallback.to_string();
-    }
-
-    contacts
+    if let Some(resolved) = contacts
         .iter()
         .find(|c| are_dids_equal(&c.did, trimmed_owner))
         .and_then(format_contact_display_name)
-        .unwrap_or_else(|| fallback_name.to_string())
+    {
+        return resolved;
+    }
+    if !trimmed_fallback.is_empty() && trimmed_fallback != trimmed_owner {
+        trimmed_fallback.to_string()
+    } else {
+        fallback_name.to_string()
+    }
 }
 
 pub(crate) fn build_active_session_dto(

@@ -6,7 +6,6 @@ import { Contact, FrontendKnownCardSummary } from '../types';
 import { APP_EVENTS } from '../utils/appEvents';
 import { logger } from '../utils/log';
 import {
-    extractCanonicalDid,
     findByDidKey,
 } from '../utils/userIdHelper';
 
@@ -50,13 +49,6 @@ function buildContactMap(contacts: Contact[]): Map<string, Contact> {
             map.set(contact.did, contact);
         }
     }
-    for (const contact of contacts) {
-        if (!contact?.did) continue;
-        const can = extractCanonicalDid(contact.did);
-        if (can && !map.has(can)) {
-            map.set(can, contact);
-        }
-    }
     return map;
 }
 
@@ -65,12 +57,6 @@ function buildCardMap(cards: FrontendKnownCardSummary[]): Map<string, FrontendKn
     for (const card of cards) {
         if (card?.did && !map.has(card.did)) {
             map.set(card.did, card);
-        }
-    }
-    for (const card of cards) {
-        const can = card.canonicalDid || extractCanonicalDid(card.did);
-        if (can && !map.has(can)) {
-            map.set(can, card);
         }
     }
     return map;
@@ -346,8 +332,7 @@ export function useContactResolver() {
             if (
                 trimmedProvided &&
                 trimmedProvided.toLowerCase() !== 'anonymous' &&
-                !trimmedProvided.startsWith('did:') &&
-                !trimmedProvided.includes('@did:')
+                !trimmedProvided.startsWith('did:')
             ) {
                 return trimmedProvided;
             }

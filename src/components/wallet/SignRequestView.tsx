@@ -11,7 +11,7 @@ import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { logger } from '../../utils/log';
 import { translateError, stringifyError } from '../../utils/errorHelper';
 import { translateRuleMessage, translateGentleHint, getRequiredSignatureProgress, getRoleMeta } from '../../utils/signatureHints';
-import { isSameRootIdentity } from '../../utils/userIdHelper';
+import { isExactSameUserId } from '../../utils/userIdHelper';
 import {
     clearSignerFields,
     createEmptyIdentity,
@@ -212,7 +212,7 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
         const myDid = ownUserId || userProfile?.id || '';
         if (!myDid) return false;
         return (voucherData.voucher.signatures || []).some(
-            (sig) => sig.signerId && isSameRootIdentity(sig.signerId, myDid),
+            (sig) => sig.signerId && isExactSameUserId(sig.signerId, myDid),
         );
     }, [ownUserId, userProfile?.id, voucherData.voucher.signatures]);
 

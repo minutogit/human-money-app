@@ -290,8 +290,8 @@ describe('MarketPersonView Component', () => {
     expect(screen.getByText('Test Street 123, 12345 Test City, Germany')).toBeInTheDocument();
   });
 
-  it('navigates to payment recipientDid and copies truncated DID to clipboard', async () => {
-    const subDid = 'shop:ab12@did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH';
+  it('navigates to payment recipient and copies truncated DID to clipboard', async () => {
+    const bareDid = 'did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH';
     const onBack = vi.fn();
 
     const { container } = render(
@@ -299,9 +299,8 @@ describe('MarketPersonView Component', () => {
         <MarketPersonView
           person={{
             ...basePerson,
-            did: 'did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH',
-            recipientDid: subDid,
-            profile: { id: subDid },
+            did: bareDid,
+            profile: { id: bareDid },
             skills: [],
           }}
           onBack={onBack}
@@ -316,8 +315,7 @@ describe('MarketPersonView Component', () => {
         <MarketPersonView
           person={{
             ...basePerson,
-            did: 'did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH',
-            recipientDid: subDid,
+            did: bareDid,
           }}
           onBack={onBack}
         />
@@ -330,12 +328,12 @@ describe('MarketPersonView Component', () => {
     fireEvent.click(expertRender.getAllByRole('button', { name: /^Bezahlen$|^Pay$/i })[1]);
     expect(mockNavigate).toHaveBeenCalledWith({
       view: 'send_vouchers',
-      initialRecipientId: subDid,
+      initialRecipientId: bareDid,
     });
 
-    fireEvent.click(screen.getByTitle(subDid));
+    fireEvent.click(screen.getByTitle(bareDid));
     await waitFor(() => {
-      expect(copyToClipboard).toHaveBeenCalledWith(subDid);
+      expect(copyToClipboard).toHaveBeenCalledWith(bareDid);
     });
   });
 

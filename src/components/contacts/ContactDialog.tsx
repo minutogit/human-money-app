@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Contact, PublicProfile, FrontendTrustChangeImpact } from '../../types';
 import { FrontendSyncDescriptor } from '../../types/market';
-import { contactService } from '../../services/contactService';
 import { marketService } from '../../services/marketService';
 import { profileService } from '../../services/profileService';
 import { useOptionalSession } from '../../context/SessionContext';
@@ -19,7 +18,7 @@ import { localizeContactTag } from './contactTagUtils';
 import { readFromClipboard } from '../../utils/clipboard';
 import { parseContactCard, parseHumocoInput, normalizeSyncUrlInput } from '../../utils/humocoUri';
 import { formatSyncHostLabel } from '../../utils/syncUrl';
-import { isExactSameUserId, isSameRootIdentity } from '../../utils/userIdHelper';
+import { isExactSameUserId } from '../../utils/userIdHelper';
 import { notifySyncStatusUpdated } from '../../utils/syncEvents';
 import { Clipboard, CheckCircle2, AlertCircle, ChevronUp, Server, Trash2, MessageSquare } from 'lucide-react';
 import { ComposeMessageModal } from '../messages/ComposeMessageModal';
@@ -71,8 +70,6 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
     const [isComposeOpen, setIsComposeOpen] = useState(false);
     const [ownUserId, setOwnUserId] = useState<string>('');
     const [ownUserIdLoaded, setOwnUserIdLoaded] = useState<boolean>(false);
-    const [allContacts, setAllContacts] = useState<Contact[]>([]);
-    const [hasManualTrustOverride, setHasManualTrustOverride] = useState<boolean>(false);
     const [isTrustExpanded, setIsTrustExpanded] = useState<boolean>(
         existingContact?.trustLevel === null || existingContact?.trustLevel === undefined,
     );
@@ -98,7 +95,6 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
     useEffect(() => {
         if (!isOpen) {
             setOwnUserIdLoaded(false);
-            setAllContacts([]);
             return;
         }
         let cancelled = false;
@@ -113,52 +109,31 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
             .finally(() => {
                 if (!cancelled) setOwnUserIdLoaded(true);
             });
-        if (!existingContact) {
-            Promise.resolve(contactService.getContacts?.())
-                .then((list) => {
-                    if (!cancelled && Array.isArray(list)) {
-                        setAllContacts(list);
-                    }
-                })
-                .catch(() => {});
-        }
         return () => {
             cancelled = true;
         };
     }, [isOpen, existingContact]);
 
     const isExactSelf = isExactSameUserId(did, ownUserId);
-    const isOwnSubaccount = !isExactSelf && isSameRootIdentity(did, ownUserId);
-    const siblingContact =
-        !existingContact && !isExactSelf && !isOwnSubaccount && did.trim()
-            ? allContacts.find(
-                  (c) => !isExactSameUserId(c.did, did) && isSameRootIdentity(c.did, did),
-              ) || null
-            : null;
 
     useEffect(() => {
         probeGenRef.current += 1;
-        setHasManualTrustOverride(false);
         setIsProbingSync(false);
         setSyncError(null);
     }, [did, existingContact, isOpen]);
 
-    const displayedTrustLevel =
-        !existingContact && siblingContact && !hasManualTrustOverride
-            ? (siblingContact.trustLevel ?? null)
-            : trustLevel;
-    const isTrustSectionCollapsed = !isTrustExpanded && displayedTrustLevel !== null;
+    const isTrustSectionCollapsed = !isTrustExpanded && trustLevel !== null;
 
     useEffect(() => {
         let cancelled = false;
-        if (!did || !did.trim() || !ownUserIdLoaded || isExactSelf || isOwnSubaccount) {
+        if (!did || !did.trim() || !ownUserIdLoaded || isExactSelf) {
             setTrustImpact(null);
-            if ((isExactSelf || isOwnSubaccount) && trustLevel !== null) {
+            if (isExactSelf && trustLevel !== null) {
                 setTrustLevel(null);
             }
             return;
         }
-        const targetLvl = displayedTrustLevel ?? 0;
+        const targetLvl = trustLevel ?? 0;
         marketService.previewContactTrustChange(did.trim(), targetLvl)
             .then((impact) => {
                 if (!cancelled) {
@@ -171,7 +146,7 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
         return () => {
             cancelled = true;
         };
-    }, [did, trustLevel, displayedTrustLevel, ownUserIdLoaded, isExactSelf, isOwnSubaccount]);
+    }, [did, trustLevel, ownUserIdLoaded, isExactSelf]);
 
     const predefinedTags = ["Friends", "Business", "Favorites"];
     const availableTags = Array.from(new Set([...predefinedTags, ...tags]));
@@ -398,7 +373,7 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
         setIsSaving(true);
         setError(null);
         try {
-            const effectiveTrustLevel = isOwnSubaccount ? null : displayedTrustLevel;
+            const effectiveTrustLevel = trustLevel;
             const contact: Contact = {
                 ...(existingContact || {}),
                 did: did.trim(),
@@ -484,7 +459,7 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
             }
             footer={
                 <div className="flex gap-2 flex-wrap">
-                    {existingContact && !isExactSelf && !isOwnSubaccount && (
+                    {existingContact && !isExactSelf && (
                         <button
                             type="button"
                             data-testid="contact-message-btn"
@@ -822,7 +797,7 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
                                 </label>
                                 <HelpIcon topic="wotNetwork" size={14} />
                             </div>
-                            {!isTrustSectionCollapsed && displayedTrustLevel !== null && !isOwnSubaccount && (
+                            {!isTrustSectionCollapsed && trustLevel !== null && (
                                 <button
                                     type="button"
                                     data-testid="trust-level-collapse-btn"
@@ -841,68 +816,34 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
                             </p>
                         )}
                         <div className="pt-1 space-y-2">
-                            {siblingContact && (
+                            {trustLevel === null && (
                                 <div
-                                    data-testid="sibling-prefix-trust-notice"
-                                    className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-xs font-medium text-sky-900 flex items-start gap-2"
+                                    data-testid="unrated-trust-callout"
+                                    className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 flex items-start gap-2"
                                 >
-                                    <AlertCircle size={15} className="shrink-0 mt-0.5 text-sky-600" />
-                                    <span>
-                                        {t('contacts.siblingPrefixTrustHint', {
-                                            name:
-                                                [
-                                                    siblingContact.profile.firstName,
-                                                    siblingContact.profile.lastName,
-                                                ]
-                                                    .filter(Boolean)
-                                                    .join(' ') ||
-                                                siblingContact.profile.organization ||
-                                                t('contacts.unnamedContact', 'Unbenannter Nutzer'),
-                                        })}
-                                    </span>
+                                    <AlertCircle size={15} className="shrink-0 mt-0.5 text-amber-600" aria-hidden="true" />
+                                    <div className="space-y-0.5 text-[11px] leading-snug">
+                                        <p className="font-bold">
+                                            {t('contacts.unratedCalloutTitle', 'Dieser Kontakt ist noch nicht eingestuft')}
+                                        </p>
+                                        <p data-testid="unrated-trust-sync-hint" className="text-amber-900/90">
+                                            {t(
+                                                'contacts.trustLevelUnratedSyncHint',
+                                                'Hinweis: Der automatische Abgleich von Visitenkarten und Vertrauensnetz wird erst ab Vertrauensstufe 1 aktiviert.',
+                                            )}
+                                        </p>
+                                    </div>
                                 </div>
                             )}
-                            {isOwnSubaccount ? (
-                                <div
-                                    data-testid="own-subaccount-trust-notice"
-                                    className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-xs font-medium text-sky-900 flex items-start gap-2"
-                                >
-                                    <AlertCircle size={15} className="shrink-0 mt-0.5 text-sky-600" />
-                                    <span>{t('contacts.ownSubaccountTrustHint')}</span>
-                                </div>
-                            ) : (
-                                <>
-                                    {displayedTrustLevel === null && (
-                                        <div
-                                            data-testid="unrated-trust-callout"
-                                            className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 flex items-start gap-2"
-                                        >
-                                            <AlertCircle size={15} className="shrink-0 mt-0.5 text-amber-600" aria-hidden="true" />
-                                            <div className="space-y-0.5 text-[11px] leading-snug">
-                                                <p className="font-bold">
-                                                    {t('contacts.unratedCalloutTitle', 'Dieser Kontakt ist noch nicht eingestuft')}
-                                                </p>
-                                                <p data-testid="unrated-trust-sync-hint" className="text-amber-900/90">
-                                                    {t(
-                                                        'contacts.trustLevelUnratedSyncHint',
-                                                        'Hinweis: Der automatische Abgleich von Visitenkarten und Vertrauensnetz wird erst ab Vertrauensstufe 1 aktiviert.',
-                                                    )}
-                                                </p>
-                                            </div>
-                                        </div>
-                                    )}
-                                    <TrustLevelRadioCards
-                                        value={displayedTrustLevel}
-                                        onChange={(lvl) => {
-                                            setHasManualTrustOverride(true);
-                                            setTrustLevel(lvl);
-                                        }}
-                                        allowUnrated={true}
-                                        collapsed={isTrustSectionCollapsed}
-                                        onRequestExpand={() => setIsTrustExpanded(true)}
-                                    />
-                                </>
-                            )}
+                            <TrustLevelRadioCards
+                                value={trustLevel}
+                                onChange={(lvl) => {
+                                    setTrustLevel(lvl);
+                                }}
+                                allowUnrated={true}
+                                collapsed={isTrustSectionCollapsed}
+                                onRequestExpand={() => setIsTrustExpanded(true)}
+                            />
                         </div>
 
                         {/* Permission Change Preview */}

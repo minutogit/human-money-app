@@ -29,7 +29,7 @@ fn make_key(seed: u8) -> SigningKey {
 }
 
 fn valid_payload_input(sk: &SigningKey) -> CardPayloadInput {
-    let did = create_user_id(&sk.verifying_key(), None).unwrap();
+    let did = create_user_id(&sk.verifying_key()).unwrap();
     CardPayloadInput {
         did,
         v: 100,
@@ -443,7 +443,7 @@ fn test_receiver_rule_strip_contacts_at_hop2() {
         hops: 2,
     };
 
-    let did_key = create_user_id(&sk.verifying_key(), None).unwrap();
+    let did_key = create_user_id(&sk.verifying_key()).unwrap();
     let outcome = accept_envelope(&mut store, &env, 1700000000, 2000, None, &no_offender);
     assert_eq!(
         outcome,
@@ -821,8 +821,8 @@ fn test_decoy_padding_always_32() {
 #[test]
 fn test_sent_log_and_versioning() {
     let mut store = CardStore::default();
-    let peer_a = "privat:abc@did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
-    let peer_b = "firma:xyz@did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
+    let peer_a = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
+    let peer_b = "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH";
 
     assert!(should_attach_card(&store, peer_a, 1));
     assert!(should_attach_card(&store, peer_b, 1));
@@ -966,9 +966,9 @@ fn test_geo_eviction_remote_protection() {
     .unwrap();
     let wire_c = render_wire(&card_c, 2, WireFilter::Full).unwrap();
 
-    let did_a = create_user_id(&sk_a.verifying_key(), None).unwrap();
-    let did_b = create_user_id(&sk_b.verifying_key(), None).unwrap();
-    let did_c = create_user_id(&sk_c.verifying_key(), None).unwrap();
+    let did_a = create_user_id(&sk_a.verifying_key()).unwrap();
+    let did_b = create_user_id(&sk_b.verifying_key()).unwrap();
+    let did_c = create_user_id(&sk_c.verifying_key()).unwrap();
 
     // Insert A and B with max_stored_cards = 2
     assert_eq!(
@@ -1109,9 +1109,9 @@ fn test_geo_eviction_hop1_protection() {
     .unwrap();
     let wire3 = render_wire(&card3, 2, WireFilter::Full).unwrap();
 
-    let did1 = create_user_id(&sk1.verifying_key(), None).unwrap();
-    let did2 = create_user_id(&sk2.verifying_key(), None).unwrap();
-    let did3 = create_user_id(&sk3.verifying_key(), None).unwrap();
+    let did1 = create_user_id(&sk1.verifying_key()).unwrap();
+    let did2 = create_user_id(&sk2.verifying_key()).unwrap();
+    let did3 = create_user_id(&sk3.verifying_key()).unwrap();
 
     assert_eq!(
         accept_envelope(
@@ -1253,9 +1253,9 @@ fn test_geo_eviction_far_vs_near() {
     .unwrap();
     let wire3 = render_wire(&card3, 2, WireFilter::Full).unwrap();
 
-    let did1 = create_user_id(&sk1.verifying_key(), None).unwrap();
-    let did2 = create_user_id(&sk2.verifying_key(), None).unwrap();
-    let did3 = create_user_id(&sk3.verifying_key(), None).unwrap();
+    let did1 = create_user_id(&sk1.verifying_key()).unwrap();
+    let did2 = create_user_id(&sk2.verifying_key()).unwrap();
+    let did3 = create_user_id(&sk3.verifying_key()).unwrap();
 
     assert_eq!(
         accept_envelope(
@@ -1346,7 +1346,7 @@ proptest! {
             prop_assert_eq!(
                 outcome,
                 AcceptOutcome::Accepted {
-                    did: card.payload.recipient_id().to_string(),
+                    did: card.payload.did.clone(),
                     replaced: false,
                 }
             );
@@ -1357,7 +1357,7 @@ proptest! {
 }
 
 #[test]
-fn test_card_accepts_prefixed_slot_id_and_rejects_malformed_slot_id() {
+fn test_card_accepts_64hex_slot_id_and_rejects_malformed_slot_id() {
     let sk = make_key(77);
     let valid_vk_hex = hex::encode(make_key(78).verifying_key().as_bytes());
     let slot_pk_hex = hex::encode(make_key(79).verifying_key().as_bytes());
@@ -1366,7 +1366,7 @@ fn test_card_accepts_prefixed_slot_id_and_rejects_malformed_slot_id() {
     payload.drops = vec![DropDescriptor {
         write_url: "https://sync.example.com/sync.php".to_string(),
         read_url: "https://sync.example.com/sync-data/".to_string(),
-        slot_id: Some(format!("{}_basti-2026", slot_pk_hex)),
+        slot_id: Some(slot_pk_hex.clone()),
         drop_pub: valid_vk_hex.clone(),
     }];
     let card = sign_sd_card(payload, sample_items(), &sk).unwrap();
@@ -1374,168 +1374,28 @@ fn test_card_accepts_prefixed_slot_id_and_rejects_malformed_slot_id() {
     let verified = verify_sd_card(&wire).unwrap();
     assert_eq!(
         verified.payload.drops[0].slot_id.as_deref(),
-        Some(format!("{}_basti-2026", slot_pk_hex).as_str())
+        Some(slot_pk_hex.as_str())
     );
 
     let mut bad_payload = valid_payload_input(&sk);
     bad_payload.drops = vec![DropDescriptor {
         write_url: "https://sync.example.com/sync.php".to_string(),
         read_url: "https://sync.example.com/sync-data/".to_string(),
-        slot_id: Some(format!("{}_INVALID_PREFIX", slot_pk_hex)),
+        slot_id: Some(format!("{}_basti-2026", slot_pk_hex)),
         drop_pub: valid_vk_hex,
     }];
     let err = sign_sd_card(bad_payload, sample_items(), &sk)
-        .expect_err("malformed drop slot_id prefix must be rejected");
+        .expect_err("prefixed/non-64hex drop slot_id must be rejected");
     assert!(
         matches!(
             &err,
             MarketError::Validation(msg)
                 if msg.contains("drop[0] slot_id error")
-                    && msg.contains("Sync prefix contains invalid characters: 'INVALID_PREFIX'")
+                    && msg.contains("64-character lowercase hex")
         ),
         "unexpected error for malformed slot_id: {:?}",
         err
     );
-}
-
-#[test]
-fn test_per_pubkey_card_cap_expiry_and_tombstone_first_eviction() {
-    let mut store = CardStore::default();
-    let sk = make_key(88);
-    let vk = sk.verifying_key();
-    let now = 1_700_000_000;
-
-    let make_wire = |prefix: Option<&str>, v: u64, valid_until: u64, hops: u8, tombstone: bool| {
-        let did = create_user_id(&vk, prefix).unwrap();
-        let card = sign_sd_card(
-            CardPayloadInput {
-                did: did.clone(),
-                v,
-                valid_until,
-                max_hops: 3,
-                ad_count: 0,
-                allow_inquiries: false,
-                drops: vec![],
-                cosigner_veto_pub: None,
-            },
-            vec![(
-                CardItem::Name {
-                    first_name: Some(prefix.unwrap_or("root").to_string()),
-                    last_name: None,
-                },
-                1,
-            )],
-            &sk,
-        )
-        .unwrap();
-        let wire = if tombstone {
-            format!("{}~", card.jws)
-        } else {
-            render_wire(&card, 1, WireFilter::Full).unwrap()
-        };
-        (
-            did,
-            CardEnvelope {
-                card_wire: wire,
-                hops,
-            },
-        )
-    };
-
-    // 1. Expired card is purged before cap check and never blocks a 3rd active card
-    let (did_exp, env_exp) = make_wire(Some("old"), 50, now + 100, 1, false);
-    assert_eq!(
-        accept_envelope(&mut store, &env_exp, now, 100, None, &|_| false),
-        AcceptOutcome::Accepted {
-            did: did_exp.clone(),
-            replaced: false,
-        }
-    );
-    let (d1, e1) = make_wire(None, 100, now + 10_000, 1, false);
-    let (d2, e2) = make_wire(Some("laden"), 110, now + 10_000, 1, false);
-    let (d3, e3) = make_wire(Some("privat"), 120, now + 10_000, 1, false);
-    let now_later = now + 200; // did_exp is now expired!
-    assert_eq!(
-        accept_envelope(&mut store, &e1, now_later, 100, None, &|_| false),
-        AcceptOutcome::Accepted {
-            did: d1.clone(),
-            replaced: false,
-        }
-    );
-    assert_eq!(
-        accept_envelope(&mut store, &e2, now_later, 100, None, &|_| false),
-        AcceptOutcome::Accepted {
-            did: d2.clone(),
-            replaced: false,
-        }
-    );
-    assert_eq!(
-        accept_envelope(&mut store, &e3, now_later, 100, None, &|_| false),
-        AcceptOutcome::Accepted {
-            did: d3.clone(),
-            replaced: false,
-        }
-    );
-    assert!(!store.cards.contains_key(&did_exp));
-    assert_eq!(store.cards.len(), 3);
-
-    // 2. Older 4th card is ignored as stale
-    let (d4_old, e4_old) = make_wire(Some("extra1"), 50, now + 10_000, 1, false);
-    assert_eq!(
-        accept_envelope(&mut store, &e4_old, now_later, 100, None, &|_| false),
-        AcceptOutcome::IgnoredStale
-    );
-    assert!(!store.cards.contains_key(&d4_old));
-    assert_eq!(store.cards.len(), 3);
-
-    // 3. Tombstone as 4th card NEVER evicts any of the 3 active cards, even with huge v
-    let (d4_tomb, e4_tomb) = make_wire(Some("extra2"), 999, now + 10_000, 1, true);
-    assert_eq!(
-        accept_envelope(&mut store, &e4_tomb, now_later, 100, None, &|_| false),
-        AcceptOutcome::IgnoredStale
-    );
-    assert!(!store.cards.contains_key(&d4_tomb));
-    assert!(store.cards.contains_key(&d1));
-
-    // 4. Newer 4th active card evicts oldest active card (d1 with v=100)
-    let (d4_new, e4_new) = make_wire(Some("verein"), 130, now + 10_000, 1, false);
-    assert_eq!(
-        accept_envelope(&mut store, &e4_new, now_later, 100, None, &|_| false),
-        AcceptOutcome::Accepted {
-            did: d4_new.clone(),
-            replaced: false,
-        }
-    );
-    assert!(!store.cards.contains_key(&d1));
-    assert!(store.cards.contains_key(&d2));
-    assert!(store.cards.contains_key(&d3));
-    assert!(store.cards.contains_key(&d4_new));
-    assert_eq!(store.cards.len(), 3);
-
-    // 5. If one stored slot is a tombstone (d2 revoked), a new lower-v active card evicts the tombstone first
-    let (_, e2_tomb) = make_wire(Some("laden"), 500, now + 10_000, 1, true);
-    assert_eq!(
-        accept_envelope(&mut store, &e2_tomb, now_later, 100, None, &|_| false),
-        AcceptOutcome::Accepted {
-            did: d2.clone(),
-            replaced: true,
-        }
-    );
-    let (d5_active, e5_active) = make_wire(Some("hof"), 5, now + 10_000, 1, false);
-    assert_eq!(
-        accept_envelope(&mut store, &e5_active, now_later, 100, None, &|_| false),
-        AcceptOutcome::Accepted {
-            did: d5_active.clone(),
-            replaced: false,
-        }
-    );
-    assert!(
-        !store.cards.contains_key(&d2),
-        "Tombstone must be evicted before active cards"
-    );
-    assert!(store.cards.contains_key(&d3));
-    assert!(store.cards.contains_key(&d4_new));
-    assert!(store.cards.contains_key(&d5_active));
 }
 
 #[test]
@@ -1547,7 +1407,7 @@ fn test_card_deletion_tombstone_prevents_sync_resurrection_but_allows_newer_or_m
     let mut input_v2 = valid_payload_input(&sk);
     input_v2.v = 2;
     let card_v2 = sign_sd_card(input_v2, sample_items(), &sk).unwrap();
-    let key = card_v2.payload.recipient_id().to_string();
+    let key = card_v2.payload.did.clone();
     let env_v2 = CardEnvelope {
         card_wire: render_wire(&card_v2, 1, WireFilter::Full).unwrap(),
         hops: 1,
