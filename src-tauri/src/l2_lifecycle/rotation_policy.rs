@@ -181,7 +181,7 @@ pub(crate) fn select_rotation_proposal(
     let n = new_servers.len() as u8;
     let min_q = (n / 2) + 1;
     let new_threshold = manifest.threshold.min(n).max(min_q);
-    if (manifest.threshold >= 2 && new_threshold < 2) || new_threshold < manifest.threshold {
+    if new_threshold < manifest.threshold {
         return None;
     }
 

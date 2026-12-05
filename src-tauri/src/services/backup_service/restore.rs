@@ -363,12 +363,8 @@ pub(crate) async fn finalize_restored_wallet_and_reconcile_l2(
                 || service
                     .with_wallet(|w| {
                         w.voucher_store.vouchers.values().any(|inst| {
-                            matches!(
-                                inst.status,
-                                human_money_core::wallet::instance::VoucherStatus::Active
-                                    | human_money_core::wallet::instance::VoucherStatus::Expired
-                                    | human_money_core::wallet::instance::VoucherStatus::Incomplete { .. }
-                                    | human_money_core::wallet::instance::VoucherStatus::PendingReconciliation { .. }
+                            crate::services::l2_anchor_service::is_reconcilable_voucher_status(
+                                &inst.status,
                             ) && inst.voucher.layer2_anchor.is_some()
                         })
                     })
@@ -423,26 +419,41 @@ pub(crate) async fn finalize_restored_wallet_and_reconcile_l2(
 
     let active_voucher_queries_count = summary.active_anchored_count;
     let reconciled_spent_count = summary.reconciled_spent_count;
-    let l2_reconciliation_status = summary.status;
+    let mut l2_reconciliation_status = summary.status;
 
-    // Mandatory SST-V4 offline-spend lock (§5): only clear after reconciliation resolves all active anchored vouchers.
+    // Mandatory SST-V4 offline-spend lock (§5): only clear after reconciliation resolves ALL
+    // reconcilable anchored vouchers, including pre-existing PendingReconciliation { has_l2_anchor: true }.
     if active_voucher_queries_count == 0 || summary.all_resolved {
-        let updated_lc = state.mutate_internal_lifecycle_for_session(
+        let kept_pending = state.with_session_required(
             &restored_session,
-            Some(new_password),
-            |lc| {
-                if lc.pending_restore_l2_reconciliation {
-                    lc.pending_restore_l2_reconciliation = false;
-                    true
+            "Restored wallet session changed before saving L2 reconciliation state",
+            |service| {
+                let mut lc = state
+                    .get_or_load_internal_lifecycle(service, Some(new_password))
+                    .map_err(FrontendError::from)?;
+                if crate::services::l2_anchor_service::has_pending_anchored_reconciliation_vouchers(
+                    service,
+                ) {
+                    if !lc.pending_restore_l2_reconciliation {
+                        lc.pending_restore_l2_reconciliation = true;
+                        state
+                            .save_internal_lifecycle(service, lc, Some(new_password))
+                            .map_err(FrontendError::from)?;
+                    }
+                    Ok(true)
                 } else {
-                    false
+                    if lc.pending_restore_l2_reconciliation {
+                        lc.pending_restore_l2_reconciliation = false;
+                        state
+                            .save_internal_lifecycle(service, lc, Some(new_password))
+                            .map_err(FrontendError::from)?;
+                    }
+                    Ok(false)
                 }
             },
         )?;
-        if updated_lc.is_none() {
-            return Err(FrontendError::from(
-                "Restored wallet session changed before saving L2 reconciliation state".to_string(),
-            ));
+        if kept_pending {
+            l2_reconciliation_status = "partial".to_string();
         }
     }
 
@@ -919,12 +930,8 @@ pub(crate) async fn reconcile_restored_wallet_l2_impl(
                         .vouchers
                         .iter()
                         .filter(|(_, inst)| {
-                            matches!(
-                                inst.status,
-                                human_money_core::wallet::instance::VoucherStatus::Active
-                                    | human_money_core::wallet::instance::VoucherStatus::Expired
-                                    | human_money_core::wallet::instance::VoucherStatus::Incomplete { .. }
-                                    | human_money_core::wallet::instance::VoucherStatus::PendingReconciliation { .. }
+                            crate::services::l2_anchor_service::is_reconcilable_voucher_status(
+                                &inst.status,
                             ) && inst.voucher.layer2_anchor.is_some()
                         })
                         .map(|(id, _)| id.clone())
@@ -963,12 +970,8 @@ pub(crate) async fn reconcile_restored_wallet_l2_impl(
                 let has_new_unreconciled_anchored = service
                     .with_wallet(|wallet| {
                         wallet.voucher_store.vouchers.iter().any(|(id, inst)| {
-                            matches!(
-                                inst.status,
-                                human_money_core::wallet::instance::VoucherStatus::Active
-                                    | human_money_core::wallet::instance::VoucherStatus::Expired
-                                    | human_money_core::wallet::instance::VoucherStatus::Incomplete { .. }
-                                    | human_money_core::wallet::instance::VoucherStatus::PendingReconciliation { .. }
+                            crate::services::l2_anchor_service::is_reconcilable_voucher_status(
+                                &inst.status,
                             ) && inst.voucher.layer2_anchor.is_some()
                                 && !reconciled_ids.contains(id)
                         })
@@ -1008,19 +1011,10 @@ pub(crate) async fn reconcile_restored_wallet_l2_impl(
                             }
                         }
                     }
-                    let any_pending_anchored = service
-                        .with_wallet(|wallet| {
-                            wallet.voucher_store.vouchers.values().any(|inst| {
-                                matches!(
-                                    inst.status,
-                                    human_money_core::wallet::instance::VoucherStatus::PendingReconciliation {
-                                        has_l2_anchor: true,
-                                        ..
-                                    }
-                                )
-                            })
-                        })
-                        .unwrap_or(true);
+                    let any_pending_anchored =
+                        crate::services::l2_anchor_service::has_pending_anchored_reconciliation_vouchers(
+                            service,
+                        );
                     if all_unlocked && !any_pending_anchored {
                         lc.pending_restore_l2_reconciliation = false;
                         if lc.wallet_sync_alert.as_ref().is_some_and(|a| {

@@ -1022,7 +1022,9 @@ describe('VoucherDetailsView L2 unreachable holder guidance (S04-Q2)', () => {
                 'pw',
             );
             expect(screen.queryByTestId('voucher-pending-reconciliation-banner')).not.toBeInTheDocument();
+            expect(screen.getByText(/^Expired$/i)).toBeInTheDocument();
         });
+        expect(screen.getByRole('button', { name: /Redeem at Issuer|Beim Aussteller einlösen/i })).toBeInTheDocument();
         unmount();
 
         render(
@@ -1034,6 +1036,8 @@ describe('VoucherDetailsView L2 unreachable holder guidance (S04-Q2)', () => {
         await waitFor(() => {
             expect(voucherService.confirmRestoredVoucherUnspent).toHaveBeenCalledTimes(2);
             expect(screen.queryByTestId('voucher-pending-reconciliation-banner')).not.toBeInTheDocument();
+            expect(screen.getByText(/Incomplete/i)).toBeInTheDocument();
         });
+        expect(screen.queryByRole('button', { name: /Redeem at Issuer|Beim Aussteller einlösen/i })).not.toBeInTheDocument();
     });
 });

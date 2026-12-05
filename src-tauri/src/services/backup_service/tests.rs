@@ -3324,12 +3324,12 @@ async fn test_10c_fork_alert_locks_expired_and_incomplete_and_reconcile_tracks_e
     );
     let uid = svc.with_wallet(|w| w.get_user_id().to_string()).unwrap();
 
-    // Seed an offline (N=0) Expired voucher AND set stale_local_backup alert.
+    // Seed an offline (N=0) Expired voucher AND an offline Incomplete voucher + stale_local_backup alert.
     svc.create_new_voucher(
         &human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML,
         human_money_core::models::voucher::NewVoucherData {
             creator_profile: human_money_core::models::profile::PublicProfile {
-                id: Some(uid),
+                id: Some(uid.clone()),
                 ..Default::default()
             },
             nominal_value: human_money_core::models::voucher::ValueDefinition {
@@ -3342,10 +3342,34 @@ async fn test_10c_fork_alert_locks_expired_and_incomplete_and_reconcile_tracks_e
         Some(pw),
     )
     .unwrap();
+    svc.create_new_voucher(
+        &human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML,
+        human_money_core::models::voucher::NewVoucherData {
+            creator_profile: human_money_core::models::profile::PublicProfile {
+                id: Some(uid),
+                ..Default::default()
+            },
+            nominal_value: human_money_core::models::voucher::ValueDefinition {
+                amount: "30.00".into(),
+                ..Default::default()
+            },
+            validity_duration: Some("P1Y".into()),
+            ..Default::default()
+        },
+        Some(pw),
+    )
+    .unwrap();
     {
         let (w, _) = svc.get_unlocked_mut_for_test();
-        let inst = w.voucher_store.vouchers.values_mut().next().unwrap();
-        inst.status = human_money_core::VoucherStatus::Expired;
+        let mut iter = w.voucher_store.vouchers.values_mut();
+        iter.next().unwrap().status = human_money_core::VoucherStatus::Expired;
+        iter.next().unwrap().status = human_money_core::VoucherStatus::Incomplete {
+            reasons: vec![
+                human_money_core::wallet::instance::ValidationFailureReason::RequiredSignatureMissing {
+                    role_description: "guarantor".into(),
+                },
+            ],
+        };
     }
     svc.flush_wallet_and_seal_for_test(Some(pw)).unwrap();
     let state = crate::test_support::create_test_state(svc);
@@ -3373,6 +3397,321 @@ async fn test_10c_fork_alert_locks_expired_and_incomplete_and_reconcile_tracks_e
         .unwrap();
     assert!(
         res.pending_restore_l2_reconciliation,
-        "#10c: stale_local_backup + offline Expired voucher must keep pending_restore_l2_reconciliation locked"
+        "#10c: stale_local_backup + offline Expired/Incomplete vouchers must keep pending_restore_l2_reconciliation locked"
+    );
+}
+
+async fn spawn_static_404_http_server() -> (u16, tokio::task::JoinHandle<()>) {
+    use tokio::io::AsyncWriteExt;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let handle = tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                break;
+            };
+            tokio::spawn(async move {
+                let mut buf = [0u8; 1024];
+                let _ = tokio::io::AsyncReadExt::read(&mut socket, &mut buf).await;
+                let _ = socket
+                    .write_all(
+                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    )
+                    .await;
+            });
+        }
+    });
+    (port, handle)
+}
+
+struct Mock404Setup {
+    _dir: TempDirGuard,
+    tasks: Vec<tokio::task::JoinHandle<()>>,
+    state: crate::state::AppState,
+    lid: String,
+}
+
+impl Drop for Mock404Setup {
+    fn drop(&mut self) {
+        for h in &self.tasks {
+            h.abort();
+        }
+    }
+}
+
+async fn setup_2of3_404_anchored_wallet(
+    name: &str,
+    pw: &str,
+    set_fork_lock: bool,
+    initial_pending_reconcile: bool,
+) -> Mock404Setup {
+    use ed25519_dalek::{Signer, SigningKey};
+    use human_money_core::humoco_proto::{
+        encode_quarter, AnchorAuthority, AnchorManifest, GenesisTicket, NominatedBy,
+    };
+    use human_money_core::models::profile::PublicProfile;
+    use human_money_core::models::voucher::{NewVoucherData, ValueDefinition};
+    use human_money_core::services::l2_gateway;
+
+    let dir_guard = temp_test_dir(name);
+    let (p0, h0) = spawn_static_404_http_server().await;
+    let (p1, h1) = spawn_static_404_http_server().await;
+
+    let dead_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let p2_dead = dead_listener.local_addr().unwrap().port();
+    drop(dead_listener);
+
+    let (mut svc, _) = human_money_core::test_utils::setup_service_with_profile(
+        &dir_guard.0,
+        &human_money_core::test_utils::ACTORS.alice,
+        "Alice2of3",
+        pw,
+    );
+    let uid = svc.with_wallet(|w| w.get_user_id().to_string()).unwrap();
+    let anchor_nonce = [88u8; 32];
+    let creator_mig_pub = svc
+        .with_wallet_and_identity(|_, id| {
+            l2_gateway::derive_anchor_mig_signing_key(id, &anchor_nonce)
+                .map(|k| k.verifying_key().to_bytes())
+        })
+        .unwrap()
+        .unwrap();
+    let retain_q = encode_quarter(2035, 4).unwrap();
+    let sk0 = SigningKey::from_bytes(&[81u8; 32]);
+    let sk1 = SigningKey::from_bytes(&[82u8; 32]);
+    let sk2 = SigningKey::from_bytes(&[83u8; 32]);
+    let lp0 = sk0.verifying_key().to_bytes();
+    let lp1 = sk1.verifying_key().to_bytes();
+    let se0 = crate::sync_client::signed_server_entry_for_test(
+        format!("http://127.0.0.1:{p0}/sync.php"),
+        format!("http://127.0.0.1:{p0}/d"),
+        &sk0,
+        lp0,
+        NominatedBy::Creator,
+    );
+    let se1 = crate::sync_client::signed_server_entry_for_test(
+        format!("http://127.0.0.1:{p1}/sync.php"),
+        format!("http://127.0.0.1:{p1}/d"),
+        &sk1,
+        lp1,
+        NominatedBy::Creator,
+    );
+    let se2 = crate::sync_client::signed_server_entry_for_test(
+        format!("http://127.0.0.1:{p2_dead}/sync.php"),
+        format!("http://127.0.0.1:{p2_dead}/d"),
+        &sk2,
+        sk2.verifying_key().to_bytes(),
+        NominatedBy::Creator,
+    );
+    let manifest = AnchorManifest {
+        revision: 1,
+        threshold: 2,
+        servers: vec![se0.clone(), se1.clone(), se2],
+        successors: vec![],
+        authority: AnchorAuthority {
+            creator_mig_pub,
+            cosigner_mig_pubs: vec![],
+        },
+        migration_chain: vec![],
+        issued_at_ms: 1_760_000_000_000,
+        retain_until_quarter: retain_q,
+    };
+    let anchor_id = manifest.rev1_anchor_id().unwrap();
+    let tickets: Vec<GenesisTicket> = [
+        (&sk0, lp0),
+        (&sk1, lp1),
+        (&sk2, sk2.verifying_key().to_bytes()),
+    ]
+    .into_iter()
+    .map(|(sk, lp)| {
+        let mut t = GenesisTicket {
+            anchor_id,
+            retain_until_quarter: retain_q,
+            issued_at: 1_760_000_000,
+            lock_pub: lp,
+            sig: [0u8; 64],
+            bound_root_slot: None,
+        };
+        t.sig = sk.sign(&t.digest()).to_bytes();
+        t
+    })
+    .collect();
+    svc.register_l2_anchor_template_with_nonce(
+        manifest.clone(),
+        tickets,
+        Some(&anchor_nonce),
+        Some(pw),
+    )
+    .unwrap();
+    svc.update_l2_anchor_manifest(manifest, Some(pw)).unwrap();
+    svc.create_new_voucher(
+        &human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML,
+        NewVoucherData {
+            creator_profile: PublicProfile {
+                id: Some(uid),
+                ..Default::default()
+            },
+            nominal_value: ValueDefinition {
+                amount: "25.00".into(),
+                ..Default::default()
+            },
+            layer2_anchor: Some(anchor_id),
+            ..Default::default()
+        },
+        Some(pw),
+    )
+    .unwrap();
+    let lid = svc
+        .with_wallet(|w| w.voucher_store.vouchers.keys().next().unwrap().clone())
+        .unwrap();
+    if initial_pending_reconcile {
+        let (w, _) = svc.get_unlocked_mut_for_test();
+        w.voucher_store.vouchers.get_mut(&lid).unwrap().status =
+            human_money_core::VoucherStatus::PendingReconciliation {
+                has_l2_anchor: true,
+                restore_status: human_money_core::wallet::instance::PendingRestoreStatus::Active,
+            };
+        svc.flush_wallet_and_seal_for_test(Some(pw)).unwrap();
+    }
+    if set_fork_lock {
+        svc.persist_seal_lock_reason(
+            human_money_core::models::seal::SealLockReason::ForkDetected,
+            Some(pw),
+        )
+        .unwrap();
+    }
+    let state = crate::test_support::create_test_state(svc);
+    {
+        let mut s = state.lock_service().unwrap();
+        let make_probe = |se: &human_money_core::humoco_proto::ServerEntry| {
+            let lock_pub = hex::encode(se.lock_pub);
+            let admin_pub = hex::encode(se.admin_pub);
+            crate::sync_client::FrontendLockServerProbeResult {
+                write_url: se.write_url.clone(),
+                read_url: se.read_url.clone(),
+                drop_pub: admin_pub.clone(),
+                admin_pub: admin_pub.clone(),
+                lock_pub: lock_pub.clone(),
+                delegation_valid: true,
+                waf_probe_passed: true,
+                selftest_passed: true,
+                key_leak_safe: true,
+                passed: true,
+                latency_ms: 1,
+                max_retention_quarter: retain_q,
+                pow_base_bits: 0,
+                allow_pow_tickets: false,
+                ticket_pow_bits: 0,
+                inode_warning: false,
+                used_inodes: 0,
+                max_inodes: 1000,
+                max_entries_per_bucket: None,
+                max_entries_per_bound_bucket: None,
+                probed_at_secs: 1_760_000_000,
+                delegation: Some(crate::sync_client::SyncLockDelegationDto {
+                    admin_pub,
+                    lock_pub,
+                    write_url: se.write_url.clone(),
+                    read_url: se.read_url.clone(),
+                    issued_at: se.locator_issued_at,
+                    sig: hex::encode(se.locator_sig),
+                }),
+                error: None,
+            }
+        };
+        state
+            .mutate_internal_lifecycle(&mut s, Some(pw), |lc| {
+                lc.pending_restore_l2_reconciliation = true;
+                lc.l2_probe_cache
+                    .insert(hex::encode(se0.lock_pub), make_probe(&se0));
+                lc.l2_probe_cache
+                    .insert(hex::encode(se1.lock_pub), make_probe(&se1));
+                if set_fork_lock {
+                    lc.wallet_sync_alert = Some(crate::settings::WalletSyncAlert {
+                        kind: "fork_detected".to_string(),
+                        mirror_write_url: "https://sync.example.org/sync.php".to_string(),
+                        remote_epoch: Some(1),
+                        remote_tx_nonce: Some(2),
+                        local_epoch: 1,
+                        local_tx_nonce: 1,
+                        detected_at: "2026-11-21T00:00:00Z".to_string(),
+                        has_signed_ack_proof: false,
+                    });
+                }
+            })
+            .unwrap();
+    }
+    Mock404Setup {
+        _dir: dir_guard,
+        tasks: vec![h0, h1],
+        state,
+        lid,
+    }
+}
+
+#[tokio::test]
+async fn test_10c_cleared_fork_inconclusive_404_keeps_restore_lock_and_returns_partial() {
+    let pw = "Pw10cPartial!";
+    let setup = setup_2of3_404_anchored_wallet("10c_cleared_fork_partial", pw, true, false).await;
+
+    let res = super::reconcile_restored_wallet_l2_impl(Some(pw.to_string()), &setup.state)
+        .await
+        .unwrap();
+    assert!(
+        res.pending_restore_l2_reconciliation,
+        "2-of-3 404 after ForkDetected clear is Inconclusive and MUST keep pending_restore_l2_reconciliation=true"
+    );
+    assert_eq!(res.l2_reconciliation_status, "partial");
+
+    let s = setup.state.lock_service().unwrap();
+    let v_status = s
+        .with_wallet(|w| w.voucher_store.vouchers[&setup.lid].status.clone())
+        .unwrap();
+    assert!(
+        matches!(
+            v_status,
+            human_money_core::VoucherStatus::PendingReconciliation {
+                has_l2_anchor: true,
+                restore_status: human_money_core::wallet::instance::PendingRestoreStatus::Active,
+            }
+        ),
+        "voucher must transition to PendingReconciliation on partial 2-of-3 404, got {v_status:?}"
+    );
+}
+
+#[tokio::test]
+async fn test_10c_reconcile_if_pending_refuses_clear_when_anchored_pending_remains() {
+    let pw = "Pw10cIfPending!";
+    let setup = setup_2of3_404_anchored_wallet("10c_if_pending_partial", pw, false, true).await;
+    let session = {
+        let s = setup.state.lock_service().unwrap();
+        setup.state.session_token_for_service(&s).unwrap()
+    };
+
+    let cleared = crate::services::l2_anchor_service::reconcile_restored_wallet_if_pending(
+        &setup.state,
+        &session,
+        Some(pw),
+    )
+    .await
+    .unwrap();
+    assert!(
+        !cleared,
+        "reconcile_restored_wallet_if_pending must return false while PendingReconciliation {{ has_l2_anchor: true }} remains"
+    );
+    {
+        let s = setup.state.lock_service().unwrap();
+        assert!(
+            crate::services::l2_anchor_service::has_pending_anchored_reconciliation_vouchers(&s),
+            "helper must report true while PendingReconciliation {{ has_l2_anchor: true }} exists"
+        );
+    }
+    let lc = setup
+        .state
+        .get_or_load_internal_lifecycle_locked(Some(pw))
+        .unwrap();
+    assert!(
+        lc.pending_restore_l2_reconciliation,
+        "global restore spend lock must remain true while anchored PendingReconciliation voucher remains"
     );
 }

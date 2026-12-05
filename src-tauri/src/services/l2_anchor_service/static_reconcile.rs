@@ -589,6 +589,36 @@ pub(super) async fn probe_voucher_static_lock_with_discovery(
     }
 }
 
+pub(crate) fn is_reconcilable_voucher_status(
+    status: &human_money_core::wallet::instance::VoucherStatus,
+) -> bool {
+    matches!(
+        status,
+        human_money_core::wallet::instance::VoucherStatus::Active
+            | human_money_core::wallet::instance::VoucherStatus::Expired
+            | human_money_core::wallet::instance::VoucherStatus::Incomplete { .. }
+            | human_money_core::wallet::instance::VoucherStatus::PendingReconciliation { .. }
+    )
+}
+
+pub(crate) fn has_pending_anchored_reconciliation_vouchers(
+    service: &human_money_core::app_service::AppService,
+) -> bool {
+    service
+        .with_wallet(|wallet| {
+            wallet.voucher_store.vouchers.values().any(|inst| {
+                matches!(
+                    inst.status,
+                    human_money_core::wallet::instance::VoucherStatus::PendingReconciliation {
+                        has_l2_anchor: true,
+                        ..
+                    }
+                )
+            })
+        })
+        .unwrap_or(true)
+}
+
 pub(crate) async fn reconcile_vouchers_via_static_locks(
     state: &AppState,
     session: &crate::session::SessionToken,
@@ -598,8 +628,8 @@ pub(crate) async fn reconcile_vouchers_via_static_locks(
     let filter_set: Option<HashSet<&str>> =
         filter_ids.map(|ids| ids.iter().map(|s| s.as_str()).collect());
 
-    let Some((mut probe_cache, offenders, descriptors, total_active_vouchers_count)) =
-        state.with_session(session, |service| {
+    let Some((mut probe_cache, offenders, descriptors, total_active_vouchers_count)) = state
+        .with_session(session, |service| {
             let lifecycle = state
                 .get_or_load_internal_lifecycle(service, password)
                 .map_err(FrontendError::from)?;
@@ -609,13 +639,7 @@ pub(crate) async fn reconcile_vouchers_via_static_locks(
                     let mut list = Vec::new();
                     let mut total_active = 0usize;
                     for (id, instance) in &wallet.voucher_store.vouchers {
-                        if !matches!(
-                            instance.status,
-                            human_money_core::wallet::instance::VoucherStatus::Active
-                                | human_money_core::wallet::instance::VoucherStatus::Expired
-                                | human_money_core::wallet::instance::VoucherStatus::Incomplete { .. }
-                                | human_money_core::wallet::instance::VoucherStatus::PendingReconciliation { .. }
-                        ) {
+                        if !is_reconcilable_voucher_status(&instance.status) {
                             continue;
                         }
                         total_active += 1;
@@ -838,13 +862,7 @@ pub(crate) fn has_fork_or_stale_alert_and_offline_vouchers(
     let has_active_offline_vouchers = service
         .with_wallet(|wallet| {
             wallet.voucher_store.vouchers.values().any(|inst| {
-                matches!(
-                    inst.status,
-                    human_money_core::wallet::instance::VoucherStatus::Active
-                        | human_money_core::wallet::instance::VoucherStatus::Expired
-                        | human_money_core::wallet::instance::VoucherStatus::Incomplete { .. }
-                        | human_money_core::wallet::instance::VoucherStatus::PendingReconciliation { .. }
-                ) && inst.voucher.layer2_anchor.is_none()
+                is_reconcilable_voucher_status(&inst.status) && inst.voucher.layer2_anchor.is_none()
             })
         })
         .unwrap_or(true);
@@ -885,7 +903,7 @@ pub(crate) async fn reconcile_restored_wallet_if_pending(
         }
         let (fork_or_stale_alert, _) =
             has_fork_or_stale_alert_and_offline_vouchers(service, &lc, password);
-        if fork_or_stale_alert {
+        if fork_or_stale_alert || has_pending_anchored_reconciliation_vouchers(service) {
             return Ok(false);
         }
         lc.pending_restore_l2_reconciliation = false;

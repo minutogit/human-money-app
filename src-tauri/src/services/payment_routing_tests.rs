@@ -1051,6 +1051,23 @@ fn test_balance_excludes_restored_incomplete_draft_from_own_circulating() {
     let future_vu = (Utc::now() + Duration::days(365)).to_rfc3339();
     {
         let (w, _) = alice_svc.get_unlocked_mut_for_test();
+        let active_pending = synthetic_voucher(
+            "v-active-pending-10c",
+            &alice_id,
+            &alice_id,
+            vec![],
+            "50",
+            &future_vu,
+            None,
+        );
+        w.add_voucher_instance(
+            "active-pending-10c".into(),
+            active_pending,
+            VoucherStatus::PendingReconciliation {
+                has_l2_anchor: false,
+                restore_status: PendingRestoreStatus::Active,
+            },
+        );
         let draft = synthetic_voucher(
             "v-draft-10c",
             &alice_id,
@@ -1072,6 +1089,23 @@ fn test_balance_excludes_restored_incomplete_draft_from_own_circulating() {
                 },
             },
         );
+        let expired_pending = synthetic_voucher(
+            "v-expired-pending-10c",
+            &alice_id,
+            &alice_id,
+            vec![],
+            "75",
+            &future_vu,
+            None,
+        );
+        w.add_voucher_instance(
+            "expired-pending-10c".into(),
+            expired_pending,
+            VoucherStatus::PendingReconciliation {
+                has_l2_anchor: false,
+                restore_status: PendingRestoreStatus::Expired,
+            },
+        );
     }
     let state = create_test_state(alice_svc);
     let agg = state
@@ -1080,8 +1114,10 @@ fn test_balance_excludes_restored_incomplete_draft_from_own_circulating() {
         .unwrap()
         .with_wallet_and_identity(crate::services::balance_service::calculate_aggregated_balances)
         .unwrap();
-    assert!(
-        agg.is_empty() || agg.iter().all(|b| b.own_circulating_amount == "0"),
-        "#10c: restored Incomplete issuer draft must NOT report phantom own_circulating_amount, got {agg:?}"
+    assert_eq!(agg.len(), 1);
+    assert_eq!(
+        agg[0].own_circulating_amount, "50",
+        "#10c: PendingRestoreStatus::Active (50) must stay in own_circulating while Incomplete (100) and Expired (75) are excluded"
     );
+    assert_eq!(agg[0].net_balance, "-50");
 }
