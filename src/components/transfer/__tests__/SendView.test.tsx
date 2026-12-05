@@ -1346,7 +1346,7 @@ amount_decimal_places = 4`,
         return Promise.resolve({
           localInstanceId: expiredId,
           status: 'expired',
-          currentAmount: '0',
+          currentAmount: '50',
           isExpired: true,
           expiredDays: 10,
           pastL2Retention: false,
@@ -2067,6 +2067,142 @@ amount_decimal_places = 4`,
       spy.mockRestore();
       expect(Number.prototype.toLocaleString).toBe(originalToLocaleString);
     }
+  });
+
+  it('uses positive details.currentAmount over lastTx.amount for expired stealth split-change courtesy redeem', async () => {
+    const expiredChangeId = 'expired-split-change-60';
+    const creatorDid = 'did:key:z6MkuCreator11111111111111111111';
+    const baseImpl = (invoke as Mock).getMockImplementation();
+    (invoke as Mock).mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'get_voucher_summaries') {
+        return Promise.resolve([
+          {
+            ...mockVouchers[0],
+            localInstanceId: expiredChangeId,
+            status: 'expired',
+            currentAmount: '60',
+            creatorId: creatorDid,
+          },
+        ]);
+      }
+      if (cmd === 'get_voucher_details') {
+        return Promise.resolve({
+          localInstanceId: expiredChangeId,
+          status: 'expired',
+          currentAmount: '60',
+          isExpired: true,
+          expiredDays: 5,
+          pastL2Retention: false,
+          displayCurrency: 'Taler',
+          displayStandardName: 'FreeTaler',
+          isTestVoucher: false,
+          voucher: {
+            voucherStandard: {
+              name: 'FreeTaler',
+              uuid: 'a1b2c3d4-e5f6-4789-8012-3456789abcde',
+              standardDefinitionHash: 'h',
+            },
+            voucherId: 'vid-exp-split-change',
+            voucherNonce: 'n-split',
+            creationDate: '2024-01-01T00:00:00Z',
+            validUntil: '2025-01-01T00:00:00Z',
+            nonRedeemableTestVoucher: false,
+            nominalValue: { amount: '100', unit: 'Taler' },
+            creator: { id: creatorDid, firstName: 'Alice' },
+            signatures: [],
+            transactions: [
+              {
+                tId: 't-split',
+                tType: 'split',
+                tTime: '2024-02-01T00:00:00Z',
+                recipientId: 'did:key:zOther',
+                amount: '40',
+                senderRemainingAmount: '60',
+              },
+            ],
+          },
+        });
+      }
+      return baseImpl ? baseImpl(cmd, args) : Promise.resolve(undefined);
+    });
+
+    render(
+      <UiModeProvider initialMode="simple">
+        <SendView initialRecipientId={creatorDid} initialVoucherId={expiredChangeId} />
+      </UiModeProvider>,
+    );
+
+    expect(await screen.findByTestId('courtesy-redeem-banner')).toBeInTheDocument();
+    const amountInput = (await screen.findByPlaceholderText('0.00')) as HTMLInputElement;
+    await waitFor(() => {
+      expect(amountInput.value).toBe('60');
+    });
+  });
+
+  it('does not offer courtesy redeem when details.currentAmount is 0', async () => {
+    const redeemedId = 'expired-redeemed-0';
+    const creatorDid = 'did:key:z6MkuCreator11111111111111111111';
+    const baseImpl = (invoke as Mock).getMockImplementation();
+    (invoke as Mock).mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'get_voucher_summaries') {
+        return Promise.resolve([
+          {
+            ...mockVouchers[0],
+            localInstanceId: redeemedId,
+            status: 'expired',
+            currentAmount: '0',
+            creatorId: creatorDid,
+          },
+        ]);
+      }
+      if (cmd === 'get_voucher_details') {
+        return Promise.resolve({
+          localInstanceId: redeemedId,
+          status: 'expired',
+          currentAmount: '0',
+          isExpired: true,
+          expiredDays: 5,
+          pastL2Retention: false,
+          displayCurrency: 'Taler',
+          displayStandardName: 'FreeTaler',
+          isTestVoucher: false,
+          voucher: {
+            voucherStandard: {
+              name: 'FreeTaler',
+              uuid: 'a1b2c3d4-e5f6-4789-8012-3456789abcde',
+              standardDefinitionHash: 'h',
+            },
+            voucherId: 'vid-exp-redeemed-0',
+            voucherNonce: 'n-redeemed',
+            creationDate: '2024-01-01T00:00:00Z',
+            validUntil: '2025-01-01T00:00:00Z',
+            nonRedeemableTestVoucher: false,
+            nominalValue: { amount: '100', unit: 'Taler' },
+            creator: { id: creatorDid, firstName: 'Alice' },
+            signatures: [],
+            transactions: [
+              {
+                tId: 't-xfer',
+                tType: 'transfer',
+                tTime: '2024-02-01T00:00:00Z',
+                recipientId: creatorDid,
+                amount: '100',
+              },
+            ],
+          },
+        });
+      }
+      return baseImpl ? baseImpl(cmd, args) : Promise.resolve(undefined);
+    });
+
+    render(
+      <UiModeProvider initialMode="simple">
+        <SendView initialRecipientId={creatorDid} initialVoucherId={redeemedId} />
+      </UiModeProvider>,
+    );
+
+    await screen.findByTestId('recipient-search-input');
+    expect(screen.queryByTestId('courtesy-redeem-banner')).not.toBeInTheDocument();
   });
 });
 

@@ -1357,7 +1357,9 @@ async fn probe_anchor_committee_health(
     }
 
     let last_creator_activity_secs = compute_quorum_creator_activity_secs(
-        manifest.issued_at_ms / 1_000,
+        manifest
+            .latest_creator_activity_secs()
+            .unwrap_or(manifest.issued_at_ms / 1_000),
         &reported_creator_activities,
         manifest.threshold,
         now_secs,

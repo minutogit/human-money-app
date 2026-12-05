@@ -1,14 +1,9 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::time::Duration;
 
 use human_money_core::app_service::l2_intents::L2SendIntent;
 use human_money_core::app_service::AppService;
-use human_money_core::humoco_proto::{
-    causal::LockEntry,
-    crypto::DEFAULT_LOCK_POW_BASE_BITS,
-    manifest::AnchorManifest,
-    types::{LockPubKey, LockReceiptKind},
-};
+use human_money_core::humoco_proto::{manifest::AnchorManifest, types::LockPubKey};
 use rand::RngCore;
 
 use crate::gateway_resolver::{summarize_intent_dispatch, IntentDispatchObservation};
@@ -255,6 +250,7 @@ pub async fn dispatch_l2_send_intents(
                         &intent.anchor_id,
                         password,
                     )?;
+                    let offenders = state.get_or_load_server_offender_list(service, password)?;
                     let lifecycle = match state.get_or_load_internal_lifecycle(service, password) {
                         Ok(lc) => lc,
                         Err(err) => {
@@ -274,14 +270,20 @@ pub async fn dispatch_l2_send_intents(
                             true,
                             pow_base_bits,
                         )
+                        .map(|mut reqs| {
+                            crate::intent_reconciliation::filter_offender_servers_from_chunks(
+                                &mut reqs,
+                                &offenders,
+                            );
+                            reqs
+                        })
                         .map_err(FrontendError::from);
                     let (creator_id, guarantor_dids) = service
                         .with_wallet(|w| {
-                            w.get_voucher_instance(local_id)
-                                .map(|inst| {
-                                    let creator = inst.voucher.creator_profile.id.clone();
-                                    let guarantors = inst
-                                        .voucher
+                            crate::intent_reconciliation::resolve_voucher_for_intent(w, intent)
+                                .map(|v| {
+                                    let creator = v.creator_profile.id.clone();
+                                    let guarantors = v
                                         .signatures
                                         .iter()
                                         .filter(|s| s.role.eq_ignore_ascii_case("guarantor"))
@@ -358,6 +360,8 @@ pub async fn dispatch_l2_send_intents(
                     session,
                     "Wallet session changed during L2 manifest upgrade retry",
                     |service| {
+                        let latest_offenders =
+                            state.get_or_load_server_offender_list(service, password)?;
                         let updated_reqs = match service
                             .update_l2_anchor_manifest(newer_manifest.clone(), password)
                         {
@@ -375,7 +379,13 @@ pub async fn dispatch_l2_send_intents(
                                     true,
                                     upgrade_pow_bits,
                                 ) {
-                                    Ok(reqs) => Some(reqs),
+                                    Ok(mut reqs) => {
+                                        crate::intent_reconciliation::filter_offender_servers_from_chunks(
+                                            &mut reqs,
+                                            &latest_offenders,
+                                        );
+                                        Some(reqs)
+                                    }
                                     Err(err) => {
                                         log::warn!(
                                             "Rebuilding L2 intent requests after manifest upgrade failed for {}: {}",
@@ -440,15 +450,22 @@ pub async fn dispatch_l2_send_intents(
                     }
                 }
             } else {
-                lifecycle = state.with_session_required(
+                let (fresh_lc, latest_offenders) = state.with_session_required(
                     session,
                     "Wallet session changed during L2 relocation retry",
                     |service| {
-                        state
+                        let lc = state
                             .get_or_load_internal_lifecycle(service, password)
-                            .map_err(FrontendError::from)
+                            .map_err(FrontendError::from)?;
+                        let off = state.get_or_load_server_offender_list(service, password)?;
+                        Ok((lc, off))
                     },
                 )?;
+                lifecycle = fresh_lc;
+                let equiv_locks: HashSet<LockPubKey> = all_equiv_proofs
+                    .iter()
+                    .map(|p| p.receipt_a.lock_pub)
+                    .collect();
                 let pending_retry_pubs: HashSet<LockPubKey> = dispatch
                     .pending_retries
                     .iter()
@@ -456,7 +473,8 @@ pub async fn dispatch_l2_send_intents(
                     .collect();
                 let mut retried_pubs: HashSet<LockPubKey> = upgrade.relocated_lock_pubs.clone();
                 retried_pubs.extend(pending_retry_pubs);
-                let retry_chunks: Vec<Vec<_>> = request_chunks
+                retried_pubs.retain(|lp| !equiv_locks.contains(lp));
+                let mut retry_chunks: Vec<Vec<_>> = request_chunks
                     .iter()
                     .map(|wave| {
                         wave.iter()
@@ -466,6 +484,10 @@ pub async fn dispatch_l2_send_intents(
                     })
                     .filter(|wave| !wave.is_empty())
                     .collect();
+                crate::intent_reconciliation::filter_offender_servers_from_chunks(
+                    &mut retry_chunks,
+                    &latest_offenders,
+                );
                 if !retry_chunks.is_empty() {
                     let mut dispatch2 =
                         crate::gateway_resolver::dispatch_lock_committee_wave_chunks(
@@ -568,143 +590,28 @@ pub async fn dispatch_l2_send_intents(
                         }
                     };
 
-                    let valid_slots: HashSet<[u8; 32]> =
-                        current_intent.entries.iter().map(|e| e.slot).collect();
                     let voucher_opt = service
                         .with_wallet(|w| {
-                            let mut v_opt = current_intent
-                                .created_change_local_id
-                                .as_deref()
-                                .and_then(|cid| w.get_voucher_instance(cid))
-                                .or_else(|| w.get_voucher_instance(local_id))
-                                .map(|i| i.voucher.clone());
-                            if let (Some(ref mut v), Ok(intent_tx)) = (
-                                &mut v_opt,
-                                serde_json::from_slice::<
-                                    human_money_core::models::voucher::Transaction,
-                                >(
-                                    &current_intent.transaction_bytes
-                                ),
-                            ) {
-                                if !v.transactions.iter().any(|t| t.t_id == intent_tx.t_id) {
-                                    v.transactions.push(intent_tx);
-                                }
-                            }
-                            v_opt
+                            crate::intent_reconciliation::resolve_voucher_for_intent(
+                                w,
+                                &current_intent,
+                            )
                         })
                         .map_err(FrontendError::from)?;
 
-                    type CompetingEntryKey = ([u8; 32], [u8; 32], [u8; 32]);
-                    let mut verified_competing_by_key: HashMap<CompetingEntryKey, LockEntry> =
-                        HashMap::new();
-                    if let Some(ref voucher) = voucher_opt {
-                        for ce in all_competing_entries
-                            .iter()
-                            .filter(|ce| valid_slots.contains(&ce.slot))
-                        {
-                            let Ok(ce_hash) = ce.entry_hash() else {
-                                continue;
-                            };
-                            let valid = voucher.transactions.iter().rev().any(|hop_tx| {
-                                let Ok(ds_tag) =
-                                    human_money_core::services::l2_gateway::derive_challenge_tag_bytes(
-                                        hop_tx,
-                                    )
-                                else {
-                                    return false;
-                                };
-                                if human_money_core::humoco_proto::derive_slot(
-                                    &intent.anchor_id,
-                                    &ds_tag,
-                                ) != ce.slot
-                                {
-                                    return false;
-                                }
-                                let Ok(local_t_id) =
-                                    human_money_core::crypto::decode_bs58_fixed::<32>(
-                                        &hop_tx.t_id,
-                                        "hop.t_id",
-                                    )
-                                else {
-                                    return false;
-                                };
-                                if ce.child_lock == local_t_id {
-                                    return false;
-                                }
-                                human_money_core::services::l2_gateway::verify_competing_entry_and_build_fingerprint(
-                                    &intent.anchor_id,
-                                    &ds_tag,
-                                    ce,
-                                    voucher,
-                                    Some(&current_intent.manifest.authority.creator_mig_pub),
-                                    DEFAULT_LOCK_POW_BASE_BITS,
-                                )
-                                .is_ok()
-                            });
-                            if valid {
-                                verified_competing_by_key
-                                    .entry((ce.slot, ce.child_lock, ce_hash))
-                                    .or_insert_with(|| ce.clone());
-                            }
-                        }
-                    }
-
-                    let Ok(committee) = current_intent.manifest.committee() else {
+                    let Some((filtered_receipts, chosen_competing)) =
+                        crate::intent_reconciliation::verify_and_filter_intent_dispatch(
+                            &intent.anchor_id,
+                            &current_intent,
+                            &active_nonce,
+                            voucher_opt.as_ref(),
+                            &all_competing_entries,
+                            &dispatch.receipts,
+                            &offenders,
+                        )
+                    else {
                         return Ok((false, false, false));
                     };
-                    let admin_by_lock: HashMap<LockPubKey, [u8; 32]> = current_intent
-                        .manifest
-                        .servers
-                        .iter()
-                        .map(|s| (s.lock_pub, s.admin_pub))
-                        .collect();
-
-                    let mut filtered_receipts = Vec::new();
-                    let mut chosen_competing: Option<LockEntry> = None;
-                    for r in &dispatch.receipts {
-                        let Some(matched_entry) =
-                            current_intent.entries.iter().find(|e| e.slot == r.slot)
-                        else {
-                            continue;
-                        };
-                        let Ok(matched_entry_hash) = matched_entry.entry_hash() else {
-                            continue;
-                        };
-                        if !committee.contains(&r.lock_pub)
-                            || is_server_key_revoked(
-                                &offenders,
-                                &r.lock_pub,
-                                admin_by_lock.get(&r.lock_pub),
-                            )
-                            || r.bucket
-                                != human_money_core::humoco_proto::derive_bucket(
-                                    &intent.anchor_id,
-                                    &r.lock_pub,
-                                )
-                            || r.recipient_nonce != active_nonce
-                            || r.write_seq == 0
-                            || r.retain_until_quarter
-                                != current_intent.manifest.retain_until_quarter
-                            || !r.verify_signature()
-                        {
-                            continue;
-                        }
-                        let is_conflict = r.kind == LockReceiptKind::ConflictSeen
-                            || r.child_lock != matched_entry.child_lock
-                            || (r.kind == LockReceiptKind::FirstWrite
-                                && r.entry_hash != matched_entry_hash);
-                        if is_conflict {
-                            let Some(verified_ce) =
-                                verified_competing_by_key.get(&(r.slot, r.child_lock, r.entry_hash))
-                            else {
-                                continue;
-                            };
-                            if chosen_competing.is_none() {
-                                chosen_competing = Some(verified_ce.clone());
-                            }
-                        }
-                        filtered_receipts.push(r.clone());
-                    }
 
                     if filtered_receipts.is_empty() {
                         let nothing_expected =
@@ -801,6 +708,7 @@ mod tests {
         test_utils::{self, ACTORS},
         NewVoucherData,
     };
+    use std::collections::HashMap;
     use std::sync::{
         atomic::{AtomicUsize, Ordering},
         Arc,

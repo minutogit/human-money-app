@@ -368,11 +368,15 @@ pub(crate) fn summarize_bundle_redeem_and_retention<'a>(
                     .with_wallet(|w| w.profile.l2_anchor_manifests.get(&ahex).cloned())
                     .ok()
                     .flatten();
-                match (bundle_manifest(&aid), stored_m) {
-                    (Some(b), Some(s)) if s.revision > b.revision => Some(s),
-                    (Some(b), _) => Some(b.clone()),
-                    (None, s) => s,
-                }
+                human_money_core::humoco_proto::AnchorManifest::merge_verified_pair(
+                    &aid,
+                    bundle_manifest(&aid),
+                    stored_m.as_ref(),
+                )
+                .unwrap_or_else(|e| {
+                    log::warn!("Conflicting same-revision anchor manifest in retention check: {e}");
+                    stored_m.or_else(|| bundle_manifest(&aid).cloned())
+                })
             });
             if human_money_core::services::l2_gateway::is_past_l2_retention_ms(
                 v,

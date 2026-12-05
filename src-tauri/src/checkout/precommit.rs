@@ -162,11 +162,8 @@ async fn resolve_voucher_precommit_manifest(
             let stored = service
                 .with_wallet(|w| w.profile.l2_anchor_manifests.get(&anchor_hex).cloned())
                 .map_err(FrontendError::from)?;
-            Ok(match (bundled, stored) {
-                (Some(b), Some(s)) if s.revision > b.revision => Some(s),
-                (Some(b), _) => Some(b),
-                (None, s) => s,
-            })
+            AnchorManifest::merge_verified_pair(anchor_id, bundled.as_ref(), stored.as_ref())
+                .map_err(|e| FrontendError::from(e.to_string()))
         },
     )?;
 
@@ -212,34 +209,48 @@ async fn dispatch_voucher_precommit_with_retry(
     mut request_chunks: Vec<PrecommitRequestChunk>,
     password: Option<&str>,
 ) -> Result<PrecommitDispatchEvidence, FrontendError> {
-    let mut dispatch = crate::gateway_resolver::dispatch_lock_committee_wave_chunks(
-        client,
-        &request_chunks,
-        CHECKOUT_BATCH_TIMEOUT,
-        &active_lifecycle.l2_probe_cache,
-    )
-    .await;
-    if let Some(wave0) = request_chunks.first() {
-        crate::gateway_resolver::retry_422_missing_parent_from_hop0(
+    let initial_offenders = state.with_session_required(
+        session,
+        "Wallet session changed before pre-commit L2 dispatch",
+        |service| state.get_or_load_server_offender_list(service, password),
+    )?;
+    crate::intent_reconciliation::filter_offender_servers_from_chunks(
+        &mut request_chunks,
+        &initial_offenders,
+    );
+    let mut dispatch = if request_chunks.is_empty() {
+        crate::gateway_resolver::CommitteeDispatchResult::default()
+    } else {
+        let mut d = crate::gateway_resolver::dispatch_lock_committee_wave_chunks(
             client,
+            &request_chunks,
             CHECKOUT_BATCH_TIMEOUT,
             &active_lifecycle.l2_probe_cache,
-            wave0,
-            &mut dispatch,
-            || {
-                super::execute::build_checkout_hop0_catchup(
-                    state,
-                    session,
-                    voucher,
-                    opened_bundle,
-                    anchor_id,
-                    manifest,
-                    *pow_base_bits,
-                )
-            },
         )
         .await;
-    }
+        if let Some(wave0) = request_chunks.first() {
+            crate::gateway_resolver::retry_422_missing_parent_from_hop0(
+                client,
+                CHECKOUT_BATCH_TIMEOUT,
+                &active_lifecycle.l2_probe_cache,
+                wave0,
+                &mut d,
+                || {
+                    super::execute::build_checkout_hop0_catchup(
+                        state,
+                        session,
+                        voucher,
+                        opened_bundle,
+                        anchor_id,
+                        manifest,
+                        *pow_base_bits,
+                    )
+                },
+            )
+            .await;
+        }
+        d
+    };
     let mut all_competing_entries = dispatch.competing_entries.clone();
     let mut all_receipts_for_equiv = dispatch.receipts.clone();
     let mut all_equiv_proofs = dispatch.equivocation_proofs.clone();
@@ -263,7 +274,7 @@ async fn dispatch_voucher_precommit_with_retry(
     .await?;
     if upgrade.upgraded_manifest.is_some() || upgrade.relocated {
         let upgraded = upgrade.upgraded_manifest.is_some();
-        let fresh_lifecycle = state.with_session_required(
+        let (fresh_lifecycle, latest_offenders) = state.with_session_required(
             session,
             "Wallet session changed during pre-commit manifest upgrade",
             |service| {
@@ -274,12 +285,18 @@ async fn dispatch_voucher_precommit_with_retry(
                         .update_l2_anchor_manifest(newer_manifest, password)
                         .map_err(FrontendError::from)?;
                 }
-                state
+                let lc = state
                     .get_or_load_internal_lifecycle(service, password)
-                    .map_err(FrontendError::from)
+                    .map_err(FrontendError::from)?;
+                let off = state.get_or_load_server_offender_list(service, password)?;
+                Ok((lc, off))
             },
         )?;
         *active_lifecycle = fresh_lifecycle;
+        let equiv_locks: HashSet<LockPubKey> = all_equiv_proofs
+            .iter()
+            .map(|p| p.receipt_a.lock_pub)
+            .collect();
         if upgraded {
             let rebuilt = collect_prefix_qcs_and_build_precommit_batch(
                 state,
@@ -295,6 +312,10 @@ async fn dispatch_voucher_precommit_with_retry(
             *entries = rebuilt.1;
             request_chunks = rebuilt.2;
             *expected_nonce = rebuilt.3;
+            crate::intent_reconciliation::filter_offender_servers_from_chunks(
+                &mut request_chunks,
+                &latest_offenders,
+            );
             if !request_chunks.is_empty() {
                 let mut dispatch2 = crate::gateway_resolver::dispatch_lock_committee_wave_chunks(
                     client,
@@ -328,6 +349,8 @@ async fn dispatch_voucher_precommit_with_retry(
                 all_receipts_for_equiv.extend(dispatch2.receipts.iter().cloned());
                 all_equiv_proofs.extend(dispatch2.equivocation_proofs.iter().cloned());
                 dispatch = dispatch2;
+            } else {
+                dispatch = crate::gateway_resolver::CommitteeDispatchResult::default();
             }
         } else {
             let pending_retry_pubs: HashSet<LockPubKey> = dispatch
@@ -337,7 +360,8 @@ async fn dispatch_voucher_precommit_with_retry(
                 .collect();
             let mut retried_pubs = upgrade.relocated_lock_pubs.clone();
             retried_pubs.extend(pending_retry_pubs);
-            let retry_chunks: Vec<PrecommitRequestChunk> = request_chunks
+            retried_pubs.retain(|lp| !equiv_locks.contains(lp));
+            let mut retry_chunks: Vec<PrecommitRequestChunk> = request_chunks
                 .iter()
                 .map(|wave| {
                     wave.iter()
@@ -347,6 +371,10 @@ async fn dispatch_voucher_precommit_with_retry(
                 })
                 .filter(|wave| !wave.is_empty())
                 .collect();
+            crate::intent_reconciliation::filter_offender_servers_from_chunks(
+                &mut retry_chunks,
+                &latest_offenders,
+            );
             if !retry_chunks.is_empty() {
                 let mut dispatch2 = crate::gateway_resolver::dispatch_lock_committee_wave_chunks(
                     client,
@@ -1177,5 +1205,243 @@ mod tests {
             &mut qcs_forged,
         );
         assert!(matches!(res_forged, VoucherPrecommitState::CleanQuorum));
+    }
+
+    fn resign_locator(
+        mut entry: human_money_core::humoco_proto::ServerEntry,
+        admin_sk: &SigningKey,
+        write_url: &str,
+        read_url: &str,
+        issued_at: u64,
+    ) -> human_money_core::humoco_proto::ServerEntry {
+        use ed25519_dalek::Signer;
+        entry.write_url = write_url.to_string();
+        entry.read_url = read_url.to_string();
+        entry.locator_issued_at = issued_at;
+        let msg = human_money_core::humoco_proto::format_lock_delegate_message(
+            &entry.admin_pub,
+            &entry.lock_pub,
+            &entry.write_url,
+            &entry.read_url,
+            entry.locator_issued_at,
+        );
+        entry.locator_sig = admin_sk.sign(msg.as_bytes()).to_bytes();
+        entry
+    }
+
+    fn build_rev2_from_base(
+        base: &AnchorManifest,
+        anchor_id: [u8; 32],
+        creator_mig_sk: &SigningKey,
+        sk1: &SigningKey,
+        sk2: &SigningKey,
+        proposed_at: u64,
+    ) -> AnchorManifest {
+        use ed25519_dalek::Signer;
+        let retain_q = base.retain_until_quarter;
+        let mut proposal = human_money_core::humoco_proto::MigrationProposal {
+            anchor_id,
+            from_rev: 1,
+            to_rev: 2,
+            new_threshold: 2,
+            new_servers: base.servers.clone(),
+            new_successors: vec![],
+            retain_until_quarter: retain_q,
+            proposed_at,
+            initiator: human_money_core::humoco_proto::ProposalInitiator::Creator,
+            proposer_sig: None,
+            cosigner_cosigs: vec![],
+        };
+        proposal.proposer_sig = Some(
+            creator_mig_sk
+                .sign(&proposal.core_digest().unwrap())
+                .to_bytes(),
+        );
+        let imported_state_hash = [0x33u8; 32];
+        let prop_hash = proposal.core_digest().unwrap();
+        let import_acks: Vec<_> = [sk1, sk2]
+            .into_iter()
+            .map(|sk| {
+                let mut ack = human_money_core::humoco_proto::ImportAck {
+                    anchor_id,
+                    proposal_hash: prop_hash,
+                    to_rev: 2,
+                    imported_state_hash,
+                    retain_until_quarter: retain_q,
+                    lock_pub: sk.verifying_key().to_bytes(),
+                    acked_at: proposed_at + 10,
+                    sig: [0u8; 64],
+                };
+                ack.sig = sk.sign(&ack.digest()).to_bytes();
+                ack
+            })
+            .collect();
+        let c_digest = human_money_core::humoco_proto::MigrationCert::commit_digest(
+            &anchor_id,
+            &prop_hash,
+            2,
+            &imported_state_hash,
+        );
+        let commit_sigs: Vec<_> = [sk1, sk2]
+            .into_iter()
+            .map(|sk| human_money_core::humoco_proto::CommitteeSignature {
+                lock_pub: sk.verifying_key().to_bytes(),
+                committed_at: proposed_at + 20,
+                sig: sk.sign(&c_digest).to_bytes(),
+            })
+            .collect();
+        human_money_core::humoco_proto::MigrationCert {
+            anchor_id,
+            genesis_manifest: Some(Box::new(base.clone())),
+            proposal,
+            imported_state_hash,
+            import_acks,
+            commit_sigs,
+        }
+        .verify_step(&anchor_id, base)
+        .unwrap()
+        .0
+    }
+
+    #[tokio::test]
+    async fn resolve_voucher_precommit_manifest_merges_parallel_locators_and_rejects_conflict() {
+        let dir = crate::services::fs_helpers::TempDirGuard(crate::test_support::temp_test_dir(
+            "precommit_manifest_merge",
+        ));
+        let pw = "pw-precommit-merge";
+        let (mut svc, _) = human_money_core::test_utils::setup_service_with_profile(
+            &dir.0,
+            &human_money_core::test_utils::ACTORS.alice,
+            "Alice",
+            pw,
+        );
+        svc.unlock_session(pw, 300).unwrap();
+
+        let sk1 = SigningKey::from_bytes(&[72u8; 32]);
+        let sk2 = SigningKey::from_bytes(&[73u8; 32]);
+        let creator_mig_sk = SigningKey::from_bytes(&[74u8; 32]);
+        let retain_q = encode_quarter(2035, 4).unwrap();
+        let base = AnchorManifest {
+            revision: 1,
+            threshold: 2,
+            servers: vec![
+                crate::sync_client::signed_server_entry_for_test(
+                    "https://s1-old.example/sync.php",
+                    "https://s1-old.example/d",
+                    &sk1,
+                    sk1.verifying_key().to_bytes(),
+                    NominatedBy::Creator,
+                ),
+                crate::sync_client::signed_server_entry_for_test(
+                    "https://s2-old.example/sync.php",
+                    "https://s2-old.example/d",
+                    &sk2,
+                    sk2.verifying_key().to_bytes(),
+                    NominatedBy::Creator,
+                ),
+            ],
+            successors: vec![],
+            authority: AnchorAuthority {
+                creator_mig_pub: creator_mig_sk.verifying_key().to_bytes(),
+                cosigner_mig_pubs: vec![],
+            },
+            migration_chain: vec![],
+            issued_at_ms: 1_760_000_000_000,
+            retain_until_quarter: retain_q,
+        };
+        let anchor_id = base.rev1_anchor_id().unwrap();
+        let mut stored = base.clone();
+        stored.servers[0] = resign_locator(
+            stored.servers[0].clone(),
+            &sk1,
+            "https://s1-new.example/sync.php",
+            "https://s1-new.example/d",
+            1_760_000_500,
+        );
+        let mut bundled = base.clone();
+        bundled.servers[1] = resign_locator(
+            bundled.servers[1].clone(),
+            &sk2,
+            "https://s2-new.example/sync.php",
+            "https://s2-new.example/d",
+            1_760_000_600,
+        );
+        svc.update_l2_anchor_manifest(stored, Some(pw)).unwrap();
+
+        let state = AppState::new(svc);
+        let session = state.begin_session_op().unwrap();
+        let client = reqwest::Client::new();
+        let mut opened = human_money_core::models::profile::TransactionBundle {
+            schema_version: 1,
+            bundle_id: String::new(),
+            sender_id: String::new(),
+            sender_profile_name: None,
+            recipient_id: String::new(),
+            vouchers: vec![],
+            notes: None,
+            timestamp: String::new(),
+            sender_signature: String::new(),
+            forwarded_fingerprints: vec![],
+            quarantine_pairs: vec![],
+            wot_sync_json: None,
+            contact_card_json: None,
+            causal_outputs: Default::default(),
+            anchor_manifests: std::collections::BTreeMap::from([(hex::encode(anchor_id), bundled)]),
+            genesis_tickets: Default::default(),
+            root_mig_sigs: Default::default(),
+            quorum_certificates: Default::default(),
+        };
+        let merged = resolve_voucher_precommit_manifest(
+            &state,
+            &session,
+            &client,
+            &opened,
+            &Voucher::default(),
+            &anchor_id,
+            &[],
+            Some(pw),
+        )
+        .await
+        .unwrap()
+        .expect("merged manifest");
+        assert_eq!(
+            merged.servers[0].write_url,
+            "https://s1-new.example/sync.php"
+        );
+        assert_eq!(
+            merged.servers[1].write_url,
+            "https://s2-new.example/sync.php"
+        );
+
+        // Conflicting same-revision (rev-2) manifests sharing rev-1 genesis must error fail-closed
+        let rev2_local =
+            build_rev2_from_base(&base, anchor_id, &creator_mig_sk, &sk1, &sk2, 1_760_050_000);
+        let rev2_bundled =
+            build_rev2_from_base(&base, anchor_id, &creator_mig_sk, &sk1, &sk2, 1_760_060_000);
+        state
+            .lock_service()
+            .unwrap()
+            .update_l2_anchor_manifest(rev2_local, Some(pw))
+            .unwrap();
+        opened
+            .anchor_manifests
+            .insert(hex::encode(anchor_id), rev2_bundled);
+        let err = resolve_voucher_precommit_manifest(
+            &state,
+            &session,
+            &client,
+            &opened,
+            &Voucher::default(),
+            &anchor_id,
+            &[],
+            Some(pw),
+        )
+        .await
+        .expect_err("conflicting same-revision manifest must fail");
+        assert!(
+            err.message.contains("revision history"),
+            "unexpected conflict error: {}",
+            err.message
+        );
     }
 }

@@ -9,6 +9,7 @@ use human_money_core::humoco_proto::{
     causal::LockEntry,
     crypto::DEFAULT_LOCK_POW_BASE_BITS,
     types::{LockPubKey, LockReceiptKind},
+    ServerEntry,
 };
 use human_money_core::models::l2_intent::L2SendIntent;
 use tauri::Manager;
@@ -56,6 +57,165 @@ impl Drop for InFlightGuard {
     }
 }
 
+pub(crate) fn resolve_voucher_for_intent(
+    wallet: &human_money_core::wallet::Wallet,
+    intent: &L2SendIntent,
+) -> Option<human_money_core::models::voucher::Voucher> {
+    let target_child_b58 = intent
+        .entries
+        .last()
+        .map(|e| bs58::encode(e.child_lock).into_string());
+    let mut v_opt = intent
+        .created_change_local_id
+        .as_deref()
+        .and_then(|cid| wallet.get_voucher_instance(cid))
+        .or_else(|| wallet.get_voucher_instance(&intent.local_instance_id))
+        .or_else(|| {
+            let child = target_child_b58.as_deref()?;
+            wallet
+                .voucher_store
+                .vouchers
+                .values()
+                .filter(|v| v.voucher.transactions.iter().any(|t| t.t_id == child))
+                .min_by(|a, b| a.local_instance_id.cmp(&b.local_instance_id))
+        })
+        .map(|i| i.voucher.clone());
+    if let (Some(ref mut v), Ok(intent_tx)) = (
+        &mut v_opt,
+        serde_json::from_slice::<human_money_core::models::voucher::Transaction>(
+            &intent.transaction_bytes,
+        ),
+    ) {
+        if !v.transactions.iter().any(|t| t.t_id == intent_tx.t_id) {
+            v.transactions.push(intent_tx);
+        }
+    }
+    v_opt
+}
+
+pub(crate) fn verify_and_filter_intent_dispatch(
+    anchor_id: &[u8; 32],
+    current_intent: &L2SendIntent,
+    active_nonce: &[u8; 32],
+    voucher_opt: Option<&human_money_core::Voucher>,
+    all_competing_entries: &[LockEntry],
+    receipts: &[human_money_core::humoco_proto::types::LockReceipt],
+    offenders: &humoco_wot::ServerOffenderList,
+) -> Option<(
+    Vec<human_money_core::humoco_proto::types::LockReceipt>,
+    Option<LockEntry>,
+)> {
+    let valid_slots: HashSet<[u8; 32]> = current_intent.entries.iter().map(|e| e.slot).collect();
+    // Verify all candidate competing entries using historical DEFAULT_LOCK_POW_BASE_BITS so one
+    // forged competing entry at index 0 cannot mask a valid conflict or roll back the tx.
+    type CompetingEntryKey = ([u8; 32], [u8; 32], [u8; 32]);
+    let mut verified_competing_by_key: HashMap<CompetingEntryKey, LockEntry> = HashMap::new();
+    if let Some(voucher) = voucher_opt {
+        for ce in all_competing_entries
+            .iter()
+            .filter(|ce| valid_slots.contains(&ce.slot))
+        {
+            let Ok(ce_hash) = ce.entry_hash() else {
+                continue;
+            };
+            let valid = voucher.transactions.iter().rev().any(|hop_tx| {
+                let Ok(ds_tag) =
+                    human_money_core::services::l2_gateway::derive_challenge_tag_bytes(hop_tx)
+                else {
+                    return false;
+                };
+                if human_money_core::humoco_proto::derive_slot(anchor_id, &ds_tag) != ce.slot {
+                    return false;
+                }
+                let Ok(local_t_id) =
+                    human_money_core::crypto::decode_bs58_fixed::<32>(&hop_tx.t_id, "hop.t_id")
+                else {
+                    return false;
+                };
+                if ce.child_lock == local_t_id {
+                    return false;
+                }
+                human_money_core::services::l2_gateway::verify_competing_entry_and_build_fingerprint(
+                    anchor_id,
+                    &ds_tag,
+                    ce,
+                    voucher,
+                    Some(&current_intent.manifest.authority.creator_mig_pub),
+                    DEFAULT_LOCK_POW_BASE_BITS,
+                )
+                .is_ok()
+            });
+            if valid {
+                verified_competing_by_key
+                    .entry((ce.slot, ce.child_lock, ce_hash))
+                    .or_insert_with(|| ce.clone());
+            }
+        }
+    }
+
+    let committee = current_intent.manifest.committee().ok()?;
+    let admin_by_lock: HashMap<LockPubKey, [u8; 32]> = current_intent
+        .manifest
+        .servers
+        .iter()
+        .map(|s| (s.lock_pub, s.admin_pub))
+        .collect();
+
+    // Filter across ALL slots in `current_intent.entries` (never only `.last()`), rejecting
+    // malformed, revoked, or unverified-conflict receipts so 1 rogue server cannot abort the tx.
+    let mut filtered_receipts = Vec::new();
+    let mut chosen_competing: Option<LockEntry> = None;
+    for r in receipts {
+        let Some(matched_entry) = current_intent.entries.iter().find(|e| e.slot == r.slot) else {
+            continue;
+        };
+        let Ok(matched_entry_hash) = matched_entry.entry_hash() else {
+            continue;
+        };
+        if !committee.contains(&r.lock_pub)
+            || crate::l2_lifecycle::is_server_key_revoked(
+                offenders,
+                &r.lock_pub,
+                admin_by_lock.get(&r.lock_pub),
+            )
+            || r.bucket != human_money_core::humoco_proto::derive_bucket(anchor_id, &r.lock_pub)
+            || r.recipient_nonce != *active_nonce
+            || (r.kind == LockReceiptKind::FirstWrite && r.write_seq == 0)
+            || r.retain_until_quarter != current_intent.manifest.retain_until_quarter
+            || !r.verify_signature()
+        {
+            continue;
+        }
+        let is_conflict = r.kind == LockReceiptKind::ConflictSeen
+            || r.child_lock != matched_entry.child_lock
+            || (r.kind == LockReceiptKind::FirstWrite && r.entry_hash != matched_entry_hash);
+        if is_conflict {
+            let Some(verified_ce) =
+                verified_competing_by_key.get(&(r.slot, r.child_lock, r.entry_hash))
+            else {
+                continue;
+            };
+            if chosen_competing.is_none() {
+                chosen_competing = Some(verified_ce.clone());
+            }
+        }
+        filtered_receipts.push(r.clone());
+    }
+    Some((filtered_receipts, chosen_competing))
+}
+
+pub(crate) fn filter_offender_servers_from_chunks<T>(
+    chunks: &mut Vec<Vec<(ServerEntry, T)>>,
+    offenders: &humoco_wot::ServerOffenderList,
+) {
+    for wave in chunks.iter_mut() {
+        wave.retain(|(s, _)| {
+            !crate::l2_lifecycle::is_server_key_revoked(offenders, &s.lock_pub, Some(&s.admin_pub))
+        });
+    }
+    chunks.retain(|wave| !wave.is_empty());
+}
+
 async fn reconcile_due_intent(
     state: &AppState,
     session: &crate::session::SessionToken,
@@ -78,7 +238,8 @@ async fn reconcile_due_intent(
                 &intent.anchor_id,
                 password,
             )?;
-            let reqs = service
+            let offenders = state.get_or_load_server_offender_list(service, password)?;
+            let mut reqs = service
                 .build_intent_committee_request_chunks(
                     local_id,
                     &active_nonce,
@@ -87,13 +248,13 @@ async fn reconcile_due_intent(
                     pow_bits,
                 )
                 .map_err(FrontendError::from)?;
+            filter_offender_servers_from_chunks(&mut reqs, &offenders);
             let (creator_id, guarantor_dids) = service
                 .with_wallet(|w| {
-                    w.get_voucher_instance(local_id)
-                        .map(|inst| {
-                            let creator = inst.voucher.creator_profile.id.clone();
-                            let guarantors = inst
-                                .voucher
+                    resolve_voucher_for_intent(w, intent)
+                        .map(|v| {
+                            let creator = v.creator_profile.id.clone();
+                            let guarantors = v
                                 .signatures
                                 .iter()
                                 .filter(|s| s.role.eq_ignore_ascii_case("guarantor"))
@@ -162,6 +323,7 @@ async fn reconcile_due_intent(
             pow_bits = pow_bits.max(upgraded_pow_bits);
             let next_nonce = crate::checkout::random_non_zero_nonce();
             let upgraded_step = state.with_session(session, |service| {
+                let latest_offenders = state.get_or_load_server_offender_list(service, password)?;
                 let updated_reqs = if service
                     .update_l2_anchor_manifest(newer_manifest.clone(), password)
                     .is_ok()
@@ -180,6 +342,10 @@ async fn reconcile_due_intent(
                             pow_bits,
                         )
                         .ok()
+                        .map(|mut chunks| {
+                            filter_offender_servers_from_chunks(&mut chunks, &latest_offenders);
+                            chunks
+                        })
                 } else {
                     None
                 };
@@ -226,13 +392,22 @@ async fn reconcile_due_intent(
                 }
             }
         } else {
-            if let Some(fresh_lc) = state.with_session(session, |service| {
-                state
-                    .get_or_load_internal_lifecycle(service, password)
-                    .map_err(FrontendError::from)
-            })? {
-                *lifecycle = fresh_lc;
-            }
+            let (fresh_lc, latest_offenders) = state.with_session_required(
+                session,
+                "Wallet session changed during L2 intent retry",
+                |service| {
+                    let lc = state
+                        .get_or_load_internal_lifecycle(service, password)
+                        .map_err(FrontendError::from)?;
+                    let off = state.get_or_load_server_offender_list(service, password)?;
+                    Ok((lc, off))
+                },
+            )?;
+            *lifecycle = fresh_lc;
+            let equiv_locks: HashSet<LockPubKey> = all_equiv_proofs
+                .iter()
+                .map(|p| p.receipt_a.lock_pub)
+                .collect();
             let pending_retry_pubs: HashSet<LockPubKey> = dispatch
                 .pending_retries
                 .iter()
@@ -240,7 +415,8 @@ async fn reconcile_due_intent(
                 .collect();
             let mut retried_pubs: HashSet<LockPubKey> = upgrade.relocated_lock_pubs.clone();
             retried_pubs.extend(pending_retry_pubs);
-            let retry_chunks: Vec<Vec<_>> = request_chunks
+            retried_pubs.retain(|lp| !equiv_locks.contains(lp));
+            let mut retry_chunks: Vec<Vec<_>> = request_chunks
                 .iter()
                 .map(|wave| {
                     wave.iter()
@@ -250,6 +426,7 @@ async fn reconcile_due_intent(
                 })
                 .filter(|wave| !wave.is_empty())
                 .collect();
+            filter_offender_servers_from_chunks(&mut retry_chunks, &latest_offenders);
             if !retry_chunks.is_empty() {
                 let mut dispatch2 = crate::gateway_resolver::dispatch_lock_committee_wave_chunks(
                     &client,
@@ -361,124 +538,20 @@ async fn reconcile_due_intent(
         return Ok(());
     };
     let voucher_opt = service
-        .with_wallet(|w| {
-            let mut v_opt = current_intent
-                .created_change_local_id
-                .as_deref()
-                .and_then(|cid| w.get_voucher_instance(cid))
-                .or_else(|| w.get_voucher_instance(local_id))
-                .map(|i| i.voucher.clone());
-            if let (Some(ref mut v), Ok(intent_tx)) = (
-                &mut v_opt,
-                serde_json::from_slice::<human_money_core::models::voucher::Transaction>(
-                    &current_intent.transaction_bytes,
-                ),
-            ) {
-                if !v.transactions.iter().any(|t| t.t_id == intent_tx.t_id) {
-                    v.transactions.push(intent_tx);
-                }
-            }
-            v_opt
-        })
+        .with_wallet(|w| resolve_voucher_for_intent(w, &current_intent))
         .map_err(FrontendError::from)?;
 
-    // Verify all candidate competing entries using historical DEFAULT_LOCK_POW_BASE_BITS so one
-    // forged competing entry at index 0 cannot mask a valid conflict or roll back the tx.
-    type CompetingEntryKey = ([u8; 32], [u8; 32], [u8; 32]);
-    let mut verified_competing_by_key: HashMap<CompetingEntryKey, LockEntry> = HashMap::new();
-    if let Some(ref voucher) = voucher_opt {
-        for ce in &all_competing_entries {
-            let Ok(ce_hash) = ce.entry_hash() else {
-                continue;
-            };
-            let valid = voucher.transactions.iter().rev().any(|hop_tx| {
-                let Ok(ds_tag) =
-                    human_money_core::services::l2_gateway::derive_challenge_tag_bytes(hop_tx)
-                else {
-                    return false;
-                };
-                if human_money_core::humoco_proto::derive_slot(&intent.anchor_id, &ds_tag)
-                    != ce.slot
-                {
-                    return false;
-                }
-                let Ok(local_t_id) =
-                    human_money_core::crypto::decode_bs58_fixed::<32>(&hop_tx.t_id, "hop.t_id")
-                else {
-                    return false;
-                };
-                if ce.child_lock == local_t_id {
-                    return false;
-                }
-                human_money_core::services::l2_gateway::verify_competing_entry_and_build_fingerprint(
-                    &intent.anchor_id,
-                    &ds_tag,
-                    ce,
-                    voucher,
-                    Some(&current_intent.manifest.authority.creator_mig_pub),
-                    DEFAULT_LOCK_POW_BASE_BITS,
-                )
-                .is_ok()
-            });
-            if valid {
-                verified_competing_by_key
-                    .entry((ce.slot, ce.child_lock, ce_hash))
-                    .or_insert_with(|| ce.clone());
-            }
-        }
-    }
-
-    let Ok(committee) = current_intent.manifest.committee() else {
+    let Some((filtered_receipts, chosen_competing)) = verify_and_filter_intent_dispatch(
+        &intent.anchor_id,
+        &current_intent,
+        &active_nonce,
+        voucher_opt.as_ref(),
+        &all_competing_entries,
+        &dispatch.receipts,
+        &offenders,
+    ) else {
         return Ok(());
     };
-    let admin_by_lock: HashMap<LockPubKey, [u8; 32]> = current_intent
-        .manifest
-        .servers
-        .iter()
-        .map(|s| (s.lock_pub, s.admin_pub))
-        .collect();
-
-    // Filter across ALL slots in `current_intent.entries` (never only `.last()`), rejecting
-    // malformed, revoked, or unverified-conflict receipts so 1 rogue server cannot abort the tx.
-    let mut filtered_receipts = Vec::new();
-    let mut chosen_competing: Option<LockEntry> = None;
-    for r in &dispatch.receipts {
-        let Some(matched_entry) = current_intent.entries.iter().find(|e| e.slot == r.slot) else {
-            continue;
-        };
-        let Ok(matched_entry_hash) = matched_entry.entry_hash() else {
-            continue;
-        };
-        if !committee.contains(&r.lock_pub)
-            || crate::l2_lifecycle::is_server_key_revoked(
-                &offenders,
-                &r.lock_pub,
-                admin_by_lock.get(&r.lock_pub),
-            )
-            || r.bucket
-                != human_money_core::humoco_proto::derive_bucket(&intent.anchor_id, &r.lock_pub)
-            || r.recipient_nonce != active_nonce
-            || r.write_seq == 0
-            || r.retain_until_quarter != current_intent.manifest.retain_until_quarter
-            || !r.verify_signature()
-        {
-            continue;
-        }
-        let is_conflict = r.kind == LockReceiptKind::ConflictSeen
-            || r.child_lock != matched_entry.child_lock
-            || (r.kind == LockReceiptKind::FirstWrite && r.entry_hash != matched_entry_hash);
-        if is_conflict {
-            let Some(verified_ce) =
-                verified_competing_by_key.get(&(r.slot, r.child_lock, r.entry_hash))
-            else {
-                continue;
-            };
-            if chosen_competing.is_none() {
-                chosen_competing = Some(verified_ce.clone());
-            }
-        }
-        filtered_receipts.push(r.clone());
-    }
 
     if filtered_receipts.is_empty() {
         return Ok(());
@@ -2017,5 +2090,509 @@ mod tests {
             .unwrap();
         assert!(unresolved.is_empty(), "split intent must now be Confirmed");
         f.srv.abort();
+    }
+
+    fn spawn_intent_conflict_or_ok_server(
+        listener: tokio::net::TcpListener,
+        sk: SigningKey,
+        retain_q: u16,
+        hits: Option<Arc<std::sync::atomic::AtomicUsize>>,
+        conflict_with: Option<LockEntry>,
+    ) -> tokio::task::JoinHandle<()> {
+        use std::sync::atomic::Ordering;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let lp = sk.verifying_key().to_bytes();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                if let Some(ref c) = hits {
+                    c.fetch_add(1, Ordering::SeqCst);
+                }
+                let mut buf = [0u8; 65_536];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                if n == 0 {
+                    continue;
+                }
+                let raw = String::from_utf8_lossy(&buf[..n]);
+                let body = raw.split("\r\n\r\n").nth(1).unwrap_or("");
+                if body.trim().is_empty() {
+                    let nf = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n";
+                    stream.write_all(nf.as_bytes()).await.unwrap();
+                    continue;
+                }
+                let req: human_money_core::models::layer2_api::SyncLockBatchRequest =
+                    serde_json::from_str(body).unwrap();
+                let resp = if let Some(ref ce) = conflict_with {
+                    let mut cr = human_money_core::humoco_proto::types::LockReceipt {
+                        kind: LockReceiptKind::ConflictSeen,
+                        lock_pub: lp,
+                        bucket: req.bucket,
+                        slot: ce.slot,
+                        child_lock: ce.child_lock,
+                        entry_hash: ce.entry_hash().unwrap(),
+                        retain_until_quarter: retain_q,
+                        manifest_revision: 1,
+                        write_seq: 0,
+                        bucket_head: [0x22; 32],
+                        recipient_nonce: req.recipient_nonce,
+                        sig: [0; 64],
+                    };
+                    cr.sig = sk.sign(&cr.digest()).to_bytes();
+                    serde_json::to_string(
+                        &human_money_core::models::layer2_api::SyncLockBatchResponse {
+                            status: "conflict".into(),
+                            bucket: req.bucket,
+                            retain_until_quarter: retain_q,
+                            receipts: vec![cr.clone()],
+                            conflict: Some(
+                                human_money_core::models::layer2_api::SyncLockConflict {
+                                    entry_index: 0,
+                                    slot: ce.slot,
+                                    receipt: cr,
+                                    competing_entry: hex::encode(ce.to_wire_bytes().unwrap()),
+                                },
+                            ),
+                        },
+                    )
+                    .unwrap()
+                } else {
+                    serde_json::to_string(
+                        &human_money_core::models::layer2_api::SyncLockBatchResponse {
+                            status: "ok".into(),
+                            bucket: req.bucket,
+                            retain_until_quarter: retain_q,
+                            receipts: vec![],
+                            conflict: None,
+                        },
+                    )
+                    .unwrap()
+                };
+                let http = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                    resp.len(),
+                    resp
+                );
+                stream.write_all(http.as_bytes()).await.unwrap();
+            }
+        })
+    }
+
+    struct FiveSrvIntentFixture {
+        _dir: TempDirGuard,
+        state: AppState,
+        intent1: L2SendIntent,
+        change2: String,
+        comp_entry: LockEntry,
+        sk1: SigningKey,
+        sk2: SigningKey,
+        sk3: SigningKey,
+        sk4: SigningKey,
+        sk5: SigningKey,
+        retain_q: u16,
+        l1: tokio::net::TcpListener,
+        l2: tokio::net::TcpListener,
+        l3: tokio::net::TcpListener,
+        l4: tokio::net::TcpListener,
+        l5: tokio::net::TcpListener,
+    }
+
+    async fn setup_re_spent_split_change_5srv_fixture(pw: &str) -> FiveSrvIntentFixture {
+        let dir = temp_guard();
+        let (mut svc, _) =
+            test_utils::setup_service_with_profile(&dir.0, &ACTORS.test_user, "Intent18a12", pw);
+        svc.unlock_session(pw, 600).unwrap();
+
+        let (sk1, sk2, sk3, sk4, sk5) = (
+            SigningKey::from_bytes(&[0x6B; 32]),
+            SigningKey::from_bytes(&[0x6C; 32]),
+            SigningKey::from_bytes(&[0x6D; 32]),
+            SigningKey::from_bytes(&[0x6E; 32]),
+            SigningKey::from_bytes(&[0x6F; 32]),
+        );
+        let retain_q = encode_quarter(2035, 4).unwrap();
+        let creator_mig_pub = svc
+            .with_wallet_and_identity(|_, id| {
+                l2_gateway::derive_anchor_mig_signing_key(id, &[57u8; 32])
+                    .map(|k| k.verifying_key().to_bytes())
+            })
+            .unwrap()
+            .unwrap();
+
+        let l1 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let l2 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let l3 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let l4 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let l5 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let urls: Vec<String> = [&l1, &l2, &l3, &l4, &l5]
+            .into_iter()
+            .map(|l| {
+                format!(
+                    "http://127.0.0.1:{}/sync.php",
+                    l.local_addr().unwrap().port()
+                )
+            })
+            .collect();
+
+        let manifest = AnchorManifest {
+            revision: 1,
+            threshold: 3,
+            servers: [
+                (&sk1, &urls[0]),
+                (&sk2, &urls[1]),
+                (&sk3, &urls[2]),
+                (&sk4, &urls[3]),
+                (&sk5, &urls[4]),
+            ]
+            .into_iter()
+            .map(|(sk, u)| {
+                crate::sync_client::signed_server_entry_for_test(
+                    u.clone(),
+                    u.clone(),
+                    sk,
+                    sk.verifying_key().to_bytes(),
+                    NominatedBy::Creator,
+                )
+            })
+            .collect(),
+            successors: vec![],
+            authority: AnchorAuthority {
+                creator_mig_pub,
+                cosigner_mig_pubs: vec![],
+            },
+            migration_chain: vec![],
+            issued_at_ms: 1_760_000_000_000,
+            retain_until_quarter: retain_q,
+        };
+        let aid = manifest.rev1_anchor_id().unwrap();
+        let tickets: Vec<GenesisTicket> = [&sk1, &sk2, &sk3, &sk4, &sk5]
+            .into_iter()
+            .map(|sk| {
+                let mut t = GenesisTicket {
+                    anchor_id: aid,
+                    retain_until_quarter: retain_q,
+                    issued_at: 1_760_000_000,
+                    lock_pub: sk.verifying_key().to_bytes(),
+                    sig: [0; 64],
+                    bound_root_slot: None,
+                };
+                t.sig = sk.sign(&t.digest()).to_bytes();
+                t
+            })
+            .collect();
+        svc.register_l2_anchor_template_with_nonce(manifest, tickets, Some(&[57u8; 32]), Some(pw))
+            .unwrap();
+
+        let uid = svc.with_wallet(|w| w.get_user_id().to_string()).unwrap();
+        let standards = HashMap::from([(
+            test_utils::REGULAR_TEST_STANDARD
+                .0
+                .immutable
+                .identity
+                .uuid
+                .clone(),
+            test_utils::REGULAR_TEST_STANDARD_TOML.clone(),
+        )]);
+        let v_init = svc
+            .create_new_voucher(
+                standards.values().next().unwrap(),
+                NewVoucherData {
+                    creator_profile: PublicProfile {
+                        id: Some(uid),
+                        ..Default::default()
+                    },
+                    nominal_value: ValueDefinition {
+                        amount: "100".into(),
+                        ..Default::default()
+                    },
+                    layer2_anchor: Some(aid),
+                    ..Default::default()
+                },
+                Some(pw),
+            )
+            .unwrap();
+        let holder_k =
+            test_utils::derive_holder_key(&v_init, &ACTORS.test_user.identity.signing_key);
+        let v_lid = svc
+            .with_wallet(|w| {
+                w.voucher_store
+                    .vouchers
+                    .values()
+                    .find(|v| v.voucher.voucher_id == v_init.voucher_id)
+                    .unwrap()
+                    .local_instance_id
+                    .clone()
+            })
+            .unwrap();
+
+        let did_of = |b| {
+            human_money_core::crypto::create_user_id(
+                &SigningKey::from_bytes(&[b; 32]).verifying_key(),
+            )
+            .unwrap()
+        };
+        svc.create_transfer_bundle_with_l2_intents(
+            human_money_core::wallet::types::MultiTransferRequest::new(
+                did_of(0xBC),
+                vec![human_money_core::wallet::types::SourceTransfer {
+                    local_instance_id: v_lid.clone(),
+                    amount_to_send: "40".into(),
+                }],
+            ),
+            &standards,
+            None,
+            Some(pw),
+            0,
+        )
+        .unwrap();
+        let intent1 = svc.pending_l2_send_intent(&v_lid).unwrap();
+        let change1 = intent1.created_change_local_id.clone().unwrap();
+        let nonce_q = [0x99; 32];
+        let last1 = intent1.entries.last().unwrap();
+        let q_recs: Vec<_> = [&sk1, &sk4, &sk5]
+            .into_iter()
+            .map(|sk| {
+                let lp = sk.verifying_key().to_bytes();
+                let mut r = human_money_core::humoco_proto::types::LockReceipt {
+                    kind: LockReceiptKind::FirstWrite,
+                    lock_pub: lp,
+                    bucket: human_money_core::humoco_proto::derive_bucket(&aid, &lp),
+                    slot: last1.slot,
+                    child_lock: last1.child_lock,
+                    entry_hash: last1.entry_hash().unwrap(),
+                    retain_until_quarter: retain_q,
+                    manifest_revision: 1,
+                    write_seq: 1,
+                    bucket_head: [0x11; 32],
+                    recipient_nonce: nonce_q,
+                    sig: [0; 64],
+                };
+                r.sig = sk.sign(&r.digest()).to_bytes();
+                r
+            })
+            .collect();
+        svc.record_intent_server_receipts(&v_lid, &nonce_q, &q_recs, None, 0, 100, Some(pw))
+            .unwrap();
+
+        let charlie_did = did_of(0xCD);
+        svc.create_transfer_bundle_with_l2_intents(
+            human_money_core::wallet::types::MultiTransferRequest::new(
+                charlie_did.clone(),
+                vec![human_money_core::wallet::types::SourceTransfer {
+                    local_instance_id: change1.clone(),
+                    amount_to_send: "20".into(),
+                }],
+            ),
+            &standards,
+            None,
+            Some(pw),
+            0,
+        )
+        .unwrap();
+        let change2 = svc
+            .pending_l2_send_intent(&change1)
+            .unwrap()
+            .created_change_local_id
+            .clone()
+            .unwrap();
+
+        let (comp_v, _) = v_init
+            .create_transaction(
+                &test_utils::REGULAR_TEST_STANDARD.0,
+                &ACTORS.test_user.identity.user_id,
+                &ACTORS.test_user.identity.signing_key,
+                &holder_k,
+                &charlie_did,
+                "100",
+                Some(false),
+            )
+            .unwrap();
+        let out_p =
+            human_money_core::services::l2_causality::create_output_proof(&comp_v, &holder_k)
+                .unwrap();
+        let comp_entry = l2_gateway::build_voucher_lock_batch(
+            &comp_v,
+            1,
+            &std::collections::BTreeMap::from([(comp_v.transactions[1].t_id.clone(), out_p)]),
+            None,
+            0,
+        )
+        .unwrap()
+        .into_iter()
+        .next()
+        .unwrap();
+
+        let offenders = humoco_wot::ServerOffenderList {
+            revoked_lock_pubs: std::collections::BTreeSet::from([sk2.verifying_key().to_bytes()]),
+            ..Default::default()
+        };
+        crate::l2_lifecycle::save_server_offender_list(&mut svc, &offenders, Some(pw)).unwrap();
+
+        FiveSrvIntentFixture {
+            _dir: dir,
+            state: state_with(svc, Some(InternalLifecycleState::default())),
+            intent1,
+            change2,
+            comp_entry,
+            sk1,
+            sk2,
+            sk3,
+            sk4,
+            sk5,
+            retain_q,
+            l1,
+            l2,
+            l3,
+            l4,
+            l5,
+        }
+    }
+
+    #[tokio::test]
+    async fn reconcile_due_intent_resolves_re_spent_split_change_conflict_and_skips_revoked_server()
+    {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let pw = "StrongPassword123!";
+        let f = setup_re_spent_split_change_5srv_fixture(pw).await;
+        let s2_hits = Arc::new(AtomicUsize::new(0));
+        let t1 = spawn_intent_conflict_or_ok_server(f.l1, f.sk1, f.retain_q, None, None);
+        let t2 = spawn_intent_conflict_or_ok_server(
+            f.l2,
+            f.sk2,
+            f.retain_q,
+            Some(Arc::clone(&s2_hits)),
+            None,
+        );
+        let t3 =
+            spawn_intent_conflict_or_ok_server(f.l3, f.sk3, f.retain_q, None, Some(f.comp_entry));
+        let t4 = spawn_intent_conflict_or_ok_server(f.l4, f.sk4, f.retain_q, None, None);
+        let t5 = spawn_intent_conflict_or_ok_server(f.l5, f.sk5, f.retain_q, None, None);
+
+        let session = f.state.begin_session_op().unwrap();
+        let mut lc = InternalLifecycleState::default();
+        reconcile_due_intent(
+            &f.state,
+            &session,
+            &mut lc,
+            &f.intent1,
+            now_ms().unwrap(),
+            Some(pw),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            s2_hits.load(Ordering::SeqCst),
+            0,
+            "#12 B: revoked server S2 in ServerOffenderList MUST receive 0 HTTP requests"
+        );
+        f.state
+            .lock_service()
+            .unwrap()
+            .with_wallet(|w| {
+                assert!(matches!(
+                    w.voucher_store.vouchers[&f.change2].status,
+                    human_money_core::wallet::instance::VoucherStatus::Quarantined { .. }
+                ));
+            })
+            .unwrap();
+        t1.abort();
+        t2.abort();
+        t3.abort();
+        t4.abort();
+        t5.abort();
+    }
+
+    #[tokio::test]
+    async fn filter_intent_dispatch_receipts_rejects_zero_write_seq_first_write_and_accepts_zero_seq_conflict(
+    ) {
+        let pw = "StrongPassword123!";
+        let f = setup_re_spent_split_change_5srv_fixture(pw).await;
+        let nonce = [0x44u8; 32];
+        let target_entry = f.intent1.entries.last().unwrap();
+        let make_receipt = |kind: LockReceiptKind,
+                            sk: &SigningKey,
+                            slot: [u8; 32],
+                            child_lock: [u8; 32],
+                            entry_hash: [u8; 32],
+                            write_seq: u64| {
+            let lp = sk.verifying_key().to_bytes();
+            let mut r = human_money_core::humoco_proto::types::LockReceipt {
+                kind,
+                lock_pub: lp,
+                bucket: human_money_core::humoco_proto::derive_bucket(&f.intent1.anchor_id, &lp),
+                slot,
+                child_lock,
+                entry_hash,
+                retain_until_quarter: f.retain_q,
+                manifest_revision: 1,
+                write_seq,
+                bucket_head: [0x12; 32],
+                recipient_nonce: nonce,
+                sig: [0; 64],
+            };
+            r.sig = sk.sign(&r.digest()).to_bytes();
+            r
+        };
+
+        let zero_fw = make_receipt(
+            LockReceiptKind::FirstWrite,
+            &f.sk1,
+            target_entry.slot,
+            target_entry.child_lock,
+            target_entry.entry_hash().unwrap(),
+            0,
+        );
+        let valid_fw = make_receipt(
+            LockReceiptKind::FirstWrite,
+            &f.sk4,
+            target_entry.slot,
+            target_entry.child_lock,
+            target_entry.entry_hash().unwrap(),
+            1,
+        );
+        let revoked_fw = make_receipt(
+            LockReceiptKind::FirstWrite,
+            &f.sk2,
+            target_entry.slot,
+            target_entry.child_lock,
+            target_entry.entry_hash().unwrap(),
+            1,
+        );
+        let zero_conflict = make_receipt(
+            LockReceiptKind::ConflictSeen,
+            &f.sk3,
+            f.comp_entry.slot,
+            f.comp_entry.child_lock,
+            f.comp_entry.entry_hash().unwrap(),
+            0,
+        );
+        let voucher_opt = f
+            .state
+            .lock_service()
+            .unwrap()
+            .with_wallet(|w| resolve_voucher_for_intent(w, &f.intent1))
+            .unwrap();
+        let offenders = f
+            .state
+            .get_or_load_server_offender_list(&mut f.state.lock_service().unwrap(), Some(pw))
+            .unwrap();
+
+        let (filtered, chosen) = verify_and_filter_intent_dispatch(
+            &f.intent1.anchor_id,
+            &f.intent1,
+            &nonce,
+            voucher_opt.as_ref(),
+            std::slice::from_ref(&f.comp_entry),
+            &[
+                zero_fw.clone(),
+                revoked_fw.clone(),
+                valid_fw.clone(),
+                zero_conflict.clone(),
+            ],
+            &offenders,
+        )
+        .unwrap();
+        assert_eq!(filtered, vec![valid_fw, zero_conflict]);
+        assert_eq!(chosen.expect("verified competing LockEntry"), f.comp_entry);
     }
 }

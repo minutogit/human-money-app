@@ -544,17 +544,14 @@ pub(crate) fn open_voucher_signing_request_impl(
                     .filter(|m| m.verify_anchor_id(&aid).is_ok())
             });
 
-            let resolved_manifest = match (embedded_manifest, local_manifest) {
-                (Some(emb), Some(local)) => {
-                    if local.revision >= emb.revision {
-                        Some(local)
-                    } else {
-                        Some(emb)
-                    }
-                }
-                (Some(emb), None) => Some(emb),
-                (None, Some(local)) => Some(local),
-                (None, None) => None,
+            let resolved_manifest = match v.layer2_anchor {
+                Some(aid) => human_money_core::humoco_proto::AnchorManifest::merge_verified_pair(
+                    &aid,
+                    embedded_manifest.as_ref(),
+                    local_manifest.as_ref(),
+                )
+                .map_err(|e| FrontendError::from(e.to_string()))?,
+                None => None,
             };
             let anchor_manifest_json = resolved_manifest
                 .as_ref()
@@ -626,18 +623,18 @@ fn resolve_manifest_candidate(
     };
     let local_opt = wallet.profile.l2_anchor_manifests.get(&anchor_hex).cloned();
     match (supplied_opt, local_opt) {
-        (Some(supplied), Some(local)) => {
-            if supplied.verify_anchor_id(anchor_id).is_err() {
-                Ok(Some(supplied))
-            } else if local.verify_anchor_id(anchor_id).is_ok()
-                && local.revision >= supplied.revision
-            {
-                Ok(Some(local))
-            } else {
-                Ok(Some(supplied))
-            }
+        (Some(supplied), Some(_)) if supplied.verify_anchor_id(anchor_id).is_err() => {
+            Ok(Some(supplied))
         }
-        (Some(supplied), None) => Ok(Some(supplied)),
+        (Some(supplied), Some(local)) if local.verify_anchor_id(anchor_id).is_ok() => {
+            human_money_core::humoco_proto::AnchorManifest::merge_verified_pair(
+                anchor_id,
+                Some(&supplied),
+                Some(&local),
+            )
+            .map_err(|e| FrontendError::from(e.to_string()))
+        }
+        (Some(supplied), _) => Ok(Some(supplied)),
         (None, Some(local)) => Ok(Some(local)),
         (None, None) => Ok(None),
     }
@@ -753,7 +750,7 @@ pub(crate) async fn create_detached_signature_response_bundle_impl(
                     w.profile
                         .l2_anchor_manifests
                         .get(&anchor_hex)
-                        .is_none_or(|existing| manifest.revision > existing.revision)
+                        .is_none_or(|existing| manifest.revision >= existing.revision)
                 })
                 .map_err(FrontendError::from)?;
             if should_cache {
@@ -3429,5 +3426,156 @@ mod tests {
         .unwrap();
         assert!(!res.passed);
         assert_eq!(res.issues, vec![GUARANTOR_ISSUE_MISSING_COSIGNER_VETO_KEY]);
+    }
+
+    #[test]
+    fn resolve_manifest_candidate_merges_parallel_locators_and_rejects_conflict() {
+        let dir_guard = TempDirGuard(crate::test_support::temp_test_dir(
+            "cmd_vouchers_manifest_merge",
+        ));
+        let pw = "pw-cmd-merge";
+        let (mut svc, _) = test_utils::setup_service_with_profile(
+            &dir_guard.0,
+            &human_money_core::test_utils::ACTORS.alice,
+            "Alice",
+            pw,
+        );
+        svc.unlock_session(pw, 300).unwrap();
+
+        let retain_q = encode_quarter(2035, 4).unwrap();
+        let (base, anchor_id, sk1, sk2, creator_mig_sk) = build_two_server_manifest(
+            (91, 92, 93, 94),
+            ("https://s1-old.example", "https://s2-old.example"),
+            retain_q,
+        );
+        let sign_loc = |mut e: human_money_core::humoco_proto::ServerEntry,
+                        sk: &ed25519_dalek::SigningKey,
+                        w: &str,
+                        ts: u64| {
+            use ed25519_dalek::Signer;
+            e.write_url = w.to_string();
+            e.read_url = format!("{w}/d");
+            e.locator_issued_at = ts;
+            let msg = human_money_core::humoco_proto::format_lock_delegate_message(
+                &e.admin_pub,
+                &e.lock_pub,
+                &e.write_url,
+                &e.read_url,
+                e.locator_issued_at,
+            );
+            e.locator_sig = sk.sign(msg.as_bytes()).to_bytes();
+            e
+        };
+        let mut local = base.clone();
+        local.servers[0] = sign_loc(
+            local.servers[0].clone(),
+            &sk1,
+            "https://s1-new.example",
+            1_760_000_500,
+        );
+        svc.update_l2_anchor_manifest(local, Some(pw)).unwrap();
+
+        let mut supplied = base.clone();
+        supplied.servers[1] = sign_loc(
+            supplied.servers[1].clone(),
+            &sk2,
+            "https://s2-new.example",
+            1_760_000_600,
+        );
+        let merged = svc
+            .with_wallet(|w| {
+                resolve_manifest_candidate(
+                    w,
+                    &anchor_id,
+                    Some(&serde_json::to_string(&supplied).unwrap()),
+                )
+            })
+            .unwrap()
+            .unwrap()
+            .expect("merged manifest");
+        assert_eq!(merged.servers[0].write_url, "https://s1-new.example");
+        assert_eq!(merged.servers[1].write_url, "https://s2-new.example");
+
+        let build_rev2 = |proposed_at: u64| {
+            use ed25519_dalek::Signer;
+            let mut proposal = human_money_core::humoco_proto::MigrationProposal {
+                anchor_id,
+                from_rev: 1,
+                to_rev: 2,
+                new_threshold: 2,
+                new_servers: base.servers.clone(),
+                new_successors: vec![],
+                retain_until_quarter: retain_q,
+                proposed_at,
+                initiator: human_money_core::humoco_proto::ProposalInitiator::Creator,
+                proposer_sig: None,
+                cosigner_cosigs: vec![],
+            };
+            proposal.proposer_sig = Some(
+                creator_mig_sk
+                    .sign(&proposal.core_digest().unwrap())
+                    .to_bytes(),
+            );
+            let imported_state_hash = [0x44u8; 32];
+            let prop_hash = proposal.core_digest().unwrap();
+            let import_acks: Vec<_> = [&sk1, &sk2]
+                .into_iter()
+                .map(|sk| {
+                    let mut ack = human_money_core::humoco_proto::ImportAck {
+                        anchor_id,
+                        proposal_hash: prop_hash,
+                        to_rev: 2,
+                        imported_state_hash,
+                        retain_until_quarter: retain_q,
+                        lock_pub: sk.verifying_key().to_bytes(),
+                        acked_at: proposed_at + 10,
+                        sig: [0u8; 64],
+                    };
+                    ack.sig = sk.sign(&ack.digest()).to_bytes();
+                    ack
+                })
+                .collect();
+            let c_digest = human_money_core::humoco_proto::MigrationCert::commit_digest(
+                &anchor_id,
+                &prop_hash,
+                2,
+                &imported_state_hash,
+            );
+            let commit_sigs: Vec<_> = [&sk1, &sk2]
+                .into_iter()
+                .map(|sk| human_money_core::humoco_proto::CommitteeSignature {
+                    lock_pub: sk.verifying_key().to_bytes(),
+                    committed_at: proposed_at + 20,
+                    sig: sk.sign(&c_digest).to_bytes(),
+                })
+                .collect();
+            let cert = human_money_core::humoco_proto::MigrationCert {
+                anchor_id,
+                genesis_manifest: Some(Box::new(base.clone())),
+                proposal,
+                imported_state_hash,
+                import_acks,
+                commit_sigs,
+            };
+            cert.verify_step(&anchor_id, &base).unwrap().0
+        };
+        let rev2_local = build_rev2(1_760_050_000);
+        let rev2_supplied = build_rev2(1_760_060_000);
+        svc.update_l2_anchor_manifest(rev2_local, Some(pw)).unwrap();
+        let err = svc
+            .with_wallet(|w| {
+                resolve_manifest_candidate(
+                    w,
+                    &anchor_id,
+                    Some(&serde_json::to_string(&rev2_supplied).unwrap()),
+                )
+            })
+            .unwrap()
+            .expect_err("conflicting same-revision supplied manifest must fail");
+        assert!(
+            err.message.contains("revision history"),
+            "unexpected conflict error: {}",
+            err.message
+        );
     }
 }
