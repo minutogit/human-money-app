@@ -4735,3 +4735,106 @@ async fn test_background_lifecycle_tick_cosigner_auto_vetoes_standby_under_daily
     );
     stop_and_join_mocks(stop, vec![h1, h2]).await;
 }
+
+#[test]
+fn select_rotation_proposal_enforces_universal_threshold_floor_and_blocks_lowering() {
+    let s1_sk = SigningKey::from_bytes(&[11u8; 32]);
+    let s2_sk = SigningKey::from_bytes(&[12u8; 32]);
+    let s3_sk = SigningKey::from_bytes(&[13u8; 32]);
+    let creator_mig_sk = SigningKey::from_bytes(&[14u8; 32]);
+    let cosigner_sk = SigningKey::from_bytes(&[15u8; 32]);
+    let retain_q = humoco_proto::encode_quarter(2035, 4).unwrap();
+    let now0 = 1_760_000_100;
+
+    // 1. Positive control: 3-of-N with threshold=2 (creator-only) shrinking 3 -> 2 keeps threshold=2 == manifest.threshold.
+    let manifest_2of3_creator = AnchorManifest {
+        revision: 1,
+        threshold: 2,
+        servers: vec![
+            make_server_entry(&s1_sk, "https://s1.example", NominatedBy::Creator),
+            make_server_entry(&s2_sk, "https://s2.example", NominatedBy::Creator),
+            make_server_entry(&s3_sk, "https://s3.example", NominatedBy::Creator),
+        ],
+        successors: vec![],
+        authority: human_money_core::humoco_proto::AnchorAuthority {
+            creator_mig_pub: creator_mig_sk.verifying_key().to_bytes(),
+            cosigner_mig_pubs: vec![],
+        },
+        migration_chain: vec![],
+        issued_at_ms: 1_760_000_000_000,
+        retain_until_quarter: retain_q,
+    };
+    let anchor_pos = manifest_2of3_creator.rev1_anchor_id().unwrap();
+    let failed_pos = HashSet::from([s3_sk.verifying_key().to_bytes()]);
+    let prop_ok = select_rotation_proposal(
+        anchor_pos,
+        &manifest_2of3_creator,
+        &failed_pos,
+        Some(&creator_mig_sk),
+        None,
+        &SecurityPolicy::default(),
+        &InternalLifecycleState::default(),
+        &ServerOffenderList::new(),
+        now0,
+    )
+    .expect("3 -> 2 server shrink preserving threshold=2 must remain allowed");
+    assert_eq!(prop_ok.new_threshold, 2);
+
+    // 2. Creator-only 3-of-3 (`cosigner_mig_pubs == []`) losing 1 server -> new_threshold = 2 < 3.
+    //    `humoco-proto` permits creator lowering on empty cosigners, so ONLY `rotation_policy.rs:184` blocks it!
+    let mut manifest_3of3_creator = manifest_2of3_creator;
+    manifest_3of3_creator.threshold = 3;
+    let anchor_3 = manifest_3of3_creator.rev1_anchor_id().unwrap();
+    assert!(
+        select_rotation_proposal(
+            anchor_3,
+            &manifest_3of3_creator,
+            &failed_pos,
+            Some(&creator_mig_sk),
+            None,
+            &SecurityPolicy::default(),
+            &InternalLifecycleState::default(),
+            &ServerOffenderList::new(),
+            now0,
+        )
+        .is_none(),
+        "#8a Opt 1: unilateral creator rotation must not lower threshold (3 -> 2)"
+    );
+
+    // 3. 2-of-2 with NON-EMPTY cosigner_mig_pubs via cosigner takeover (creator inactive > 30d):
+    //    shrinking N=2 -> N=1 would drop threshold 2 -> 1 and must return None.
+    let manifest_2of2 = AnchorManifest {
+        revision: 1,
+        threshold: 2,
+        servers: vec![
+            make_server_entry(&s1_sk, "https://s1.example", NominatedBy::Creator),
+            make_server_entry(&s2_sk, "https://s2.example", NominatedBy::Cosigner(0)),
+        ],
+        successors: vec![],
+        authority: human_money_core::humoco_proto::AnchorAuthority {
+            creator_mig_pub: creator_mig_sk.verifying_key().to_bytes(),
+            cosigner_mig_pubs: vec![cosigner_sk.verifying_key().to_bytes()],
+        },
+        migration_chain: vec![],
+        issued_at_ms: 1_760_000_000_000,
+        retain_until_quarter: retain_q,
+    };
+    let anchor_2 = manifest_2of2.rev1_anchor_id().unwrap();
+    let failed_2 = HashSet::from([s2_sk.verifying_key().to_bytes()]);
+    let past_inactivity_now = 1_760_000_000 + 2_600_000;
+    assert!(
+        select_rotation_proposal(
+            anchor_2,
+            &manifest_2of2,
+            &failed_2,
+            None,
+            Some((0, &cosigner_sk, 1_760_000_000)),
+            &SecurityPolicy::default(),
+            &InternalLifecycleState::default(),
+            &ServerOffenderList::new(),
+            past_inactivity_now,
+        )
+        .is_none(),
+        "#8a Opt 1: must never drop threshold >= 2 down to 1 even when cosigner_mig_pubs is non-empty"
+    );
+}

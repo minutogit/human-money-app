@@ -796,3 +796,292 @@ fn creator_balances_and_post_expiry_details_report_accurate_values() {
     assert!(det_keep.is_expired);
     assert!(!det_keep.past_l2_retention);
 }
+
+struct TimeFirewallAppFixture {
+    _dir_guard: TempDirGuard,
+    alice: human_money_core::app_service::AppService,
+    bob: human_money_core::app_service::AppService,
+    alice_id: String,
+    bob_lid: String,
+    std_def: human_money_core::models::voucher_standard_definition::VoucherStandardDefinition,
+    std_map: HashMap<String, String>,
+}
+
+fn setup_time_firewall_app_fixture() -> TimeFirewallAppFixture {
+    use human_money_core::app_service::AppService;
+    use human_money_core::models::voucher::NewVoucherData;
+    use human_money_core::wallet::types::{MultiTransferRequest, SourceTransfer};
+
+    struct ResetMockTime;
+    impl Drop for ResetMockTime {
+        fn drop(&mut self) {
+            human_money_core::services::utils::set_mock_time(None);
+        }
+    }
+    let _reset = ResetMockTime;
+
+    let dir_guard = TempDirGuard(temp_test_dir("time_fw_b2_balance"));
+    let now = Utc::now();
+    // REGULAR_TEST_STANDARD has minimum initial validity `P1Y` (365d),
+    // `issuance_minimum_validity_duration = "P1M"` (30d), and `allow_partial_transfers = true`.
+    // Creating a 1-year ("P1Y") voucher 350 days ago puts remaining validity (~15 days)
+    // strictly inside the P1M Time-Firewall at present time `now`.
+    let created_str =
+        (now - Duration::days(350)).to_rfc3339_opts(chrono::SecondsFormat::Micros, true);
+    let transfer_str =
+        (now - Duration::days(349)).to_rfc3339_opts(chrono::SecondsFormat::Micros, true);
+
+    let std_def = REGULAR_TEST_STANDARD.0.clone();
+    let std_toml = REGULAR_TEST_STANDARD_TOML.clone();
+    let std_map = HashMap::from([(std_def.immutable.identity.uuid.clone(), std_toml.clone())]);
+
+    human_money_core::services::utils::set_mock_time(Some(created_str));
+    let mut alice = AppService::new(&dir_guard.0.join("alice")).unwrap();
+    alice
+        .create_profile(
+            "Alice",
+            ALICE_PHRASE,
+            None,
+            TEST_PW,
+            human_money_core::MnemonicLanguage::English,
+            "dev-a".into(),
+            true,
+            human_money_core::ProfileCreationOrigin::Fresh,
+        )
+        .unwrap();
+    let mut bob = AppService::new(&dir_guard.0.join("bob")).unwrap();
+    bob.create_profile(
+        "Bob",
+        BOB_PHRASE,
+        None,
+        TEST_PW,
+        human_money_core::MnemonicLanguage::English,
+        "dev-b".into(),
+        true,
+        human_money_core::ProfileCreationOrigin::Fresh,
+    )
+    .unwrap();
+    let alice_id = alice.with_wallet(|w| w.get_user_id().to_string()).unwrap();
+    let bob_id = bob.with_wallet(|w| w.get_user_id().to_string()).unwrap();
+
+    alice
+        .create_new_voucher(
+            &std_toml,
+            NewVoucherData {
+                creator_profile: PublicProfile {
+                    id: Some(alice_id.clone()),
+                    ..Default::default()
+                },
+                nominal_value: ValueDefinition {
+                    amount: "60.00".into(),
+                    ..Default::default()
+                },
+                validity_duration: Some("P1Y".into()),
+                ..Default::default()
+            },
+            Some(TEST_PW),
+        )
+        .unwrap();
+    let a_lid = alice
+        .with_wallet(|w| w.voucher_store.vouchers.keys().next().unwrap().clone())
+        .unwrap();
+
+    human_money_core::services::utils::set_mock_time(Some(transfer_str));
+    let to_bob = alice
+        .create_transfer_bundle(
+            MultiTransferRequest::new(
+                bob_id,
+                vec![SourceTransfer {
+                    local_instance_id: a_lid,
+                    amount_to_send: "60.00".into(),
+                }],
+            ),
+            &std_map,
+            None,
+            Some(TEST_PW),
+        )
+        .unwrap();
+    let bob_recv = bob
+        .receive_bundle(&to_bob.bundle_bytes, &std_map, None, Some(TEST_PW), false)
+        .unwrap();
+    TimeFirewallAppFixture {
+        _dir_guard: dir_guard,
+        alice,
+        bob,
+        alice_id,
+        bob_lid: bob_recv.involved_vouchers[0].clone(),
+        std_def,
+        std_map,
+    }
+}
+
+#[test]
+fn test_app_time_firewall_partial_return_to_creator_reports_clean_creator_and_change_balances() {
+    use human_money_core::wallet::types::{MultiTransferRequest, SourceTransfer};
+
+    let TimeFirewallAppFixture {
+        _dir_guard,
+        mut alice,
+        bob,
+        alice_id,
+        bob_lid,
+        std_def,
+        std_map,
+    } = setup_time_firewall_app_fixture();
+
+    // Present time (remaining validity ~15d < P1M Time-Firewall):
+    // 1. Route via App's prepare_transfer_plan_impl and execute Bob's 20.00 return to creator Alice.
+    human_money_core::services::utils::set_mock_time(None);
+    let bob_state = create_test_state(bob);
+    let plan = prepare_transfer_plan_impl(
+        None,
+        "20.00".into(),
+        Some(std_def.immutable.identity.uuid.clone()),
+        alice_id.clone(),
+        Some(false),
+        None,
+        None,
+        Some(std_map.clone()),
+        &bob_state,
+    )
+    .expect("prepare_transfer_plan_impl must route Bob's partial Time-Firewall return to creator");
+    assert_eq!(plan.total_selected, "60.00");
+    assert!(plan.needs_split);
+
+    let partial_return = bob_state
+        .service
+        .lock()
+        .unwrap()
+        .create_transfer_bundle(
+            MultiTransferRequest::new(
+                alice_id,
+                vec![SourceTransfer {
+                    local_instance_id: bob_lid,
+                    amount_to_send: "20.00".into(),
+                }],
+            ),
+            &std_map,
+            None,
+            Some(TEST_PW),
+        )
+        .unwrap();
+    alice
+        .receive_bundle(
+            &partial_return.bundle_bytes,
+            &std_map,
+            None,
+            Some(TEST_PW),
+            false,
+        )
+        .unwrap();
+
+    // 2. Alice (creator) MUST see Archived redeem + 0 own_available_amount, 40 circulating, -40 net_balance!
+    let alice_state = create_test_state(alice);
+    let alice_agg = alice_state
+        .service
+        .lock()
+        .unwrap()
+        .with_wallet_and_identity(crate::services::balance_service::calculate_aggregated_balances)
+        .unwrap();
+    assert_eq!(alice_agg.len(), 1);
+    assert_eq!(alice_agg[0].own_available_amount, "0");
+    assert_eq!(alice_agg[0].received_amount, "0");
+    assert_eq!(alice_agg[0].own_circulating_amount, "40");
+    assert_eq!(alice_agg[0].net_balance, "-40");
+    alice_state
+        .service
+        .lock()
+        .unwrap()
+        .with_wallet(|w| {
+            assert!(
+                w.voucher_store
+                    .vouchers
+                    .values()
+                    .all(|inst| inst.status == VoucherStatus::Archived),
+                "#15a Opt B2: Alice must hold zero Active ghost vouchers after partial Time-Firewall return"
+            );
+            assert!(w.voucher_store.vouchers.values().any(|inst| {
+                inst.voucher
+                    .transactions
+                    .last()
+                    .is_some_and(|tx| tx.t_type == "redeem")
+            }));
+        })
+        .unwrap();
+
+    // 3. Bob (holder) keeps 40 active under creator Alice in App's compute_creator_balances & prepare_transfer_plan_impl.
+    let bob_creator_balances = bob_state
+        .service
+        .lock()
+        .unwrap()
+        .with_wallet_and_identity(compute_creator_balances)
+        .unwrap();
+    assert_eq!(bob_creator_balances.len(), 1);
+    assert_eq!(bob_creator_balances[0].balances[0].active_amount, "40");
+    let (_, charlie_id) = actor_identity(77);
+    let change_plan = prepare_transfer_plan_impl(
+        None,
+        "40.00".into(),
+        Some(std_def.immutable.identity.uuid.clone()),
+        charlie_id,
+        Some(false),
+        None,
+        None,
+        Some(std_map),
+        &bob_state,
+    )
+    .expect("Bob's 40.00 change must remain routable in App after Time-Firewall self-split");
+    assert_eq!(change_plan.total_selected, "40.00");
+}
+
+#[test]
+fn test_balance_excludes_restored_incomplete_draft_from_own_circulating() {
+    use human_money_core::wallet::instance::{PendingRestoreStatus, ValidationFailureReason};
+
+    let dir_guard = TempDirGuard(temp_test_dir("bal_pending_incomplete"));
+    let (mut alice_svc, _) = human_money_core::test_utils::setup_service_with_profile(
+        &dir_guard.0,
+        &human_money_core::test_utils::ACTORS.alice,
+        "AliceDraft",
+        TEST_PW,
+    );
+    let alice_id = alice_svc
+        .with_wallet(|w| w.get_user_id().to_string())
+        .unwrap();
+    let future_vu = (Utc::now() + Duration::days(365)).to_rfc3339();
+    {
+        let (w, _) = alice_svc.get_unlocked_mut_for_test();
+        let draft = synthetic_voucher(
+            "v-draft-10c",
+            &alice_id,
+            &alice_id,
+            vec![],
+            "100",
+            &future_vu,
+            None,
+        );
+        w.add_voucher_instance(
+            "draft-pending-inc".into(),
+            draft,
+            VoucherStatus::PendingReconciliation {
+                has_l2_anchor: false,
+                restore_status: PendingRestoreStatus::Incomplete {
+                    reasons: vec![ValidationFailureReason::RequiredSignatureMissing {
+                        role_description: "guarantor".into(),
+                    }],
+                },
+            },
+        );
+    }
+    let state = create_test_state(alice_svc);
+    let agg = state
+        .service
+        .lock()
+        .unwrap()
+        .with_wallet_and_identity(crate::services::balance_service::calculate_aggregated_balances)
+        .unwrap();
+    assert!(
+        agg.is_empty() || agg.iter().all(|b| b.own_circulating_amount == "0"),
+        "#10c: restored Incomplete issuer draft must NOT report phantom own_circulating_amount, got {agg:?}"
+    );
+}

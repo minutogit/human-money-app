@@ -384,6 +384,19 @@ pub async fn create_new_voucher(
     create_new_voucher_impl(standard_toml_content, data, password, &state).await
 }
 
+pub(crate) fn map_confirmed_restored_status(
+    next_status: human_money_core::wallet::instance::VoucherStatus,
+) -> Result<&'static str, FrontendError> {
+    match next_status {
+        human_money_core::wallet::instance::VoucherStatus::Active => Ok("active"),
+        human_money_core::wallet::instance::VoucherStatus::Expired => Ok("expired"),
+        human_money_core::wallet::instance::VoucherStatus::Incomplete { .. } => Ok("incomplete"),
+        other => Err(FrontendError::from(format!(
+            "Unexpected voucher status after confirm_restored_voucher_unspent: {other:?}"
+        ))),
+    }
+}
+
 #[tauri::command]
 pub fn confirm_restored_voucher_unspent(
     local_instance_id: String,
@@ -402,16 +415,7 @@ pub fn confirm_restored_voucher_unspent(
             e
         );
     }
-    let status_str = match next_status {
-        human_money_core::wallet::instance::VoucherStatus::Active => "active",
-        human_money_core::wallet::instance::VoucherStatus::Expired => "expired",
-        other => {
-            return Err(FrontendError::from(format!(
-                "Unexpected voucher status after confirm_restored_voucher_unspent: {other:?}"
-            )));
-        }
-    };
-    Ok(status_str.to_string())
+    Ok(map_confirmed_restored_status(next_status)?.to_string())
 }
 
 pub(crate) fn create_signing_request_bundle_impl(
@@ -3577,5 +3581,30 @@ mod tests {
             "unexpected conflict error: {}",
             err.message
         );
+    }
+
+    #[test]
+    fn confirm_restored_voucher_unspent_maps_active_expired_and_incomplete() {
+        use human_money_core::wallet::instance::{ValidationFailureReason, VoucherStatus};
+
+        assert_eq!(
+            map_confirmed_restored_status(VoucherStatus::Active).unwrap(),
+            "active"
+        );
+        assert_eq!(
+            map_confirmed_restored_status(VoucherStatus::Expired).unwrap(),
+            "expired"
+        );
+        assert_eq!(
+            map_confirmed_restored_status(VoucherStatus::Incomplete {
+                reasons: vec![ValidationFailureReason::RequiredSignatureMissing {
+                    role_description: "guarantor".into(),
+                }],
+            })
+            .unwrap(),
+            "incomplete"
+        );
+        let archived_err = map_confirmed_restored_status(VoucherStatus::Archived).unwrap_err();
+        assert!(archived_err.message.contains("Unexpected voucher status"));
     }
 }

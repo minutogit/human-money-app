@@ -983,4 +983,57 @@ describe('VoucherDetailsView L2 unreachable holder guidance (S04-Q2)', () => {
         });
         expect(screen.getByRole('button', { name: /Redeem at Issuer|Beim Aussteller einlösen/i })).toBeInTheDocument();
     });
+
+    it('updates UI cleanly when confirmRestoredVoucherUnspent resolves to expired or incomplete', async () => {
+        vi.mocked(voucherService.getDetails)
+            .mockResolvedValueOnce({
+                ...mockAnchoredDetails,
+                status: 'pending_reconciliation',
+                isExpired: true,
+            })
+            .mockResolvedValueOnce({
+                ...mockAnchoredDetails,
+                status: 'expired',
+                isExpired: true,
+            })
+            .mockResolvedValueOnce({
+                ...mockAnchoredDetails,
+                status: 'pending_reconciliation',
+                isExpired: false,
+            })
+            .mockResolvedValueOnce({
+                ...mockAnchoredDetails,
+                status: 'incomplete',
+                isExpired: false,
+            });
+        vi.mocked(voucherService.confirmRestoredVoucherUnspent)
+            .mockResolvedValueOnce('expired')
+            .mockResolvedValueOnce('incomplete');
+
+        const { unmount } = render(
+            <UiModeProvider initialMode="simple">
+                <VoucherDetailsView />
+            </UiModeProvider>,
+        );
+        fireEvent.click(await screen.findByTestId('confirm-restored-unspent-btn'));
+        await waitFor(() => {
+            expect(voucherService.confirmRestoredVoucherUnspent).toHaveBeenCalledWith(
+                mockAnchoredDetails.localInstanceId,
+                'pw',
+            );
+            expect(screen.queryByTestId('voucher-pending-reconciliation-banner')).not.toBeInTheDocument();
+        });
+        unmount();
+
+        render(
+            <UiModeProvider initialMode="simple">
+                <VoucherDetailsView />
+            </UiModeProvider>,
+        );
+        fireEvent.click(await screen.findByTestId('confirm-restored-unspent-btn'));
+        await waitFor(() => {
+            expect(voucherService.confirmRestoredVoucherUnspent).toHaveBeenCalledTimes(2);
+            expect(screen.queryByTestId('voucher-pending-reconciliation-banner')).not.toBeInTheDocument();
+        });
+    });
 });

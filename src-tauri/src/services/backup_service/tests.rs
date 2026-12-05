@@ -3259,7 +3259,8 @@ async fn restore_n0_voucher_locks_pending_reconciliation_and_confirm_command_unl
     assert_eq!(
         status_before,
         VoucherStatus::PendingReconciliation {
-            has_l2_anchor: false
+            has_l2_anchor: false,
+            restore_status: human_money_core::wallet::instance::PendingRestoreStatus::Active,
         }
     );
 
@@ -3309,4 +3310,69 @@ async fn ws6_reconcile_restored_wallet_l2_requires_full_access_and_rejects_daily
         .await
         .expect("explicit master password must authorize reconcile_restored_wallet_l2");
     assert!(!ok_res.pending_restore_l2_reconciliation);
+}
+
+#[tokio::test]
+async fn test_10c_fork_alert_locks_expired_and_incomplete_and_reconcile_tracks_expired_offline() {
+    let dir_guard = temp_test_dir("10c_fork_expired");
+    let pw = "Pw10cFork!";
+    let (mut svc, _) = human_money_core::test_utils::setup_service_with_profile(
+        &dir_guard.0,
+        &human_money_core::test_utils::ACTORS.alice,
+        "Alice10cApp",
+        pw,
+    );
+    let uid = svc.with_wallet(|w| w.get_user_id().to_string()).unwrap();
+
+    // Seed an offline (N=0) Expired voucher AND set stale_local_backup alert.
+    svc.create_new_voucher(
+        &human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML,
+        human_money_core::models::voucher::NewVoucherData {
+            creator_profile: human_money_core::models::profile::PublicProfile {
+                id: Some(uid),
+                ..Default::default()
+            },
+            nominal_value: human_money_core::models::voucher::ValueDefinition {
+                amount: "20.00".into(),
+                ..Default::default()
+            },
+            validity_duration: Some("P1Y".into()),
+            ..Default::default()
+        },
+        Some(pw),
+    )
+    .unwrap();
+    {
+        let (w, _) = svc.get_unlocked_mut_for_test();
+        let inst = w.voucher_store.vouchers.values_mut().next().unwrap();
+        inst.status = human_money_core::VoucherStatus::Expired;
+    }
+    svc.flush_wallet_and_seal_for_test(Some(pw)).unwrap();
+    let state = crate::test_support::create_test_state(svc);
+    {
+        let mut s = state.lock_service().unwrap();
+        state
+            .mutate_internal_lifecycle(&mut s, Some(pw), |lc| {
+                lc.pending_restore_l2_reconciliation = true;
+                lc.wallet_sync_alert = Some(crate::settings::WalletSyncAlert {
+                    kind: "stale_local_backup".to_string(),
+                    mirror_write_url: "https://sync.example.org/sync.php".to_string(),
+                    remote_epoch: Some(1),
+                    remote_tx_nonce: Some(2),
+                    local_epoch: 1,
+                    local_tx_nonce: 1,
+                    detected_at: "2026-11-21T00:00:00Z".to_string(),
+                    has_signed_ack_proof: false,
+                });
+            })
+            .unwrap();
+    }
+
+    let res = super::reconcile_restored_wallet_l2_impl(Some(pw.to_string()), &state)
+        .await
+        .unwrap();
+    assert!(
+        res.pending_restore_l2_reconciliation,
+        "#10c: stale_local_backup + offline Expired voucher must keep pending_restore_l2_reconciliation locked"
+    );
 }

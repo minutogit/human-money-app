@@ -612,6 +612,8 @@ pub(crate) async fn reconcile_vouchers_via_static_locks(
                         if !matches!(
                             instance.status,
                             human_money_core::wallet::instance::VoucherStatus::Active
+                                | human_money_core::wallet::instance::VoucherStatus::Expired
+                                | human_money_core::wallet::instance::VoucherStatus::Incomplete { .. }
                                 | human_money_core::wallet::instance::VoucherStatus::PendingReconciliation { .. }
                         ) {
                             continue;
@@ -839,6 +841,8 @@ pub(crate) fn has_fork_or_stale_alert_and_offline_vouchers(
                 matches!(
                     inst.status,
                     human_money_core::wallet::instance::VoucherStatus::Active
+                        | human_money_core::wallet::instance::VoucherStatus::Expired
+                        | human_money_core::wallet::instance::VoucherStatus::Incomplete { .. }
                         | human_money_core::wallet::instance::VoucherStatus::PendingReconciliation { .. }
                 ) && inst.voucher.layer2_anchor.is_none()
             })

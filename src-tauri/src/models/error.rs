@@ -909,6 +909,8 @@ mod tests {
             FrontendError::from(AppFacadeError::VoucherNotActive(
                 VoucherStatus::PendingReconciliation {
                     has_l2_anchor: true,
+                    restore_status:
+                        human_money_core::wallet::instance::PendingRestoreStatus::Active,
                 }
             ))
             .code,

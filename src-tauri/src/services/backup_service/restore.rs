@@ -185,9 +185,7 @@ pub(super) fn replace_local_profile_with_restored(
         .load_integrity()
         .ok()
         .flatten()
-        .is_some_and(|ir| {
-            verify_integrity_record_signature(&ir, &restored_identity.user_id)
-        });
+        .is_some_and(|ir| verify_integrity_record_signature(&ir, &restored_identity.user_id));
 
     if !(seal_matches || integrity_matches) {
         return Err(FrontendError::from(format!(
@@ -368,6 +366,8 @@ pub(crate) async fn finalize_restored_wallet_and_reconcile_l2(
                             matches!(
                                 inst.status,
                                 human_money_core::wallet::instance::VoucherStatus::Active
+                                    | human_money_core::wallet::instance::VoucherStatus::Expired
+                                    | human_money_core::wallet::instance::VoucherStatus::Incomplete { .. }
                                     | human_money_core::wallet::instance::VoucherStatus::PendingReconciliation { .. }
                             ) && inst.voucher.layer2_anchor.is_some()
                         })
@@ -922,6 +922,8 @@ pub(crate) async fn reconcile_restored_wallet_l2_impl(
                             matches!(
                                 inst.status,
                                 human_money_core::wallet::instance::VoucherStatus::Active
+                                    | human_money_core::wallet::instance::VoucherStatus::Expired
+                                    | human_money_core::wallet::instance::VoucherStatus::Incomplete { .. }
                                     | human_money_core::wallet::instance::VoucherStatus::PendingReconciliation { .. }
                             ) && inst.voucher.layer2_anchor.is_some()
                         })
@@ -964,6 +966,8 @@ pub(crate) async fn reconcile_restored_wallet_l2_impl(
                             matches!(
                                 inst.status,
                                 human_money_core::wallet::instance::VoucherStatus::Active
+                                    | human_money_core::wallet::instance::VoucherStatus::Expired
+                                    | human_money_core::wallet::instance::VoucherStatus::Incomplete { .. }
                                     | human_money_core::wallet::instance::VoucherStatus::PendingReconciliation { .. }
                             ) && inst.voucher.layer2_anchor.is_some()
                                 && !reconciled_ids.contains(id)
@@ -978,11 +982,12 @@ pub(crate) async fn reconcile_restored_wallet_l2_impl(
                         crate::services::l2_anchor_service::clear_fork_lock_for_service(
                             service, pw,
                         )?;
+                    let mut all_unlocked = true;
                     if cleared_fork {
                         for (local_id, responded_404, total_servers, threshold) in
                             &summary.unspent_safe_proofs
                         {
-                            let _ = service
+                            let rec = service
                                 .reconcile_voucher_state(
                                     local_id,
                                     human_money_core::models::layer2_api::ObservedSlotState::ConfirmedEmpty {
@@ -995,28 +1000,56 @@ pub(crate) async fn reconcile_restored_wallet_l2_impl(
                                     pw,
                                 )
                                 .map_err(FrontendError::from)?;
+                            if matches!(
+                                rec,
+                                human_money_core::VoucherReconciliationResult::Inconclusive { .. }
+                            ) {
+                                all_unlocked = false;
+                            }
                         }
                     }
-                    lc.pending_restore_l2_reconciliation = false;
-                    if lc.wallet_sync_alert.as_ref().is_some_and(|a| {
-                        a.kind == "stale_local_backup" || a.kind == "fork_detected"
-                    }) {
-                        lc.wallet_sync_alert = None;
+                    let any_pending_anchored = service
+                        .with_wallet(|wallet| {
+                            wallet.voucher_store.vouchers.values().any(|inst| {
+                                matches!(
+                                    inst.status,
+                                    human_money_core::wallet::instance::VoucherStatus::PendingReconciliation {
+                                        has_l2_anchor: true,
+                                        ..
+                                    }
+                                )
+                            })
+                        })
+                        .unwrap_or(true);
+                    if all_unlocked && !any_pending_anchored {
+                        lc.pending_restore_l2_reconciliation = false;
+                        if lc.wallet_sync_alert.as_ref().is_some_and(|a| {
+                            a.kind == "stale_local_backup" || a.kind == "fork_detected"
+                        }) {
+                            lc.wallet_sync_alert = None;
+                        }
+                        state
+                            .save_internal_lifecycle(service, lc, pw)
+                            .map_err(FrontendError::from)?;
+                        Ok((false, None))
+                    } else {
+                        lc.pending_restore_l2_reconciliation = true;
+                        state
+                            .save_internal_lifecycle(service, lc, pw)
+                            .map_err(FrontendError::from)?;
+                        Ok((true, Some("partial".to_string())))
                     }
-                    state
-                        .save_internal_lifecycle(service, lc, pw)
-                        .map_err(FrontendError::from)?;
-                    Ok(false)
                 } else {
-                    Ok(lc.pending_restore_l2_reconciliation)
+                    Ok((lc.pending_restore_l2_reconciliation, None))
                 }
             },
         )?;
 
+    let (pending_restore_l2, status_override) = pending_restore_l2;
     Ok(FrontendRestoreReconcileResultDto {
         active_voucher_queries_count,
         reconciled_spent_count,
-        l2_reconciliation_status,
+        l2_reconciliation_status: status_override.unwrap_or(l2_reconciliation_status),
         pending_restore_l2_reconciliation: pending_restore_l2,
     })
 }

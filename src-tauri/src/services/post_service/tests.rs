@@ -1902,30 +1902,29 @@ async fn test_h5_outbox_holds_back_value_transfers_under_fork_lock_and_known_off
 
 #[tokio::test]
 async fn h8_post_tolerance_zone_parks_confirms_and_dismisses() {
-    use human_money_core::storage::{AuthMethod, FileStorage};
-
     let dir_guard = TempDirGuard(temp_test_dir("h8_post_tolerance_zone"));
     let password = "TestPassword123!";
     let fix = setup_two_party_sync_fixture(&dir_guard.0, password, Some(2), true).await;
 
     // Put Bob into recovery epoch 1 started 30m in future so Alice's transfer hits soft tolerance zone.
-    let bob_folder = fix
-        .bob_state
-        .service
-        .lock()
-        .unwrap()
-        .list_profiles()
-        .unwrap()[0]
-        .folder_name
-        .clone();
     {
-        let mut storage = FileStorage::new(dir_guard.0.join("bob").join(&bob_folder));
-        let auth = AuthMethod::Password(password);
-        let mut seal_rec = storage.load_seal(&auth).unwrap().unwrap();
-        seal_rec.seal.payload.epoch = 1;
-        seal_rec.seal.payload.epoch_start_time = (Utc::now() + chrono::Duration::minutes(30))
-            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-        storage.save_seal(&auth, &seal_rec).unwrap();
+        struct ResetMockTime;
+        impl Drop for ResetMockTime {
+            fn drop(&mut self) {
+                human_money_core::services::utils::set_mock_time(None);
+            }
+        }
+        let _reset = ResetMockTime;
+        human_money_core::services::utils::set_mock_time(Some(
+            (Utc::now() + chrono::Duration::minutes(30))
+                .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        ));
+        fix.bob_state
+            .service
+            .lock()
+            .unwrap()
+            .reconcile_rollback_with_diagnostics(&[], None, Some(password))
+            .unwrap();
     }
 
     let (_, std_map) = load_freetaler_std_map();
@@ -2569,12 +2568,7 @@ async fn s10_f9_f10_incoming_container_validation_skew_and_ssrf_bounds() {
     assert_eq!(bob_url, write_url);
     assert!(!bob_info.access_pubkey.is_empty());
 
-    let alice_desc = make_sync_desc(
-        &write_url,
-        &server,
-        DROP_PUB_A,
-        &alice_info.access_pubkey,
-    );
+    let alice_desc = make_sync_desc(&write_url, &server, DROP_PUB_A, &alice_info.access_pubkey);
     save_test_contact(
         &bob_state,
         &alice_did,

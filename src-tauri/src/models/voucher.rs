@@ -1116,13 +1116,14 @@ mod tests {
 
     #[test]
     fn test_pending_reconciliation_status_conversion() {
-        use human_money_core::wallet::instance::VoucherStatus;
+        use human_money_core::wallet::instance::{PendingRestoreStatus, VoucherStatus};
         use human_money_core::wallet::types::VoucherSummary;
 
         let summary = VoucherSummary {
             local_instance_id: "inst-pending".into(),
             status: VoucherStatus::PendingReconciliation {
                 has_l2_anchor: true,
+                restore_status: PendingRestoreStatus::Active,
             },
             creator_id: "did:key:zAlice".into(),
             valid_until: "2027-01-01T00:00:00Z".into(),

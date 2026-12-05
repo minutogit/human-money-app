@@ -166,7 +166,7 @@ export function WalletView() {
         return getMissingProfileHint(standard, userProfile, t);
     };
 
-    const allStatusNames = ['active', 'incomplete', 'archived', 'quarantined'];
+    const allStatusNames = ['active', 'incomplete', 'pending_reconciliation', 'expired', 'archived', 'quarantined'];
     const availableStatuses = allStatusNames.filter(s => statusCounts[s] > 0 || statusFilters.includes(s));
     const availableStandards = Array.from(new Set((vouchers || []).map(v => v?.displayStandardName).filter(Boolean))).sort() as string[];
     const activeEndorsementCount = (endorsementState.overview?.groups ?? []).reduce(

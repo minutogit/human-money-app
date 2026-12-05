@@ -195,6 +195,12 @@ pub fn calculate_aggregated_balances(
             instance.status,
             human_money_core::wallet::instance::VoucherStatus::Incomplete { .. }
                 | human_money_core::wallet::instance::VoucherStatus::Expired
+                | human_money_core::wallet::instance::VoucherStatus::PendingReconciliation {
+                    restore_status:
+                        human_money_core::wallet::instance::PendingRestoreStatus::Incomplete { .. }
+                            | human_money_core::wallet::instance::PendingRestoreStatus::Expired,
+                    ..
+                }
         ) {
             continue;
         }
