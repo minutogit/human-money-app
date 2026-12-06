@@ -919,25 +919,42 @@ pub(crate) async fn reconcile_restored_wallet_l2_impl(
     let _backup_guard = state.backup_op_lock.lock().await;
     let pw = resolved_pw.as_deref().map(String::as_str);
 
-    let reconciled_ids_vec: Vec<String> = state.with_session_required(
+    let (reconciled_ids_vec, initial_fork_or_stale): (Vec<String>, bool) = state.with_session_required(
         &session,
         "Active wallet session changed before restore reconciliation",
         |service| {
-            service
+            let lc = state
+                .get_or_load_internal_lifecycle(service, pw)
+                .map_err(FrontendError::from)?;
+            let (fork_or_stale_alert, _) =
+                crate::services::l2_anchor_service::has_fork_or_stale_alert_and_offline_vouchers(
+                    service, &lc, pw,
+                );
+            let ids = service
                 .with_wallet(|wallet| {
                     wallet
                         .voucher_store
                         .vouchers
                         .iter()
                         .filter(|(_, inst)| {
-                            crate::services::l2_anchor_service::is_reconcilable_voucher_status(
-                                &inst.status,
-                            ) && inst.voucher.layer2_anchor.is_some()
+                            inst.voucher.layer2_anchor.is_some()
+                                && if fork_or_stale_alert {
+                                    crate::services::l2_anchor_service::is_reconcilable_voucher_status(&inst.status)
+                                } else {
+                                    matches!(
+                                        inst.status,
+                                        human_money_core::wallet::instance::VoucherStatus::PendingReconciliation {
+                                            has_l2_anchor: true,
+                                            ..
+                                        }
+                                    )
+                                }
                         })
                         .map(|(id, _)| id.clone())
                         .collect()
                 })
-                .map_err(FrontendError::from)
+                .map_err(FrontendError::from)?;
+            Ok((ids, fork_or_stale_alert))
         },
     )?;
     let reconciled_ids: std::collections::HashSet<String> =
@@ -967,13 +984,23 @@ pub(crate) async fn reconcile_restored_wallet_l2_impl(
                 crate::services::l2_anchor_service::has_fork_or_stale_alert_and_offline_vouchers(
                     service, &lc, pw,
                 );
+                let probe_all_reconcilable = initial_fork_or_stale || fork_or_stale_alert;
                 let has_new_unreconciled_anchored = service
                     .with_wallet(|wallet| {
                         wallet.voucher_store.vouchers.iter().any(|(id, inst)| {
-                            crate::services::l2_anchor_service::is_reconcilable_voucher_status(
-                                &inst.status,
-                            ) && inst.voucher.layer2_anchor.is_some()
+                            inst.voucher.layer2_anchor.is_some()
                                 && !reconciled_ids.contains(id)
+                                && if probe_all_reconcilable {
+                                    crate::services::l2_anchor_service::is_reconcilable_voucher_status(&inst.status)
+                                } else {
+                                    matches!(
+                                        inst.status,
+                                        human_money_core::wallet::instance::VoucherStatus::PendingReconciliation {
+                                            has_l2_anchor: true,
+                                            ..
+                                        }
+                                    )
+                                }
                         })
                     })
                     .unwrap_or(true);

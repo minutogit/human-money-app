@@ -270,21 +270,7 @@ fn verify_integrity_record_signature(
     record: &StorageIntegrityRecord,
     target_user_id: &str,
 ) -> bool {
-    let Ok(pubkey) = human_money_core::crypto::get_pubkey_from_user_id(target_user_id) else {
-        return false;
-    };
-    let Ok(payload_canonical) = human_money_core::to_canonical_json(&record.payload) else {
-        return false;
-    };
-    let payload_hash = human_money_core::crypto::get_hash(payload_canonical.as_bytes());
-    let Ok(sig_vec) = bs58::decode(&record.signature).into_vec() else {
-        return false;
-    };
-    let Ok(sig_bytes) = <[u8; 64]>::try_from(sig_vec.as_slice()) else {
-        return false;
-    };
-    let signature = ed25519_dalek::Signature::from_bytes(&sig_bytes);
-    human_money_core::crypto::verify_ed25519(&pubkey, payload_hash.as_bytes(), &signature)
+    record.verify_signature(target_user_id).unwrap_or(false)
 }
 
 struct BackupParts {

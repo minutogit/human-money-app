@@ -398,6 +398,13 @@ async fn handle_transaction_bundle(
             return PostDispatchOutcome::RetryLater;
         }
         Ok(v) => v,
+        Err(err) if err.code == "error.validation.voucherExpired" => {
+            stats.errors.push(format!(
+                "Pre-commit L2 verification rejected expired bundle: {}",
+                err.message
+            ));
+            return PostDispatchOutcome::Handled;
+        }
         Err(err) => {
             stats.errors.push(format!(
                 "Pre-commit L2 verification failed: {}",

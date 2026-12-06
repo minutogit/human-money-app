@@ -256,6 +256,8 @@ pub struct FrontendTransactionFingerprint {
     pub layer2_voucher_id: String,
     pub privacy_guard_hash: String,
     pub created_at_ms: u64,
+    #[serde(default)]
+    pub non_redeemable_test_voucher: bool,
 }
 
 impl From<human_money_core::models::conflict::TransactionFingerprint>
@@ -277,6 +279,7 @@ impl From<human_money_core::models::conflict::TransactionFingerprint>
             layer2_voucher_id: fp.layer2_voucher_id,
             privacy_guard_hash: fp.privacy_guard_hash,
             created_at_ms: fp.created_at_ms,
+            non_redeemable_test_voucher: fp.non_redeemable_test_voucher,
         }
     }
 }
@@ -365,6 +368,7 @@ mod tests {
             layer2_voucher_id: "l2-vid-1".to_string(),
             privacy_guard_hash: "pg-hash-1".to_string(),
             created_at_ms: 1_760_000_000_123,
+            non_redeemable_test_voucher: true,
         };
 
         let dto = FrontendTransactionFingerprint::from(core_fp);
@@ -417,6 +421,11 @@ mod tests {
         assert_eq!(
             obj.get("createdAtMs").and_then(|v| v.as_u64()),
             Some(1_760_000_000_123)
+        );
+        assert_eq!(
+            obj.get("nonRedeemableTestVoucher")
+                .and_then(|v| v.as_bool()),
+            Some(true)
         );
         assert!(!obj.contains_key("u"));
         assert!(!obj.contains_key("blindedId"));

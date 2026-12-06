@@ -453,6 +453,18 @@ async fn prepare_checkout_bundle_requests(
             .map_err(|e| FrontendError::from(e.to_string()))?;
             let is_creator_redeem =
                 l2_gateway::is_creator_redeem_for_recipient(&voucher, &merchant_id);
+            if is_creator_redeem && voucher.is_past_courtesy_redeem_grace(None) {
+                return Err(FrontendError::from(human_money_core::Error::Validation(
+                    human_money_core::error::ValidationError::VoucherExpired {
+                        valid_until: voucher.valid_until.clone(),
+                        tx_time: voucher
+                            .transactions
+                            .last()
+                            .map(|t| t.t_time.clone())
+                            .unwrap_or_default(),
+                    },
+                )));
+            }
             let past = is_creator_redeem
                 && l2_gateway::is_past_l2_retention_ms(&voucher, manifest_opt.as_ref(), now()?)
                     .unwrap_or(true);
@@ -1216,6 +1228,7 @@ pub(crate) async fn checkout_bundle(
     if commit_ctx.dispatch.had_retention_expired
         && commit_ctx.all_competing_entries.is_empty()
         && l2_gateway::is_creator_redeem_for_recipient(&voucher, &merchant_id)
+        && !voucher.is_past_courtesy_redeem_grace(None)
         && matches!(outcome, L2ProcessingOutcome::Yellow { .. })
     {
         outcome = L2ProcessingOutcome::Yellow {

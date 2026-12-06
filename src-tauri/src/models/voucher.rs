@@ -212,6 +212,8 @@ pub struct FrontendVoucherDetails {
     pub expired_days: u64,
     #[serde(default)]
     pub past_l2_retention: bool,
+    #[serde(default)]
+    pub can_courtesy_redeem: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub manifest_revision: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -266,6 +268,7 @@ impl From<human_money_core::wallet::types::VoucherDetails> for FrontendVoucherDe
             is_expired: false,
             expired_days: 0,
             past_l2_retention: false,
+            can_courtesy_redeem: false,
             manifest_revision: None,
             anchor_manifest_json: None,
             anchor_delegations_json: None,

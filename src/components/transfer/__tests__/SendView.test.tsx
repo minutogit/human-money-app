@@ -1350,6 +1350,7 @@ amount_decimal_places = 4`,
           isExpired: true,
           expiredDays: 10,
           pastL2Retention: false,
+          canCourtesyRedeem: true,
           displayCurrency: 'Taler',
           displayStandardName: 'FreeTaler',
           isTestVoucher: false,
@@ -2093,6 +2094,7 @@ amount_decimal_places = 4`,
           isExpired: true,
           expiredDays: 5,
           pastL2Retention: false,
+          canCourtesyRedeem: true,
           displayCurrency: 'Taler',
           displayStandardName: 'FreeTaler',
           isTestVoucher: false,
@@ -2203,6 +2205,69 @@ amount_decimal_places = 4`,
 
     await screen.findByTestId('recipient-search-input');
     expect(screen.queryByTestId('courtesy-redeem-banner')).not.toBeInTheDocument();
+  });
+
+  it('does not show courtesy redeem banner or inject voucher when expired >180d (canCourtesyRedeem=false)', async () => {
+    const expiredId = 'expired-past-grace-v1';
+    const creatorDid = 'did:key:z6MkuCreator11111111111111111111';
+    const baseImpl = (invoke as Mock).getMockImplementation();
+    (invoke as Mock).mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'get_voucher_summaries') {
+        return Promise.resolve([
+          {
+            ...mockVouchers[0],
+            localInstanceId: expiredId,
+            status: 'expired',
+            currentAmount: '50',
+            creatorId: creatorDid,
+          },
+        ]);
+      }
+      if (cmd === 'get_voucher_details') {
+        return Promise.resolve({
+          localInstanceId: expiredId,
+          status: 'expired',
+          currentAmount: '50',
+          isExpired: true,
+          expiredDays: 185,
+          pastL2Retention: true,
+          canCourtesyRedeem: false,
+          displayCurrency: 'Taler',
+          displayStandardName: 'FreeTaler',
+          isTestVoucher: false,
+          voucher: {
+            voucherStandard: {
+              name: 'FreeTaler',
+              uuid: 'a1b2c3d4-e5f6-4789-8012-3456789abcde',
+              standardDefinitionHash: 'h',
+            },
+            voucherId: 'vid-exp-past-grace-1',
+            voucherNonce: 'n-past-grace',
+            creationDate: '2024-01-01T00:00:00Z',
+            validUntil: '2025-01-01T00:00:00Z',
+            nonRedeemableTestVoucher: false,
+            nominalValue: { amount: '100', unit: 'Taler' },
+            creator: { id: creatorDid, firstName: 'Alice' },
+            signatures: [],
+            transactions: [],
+          },
+        });
+      }
+      return baseImpl ? baseImpl(cmd, args) : Promise.resolve(undefined);
+    });
+
+    render(
+      <UiModeProvider initialMode="simple">
+        <SendView initialRecipientId={creatorDid} initialVoucherId={expiredId} />
+      </UiModeProvider>,
+    );
+
+    await screen.findByTestId('recipient-search-input');
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith('get_voucher_details', { localId: expiredId });
+    });
+    expect(screen.queryByTestId('courtesy-redeem-banner')).not.toBeInTheDocument();
+    expect(invoke).not.toHaveBeenCalledWith('prepare_transfer_plan', expect.anything());
   });
 });
 

@@ -85,7 +85,12 @@ export async function loadSendInitialData(initialVoucherId?: string): Promise<Lo
                 const amtNum = hasTerminalTx
                     ? 0
                     : parseFloat(String(rawAmount ?? '0').replace(',', '.'));
-                if (!Number.isNaN(amtNum) && amtNum > 0 && details.voucher?.creator?.id) {
+                if (
+                    Boolean(details.canCourtesyRedeem) &&
+                    !Number.isNaN(amtNum) &&
+                    amtNum > 0 &&
+                    details.voucher?.creator?.id
+                ) {
                     activeVouchers.push({
                         ...expiredTarget,
                         currentAmount: String(rawAmount),

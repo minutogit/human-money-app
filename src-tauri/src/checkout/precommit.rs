@@ -745,6 +745,18 @@ pub(crate) async fn verify_bundle_l2_precommit(
         };
 
         let is_creator_redeem = l2_gateway::is_creator_redeem_for_recipient(voucher, &own_user_id);
+        if is_creator_redeem && voucher.is_past_courtesy_redeem_grace(None) {
+            return Err(FrontendError::from(human_money_core::Error::Validation(
+                human_money_core::error::ValidationError::VoucherExpired {
+                    valid_until: voucher.valid_until.clone(),
+                    tx_time: voucher
+                        .transactions
+                        .last()
+                        .map(|t| t.t_time.clone())
+                        .unwrap_or_default(),
+                },
+            )));
+        }
         let now_ms = super::now().unwrap_or(0);
         if is_creator_redeem
             && l2_gateway::is_past_l2_retention_ms(voucher, Some(&manifest), now_ms).unwrap_or(true)
@@ -952,6 +964,7 @@ fn classify_precommit_voucher_state(
     if matches!(quorum_state, VoucherPrecommitState::Unsettled(_))
         && is_creator_redeem
         && had_retention_expired
+        && !voucher.is_past_courtesy_redeem_grace(None)
     {
         VoucherPrecommitState::PastRetentionNeedsManualReview(format!(
             "PoST L2 committee reported 410 retention_expired for creator redeem {}; manual courtesy confirmation required",

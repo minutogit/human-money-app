@@ -276,12 +276,8 @@ fn s01_f3_guardian_vault_store_locator_monotonicity_canonical_ids_and_watermark_
     let owner_did = create_user_id(&owner_sk.verifying_key()).unwrap();
     let kdf = RecoveryKdfParams::new_fast_test();
     let answers = ["Garten", "Lindenstrasse", "Kroatien"];
-    let payload = RecoveryMasterPayload::new(
-        &owner_did,
-        vec![0x11; 16],
-        MnemonicLanguage::German,
-        false,
-    );
+    let payload =
+        RecoveryMasterPayload::new(&owner_did, vec![0x11; 16], MnemonicLanguage::German, false);
     let bundle = create_social_recovery_vault_bundle(
         &owner_sk,
         &owner_did,
@@ -392,12 +388,8 @@ fn s01_f5_unseal_recovery_master_payload_rejects_bad_version_entropy_and_trailin
     let owner_did = create_user_id(&owner_sk.verifying_key()).unwrap();
     let s = [9u8; 32];
 
-    let valid_master = RecoveryMasterPayload::new(
-        &owner_did,
-        vec![0x11; 16],
-        MnemonicLanguage::German,
-        false,
-    );
+    let valid_master =
+        RecoveryMasterPayload::new(&owner_did, vec![0x11; 16], MnemonicLanguage::German, false);
     let r_valid = seal_recovery_master_payload(&valid_master, &s).unwrap();
     assert_eq!(
         unseal_recovery_master_payload(&r_valid, &s).unwrap(),
@@ -419,12 +411,8 @@ fn s01_f5_unseal_recovery_master_payload_rejects_bad_version_entropy_and_trailin
         bad_ver_err
     );
 
-    let bad_ent = RecoveryMasterPayload::new(
-        &owner_did,
-        vec![0x11; 10],
-        MnemonicLanguage::German,
-        false,
-    );
+    let bad_ent =
+        RecoveryMasterPayload::new(&owner_did, vec![0x11; 10], MnemonicLanguage::German, false);
     let r_bad_ent = seal_recovery_master_payload(&bad_ent, &s).unwrap();
     let bad_ent_err = unseal_recovery_master_payload(&r_bad_ent, &s).unwrap_err();
     assert!(
@@ -464,12 +452,8 @@ fn s01_f5_guardian_vault_entry_limits_and_reply_aad_binding() {
     let owner_did = create_user_id(&owner_sk.verifying_key()).unwrap();
     let kdf = RecoveryKdfParams::new_fast_test();
     let answers = ["Garten", "Lindenstrasse", "Kroatien"];
-    let valid_master = RecoveryMasterPayload::new(
-        &owner_did,
-        vec![0x11; 16],
-        MnemonicLanguage::German,
-        false,
-    );
+    let valid_master =
+        RecoveryMasterPayload::new(&owner_did, vec![0x11; 16], MnemonicLanguage::German, false);
     let bundle = create_social_recovery_vault_bundle(
         &owner_sk,
         &owner_did,
@@ -582,12 +566,8 @@ fn s01_f5_and_q2_stale_future_links_share_mismatch_and_kit_limits() {
     let owner_did = create_user_id(&owner_sk.verifying_key()).unwrap();
     let kdf = RecoveryKdfParams::new_fast_test();
     let answers = ["Garten", "Lindenstrasse", "Kroatien"];
-    let valid_master = RecoveryMasterPayload::new(
-        &owner_did,
-        vec![0x11; 16],
-        MnemonicLanguage::German,
-        false,
-    );
+    let valid_master =
+        RecoveryMasterPayload::new(&owner_did, vec![0x11; 16], MnemonicLanguage::German, false);
 
     let fresh_link = RecoveryRequestLink {
         version: 1,
@@ -766,7 +746,11 @@ fn s01_f7_and_q1_membership_denied_bridge_max_level_and_allow_cap() {
     assert!(!stats_bridge.member_dids.contains(&hop2_did));
 
     let stats_dedup = compute_drop_members_with_stats(
-        &[(d1_root.clone(), 3), (d1_root.clone(), 2), (d2_did.clone(), 2)],
+        &[
+            (d1_root.clone(), 3),
+            (d1_root.clone(), 2),
+            (d2_did.clone(), 2),
+        ],
         &[],
         &MemberPolicy::default(),
         &[],

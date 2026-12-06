@@ -369,12 +369,8 @@ fn recovery_and_kit_zero_boundary_and_future_uri_precheck() {
     let owner_did = create_user_id(&owner_sk.verifying_key()).unwrap();
 
     // Master payload v1 baseline vs v0
-    let master_v1 = RecoveryMasterPayload::new(
-        &owner_did,
-        vec![0x42; 16],
-        MnemonicLanguage::English,
-        false,
-    );
+    let master_v1 =
+        RecoveryMasterPayload::new(&owner_did, vec![0x42; 16], MnemonicLanguage::English, false);
     let sealed_v1 = seal_recovery_master_payload(&master_v1, &[3u8; 32]).unwrap();
     assert_eq!(
         unseal_recovery_master_payload(&sealed_v1, &[3u8; 32]).unwrap(),

@@ -240,6 +240,7 @@ export interface VoucherDetails {
     isExpired?: boolean;
     expiredDays?: number;
     pastL2Retention?: boolean;
+    canCourtesyRedeem?: boolean;
     manifestRevision?: number | null;
     anchorManifestJson?: string;
     anchorDelegationsJson?: string;

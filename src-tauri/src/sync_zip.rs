@@ -812,7 +812,14 @@ mod tests {
 
     #[test]
     fn test_generate_sync_config_php_includes_null_public_base_url() {
-        let cfg = generate_sync_config_php("aa".repeat(32).as_str(), "d-0123456789abcdef", 100, 500, 10, None);
+        let cfg = generate_sync_config_php(
+            "aa".repeat(32).as_str(),
+            "d-0123456789abcdef",
+            100,
+            500,
+            10,
+            None,
+        );
         assert!(cfg.contains("'public_base_url'      => null,"));
     }
 }

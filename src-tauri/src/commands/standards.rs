@@ -393,16 +393,13 @@ mod tests {
         )| {
             let mut def = rev1_def.clone();
             mutate(&mut def);
-            def.signature = None;
-            let canonical = human_money_core::services::utils::to_canonical_json(&def).unwrap();
-            let hash = human_money_core::services::crypto::get_hash(canonical.as_bytes());
-            let sig = human_money_core::services::crypto::sign_ed25519(
+            def.sign(
                 &human_money_core::test_utils::TEST_ISSUER
                     .identity
                     .signing_key,
-                hash.as_bytes(),
-            );
-            let new_sig = bs58::encode(sig.to_bytes()).into_string();
+            )
+            .unwrap();
+            let new_sig = def.signature.as_ref().unwrap().signature.clone();
             base_toml
                 .replace(replace_from, replace_to)
                 .replace(&old_sig, &new_sig)

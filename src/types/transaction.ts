@@ -137,6 +137,7 @@ export interface TransactionFingerprint {
     layer2VoucherId: string;
     privacyGuardHash: string;
     createdAtMs: number;
+    nonRedeemableTestVoucher: boolean;
 }
 
 export type ConflictRole = "victim" | "witness";

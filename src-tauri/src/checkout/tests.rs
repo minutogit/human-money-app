@@ -3923,3 +3923,216 @@ async fn b3_2_b3_3_mixed_phase_ab_bundle_precommit_manual_review_and_checkout_mu
     assert_eq!(comp.verdict.outcome, "Yellow:MultiVoucherManualApproval");
     assert!(!comp.verdict.is_goods_release_authorized);
 }
+
+struct PastGraceRedeemFixture {
+    _dir_alice: TempDirGuard,
+    _dir_bob: TempDirGuard,
+    _state_bob: AppState,
+    _srv: MockServerHandle,
+    state_alice: AppState,
+    alice_session: crate::session::SessionToken,
+    redeem_bytes: Vec<u8>,
+    standards: HashMap<String, String>,
+    pw: &'static str,
+}
+
+async fn setup_past_grace_redeem_fixture() -> PastGraceRedeemFixture {
+    struct MockTimeReset;
+    impl Drop for MockTimeReset {
+        fn drop(&mut self) {
+            human_money_core::services::utils::set_mock_time(None);
+        }
+    }
+    let _reset = MockTimeReset;
+
+    // Issue voucher at now - 565d with P1Y -> valid_until is ~200d before wall-clock now (past 180d grace).
+    let wall_now = chrono::Utc::now();
+    let mint_time = wall_now - chrono::Duration::days(565);
+    human_money_core::services::utils::set_mock_time(Some(
+        mint_time.to_rfc3339_opts(chrono::SecondsFormat::Micros, true),
+    ));
+
+    let mut env = TwoPartyEnv::new("e1-past-grace-redeem");
+    let sk = SigningKey::from_bytes(&[191u8; 32]);
+    let old_q = encode_quarter(2020, 1).unwrap();
+    let (port, _, srv) = spawn_mock_signed_lock_server(sk.clone(), old_q, true).await;
+    let nonce = b"e1-past-grace-anchor";
+    let cmig = env
+        .svc_alice
+        .with_wallet_and_identity(|_, id| l2_gateway::derive_anchor_mig_signing_key(id, nonce))
+        .unwrap()
+        .unwrap()
+        .verifying_key()
+        .to_bytes();
+    let se = test_utils::signed_server_entry(
+        format!("http://127.0.0.1:{port}/sync.php"),
+        format!("http://127.0.0.1:{port}/d"),
+        &sk,
+        sk.verifying_key().to_bytes(),
+        NominatedBy::Creator,
+    );
+    let manifest = AnchorManifest {
+        revision: 1,
+        threshold: 1,
+        servers: vec![se],
+        successors: vec![],
+        authority: AnchorAuthority {
+            creator_mig_pub: cmig,
+            cosigner_mig_pubs: vec![],
+        },
+        migration_chain: vec![],
+        issued_at_ms: 1_580_000_000_000,
+        retain_until_quarter: old_q,
+    };
+    let anchor_id = manifest.rev1_anchor_id().unwrap();
+    let mut ticket = GenesisTicket {
+        anchor_id,
+        retain_until_quarter: old_q,
+        issued_at: 1_580_000_000,
+        lock_pub: sk.verifying_key().to_bytes(),
+        bound_root_slot: None,
+        sig: [0; 64],
+    };
+    ticket.sig = sk.sign(&ticket.digest()).to_bytes();
+    env.svc_alice
+        .register_l2_anchor_template_with_nonce(
+            manifest.clone(),
+            vec![ticket],
+            Some(nonce),
+            Some(env.pw),
+        )
+        .unwrap();
+
+    let (_, lid_alice) = env.issue_voucher("30", Some(anchor_id));
+    let to_bob = env.send_sources_to(&env.bob_id.clone(), &[(&lid_alice, "30")]);
+    {
+        let mut s = env.state_bob.service.lock().unwrap();
+        s.receive_bundle(&to_bob, &env.standards, None, Some(env.pw), true)
+            .unwrap();
+    }
+
+    // Redeem inside valid_until + 10d (< 180d grace), then restore wall-clock now (> 180d past valid_until).
+    let valid_until_dt = env
+        .state_bob
+        .service
+        .lock()
+        .unwrap()
+        .with_wallet(|w| {
+            let v = &w.voucher_store.vouchers.values().next().unwrap().voucher;
+            chrono::DateTime::parse_from_rfc3339(&v.valid_until)
+                .unwrap()
+                .with_timezone(&chrono::Utc)
+        })
+        .unwrap();
+    human_money_core::services::utils::set_mock_time(Some(
+        (valid_until_dt + chrono::Duration::days(10))
+            .to_rfc3339_opts(chrono::SecondsFormat::Micros, true),
+    ));
+
+    let alice_id = env.alice_id.clone();
+    let redeem_bytes = env
+        .state_bob
+        .service
+        .lock()
+        .unwrap()
+        .with_wallet_and_identity(|w, bob_id_ref| {
+            let opened = bundle_processor::open_and_verify_bundle(bob_id_ref, &to_bob).unwrap();
+            let inst = w.voucher_store.vouchers.values().next().unwrap();
+            let eph = w.rederive_secret_seed(&inst.voucher, bob_id_ref).unwrap();
+            let (rv, _) = inst
+                .voucher
+                .create_redeem_transaction(
+                    &human_money_core::test_utils::REGULAR_TEST_STANDARD.0,
+                    &bob_id_ref.user_id,
+                    &bob_id_ref.signing_key,
+                    &eph,
+                    &alice_id,
+                    inst.voucher.nominal_value.amount.as_str(),
+                    Some(false),
+                )
+                .unwrap();
+            let mut causal = opened.causal_outputs.clone();
+            let tx = rv.transactions.last().unwrap();
+            causal.insert(
+                tx.t_id.clone(),
+                human_money_core::services::l2_causality::create_output_proof(&rv, &eph).unwrap(),
+            );
+            bundle_processor::create_and_encrypt_bundle_with_sync_locks(
+                bob_id_ref,
+                vec![rv],
+                &alice_id,
+                None,
+                vec![],
+                vec![],
+                None,
+                causal,
+                std::collections::BTreeMap::new(),
+                Vec::new(),
+                std::collections::BTreeMap::new(),
+                Vec::new(),
+                None,
+                None,
+            )
+            .unwrap()
+            .0
+        })
+        .unwrap();
+
+    human_money_core::services::utils::set_mock_time(None);
+    env.svc_alice
+        .update_l2_anchor_manifest(manifest, Some(env.pw))
+        .unwrap();
+    let TwoPartyEnv {
+        svc_alice,
+        state_bob,
+        standards,
+        pw,
+        dir_alice,
+        _dir_bob,
+        ..
+    } = env;
+    let state_alice = AppState::new(svc_alice);
+    state_alice.set_cached_internal_lifecycle(Some(InternalLifecycleState::default()));
+    let alice_session = state_alice
+        .session_token_for_service(&state_alice.lock_service().unwrap())
+        .unwrap();
+    PastGraceRedeemFixture {
+        _dir_alice: dir_alice,
+        _dir_bob,
+        _state_bob: state_bob,
+        _srv: srv,
+        state_alice,
+        alice_session,
+        redeem_bytes,
+        standards,
+        pw,
+    }
+}
+
+#[tokio::test]
+async fn checkout_and_precommit_reject_past_grace_creator_redeem_without_yellow_or_manual_review() {
+    let f = setup_past_grace_redeem_fixture().await;
+
+    let pre_err = verify_bundle_l2_precommit(
+        &f.state_alice,
+        &f.alice_session,
+        &f.redeem_bytes,
+        Some(f.pw),
+    )
+    .await
+    .expect_err("past-grace creator redeem precommit must fail with VoucherExpired");
+    assert_eq!(pre_err.code, "error.validation.voucherExpired");
+
+    let chk_err = checkout_bundle(
+        &f.state_alice,
+        &f.alice_session,
+        "p-e1-past-grace",
+        &f.redeem_bytes,
+        &f.standards,
+        false,
+        Some(f.pw),
+    )
+    .await
+    .expect_err("past-grace creator redeem checkout must fail with VoucherExpired");
+    assert_eq!(chk_err.code, "error.validation.voucherExpired");
+}

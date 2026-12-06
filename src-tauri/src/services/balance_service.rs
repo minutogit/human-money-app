@@ -393,8 +393,33 @@ pub(crate) fn build_enriched_voucher_details(
         .id
         .as_deref()
         .unwrap_or("");
-    let now_utc = chrono::Utc::now();
-    let is_expired = raw_details.voucher.is_expired(None);
+    let now_utc = chrono::DateTime::parse_from_rfc3339(
+        &human_money_core::services::utils::get_current_timestamp(),
+    )
+    .map(|dt| dt.with_timezone(&chrono::Utc))
+    .unwrap_or_else(|_| chrono::Utc::now());
+    let now_rfc3339 = now_utc.to_rfc3339();
+    let is_expired = matches!(
+        raw_details.status,
+        human_money_core::wallet::instance::VoucherStatus::Expired
+    ) || raw_details.voucher.is_expired(Some(&now_rfc3339));
+    let has_terminal_tx = raw_details
+        .voucher
+        .transactions
+        .iter()
+        .any(|tx| tx.t_type == "redeem" || tx.t_type == "claim");
+    let can_courtesy_redeem = is_expired
+        && matches!(
+            raw_details.status,
+            human_money_core::wallet::instance::VoucherStatus::Active
+                | human_money_core::wallet::instance::VoucherStatus::Expired
+        )
+        && !raw_details.voucher.is_to_creator(&id.user_id)
+        && !has_terminal_tx
+        && parse_fixed_point(&frontend_details.current_amount).is_some_and(|v| v > 0)
+        && !raw_details
+            .voucher
+            .is_past_courtesy_redeem_grace(Some(&now_rfc3339));
     let expired_days = if is_expired {
         chrono::DateTime::parse_from_rfc3339(&raw_details.voucher.valid_until)
             .map(|dt| (now_utc - dt.with_timezone(&chrono::Utc)).num_days().max(0) as u64)
@@ -417,6 +442,7 @@ pub(crate) fn build_enriched_voucher_details(
     frontend_details.is_expired = is_expired;
     frontend_details.expired_days = expired_days;
     frontend_details.past_l2_retention = past_l2_retention;
+    frontend_details.can_courtesy_redeem = can_courtesy_redeem;
     frontend_details.trust =
         state.evaluate_voucher_trust(w, creator_id, &raw_details.voucher.signatures);
     if let Some(manifest) = manifest_opt {

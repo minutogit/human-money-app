@@ -327,12 +327,19 @@ impl From<human_money_core::app_service::AppFacadeError> for FrontendError {
                 human_money_core::error::WalletError::SelfTransferNotAllowed,
             ) => "error.transfer.selfTransferNotAllowed".to_string(),
             human_money_core::app_service::AppFacadeError::Validation(val_err) => {
-                let msg = val_err.to_string();
-                if let Some((c, d)) = classify_validation_message(&msg) {
-                    details = d;
-                    c
+                if matches!(
+                    val_err,
+                    human_money_core::error::ValidationError::VoucherExpired { .. }
+                ) {
+                    "error.validation.voucherExpired".to_string()
                 } else {
-                    "error.validation.generic".to_string()
+                    let msg = val_err.to_string();
+                    if let Some((c, d)) = classify_validation_message(&msg) {
+                        details = d;
+                        c
+                    } else {
+                        "error.validation.generic".to_string()
+                    }
                 }
             }
             _ => {

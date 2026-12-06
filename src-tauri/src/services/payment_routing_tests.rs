@@ -1121,3 +1121,173 @@ fn test_balance_excludes_restored_incomplete_draft_from_own_circulating() {
     );
     assert_eq!(agg[0].net_balance, "-50");
 }
+
+#[test]
+fn balance_service_can_courtesy_redeem_respects_180d_boundary_role_and_status() {
+    struct MockTimeReset;
+    impl Drop for MockTimeReset {
+        fn drop(&mut self) {
+            human_money_core::services::utils::set_mock_time(None);
+        }
+    }
+    let _reset = MockTimeReset;
+
+    let dir = TempDirGuard(temp_test_dir("courtesy_180d_boundary"));
+    let (_, creator_id) = actor_identity(61);
+    let (mut bob_svc, _) = human_money_core::test_utils::setup_service_with_profile(
+        &dir.0,
+        &human_money_core::test_utils::ACTORS.bob,
+        "BobCourtesy",
+        TEST_PW,
+    );
+    let bob_id = bob_svc
+        .with_wallet(|w| w.get_user_id().to_string())
+        .unwrap();
+
+    let base_time = Utc::now();
+    let valid_until_dt = base_time;
+    let valid_until_str = valid_until_dt.to_rfc3339();
+
+    {
+        let (w, _) = bob_svc.get_unlocked_mut_for_test();
+        w.add_voucher_instance(
+            "holder-active".into(),
+            synthetic_voucher(
+                "v-h-active",
+                &creator_id,
+                &bob_id,
+                vec![],
+                "15",
+                &valid_until_str,
+                None,
+            ),
+            VoucherStatus::Active,
+        );
+        w.add_voucher_instance(
+            "holder-expired".into(),
+            synthetic_voucher(
+                "v-h-exp",
+                &creator_id,
+                &bob_id,
+                vec![],
+                "15",
+                &valid_until_str,
+                None,
+            ),
+            VoucherStatus::Expired,
+        );
+        w.add_voucher_instance(
+            "creator-expired".into(),
+            synthetic_voucher(
+                "v-c-exp",
+                &bob_id,
+                &bob_id,
+                vec![],
+                "15",
+                &valid_until_str,
+                None,
+            ),
+            VoucherStatus::Expired,
+        );
+        w.add_voucher_instance(
+            "holder-archived".into(),
+            synthetic_voucher(
+                "v-h-arch",
+                &creator_id,
+                &bob_id,
+                vec![],
+                "15",
+                &valid_until_str,
+                None,
+            ),
+            VoucherStatus::Archived,
+        );
+        w.add_voucher_instance(
+            "holder-quarantined".into(),
+            synthetic_voucher(
+                "v-h-quar",
+                &creator_id,
+                &bob_id,
+                vec![],
+                "15",
+                &valid_until_str,
+                None,
+            ),
+            VoucherStatus::Quarantined {
+                reason: "test".into(),
+            },
+        );
+        w.add_voucher_instance(
+            "holder-pending".into(),
+            synthetic_voucher(
+                "v-h-pend",
+                &creator_id,
+                &bob_id,
+                vec![],
+                "15",
+                &valid_until_str,
+                None,
+            ),
+            VoucherStatus::PendingReconciliation {
+                has_l2_anchor: false,
+                restore_status: human_money_core::wallet::instance::PendingRestoreStatus::Expired,
+            },
+        );
+    }
+    let state = create_test_state(bob_svc);
+
+    // 1. Before expiry (valid_until - 1h): can_courtesy_redeem == false even for active holder.
+    human_money_core::services::utils::set_mock_time(Some(
+        (valid_until_dt - Duration::hours(1)).to_rfc3339(),
+    ));
+    let before_active = state
+        .service
+        .lock()
+        .unwrap()
+        .with_wallet_and_identity(|w, id| {
+            build_enriched_voucher_details(&state, w, id, "holder-active").unwrap()
+        })
+        .unwrap();
+    assert!(!before_active.is_expired);
+    assert!(!before_active.can_courtesy_redeem);
+
+    // 2. Inside 180d grace (valid_until + 179d): expired holder can courtesy redeem; creator & non-active statuses cannot.
+    human_money_core::services::utils::set_mock_time(Some(
+        (valid_until_dt + Duration::days(179)).to_rfc3339(),
+    ));
+    let (h_exp_179, c_exp_179, h_arch, h_quar, h_pend) = state
+        .service
+        .lock()
+        .unwrap()
+        .with_wallet_and_identity(|w, id| {
+            (
+                build_enriched_voucher_details(&state, w, id, "holder-expired").unwrap(),
+                build_enriched_voucher_details(&state, w, id, "creator-expired").unwrap(),
+                build_enriched_voucher_details(&state, w, id, "holder-archived").unwrap(),
+                build_enriched_voucher_details(&state, w, id, "holder-quarantined").unwrap(),
+                build_enriched_voucher_details(&state, w, id, "holder-pending").unwrap(),
+            )
+        })
+        .unwrap();
+    assert!(h_exp_179.is_expired);
+    assert!(h_exp_179.can_courtesy_redeem);
+    assert!(!c_exp_179.can_courtesy_redeem);
+    assert!(!h_arch.can_courtesy_redeem);
+    assert!(!h_quar.can_courtesy_redeem);
+    assert!(!h_pend.can_courtesy_redeem);
+
+    // 3. Exact 180d cutoff (valid_until + 180d): can_courtesy_redeem flips to false.
+    human_money_core::services::utils::set_mock_time(Some(
+        (valid_until_dt + Duration::days(180)).to_rfc3339(),
+    ));
+    let h_exp_180 = state
+        .service
+        .lock()
+        .unwrap()
+        .with_wallet_and_identity(|w, id| {
+            build_enriched_voucher_details(&state, w, id, "holder-expired").unwrap()
+        })
+        .unwrap();
+    assert!(h_exp_180.is_expired);
+    assert!(!h_exp_180.can_courtesy_redeem);
+}

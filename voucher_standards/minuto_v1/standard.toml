@@ -8,7 +8,7 @@ schema_version = 1
 [immutable.identity]
 uuid = "MINUTO-V1-2025-09"
 name = "Minuto"
-issuer_id = "did:key:z6Mkj6QSa92eE5E2g8cxEFgKWQAzmCLteqTCinfoQGRjSzjt"
+issuer_id = "did:key:z6MkvRbEPKKVHmhKacp7KaXwxoHqHE45cedCcXj6s6om2A8N"
 [immutable.blueprint]
 unit = "Minuto"
 abbreviation = "Minuto"
@@ -112,4 +112,4 @@ gender_balance_female = "Secondo la norma ISO 5218, è richiesta esattamente una
 
 [signature]
 # The final Base58-encoded Ed25519 signature bound to immutable.identity.issuer_id.
-signature = "27sexnmrsaGETbLNBTURoo5FUkREnTunDp85ZD8Vh8Wzn5SycyunrpFx5pF1zu52n3Fvn4Zjr63DGz7NjHZPsxYW"
+signature = "5MxMMKZvcqTjcsMRYoG6zVKavYGThCytfbyU9Jxr3nhQp6495eyVNiFPybERSsPDTzvExd6FABv7jqfXPaiknTfm"

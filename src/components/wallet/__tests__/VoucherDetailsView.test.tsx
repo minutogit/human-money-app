@@ -419,6 +419,7 @@ describe('VoucherDetailsView L2 unreachable holder guidance (S04-Q2)', () => {
             isExpired: true,
             expiredDays: 12,
             pastL2Retention: true,
+            canCourtesyRedeem: true,
             voucher: {
                 ...mockAnchoredDetails.voucher,
                 validUntil: '2025-01-01T00:00:00Z',
@@ -555,6 +556,7 @@ describe('VoucherDetailsView L2 unreachable holder guidance (S04-Q2)', () => {
             ...mockAnchoredDetails,
             status: 'expired',
             isExpired: true,
+            canCourtesyRedeem: true,
         });
         render(
             <UiModeProvider initialMode="simple">
@@ -958,6 +960,7 @@ describe('VoucherDetailsView L2 unreachable holder guidance (S04-Q2)', () => {
                 ...mockAnchoredDetails,
                 status: 'active',
                 isExpired: true,
+                canCourtesyRedeem: true,
             });
         vi.mocked(voucherService.confirmRestoredVoucherUnspent).mockResolvedValueOnce('active');
 
@@ -995,6 +998,7 @@ describe('VoucherDetailsView L2 unreachable holder guidance (S04-Q2)', () => {
                 ...mockAnchoredDetails,
                 status: 'expired',
                 isExpired: true,
+                canCourtesyRedeem: true,
             })
             .mockResolvedValueOnce({
                 ...mockAnchoredDetails,
@@ -1039,5 +1043,60 @@ describe('VoucherDetailsView L2 unreachable holder guidance (S04-Q2)', () => {
             expect(screen.getByText(/Incomplete/i)).toBeInTheDocument();
         });
         expect(screen.queryByRole('button', { name: /Redeem at Issuer|Beim Aussteller einlösen/i })).not.toBeInTheDocument();
+    });
+
+    it('hides redeem-at-issuer CTA and courtesy banner and shows grace-ended banner when expired >180d (canCourtesyRedeem=false)', async () => {
+        vi.mocked(voucherService.getDetails).mockResolvedValue({
+            ...mockAnchoredDetails,
+            status: 'expired',
+            isExpired: true,
+            expiredDays: 185,
+            pastL2Retention: true,
+            canCourtesyRedeem: false,
+        });
+
+        render(
+            <UiModeProvider initialMode="simple">
+                <VoucherDetailsView />
+            </UiModeProvider>,
+        );
+
+        expect(await screen.findByTestId('voucher-expired-grace-ended-banner')).toBeInTheDocument();
+        expect(screen.queryByTestId('voucher-expired-courtesy-banner')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Redeem at Issuer|Beim Aussteller einlösen/i })).not.toBeInTheDocument();
+    });
+
+    it('hides grace-ended banner on expired pending_reconciliation, archived, or zero-balance vouchers inside grace', async () => {
+        vi.mocked(voucherService.getDetails).mockResolvedValueOnce({
+            ...mockAnchoredDetails,
+            status: 'pending_reconciliation',
+            isExpired: true,
+            expiredDays: 5,
+            canCourtesyRedeem: false,
+        });
+        const firstRender = render(
+            <UiModeProvider initialMode="simple">
+                <VoucherDetailsView />
+            </UiModeProvider>,
+        );
+        expect(await screen.findByTestId('voucher-pending-reconciliation-banner')).toBeInTheDocument();
+        expect(screen.queryByTestId('voucher-expired-grace-ended-banner')).not.toBeInTheDocument();
+        firstRender.unmount();
+
+        vi.mocked(voucherService.getDetails).mockResolvedValueOnce({
+            ...mockAnchoredDetails,
+            status: 'archived',
+            currentAmount: '0',
+            isExpired: true,
+            expiredDays: 5,
+            canCourtesyRedeem: false,
+        });
+        render(
+            <UiModeProvider initialMode="simple">
+                <VoucherDetailsView />
+            </UiModeProvider>,
+        );
+        expect(await screen.findByText(/^Archived$/i)).toBeInTheDocument();
+        expect(screen.queryByTestId('voucher-expired-grace-ended-banner')).not.toBeInTheDocument();
     });
 });

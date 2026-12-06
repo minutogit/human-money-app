@@ -164,9 +164,22 @@ export function VoucherDetailsView() {
         isSameIdentity(voucher.creator.id, state.ownUserId);
     const isEndorsed = statusInfo.id === 'endorsed';
     const isExpired = statusInfo.id === 'expired' || Boolean(details.isExpired);
+    const canCourtesyRedeem = Boolean(details.canCourtesyRedeem);
+    const hasTerminalTx = voucher.transactions.some(
+        (tx) => tx.tType === 'redeem' || tx.tType === 'claim',
+    );
+    const hasRemainingBalance = Number.parseFloat(details.currentAmount || '0') > 0;
+    const showExpiredGraceEndedBanner =
+        isExpired &&
+        !isOwnVoucher &&
+        !isEndorsed &&
+        !canCourtesyRedeem &&
+        (statusInfo.id === 'active' || statusInfo.id === 'expired') &&
+        !hasTerminalTx &&
+        hasRemainingBalance;
     const canRedeemAtIssuer =
         statusInfo.id !== 'pending_reconciliation' &&
-        (statusInfo.id === 'active' || isExpired) &&
+        ((statusInfo.id === 'active' && !isExpired) || (isExpired && canCourtesyRedeem)) &&
         !isOwnVoucher &&
         !isEndorsed &&
         Boolean(voucher.creator.id);
@@ -267,7 +280,7 @@ export function VoucherDetailsView() {
                     </AlertBanner>
                 )}
 
-                {isExpired && !isOwnVoucher && !isEndorsed && (
+                {isExpired && !isOwnVoucher && !isEndorsed && canCourtesyRedeem && (
                     <AlertBanner
                         variant="info"
                         data-testid="voucher-expired-courtesy-banner"
@@ -291,6 +304,23 @@ export function VoucherDetailsView() {
                                 </p>
                             )}
                         </div>
+                    </AlertBanner>
+                )}
+
+                {showExpiredGraceEndedBanner && (
+                    <AlertBanner
+                        variant="warning"
+                        data-testid="voucher-expired-grace-ended-banner"
+                        icon={<Clock size={18} className="text-amber-600" />}
+                        title={t('voucher.expiredCourtesyTitle', 'Gültigkeitsdatum überschritten')}
+                    >
+                        <p className="text-xs leading-relaxed">
+                            {t('voucher.expiredCourtesyEndedDesc', {
+                                days: details.expiredDays ?? 0,
+                                defaultValue:
+                                    'Dieser Gutschein ist seit {{days}} Tagen abgelaufen. Die 180-tägige Kulanzfrist ist abgelaufen, sodass er nicht mehr eingelöst werden kann.',
+                            })}
+                        </p>
                     </AlertBanner>
                 )}
 

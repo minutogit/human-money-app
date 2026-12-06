@@ -2471,4 +2471,79 @@ mod tests {
             "voucher_archives/<hash> must be preserved when metadata_wallet_dir is None"
         );
     }
+
+    #[test]
+    fn test_e2_recovery_maps_superseded_and_clone_locks_to_frontend_error_codes() {
+        use human_money_core::models::seal::SealLockReason;
+
+        let dir = TempDirGuard::new("e2_recovery_maps");
+        let pw = "OldStrongPassword123!";
+        let new_pw = "NewStrongPassword456!";
+        let setup_and_try_recover = |subdir: &str, reason: SealLockReason| {
+            let mut svc =
+                human_money_core::app_service::AppService::new(&dir.path().join(subdir)).unwrap();
+            svc.create_profile(
+                "AliceE2",
+                crate::test_support::ALICE_PHRASE,
+                None,
+                pw,
+                human_money_core::MnemonicLanguage::English,
+                format!("dev-e2-app-{subdir}"),
+                true,
+                human_money_core::ProfileCreationOrigin::Fresh,
+            )
+            .unwrap();
+            let folder = svc.list_profiles().unwrap()[0].folder_name.clone();
+            svc.unlock_session(pw, 60).unwrap();
+            svc.persist_seal_lock_reason(reason, Some(pw)).unwrap();
+            svc.logout();
+            let res = svc
+                .recover_wallet_and_set_new_password(
+                    &folder,
+                    crate::test_support::ALICE_PHRASE,
+                    None,
+                    new_pw,
+                    human_money_core::MnemonicLanguage::English,
+                    format!("dev-e2-app-{subdir}"),
+                    None,
+                )
+                .map_err(FrontendError::from);
+            (svc, res)
+        };
+
+        // Lock with SupersededByHandover -> mapped to error.security.supersededByHandover
+        let (_, sup_res) = setup_and_try_recover(
+            "superseded",
+            SealLockReason::SupersededByHandover {
+                target_epoch: 5,
+                is_seed_recovery: true,
+                detected_at: chrono::Utc::now().to_rfc3339(),
+            },
+        );
+        let sup_err = sup_res.expect_err("SupersededByHandover must block recovery");
+        assert_eq!(sup_err.code, "error.security.supersededByHandover");
+        assert_eq!(
+            sup_err.details.get("targetEpoch").map(String::as_str),
+            Some("5")
+        );
+        assert_eq!(
+            sup_err.details.get("isSeedRecovery").map(String::as_str),
+            Some("true")
+        );
+
+        // Lock with ConcurrentCloneDetected -> mapped to error.security.concurrentCloneDetected
+        let (_, clone_res) = setup_and_try_recover(
+            "clone",
+            SealLockReason::ConcurrentCloneDetected {
+                detected_at: chrono::Utc::now().to_rfc3339(),
+            },
+        );
+        let clone_err = clone_res.expect_err("ConcurrentCloneDetected must block recovery");
+        assert_eq!(clone_err.code, "error.security.concurrentCloneDetected");
+
+        // Positive baseline: ForkDetected recovery succeeds and unlocks with new password.
+        let (svc_ok, ok_res) = setup_and_try_recover("fork_ok", SealLockReason::ForkDetected);
+        ok_res.expect("ForkDetected recovery baseline must succeed");
+        assert!(svc_ok.is_wallet_unlocked());
+    }
 }

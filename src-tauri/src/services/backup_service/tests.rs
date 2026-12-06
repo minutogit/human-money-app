@@ -3854,3 +3854,441 @@ fn find_local_profile_collision_detects_when_multiple_integrity_siblings_exist()
         "#13b: multiple local profiles sharing integrity-verified user_id must still report collision"
     );
 }
+
+#[test]
+fn test_e3_portable_and_folder_backup_blocked_when_seal_locked() {
+    use human_money_core::models::seal::SealLockReason;
+
+    let dir = temp_test_dir("e3_backup_lock");
+    let pw = "PwE3BackupLock!";
+    let init_wallet = |subdir: &str| {
+        let wallet_dir = dir.join(subdir);
+        let mut svc = AppService::new(&wallet_dir).unwrap();
+        svc.create_profile(
+            "AliceE3",
+            PHRASE,
+            None,
+            pw,
+            human_money_core::MnemonicLanguage::English,
+            format!("dev-e3-app-{subdir}"),
+            true,
+            human_money_core::ProfileCreationOrigin::Fresh,
+        )
+        .unwrap();
+        svc.unlock_session(pw, 60).unwrap();
+        svc
+    };
+
+    // Positive baseline: unlocked wallet exports both portable container & folder sync cleanly.
+    let mut ok_svc = init_wallet("wallet_ok");
+    crate::services::backup_service::local_io::build_portable_backup_container_impl(
+        BackupProtection::MnemonicOnly,
+        Some(pw),
+        &mut ok_svc,
+        HashMap::new(),
+    )
+    .expect("unlocked portable backup baseline must succeed");
+    let ok_sync_dir = dir.join("sync_ok");
+    crate::services::backup_service::local_io::sync_backup_folder_impl(
+        &ok_sync_dir,
+        "mnemonic",
+        BackupProtection::MnemonicOnly,
+        Some(pw),
+        false,
+        &mut ok_svc,
+        HashMap::new(),
+    )
+    .expect("unlocked folder sync baseline must succeed");
+    assert!(ok_sync_dir.join("manifest.enc").exists());
+
+    let reasons = [
+        (
+            SealLockReason::ForkDetected,
+            "error.security.walletLockedDueToFork",
+            None,
+        ),
+        (
+            SealLockReason::SupersededByHandover {
+                target_epoch: 4,
+                is_seed_recovery: false,
+                detected_at: Utc::now().to_rfc3339(),
+            },
+            "error.security.supersededByHandover",
+            Some("4"),
+        ),
+        (
+            SealLockReason::ConcurrentCloneDetected {
+                detected_at: Utc::now().to_rfc3339(),
+            },
+            "error.security.concurrentCloneDetected",
+            None,
+        ),
+    ];
+
+    for (idx, (reason, expected_code, expected_target_epoch)) in reasons.into_iter().enumerate() {
+        let mut svc = init_wallet(&format!("wallet_locked_{idx}"));
+        svc.persist_seal_lock_reason(reason, Some(pw)).unwrap();
+        let port_err =
+            crate::services::backup_service::local_io::build_portable_backup_container_impl(
+                BackupProtection::MnemonicOnly,
+                Some(pw),
+                &mut svc,
+                HashMap::new(),
+            )
+            .expect_err("locked wallet must block portable backup export");
+        assert_eq!(port_err.code, expected_code);
+        assert_eq!(
+            port_err.details.get("targetEpoch").map(String::as_str),
+            expected_target_epoch
+        );
+
+        let locked_sync_dir = dir.join(format!("sync_locked_{idx}"));
+        let sync_err = crate::services::backup_service::local_io::sync_backup_folder_impl(
+            &locked_sync_dir,
+            "mnemonic",
+            BackupProtection::MnemonicOnly,
+            Some(pw),
+            false,
+            &mut svc,
+            HashMap::new(),
+        )
+        .expect_err("locked wallet must block folder backup sync");
+        assert_eq!(sync_err.code, expected_code);
+        assert!(!locked_sync_dir.join("manifest.enc").exists());
+        assert!(!locked_sync_dir.join("blobs").exists());
+    }
+}
+
+struct PostGcSetup {
+    _dir: TempDirGuard,
+    tasks: Vec<tokio::task::JoinHandle<()>>,
+    state: crate::state::AppState,
+    lid_gc: String,
+    lid_fresh: String,
+}
+
+impl Drop for PostGcSetup {
+    fn drop(&mut self) {
+        for t in &self.tasks {
+            t.abort();
+        }
+    }
+}
+
+async fn setup_post_gc_and_fresh_anchored_wallet(pw: &str) -> PostGcSetup {
+    use ed25519_dalek::{Signer, SigningKey};
+    use human_money_core::humoco_proto::{
+        encode_quarter, AnchorAuthority, AnchorManifest, GenesisTicket, NominatedBy,
+    };
+    use human_money_core::models::profile::PublicProfile;
+    use human_money_core::models::voucher::{NewVoucherData, ValueDefinition};
+    use human_money_core::services::l2_gateway;
+
+    let dir = temp_test_dir("e4_post_gc");
+    let (p0, h0) = spawn_static_404_http_server().await;
+    let (p1, h1) = spawn_static_404_http_server().await;
+    let (p2, h2) = spawn_static_404_http_server().await;
+
+    let (mut svc, _) = human_money_core::test_utils::setup_service_with_profile(
+        &dir.0,
+        &human_money_core::test_utils::ACTORS.alice,
+        "AlicePostGc",
+        pw,
+    );
+    let uid = svc.with_wallet(|w| w.get_user_id().to_string()).unwrap();
+
+    let mut register_anchor = |seed: u8,
+                               nonce: &[u8],
+                               retain_q: u16|
+     -> (
+        [u8; 32],
+        Vec<human_money_core::humoco_proto::ServerEntry>,
+        u16,
+    ) {
+        let cmig = svc
+            .with_wallet_and_identity(|_, id| {
+                l2_gateway::derive_anchor_mig_signing_key(id, nonce)
+                    .map(|k| k.verifying_key().to_bytes())
+            })
+            .unwrap()
+            .unwrap();
+        let keys = [
+            SigningKey::from_bytes(&[seed; 32]),
+            SigningKey::from_bytes(&[seed + 1; 32]),
+            SigningKey::from_bytes(&[seed + 2; 32]),
+        ];
+        let ports = [p0, p1, p2];
+        let servers: Vec<_> = keys
+            .iter()
+            .zip(ports)
+            .map(|(sk, p)| {
+                crate::sync_client::signed_server_entry_for_test(
+                    format!("http://127.0.0.1:{p}/sync.php"),
+                    format!("http://127.0.0.1:{p}/d"),
+                    sk,
+                    sk.verifying_key().to_bytes(),
+                    NominatedBy::Creator,
+                )
+            })
+            .collect();
+        let manifest = AnchorManifest {
+            revision: 1,
+            threshold: 2,
+            servers: servers.clone(),
+            successors: vec![],
+            authority: AnchorAuthority {
+                creator_mig_pub: cmig,
+                cosigner_mig_pubs: vec![],
+            },
+            migration_chain: vec![],
+            issued_at_ms: 1_580_000_000_000,
+            retain_until_quarter: retain_q,
+        };
+        let aid = manifest.rev1_anchor_id().unwrap();
+        let tickets: Vec<_> = keys
+            .iter()
+            .map(|sk| {
+                let mut t = GenesisTicket {
+                    anchor_id: aid,
+                    retain_until_quarter: retain_q,
+                    issued_at: 1_580_000_000,
+                    lock_pub: sk.verifying_key().to_bytes(),
+                    sig: [0u8; 64],
+                    bound_root_slot: None,
+                };
+                t.sig = sk.sign(&t.digest()).to_bytes();
+                t
+            })
+            .collect();
+        svc.register_l2_anchor_template_with_nonce(
+            manifest.clone(),
+            tickets,
+            Some(nonce),
+            Some(pw),
+        )
+        .unwrap();
+        svc.update_l2_anchor_manifest(manifest, Some(pw)).unwrap();
+        (aid, servers, retain_q)
+    };
+
+    let (aid_gc, servers_gc, retain_q_gc) =
+        register_anchor(11, b"gc-nonce", encode_quarter(2020, 1).unwrap());
+    let (aid_fresh, servers_fresh, retain_q_fresh) =
+        register_anchor(21, b"fresh-nonce", encode_quarter(2035, 4).unwrap());
+
+    let v_gc = svc
+        .create_new_voucher(
+            &human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML,
+            NewVoucherData {
+                creator_profile: PublicProfile {
+                    id: Some(uid.clone()),
+                    ..Default::default()
+                },
+                nominal_value: ValueDefinition {
+                    amount: "10.00".into(),
+                    ..Default::default()
+                },
+                layer2_anchor: Some(aid_gc),
+                ..Default::default()
+            },
+            Some(pw),
+        )
+        .unwrap();
+    let v_fresh = svc
+        .create_new_voucher(
+            &human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML,
+            NewVoucherData {
+                creator_profile: PublicProfile {
+                    id: Some(uid),
+                    ..Default::default()
+                },
+                nominal_value: ValueDefinition {
+                    amount: "20.00".into(),
+                    ..Default::default()
+                },
+                layer2_anchor: Some(aid_fresh),
+                ..Default::default()
+            },
+            Some(pw),
+        )
+        .unwrap();
+
+    let (lid_gc, lid_fresh) = {
+        let (w, _) = svc.get_unlocked_mut_for_test();
+        let lid_gc = w
+            .voucher_store
+            .vouchers
+            .iter()
+            .find(|(_, i)| i.voucher.voucher_id == v_gc.voucher_id)
+            .map(|(k, _)| k.clone())
+            .unwrap();
+        let lid_fresh = w
+            .voucher_store
+            .vouchers
+            .iter()
+            .find(|(_, i)| i.voucher.voucher_id == v_fresh.voucher_id)
+            .map(|(k, _)| k.clone())
+            .unwrap();
+        w.voucher_store.vouchers.get_mut(&lid_gc).unwrap().status =
+            human_money_core::VoucherStatus::PendingReconciliation {
+                has_l2_anchor: true,
+                restore_status: human_money_core::wallet::instance::PendingRestoreStatus::Expired,
+            };
+        w.voucher_store.vouchers.get_mut(&lid_fresh).unwrap().status =
+            human_money_core::VoucherStatus::PendingReconciliation {
+                has_l2_anchor: true,
+                restore_status: human_money_core::wallet::instance::PendingRestoreStatus::Active,
+            };
+        svc.flush_wallet_and_seal_for_test(Some(pw)).unwrap();
+        (lid_gc, lid_fresh)
+    };
+
+    let state = crate::test_support::create_test_state(svc);
+    {
+        let mut s = state.lock_service().unwrap();
+        let make_probe = |se: &human_money_core::humoco_proto::ServerEntry, retain_q: u16| {
+            let lock_pub = hex::encode(se.lock_pub);
+            let admin_pub = hex::encode(se.admin_pub);
+            crate::sync_client::FrontendLockServerProbeResult {
+                write_url: se.write_url.clone(),
+                read_url: se.read_url.clone(),
+                drop_pub: admin_pub.clone(),
+                admin_pub: admin_pub.clone(),
+                lock_pub: lock_pub.clone(),
+                delegation_valid: true,
+                waf_probe_passed: true,
+                selftest_passed: true,
+                key_leak_safe: true,
+                passed: true,
+                latency_ms: 1,
+                max_retention_quarter: retain_q,
+                pow_base_bits: 0,
+                allow_pow_tickets: false,
+                ticket_pow_bits: 0,
+                inode_warning: false,
+                used_inodes: 0,
+                max_inodes: 1000,
+                max_entries_per_bucket: None,
+                max_entries_per_bound_bucket: None,
+                probed_at_secs: 1_760_000_000,
+                delegation: Some(crate::sync_client::SyncLockDelegationDto {
+                    admin_pub,
+                    lock_pub,
+                    write_url: se.write_url.clone(),
+                    read_url: se.read_url.clone(),
+                    issued_at: se.locator_issued_at,
+                    sig: hex::encode(se.locator_sig),
+                }),
+                error: None,
+            }
+        };
+        state
+            .mutate_internal_lifecycle(&mut s, Some(pw), |lc| {
+                lc.pending_restore_l2_reconciliation = true;
+                for se in &servers_gc {
+                    lc.l2_probe_cache
+                        .insert(hex::encode(se.lock_pub), make_probe(se, retain_q_gc));
+                }
+                for se in &servers_fresh {
+                    lc.l2_probe_cache
+                        .insert(hex::encode(se.lock_pub), make_probe(se, retain_q_fresh));
+                }
+            })
+            .unwrap();
+    }
+
+    PostGcSetup {
+        _dir: dir,
+        tasks: vec![h0, h1, h2],
+        state,
+        lid_gc,
+        lid_fresh,
+    }
+}
+
+#[tokio::test]
+async fn restore_post_gc_anchored_voucher_stays_pending_reconciliation_then_unlocks_wallet_on_manual_confirm(
+) {
+    let pw = "PwE4PostGc!";
+
+    // Ordering 1: reconcile first (post-GC stays PendingReconciliation, fresh becomes Active), then confirm post-GC -> unlocks wallet.
+    let setup1 = setup_post_gc_and_fresh_anchored_wallet(pw).await;
+    let res = crate::services::backup_service::restore::reconcile_restored_wallet_l2_impl(
+        Some(pw.to_string()),
+        &setup1.state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(res.l2_reconciliation_status, "partial");
+    assert!(res.pending_restore_l2_reconciliation);
+
+    {
+        let s = setup1.state.lock_service().unwrap();
+        s.with_wallet(|w| {
+            assert!(matches!(
+                w.voucher_store.vouchers[&setup1.lid_fresh].status,
+                human_money_core::VoucherStatus::Active
+            ));
+            assert!(matches!(
+                w.voucher_store.vouchers[&setup1.lid_gc].status,
+                human_money_core::VoucherStatus::PendingReconciliation {
+                    has_l2_anchor: true,
+                    ..
+                }
+            ));
+        })
+        .unwrap();
+    }
+    let next_status = crate::commands::vouchers::confirm_restored_voucher_unspent_impl(
+        &setup1.lid_gc,
+        Some(pw),
+        &setup1.state,
+    )
+    .unwrap();
+    assert_eq!(next_status, "expired");
+    let lc1 = setup1
+        .state
+        .get_or_load_internal_lifecycle_locked(Some(pw))
+        .unwrap();
+    assert!(
+        !lc1.pending_restore_l2_reconciliation,
+        "manual confirm of sole remaining post-GC voucher MUST clear pending_restore_l2_reconciliation"
+    );
+
+    // Ordering 2: confirm post-GC first (lock stays true because fresh pending remains), then reconcile_if_pending clears cleanly without deadlocking on confirmed Expired voucher.
+    let setup2 = setup_post_gc_and_fresh_anchored_wallet(pw).await;
+    crate::commands::vouchers::confirm_restored_voucher_unspent_impl(
+        &setup2.lid_gc,
+        Some(pw),
+        &setup2.state,
+    )
+    .unwrap();
+    let lc2_mid = setup2
+        .state
+        .get_or_load_internal_lifecycle_locked(Some(pw))
+        .unwrap();
+    assert!(
+        lc2_mid.pending_restore_l2_reconciliation,
+        "spend lock must stay true while fresh anchored PendingReconciliation remains"
+    );
+    let session2 = {
+        let s = setup2.state.lock_service().unwrap();
+        setup2.state.session_token_for_service(&s).unwrap()
+    };
+    let cleared = crate::services::l2_anchor_service::reconcile_restored_wallet_if_pending(
+        &setup2.state,
+        &session2,
+        Some(pw),
+    )
+    .await
+    .unwrap();
+    assert!(
+        cleared,
+        "reconcile_if_pending must clear lock once fresh pending resolves"
+    );
+    let lc2_end = setup2
+        .state
+        .get_or_load_internal_lifecycle_locked(Some(pw))
+        .unwrap();
+    assert!(!lc2_end.pending_restore_l2_reconciliation);
+}

@@ -596,12 +596,8 @@ fn test_guardian_vault_entry_verification_and_tamper_detection() {
     let kdf_params = RecoveryKdfParams::new_fast_test();
     let drops = vec![sample_drop_descriptor("1"), sample_drop_descriptor("2")];
 
-    let master_payload = RecoveryMasterPayload::new(
-        &owner_did,
-        vec![0xAA; 16],
-        MnemonicLanguage::English,
-        false,
-    );
+    let master_payload =
+        RecoveryMasterPayload::new(&owner_did, vec![0xAA; 16], MnemonicLanguage::English, false);
 
     let entries = create_social_recovery_vault_bundle(
         &owner_sk,
@@ -699,12 +695,8 @@ fn test_guardian_vault_store_capacity_and_lifecycle() {
     // 65th distinct ward is rejected
     let sk_65 = make_signing_key(65);
     let did_65 = create_user_id(&sk_65.verifying_key()).unwrap();
-    let payload_65 = RecoveryMasterPayload::new(
-        &did_65,
-        vec![65; 16],
-        MnemonicLanguage::English,
-        false,
-    );
+    let payload_65 =
+        RecoveryMasterPayload::new(&did_65, vec![65; 16], MnemonicLanguage::English, false);
     let bundle_65 = create_social_recovery_vault_bundle(
         &sk_65,
         &did_65,
@@ -810,12 +802,8 @@ fn h3_guardian_vault_blocks_replay_and_out_of_order_assign_after_revoke() {
     let mut store = GuardianVaultStore::new();
     let sk_a = make_signing_key(71);
     let did_a = create_user_id(&sk_a.verifying_key()).unwrap();
-    let payload_a = RecoveryMasterPayload::new(
-        &did_a,
-        vec![0x71; 16],
-        MnemonicLanguage::English,
-        false,
-    );
+    let payload_a =
+        RecoveryMasterPayload::new(&did_a, vec![0x71; 16], MnemonicLanguage::English, false);
 
     let make_entry = |sk: &SigningKey, did: &str, payload: &RecoveryMasterPayload, epoch: u32| {
         create_social_recovery_vault_bundle(
@@ -883,12 +871,8 @@ fn h3_guardian_vault_blocks_replay_and_out_of_order_assign_after_revoke() {
     let mut store_ooo = GuardianVaultStore::new();
     let sk_b = make_signing_key(72);
     let did_b = create_user_id(&sk_b.verifying_key()).unwrap();
-    let payload_b = RecoveryMasterPayload::new(
-        &did_b,
-        vec![0x72; 16],
-        MnemonicLanguage::English,
-        false,
-    );
+    let payload_b =
+        RecoveryMasterPayload::new(&did_b, vec![0x72; 16], MnemonicLanguage::English, false);
     assert!(
         store_ooo
             .revoke_ward(&GuardianRevoke {
@@ -961,12 +945,8 @@ fn test_guardian_release_reply_sealing_and_verification() {
     let answers = ["Lindenstrasse", "Erna", "Schulzentrum"];
     let kdf_params = RecoveryKdfParams::new_fast_test();
 
-    let master_payload = RecoveryMasterPayload::new(
-        &owner_did,
-        vec![0xEE; 16],
-        MnemonicLanguage::German,
-        false,
-    );
+    let master_payload =
+        RecoveryMasterPayload::new(&owner_did, vec![0xEE; 16], MnemonicLanguage::German, false);
 
     let bundle = create_social_recovery_vault_bundle(
         &owner_sk,
@@ -1197,12 +1177,8 @@ fn test_recovery_uris_tolerate_chat_punctuation_and_uppercase_scheme() {
     let kdf_params = RecoveryKdfParams::new_fast_test();
     let q_ids = [1, 2, 3];
     let answers = ["Garten", "Lindenstrasse", "Kroatien"];
-    let master_payload = RecoveryMasterPayload::new(
-        &owner_did,
-        vec![0x11; 16],
-        MnemonicLanguage::German,
-        false,
-    );
+    let master_payload =
+        RecoveryMasterPayload::new(&owner_did, vec![0x11; 16], MnemonicLanguage::German, false);
     let bundle = create_social_recovery_vault_bundle(
         &owner_sk,
         &owner_did,
@@ -1282,18 +1258,10 @@ fn test_sloppy_kit_uri_and_vault_lookup() {
     let phone_sk = make_signing_key(8);
     let shop_did = create_user_id(&shop_sk.verifying_key()).unwrap();
     let phone_did = create_user_id(&phone_sk.verifying_key()).unwrap();
-    let shop_master = RecoveryMasterPayload::new(
-        &shop_did,
-        vec![0x22; 16],
-        MnemonicLanguage::German,
-        false,
-    );
-    let phone_master = RecoveryMasterPayload::new(
-        &phone_did,
-        vec![0x33; 16],
-        MnemonicLanguage::German,
-        false,
-    );
+    let shop_master =
+        RecoveryMasterPayload::new(&shop_did, vec![0x22; 16], MnemonicLanguage::German, false);
+    let phone_master =
+        RecoveryMasterPayload::new(&phone_did, vec![0x33; 16], MnemonicLanguage::German, false);
     let shop_bundle = create_social_recovery_vault_bundle(
         &shop_sk,
         &shop_did,
@@ -1449,12 +1417,8 @@ fn compact_recovery_kit_and_reply_roundtrip_eight_sync_descriptors() {
     // 3. GuardianVaultEntry & GuardianReleasePayload with 8 descriptors round-trips compactly
     let sk = make_signing_key(42);
     let owner_did = create_user_id(&sk.verifying_key()).unwrap();
-    let master = RecoveryMasterPayload::new(
-        &owner_did,
-        vec![0xAB; 32],
-        MnemonicLanguage::German,
-        false,
-    );
+    let master =
+        RecoveryMasterPayload::new(&owner_did, vec![0xAB; 32], MnemonicLanguage::German, false);
     let kdf = RecoveryKdfParams::new_production();
     let q_ids = [1, 2, 3];
     let answers = ["alpha answer", "beta answer", "gamma answer"];

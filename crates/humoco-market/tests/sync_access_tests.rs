@@ -270,9 +270,10 @@ fn test_http_request_signers() {
     let body = b"test payload";
 
     // Stealth member signer
-    let stealth_headers =
-        sign_member_request_stealth(&member_sk, &admin_pub, "PUT", "card", timestamp, nonce, body)
-            .unwrap();
+    let stealth_headers = sign_member_request_stealth(
+        &member_sk, &admin_pub, "PUT", "card", timestamp, nonce, body,
+    )
+    .unwrap();
     assert_eq!(stealth_headers.timestamp, timestamp);
     assert_eq!(stealth_headers.nonce_hex, nonce);
 

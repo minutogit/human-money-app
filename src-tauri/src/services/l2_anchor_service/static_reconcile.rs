@@ -874,11 +874,41 @@ pub(crate) async fn reconcile_restored_wallet_if_pending(
     session: &crate::session::SessionToken,
     password: Option<&str>,
 ) -> Result<bool, FrontendError> {
-    let Some(is_pending) = state.with_session(session, |service| {
+    let Some((is_pending, filter_ids_opt)) = state.with_session(session, |service| {
         let lifecycle = state
             .get_or_load_internal_lifecycle(service, password)
             .map_err(FrontendError::from)?;
-        Ok(lifecycle.pending_restore_l2_reconciliation)
+        if !lifecycle.pending_restore_l2_reconciliation {
+            return Ok((false, None));
+        }
+        let (fork_or_stale_alert, _) =
+            has_fork_or_stale_alert_and_offline_vouchers(service, &lifecycle, password);
+        let filter_ids = if fork_or_stale_alert {
+            None
+        } else {
+            let pending_ids = service
+                .with_wallet(|wallet| {
+                    wallet
+                        .voucher_store
+                        .vouchers
+                        .iter()
+                        .filter(|(_, inst)| {
+                            inst.voucher.layer2_anchor.is_some()
+                                && matches!(
+                                    inst.status,
+                                    human_money_core::wallet::instance::VoucherStatus::PendingReconciliation {
+                                        has_l2_anchor: true,
+                                        ..
+                                    }
+                                )
+                        })
+                        .map(|(id, _)| id.clone())
+                        .collect::<Vec<_>>()
+                })
+                .map_err(FrontendError::from)?;
+            Some(pending_ids)
+        };
+        Ok((true, filter_ids))
     })?
     else {
         return Ok(false);
@@ -887,7 +917,9 @@ pub(crate) async fn reconcile_restored_wallet_if_pending(
         return Ok(false);
     }
 
-    let summary = reconcile_vouchers_via_static_locks(state, session, None, password).await?;
+    let summary =
+        reconcile_vouchers_via_static_locks(state, session, filter_ids_opt.as_deref(), password)
+            .await?;
     if !(summary.all_resolved || summary.active_anchored_count == 0) {
         return Ok(false);
     }

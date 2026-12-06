@@ -290,18 +290,10 @@ fn test_h16_guardian_vault_equivocation_and_share_commitment_mismatch() {
     let owner_did = create_user_id(&owner_sk.verifying_key()).unwrap();
     let kdf = RecoveryKdfParams::new_fast_test();
     let answers = ["Garten", "Lindenstrasse", "Kroatien"];
-    let master_a = RecoveryMasterPayload::new(
-        &owner_did,
-        vec![0x11; 16],
-        MnemonicLanguage::German,
-        false,
-    );
-    let master_b = RecoveryMasterPayload::new(
-        &owner_did,
-        vec![0x22; 16],
-        MnemonicLanguage::German,
-        false,
-    );
+    let master_a =
+        RecoveryMasterPayload::new(&owner_did, vec![0x11; 16], MnemonicLanguage::German, false);
+    let master_b =
+        RecoveryMasterPayload::new(&owner_did, vec![0x22; 16], MnemonicLanguage::German, false);
 
     let bundle_a = create_social_recovery_vault_bundle(
         &owner_sk,

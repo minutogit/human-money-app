@@ -397,18 +397,36 @@ pub(crate) fn map_confirmed_restored_status(
     }
 }
 
-#[tauri::command]
-pub fn confirm_restored_voucher_unspent(
-    local_instance_id: String,
-    password: Option<String>,
-    state: tauri::State<AppState>,
+pub(crate) fn confirm_restored_voucher_unspent_impl(
+    local_instance_id: &str,
+    password: Option<&str>,
+    state: &AppState,
 ) -> Result<String, FrontendError> {
     let (mut service, resolved_pw) =
-        state.authorize_and_lock_secret(crate::state::RequiredAccess::Full, password.as_deref())?;
+        state.authorize_and_lock_secret(crate::state::RequiredAccess::Full, password)?;
     let pw = resolved_pw.as_deref().map(String::as_str);
     let next_status = service
-        .confirm_restored_voucher_unspent(&local_instance_id, pw)
+        .confirm_restored_voucher_unspent(local_instance_id, pw)
         .map_err(FrontendError::from)?;
+    let mut lc = state
+        .get_or_load_internal_lifecycle(&mut service, pw)
+        .map_err(FrontendError::from)?;
+    if lc.pending_restore_l2_reconciliation {
+        let (fork_or_stale_alert, _) =
+            crate::services::l2_anchor_service::has_fork_or_stale_alert_and_offline_vouchers(
+                &service, &lc, pw,
+            );
+        if !fork_or_stale_alert
+            && !crate::services::l2_anchor_service::has_pending_anchored_reconciliation_vouchers(
+                &service,
+            )
+        {
+            lc.pending_restore_l2_reconciliation = false;
+            state
+                .save_internal_lifecycle(&mut service, lc, pw)
+                .map_err(FrontendError::from)?;
+        }
+    }
     if let Err(e) = state.refresh_events_cache(&mut service, pw) {
         log::warn!(
             "Failed to refresh events cache after confirm_restored_voucher_unspent: {}",
@@ -416,6 +434,15 @@ pub fn confirm_restored_voucher_unspent(
         );
     }
     Ok(map_confirmed_restored_status(next_status)?.to_string())
+}
+
+#[tauri::command]
+pub fn confirm_restored_voucher_unspent(
+    local_instance_id: String,
+    password: Option<String>,
+    state: tauri::State<AppState>,
+) -> Result<String, FrontendError> {
+    confirm_restored_voucher_unspent_impl(&local_instance_id, password.as_deref(), &state)
 }
 
 pub(crate) fn create_signing_request_bundle_impl(
@@ -585,6 +612,7 @@ pub(crate) fn open_voucher_signing_request_impl(
                 is_expired,
                 expired_days: 0,
                 past_l2_retention: false,
+                can_courtesy_redeem: false,
                 manifest_revision,
                 anchor_manifest_json,
                 anchor_delegations_json,
