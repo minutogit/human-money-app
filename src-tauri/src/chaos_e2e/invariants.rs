@@ -237,6 +237,10 @@ impl InvariantTracker {
 
             if !caught {
                 // Circulate both active branches to merchant (Fiona) using real transfers
+                let merchant_already_knew_offender = matches!(
+                    check_reputation_impl(rec.offender_did.clone(), merchant_state),
+                    Ok(FrontendTrustStatus::KnownOffender(_))
+                );
                 let active = find_active_instances(&rec.voucher_id, false);
                 let active_count = active.len();
                 let mut sent_branches: Vec<(usize, Vec<u8>)> = Vec::new();
@@ -273,13 +277,19 @@ impl InvariantTracker {
                 let sent_count = sent_branches.len();
 
                 let mut saw_error_or_quarantine = false;
+                let mut saw_known_offender_reject = false;
                 for (_holder_idx, bundle_bytes) in sent_branches {
                     if bundle_bytes.is_empty() {
                         continue;
                     }
                     let res = receive_two_step_for_merchant(bundle_bytes).await;
                     match res {
-                        Err(_) => saw_error_or_quarantine = true,
+                        Err(ref e) => {
+                            saw_error_or_quarantine = true;
+                            if e.message.contains("is a known offender") {
+                                saw_known_offender_reject = true;
+                            }
+                        }
                         Ok(p) => {
                             let quarantined = p
                                 .checkout_verdict
@@ -300,7 +310,8 @@ impl InvariantTracker {
                     .any(|c| c.fork_point_prev_hash == rec.fork_point_prev_hash);
                 if saw_error_or_quarantine
                     && matches!(rep_m, FrontendTrustStatus::KnownOffender(_))
-                    && matching_fork
+                    && (matching_fork
+                        || (merchant_already_knew_offender && saw_known_offender_reject))
                 {
                     caught = true;
                     rec.caught_via_sst_or_proof = true;

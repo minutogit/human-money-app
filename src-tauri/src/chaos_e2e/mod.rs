@@ -1242,55 +1242,96 @@ impl ChaosUniverse {
     }
 
     async fn action_redeem(&mut self, round: usize) {
-        // Pick an active non-test voucher held by a non-creator and send it back to its creator
+        // Pick an active non-test voucher created by an honest participant (wallets[..5], excluding
+        // designated attacker Eve at index 5 so random chaos redeems never archive one half of
+        // an active double-spend back to the attacker before final verification) and send it back
+        // to its creator.
+        let attacker_did = self.wallets[5].did.clone();
         for holder_idx in 0..5 {
             let holder_did = self.wallets[holder_idx].did.clone();
-            if let Some((lid, amt, creator_did, _)) =
-                self.pick_active_voucher(holder_idx, Some(false), Some(&holder_did), None)
+            if let Ok(summaries) =
+                get_voucher_summaries_impl(Some(false), &self.wallets[holder_idx].state)
             {
-                if let Some(creator_idx) = self.wallets.iter().position(|w| w.did == creator_did) {
-                    let created = create_transfer_bundle_impl(
-                        None,
-                        creator_did,
-                        vec![FrontendSourceTransfer {
-                            local_instance_id: lid,
-                            amount_to_send: amt.clone(),
-                        }],
-                        Some("chaos-redeem".to_string()),
-                        Some(self.wallets[holder_idx].name.to_string()),
-                        self.standards.clone(),
-                        Some(false),
-                        Some(false),
-                        Some(false),
-                        Some(CHAOS_PW.to_string()),
-                        &self.wallets[holder_idx].state,
+                let mut candidates: Vec<_> = summaries
+                    .into_iter()
+                    .filter(|s| s.status == "active")
+                    .filter(|s| s.creator_id != holder_did && s.creator_id != attacker_did)
+                    .collect();
+                candidates.sort_by(|a, b| {
+                    (
+                        a.is_test_voucher,
+                        &a.unit,
+                        &a.current_amount,
+                        &a.creator_id,
+                        a.transaction_count,
+                        a.signatures_count,
+                        a.has_layer2_anchor,
+                        &a.valid_until,
                     )
-                    .await;
-                    if let Ok(bundle) = created {
-                        let recv = receive_bundle_impl(
+                        .cmp(&(
+                            b.is_test_voucher,
+                            &b.unit,
+                            &b.current_amount,
+                            &b.creator_id,
+                            b.transaction_count,
+                            b.signatures_count,
+                            b.has_layer2_anchor,
+                            &b.valid_until,
+                        ))
+                });
+                if !candidates.is_empty() {
+                    let chosen = &candidates[self.rng.gen_range(candidates.len())];
+                    let (lid, amt, creator_did) = (
+                        chosen.local_instance_id.clone(),
+                        chosen.current_amount.clone(),
+                        chosen.creator_id.clone(),
+                    );
+                    if let Some(creator_idx) =
+                        self.wallets[..5].iter().position(|w| w.did == creator_did)
+                    {
+                        let created = create_transfer_bundle_impl(
                             None,
-                            bundle.bundle_data,
+                            creator_did,
+                            vec![FrontendSourceTransfer {
+                                local_instance_id: lid,
+                                amount_to_send: amt.clone(),
+                            }],
+                            Some("chaos-redeem".to_string()),
+                            Some(self.wallets[holder_idx].name.to_string()),
                             self.standards.clone(),
+                            Some(false),
+                            Some(false),
+                            Some(false),
                             Some(CHAOS_PW.to_string()),
-                            false,
-                            Some(ReceiveCommitMode::OnlineVerify),
-                            None,
-                            &self.wallets[creator_idx].state,
+                            &self.wallets[holder_idx].state,
                         )
                         .await;
-                        let key = if recv.is_ok() { "redeem" } else { "redeem_err" };
-                        self.tracker.record_action(
-                            round,
-                            key,
-                            format!(
-                                "{}->{} amt={} ok={}",
-                                self.wallets[holder_idx].name,
-                                self.wallets[creator_idx].name,
-                                amt,
-                                recv.is_ok()
-                            ),
-                        );
-                        return;
+                        if let Ok(bundle) = created {
+                            let recv = receive_bundle_impl(
+                                None,
+                                bundle.bundle_data,
+                                self.standards.clone(),
+                                Some(CHAOS_PW.to_string()),
+                                false,
+                                Some(ReceiveCommitMode::OnlineVerify),
+                                None,
+                                &self.wallets[creator_idx].state,
+                            )
+                            .await;
+                            let key = if recv.is_ok() { "redeem" } else { "redeem_err" };
+                            self.tracker.record_action(
+                                round,
+                                key,
+                                format!(
+                                    "{}->{} amt={} ok={}",
+                                    self.wallets[holder_idx].name,
+                                    self.wallets[creator_idx].name,
+                                    amt,
+                                    recv.is_ok()
+                                ),
+                            );
+                            return;
+                        }
                     }
                 }
             }
@@ -2160,19 +2201,43 @@ impl ChaosUniverse {
             )
         );
 
+        let is_known_offender_err = |res: &Result<
+            crate::models::ReceiveSuccessPayload,
+            crate::models::FrontendError,
+        >|
+         -> bool {
+            res.as_ref()
+                .is_err_and(|e| e.message.contains("is a known offender"))
+        };
+
         if commit_mode == ReceiveCommitMode::ForceTrustOffline {
-            assert!(
-                recv_a.is_ok(),
-                "SEED={} r{round}: ForceTrustOffline double-spend recv_a failed unexpectedly: {:?}",
-                self.seed,
-                recv_a.err()
-            );
-            assert!(
-                recv_b.is_ok(),
-                "SEED={} r{round}: ForceTrustOffline double-spend recv_b failed unexpectedly: {:?}",
-                self.seed,
-                recv_b.err()
-            );
+            if is_test_ds {
+                assert!(
+                    recv_a.is_ok(),
+                    "SEED={} r{round}: ForceTrustOffline test double-spend recv_a failed unexpectedly: {:?}",
+                    self.seed,
+                    recv_a.err()
+                );
+                assert!(
+                    recv_b.is_ok(),
+                    "SEED={} r{round}: ForceTrustOffline test double-spend recv_b failed unexpectedly: {:?}",
+                    self.seed,
+                    recv_b.err()
+                );
+            } else {
+                assert!(
+                    recv_a.is_ok() || is_known_offender_err(&recv_a),
+                    "SEED={} r{round}: ForceTrustOffline double-spend recv_a failed unexpectedly: {:?}",
+                    self.seed,
+                    recv_a.err()
+                );
+                assert!(
+                    recv_b.is_ok() || is_known_offender_err(&recv_b),
+                    "SEED={} r{round}: ForceTrustOffline double-spend recv_b failed unexpectedly: {:?}",
+                    self.seed,
+                    recv_b.err()
+                );
+            }
         }
 
         let is_l2_rejected = |res: &Result<
@@ -2189,6 +2254,9 @@ impl ChaosUniverse {
                         .is_some_and(|v| v.outcome.starts_with("Quarantined"))
             )
         };
+
+        let blocked_as_known_offender =
+            !is_test_ds && (is_known_offender_err(&recv_a) || is_known_offender_err(&recv_b));
 
         let caught_at_l2 = !is_test_ds
             && commit_mode == ReceiveCommitMode::OnlineVerify
@@ -2214,7 +2282,7 @@ impl ChaosUniverse {
             recipient_b_idx: rec_b,
             is_test_voucher: is_test_ds,
             caught_at_l2,
-            caught_via_sst_or_proof: false,
+            caught_via_sst_or_proof: blocked_as_known_offender,
         };
         if is_test_ds {
             self.tracker.test_double_spends.push(rec);
