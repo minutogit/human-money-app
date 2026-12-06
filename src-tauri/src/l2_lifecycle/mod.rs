@@ -35,6 +35,8 @@ pub use offenders::{
     save_key_successor_attestations, save_server_offender_list,
 };
 pub(crate) use rotation_runner::maybe_run_background_lifecycle_tick;
+#[cfg(test)]
+pub(crate) use rotation_runner::run_lifecycle_tick_with_now;
 
 pub const HEALTH_CHECK_INTERVAL_SECS: u64 = 6 * 3600;
 pub const UNHEALTHY_HYSTERESIS_SECS: u64 = 5 * 86_400;

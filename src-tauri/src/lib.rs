@@ -2,6 +2,8 @@
 // Prevents additional console window on Windows in release, DO NOT REMOVE!!
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(test)]
+mod chaos_e2e;
 pub mod commands;
 #[cfg(feature = "e2e-pilot")]
 mod e2e_pilot;

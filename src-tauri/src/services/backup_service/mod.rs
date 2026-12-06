@@ -24,7 +24,7 @@ mod tests;
 pub(crate) use probe::parse_sync_inputs;
 
 #[cfg(test)]
-use local_io::{
+pub(crate) use local_io::{
     build_portable_backup_container_impl, export_wallet_backup_file_with_standards_impl,
     preview_mnemonic_identity_impl,
 };
