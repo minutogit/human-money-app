@@ -239,6 +239,10 @@ pub async fn dispatch_l2_send_intents(
 
     for intent in intents {
         let local_id = &intent.local_instance_id;
+        crate::intent_reconciliation::ensure_missing_cosigner_genesis_tickets_for_intent(
+            state, session, &client, local_id, password,
+        )
+        .await;
         let (mut active_nonce, reqs_res, mut lifecycle, creator_id, guarantor_dids) = state
             .with_session_required(
                 session,
@@ -354,6 +358,27 @@ pub async fn dispatch_l2_send_intents(
 
         if upgrade.upgraded_manifest.is_some() || upgrade.relocated {
             if let Some((newer_manifest, upgraded_pow_bits)) = upgrade.upgraded_manifest {
+                let persist_ok = state.with_session_required(
+                    session,
+                    "Wallet session changed during L2 manifest upgrade persist",
+                    |service| match service.update_l2_anchor_manifest(newer_manifest, password) {
+                        Ok(_) => Ok(true),
+                        Err(err) => {
+                            log::warn!(
+                                "Persisting upgraded L2 anchor manifest failed for {}: {}",
+                                local_id,
+                                err
+                            );
+                            Ok(false)
+                        }
+                    },
+                )?;
+                if persist_ok {
+                    crate::intent_reconciliation::ensure_missing_cosigner_genesis_tickets_for_intent(
+                        state, session, &client, local_id, password,
+                    )
+                    .await;
+                }
                 let upgrade_pow_bits = pow_base_bits.max(upgraded_pow_bits);
                 let next_nonce = random_non_zero_nonce();
                 let (fresh_lc, next_chunks_opt) = state.with_session_required(
@@ -362,48 +387,37 @@ pub async fn dispatch_l2_send_intents(
                     |service| {
                         let latest_offenders =
                             state.get_or_load_server_offender_list(service, password)?;
-                        let updated_reqs = match service
-                            .update_l2_anchor_manifest(newer_manifest.clone(), password)
-                        {
-                            Ok(_) => {
-                                let known_heads =
-                                    crate::state::load_known_head_receipts_for_anchor(
-                                        service,
-                                        &intent.anchor_id,
-                                        password,
-                                    )?;
-                                match service.build_intent_committee_request_chunks(
-                                    local_id,
-                                    &next_nonce,
-                                    &known_heads,
-                                    true,
-                                    upgrade_pow_bits,
-                                ) {
-                                    Ok(mut reqs) => {
-                                        crate::intent_reconciliation::filter_offender_servers_from_chunks(
-                                            &mut reqs,
-                                            &latest_offenders,
-                                        );
-                                        Some(reqs)
-                                    }
-                                    Err(err) => {
-                                        log::warn!(
-                                            "Rebuilding L2 intent requests after manifest upgrade failed for {}: {}",
-                                            local_id,
-                                            err
-                                        );
-                                        None
-                                    }
+                        let updated_reqs = if persist_ok {
+                            let known_heads = crate::state::load_known_head_receipts_for_anchor(
+                                service,
+                                &intent.anchor_id,
+                                password,
+                            )?;
+                            match service.build_intent_committee_request_chunks(
+                                local_id,
+                                &next_nonce,
+                                &known_heads,
+                                true,
+                                upgrade_pow_bits,
+                            ) {
+                                Ok(mut reqs) => {
+                                    crate::intent_reconciliation::filter_offender_servers_from_chunks(
+                                        &mut reqs,
+                                        &latest_offenders,
+                                    );
+                                    Some(reqs)
+                                }
+                                Err(err) => {
+                                    log::warn!(
+                                        "Rebuilding L2 intent requests after manifest upgrade failed for {}: {}",
+                                        local_id,
+                                        err
+                                    );
+                                    None
                                 }
                             }
-                            Err(err) => {
-                                log::warn!(
-                                    "Persisting upgraded L2 anchor manifest failed for {}: {}",
-                                    local_id,
-                                    err
-                                );
-                                None
-                            }
+                        } else {
+                            None
                         };
                         let fresh_lc = state
                             .get_or_load_internal_lifecycle(service, password)
@@ -1171,6 +1185,7 @@ mod tests {
                 local_override: false,
                 local_note: None,
                 conflict_role: ConflictRole::default(),
+                origin: Default::default(),
             },
         );
         let offender_err = run_value_outflow_preflight(

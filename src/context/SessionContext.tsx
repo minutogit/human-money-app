@@ -315,15 +315,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
                 .then((status) => {
                     if (!isCurrent()) return;
                     applySessionStatus(status);
-                    void checkIntegrity({
-                        allowSilentRepair: status.accessMode === 'full' && status.hasCachedSession,
-                    });
+                    void checkIntegrity();
                 })
                 .catch(() => {
                     if (!isCurrent()) return;
                     hasCachedSessionRef.current = false;
                     setHasCachedSession(false);
-                    void checkIntegrity({ allowSilentRepair: false });
+                    void checkIntegrity();
                 });
             pendingSessionSyncRef.current = syncPromise;
             void syncPromise.finally(() => {

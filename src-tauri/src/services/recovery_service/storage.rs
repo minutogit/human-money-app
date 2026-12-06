@@ -295,13 +295,11 @@ pub async fn enqueue_guardian_locator_updates_if_configured(
     else {
         return Ok(0);
     };
-    let reply_drops: Vec<DropDescriptor> = collect_own_reply_syncs_with_own(
-        &security_policy,
-        own_sync_fe.as_ref(),
-    )
-    .into_iter()
-    .map(Into::into)
-    .collect();
+    let reply_drops: Vec<DropDescriptor> =
+        collect_own_reply_syncs_with_own(&security_policy, own_sync_fe.as_ref())
+            .into_iter()
+            .map(Into::into)
+            .collect();
 
     let owner_account_id =
         canonicalize_owner_account_id(&my_identity.user_id).map_err(FrontendError::from)?;

@@ -157,6 +157,49 @@ describe('Conflict Views (.hmcproof export and import)', () => {
       ).not.toBeInTheDocument();
     });
 
+    it('renders test-voucher badge and hides contact trust revocation warning for non-redeemable test vouchers', async () => {
+      const offenderDid = 'did:key:z6MkvTestOffenderKey123456';
+      (invoke as Mock).mockImplementation((cmd: string) => {
+        if (cmd === 'get_proof_of_double_spend') {
+          return Promise.resolve({
+            proof: {
+              proofId: mockProofId,
+              offenderId: offenderDid,
+              reportTimestamp: '2024-01-01T00:00:00Z',
+              affectedVoucherName: 'FreeTaler',
+              nonRedeemableTestVoucher: true,
+              conflictingTransactions: [],
+              evidenceSummary: [],
+              canResolveLocally: false,
+            },
+            endorsements: [],
+            trustedEndorsementCount: 0,
+            totalEndorsementCount: 0,
+            isLocallyOverridden: false,
+            canEndorse: false,
+            hasOwnEndorsement: false,
+          });
+        }
+        if (cmd === 'get_contacts') {
+          return Promise.resolve([
+            {
+              did: offenderDid,
+              profile: { id: offenderDid, firstName: 'Bob' },
+              trustLevel: 2,
+              tags: [],
+              addedAt: '2024-01-01T00:00:00Z',
+            },
+          ]);
+        }
+        return Promise.resolve(undefined);
+      });
+
+      render(<ConflictDetailsView proofId={mockProofId} onBack={mockOnBack} />);
+
+      expect(await screen.findByTestId('conflict-test-voucher-badge')).toBeInTheDocument();
+      expect(screen.queryByText('conflict.revokeContactTrustTitle')).not.toBeInTheDocument();
+    });
+
     it('renders 3-question guide and endorsements/override while hiding SST, evidence, and proofId in simple mode', async () => {
       (invoke as Mock).mockImplementation((cmd: string) => {
         if (cmd === 'get_proof_of_double_spend') {

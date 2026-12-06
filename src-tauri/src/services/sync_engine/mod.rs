@@ -2176,8 +2176,7 @@ pub(crate) mod tests {
         use rand::{RngCore, SeedableRng};
 
         let sk = SigningKey::from_bytes(&[seed_byte; 32]);
-        let did =
-            human_money_core::crypto::create_user_id(&sk.verifying_key()).unwrap();
+        let did = human_money_core::crypto::create_user_id(&sk.verifying_key()).unwrap();
         let mut rng = StdRng::seed_from_u64((seed_byte as u64) * 1000 + v);
         let mut items = Vec::with_capacity(item_count + 1);
         items.push((
@@ -4282,6 +4281,7 @@ pub(crate) mod tests {
                     local_override: false,
                     local_note: None,
                     conflict_role: ConflictRole::default(),
+                    origin: Default::default(),
                 },
             );
             s.set_conflict_local_override("proof-s09-offender", false, None, Some(pw))
@@ -5703,8 +5703,7 @@ pub(crate) mod tests {
             .unwrap()
             .push(humoco_market::derive_member_stealth_pubkey(&alice_sk, &pending_pk).unwrap());
         let bob_sk = ed25519_dalek::SigningKey::from_bytes(&[0x62u8; 32]);
-        let bob_did =
-            human_money_core::crypto::create_user_id(&bob_sk.verifying_key()).unwrap();
+        let bob_did = human_money_core::crypto::create_user_id(&bob_sk.verifying_key()).unwrap();
         let pending_desc = FrontendSyncDescriptor {
             write_url: format!("{}/sync.php", pending_srv.base_url),
             read_url: format!("{}/pending_reprobe", pending_srv.base_url),
@@ -5945,8 +5944,7 @@ pub(crate) mod tests {
         srv_sb.members.lock().unwrap().push(frank_sb_stealth);
 
         let bob_sk = ed25519_dalek::SigningKey::from_bytes(&[0x42u8; 32]);
-        let bob_did =
-            human_money_core::crypto::create_user_id(&bob_sk.verifying_key()).unwrap();
+        let bob_did = human_money_core::crypto::create_user_id(&bob_sk.verifying_key()).unwrap();
         let mut card = humoco_market::sign_sd_card(
             humoco_market::CardPayloadInput {
                 did: bob_did.clone(),

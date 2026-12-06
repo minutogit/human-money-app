@@ -719,13 +719,7 @@ async fn upload_single_post_target(
     };
     let id = signer.derive_slot_pubkey()?;
     let nonce = sync_client::generate_sync_nonce();
-    let signed = signer.sign_request(
-        "PUT",
-        "post",
-        now_secs,
-        &nonce,
-        &packed.blob,
-    )?;
+    let signed = signer.sign_request("PUT", "post", now_secs, &nonce, &packed.blob)?;
 
     match sync_client::put_slot(
         client,
@@ -745,30 +739,25 @@ async fn upload_single_post_target(
         )),
         Ok(PutSlotOutcome::PreconditionFailed { current_etag }) => {
             // Multi-device conflict: fetch remote slot, priority-merge local additions, and retry once.
-            let (remote_bytes, fetched_etag) = match sync_client::get_slot(
-                client,
-                &sync_desc.read_url,
-                &id,
-                "post",
-                None,
-            )
-            .await
-            {
-                Ok(sync_client::SlotFetchResult::Modified { bytes, etag }) => (Some(bytes), etag),
-                Ok(
-                    sync_client::SlotFetchResult::NotFound
-                    | sync_client::SlotFetchResult::NotModified,
-                ) => (None, None),
-                Err(e) => {
-                    return Err(PostUploadTargetError {
-                        message: format!(
-                            "Failed to fetch remote slot for 412 merge from {}: {}",
-                            sync_desc.read_url, e
-                        ),
-                        sync_error: Some(e),
-                    });
-                }
-            };
+            let (remote_bytes, fetched_etag) =
+                match sync_client::get_slot(client, &sync_desc.read_url, &id, "post", None).await {
+                    Ok(sync_client::SlotFetchResult::Modified { bytes, etag }) => {
+                        (Some(bytes), etag)
+                    }
+                    Ok(
+                        sync_client::SlotFetchResult::NotFound
+                        | sync_client::SlotFetchResult::NotModified,
+                    ) => (None, None),
+                    Err(e) => {
+                        return Err(PostUploadTargetError {
+                            message: format!(
+                                "Failed to fetch remote slot for 412 merge from {}: {}",
+                                sync_desc.read_url, e
+                            ),
+                            sync_error: Some(e),
+                        });
+                    }
+                };
 
             let merged = merge_and_pack_post_slot(
                 &id_ctx.master_seed,
@@ -782,13 +771,8 @@ async fn upload_single_post_target(
             })?;
 
             let retry_nonce = sync_client::generate_sync_nonce();
-            let retry_signed = signer.sign_request(
-                "PUT",
-                "post",
-                now_secs,
-                &retry_nonce,
-                &merged.blob,
-            )?;
+            let retry_signed =
+                signer.sign_request("PUT", "post", now_secs, &retry_nonce, &merged.blob)?;
             let retry_if_match = fetched_etag.as_deref().or(current_etag.as_deref());
 
             match sync_client::put_slot(
@@ -1755,10 +1739,8 @@ pub(crate) async fn send_wot_handshake_via_post_with_session(
                         }
                         fe
                     });
-                let reply_syncs = super::collect_own_reply_syncs_with_own(
-                    &security_policy,
-                    own_sync_fe.as_ref(),
-                );
+                let reply_syncs =
+                    super::collect_own_reply_syncs_with_own(&security_policy, own_sync_fe.as_ref());
                 let now_secs = sync_client::current_unix_timestamp();
 
                 let assertion = WotHandshakeAssertion {

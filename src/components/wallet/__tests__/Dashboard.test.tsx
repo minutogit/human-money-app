@@ -439,12 +439,21 @@ describe('Dashboard Component', () => {
         firstRender.unmount();
 
         mockIntegrityReport = { type: 'invalidSignature' };
-        render(<Dashboard />);
+        const sigRender = render(<Dashboard />);
 
         await waitFor(() => {
             expect(screen.getByTestId('security-warning-card')).toBeInTheDocument();
         });
         expect(screen.getByText('Ungültige Profil-Signatur erkannt')).toBeInTheDocument();
+        sigRender.unmount();
+
+        mockIntegrityReport = { type: 'missingIntegrityRecord' };
+        render(<Dashboard />);
+
+        await waitFor(() => {
+            expect(screen.getByTestId('security-warning-card')).toBeInTheDocument();
+        });
+        expect(screen.getByText('Profil-Integrität muss aktualisiert werden')).toBeInTheDocument();
     });
 
     it('wires FirstStepsChecklist completion props and hides checklist when all setup steps are complete', async () => {

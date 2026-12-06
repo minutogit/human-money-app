@@ -535,27 +535,26 @@ pub async fn discover_anchor_manifest(
             sync_client::fetch_anchor_manifest_bin(client, &base_url, anchor_id).await
         {
             if candidate.verify_anchor_id(anchor_id).is_ok() {
-                match best_manifest.as_mut() {
-                    None => {
-                        best_manifest = Some(candidate);
-                        locators_updated = false;
-                    }
-                    Some(best) if candidate.revision > best.revision => {
-                        best_manifest = Some(candidate);
-                        locators_updated = false;
-                    }
-                    Some(best) if candidate.revision == best.revision => {
-                        match best.merge_same_revision_locators(&candidate) {
-                            Ok(true) => locators_updated = true,
-                            Ok(false) => {}
-                            Err(err) => {
-                                log::warn!(
-                                    "Skipping conflicting same-revision anchor manifest from {base_url}: {err}"
-                                );
-                            }
+                let best_rev = best_manifest.as_ref().map(|m| m.revision).unwrap_or(0);
+                match AnchorManifest::merge_verified_pair(
+                    anchor_id,
+                    best_manifest.as_ref(),
+                    Some(&candidate),
+                ) {
+                    Ok(Some(merged)) => {
+                        if merged.revision > best_rev {
+                            locators_updated = false;
+                        } else if best_manifest.as_ref() != Some(&merged) {
+                            locators_updated = true;
                         }
+                        best_manifest = Some(merged);
                     }
-                    Some(_) => {}
+                    Ok(None) => {}
+                    Err(err) => {
+                        log::warn!(
+                            "Skipping forked/conflicting anchor manifest from {base_url}: {err}"
+                        );
+                    }
                 }
             }
         }

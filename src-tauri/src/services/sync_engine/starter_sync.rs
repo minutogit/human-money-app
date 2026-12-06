@@ -412,13 +412,9 @@ async fn complete_pow_registration_on_server(
         Ok(c) => c,
         Err(sync_client::SyncClientError::HttpStatus { status: 409, .. }) => {
             // Key is already registered on this server; verify and reuse if authorized.
-            if let Ok(cap) = sync_client::head_slot_capability(
-                client,
-                canonical_url,
-                &access_pubkey,
-                "post",
-            )
-            .await
+            if let Ok(cap) =
+                sync_client::head_slot_capability(client, canonical_url, &access_pubkey, "post")
+                    .await
             {
                 if cap.authorized {
                     return save_public_sync_with_metadata_for_generation_impl(

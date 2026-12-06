@@ -2300,11 +2300,9 @@ mod tests {
         let charlie_did =
             human_money_core::crypto::create_user_id(&charlie_sk.verifying_key()).unwrap();
         let dave_sk = ed25519_dalek::SigningKey::from_bytes(&[13u8; 32]);
-        let dave_did =
-            human_money_core::crypto::create_user_id(&dave_sk.verifying_key()).unwrap();
+        let dave_did = human_money_core::crypto::create_user_id(&dave_sk.verifying_key()).unwrap();
         let eve_sk = ed25519_dalek::SigningKey::from_bytes(&[14u8; 32]);
-        let eve_did =
-            human_money_core::crypto::create_user_id(&eve_sk.verifying_key()).unwrap();
+        let eve_did = human_money_core::crypto::create_user_id(&eve_sk.verifying_key()).unwrap();
 
         {
             let mut s = bob_state.service.lock().unwrap();

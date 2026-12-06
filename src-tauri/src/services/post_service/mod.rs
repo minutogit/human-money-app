@@ -581,10 +581,7 @@ pub(crate) fn load_post_signing_context_for_service(
             }
             fe
         });
-    let own_reply_syncs = collect_own_reply_syncs_with_own(
-        &security_policy,
-        own_sync_fe.as_ref(),
-    );
+    let own_reply_syncs = collect_own_reply_syncs_with_own(&security_policy, own_sync_fe.as_ref());
     Ok(PostSigningContext {
         identity,
         sync_ctx,

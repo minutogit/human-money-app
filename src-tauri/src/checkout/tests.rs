@@ -1870,6 +1870,7 @@ async fn test_s04_f8_hop2_contact_trusted_until_bridge_marked_known_offender() {
                 local_override: false,
                 local_note: None,
                 conflict_role: ConflictRole::default(),
+                origin: Default::default(),
             },
         );
     }
@@ -2952,6 +2953,9 @@ fn test_checkout_hop0_catchup_prioritizes_verified_profile_qc_over_forged_bundle
         retain_until_quarter: future_q,
     };
     let aid = manifest.rev1_anchor_id().unwrap();
+    env.svc_alice
+        .update_l2_anchor_manifest(manifest.clone(), Some(env.pw))
+        .unwrap();
     let (_, lid) = env.issue_voucher("50", Some(aid));
 
     let (init_tid, root_slot) = {
@@ -3056,6 +3060,190 @@ fn test_checkout_hop0_catchup_prioritizes_verified_profile_qc_over_forged_bundle
         returned_qcs,
         vec![valid_profile_qc],
         "verified profile QC must not be shadowed by forged bundle QC"
+    );
+}
+
+#[test]
+fn build_checkout_hop0_catchup_retains_historical_threshold2_qcs() {
+    let mut env = TwoPartyEnv::new("checkout_hist_qc");
+    let (s1_sk, s2_sk, s3_sk) = (
+        SigningKey::from_bytes(&[91u8; 32]),
+        SigningKey::from_bytes(&[92u8; 32]),
+        SigningKey::from_bytes(&[93u8; 32]),
+    );
+    let creator_sk = SigningKey::from_bytes(&[94u8; 32]);
+    let cosigner_sk = SigningKey::from_bytes(&[95u8; 32]);
+    let future_q = encode_quarter(2035, 4).unwrap();
+    let mk_srv = |sk: &SigningKey, u: &str, nom| {
+        sync_client::signed_server_entry_for_test(u, u, sk, sk.verifying_key().to_bytes(), nom)
+    };
+    let rev1 = AnchorManifest {
+        revision: 1,
+        threshold: 2,
+        servers: vec![
+            mk_srv(&s1_sk, "https://h1.example/sync.php", NominatedBy::Creator),
+            mk_srv(
+                &s2_sk,
+                "https://h2.example/sync.php",
+                NominatedBy::Cosigner(0),
+            ),
+        ],
+        successors: vec![],
+        authority: AnchorAuthority {
+            creator_mig_pub: creator_sk.verifying_key().to_bytes(),
+            cosigner_mig_pubs: vec![cosigner_sk.verifying_key().to_bytes()],
+        },
+        migration_chain: vec![],
+        issued_at_ms: 1_760_000_000_000,
+        retain_until_quarter: future_q,
+    };
+    let aid = rev1.rev1_anchor_id().unwrap();
+    let mut signed_prop = MigrationProposal {
+        anchor_id: aid,
+        from_rev: 1,
+        to_rev: 2,
+        new_threshold: 2,
+        new_servers: vec![
+            rev1.servers[0].clone(),
+            mk_srv(
+                &s3_sk,
+                "https://h3.example/sync.php",
+                NominatedBy::Cosigner(0),
+            ),
+        ],
+        new_successors: vec![],
+        retain_until_quarter: future_q,
+        proposed_at: 1_760_000_100,
+        initiator: human_money_core::humoco_proto::ProposalInitiator::Cosigner {
+            cosigner_index: 0,
+        },
+        proposer_sig: None,
+        cosigner_cosigs: vec![],
+    };
+    signed_prop.proposer_sig = Some(
+        cosigner_sk
+            .sign(&signed_prop.core_digest().unwrap())
+            .to_bytes(),
+    );
+    let prop_hash = signed_prop.core_digest().unwrap();
+    let imp_hash = [0x33u8; 32];
+    let mk_ack = |sk: &SigningKey| {
+        let mut a = ImportAck {
+            anchor_id: aid,
+            proposal_hash: prop_hash,
+            to_rev: 2,
+            imported_state_hash: imp_hash,
+            retain_until_quarter: future_q,
+            lock_pub: sk.verifying_key().to_bytes(),
+            acked_at: 1_760_000_150,
+            sig: [0u8; 64],
+        };
+        a.sig = sk.sign(&a.digest()).to_bytes();
+        a
+    };
+    let c_dig = MigrationCert::commit_digest(&aid, &prop_hash, 2, &imp_hash);
+    let mk_cs = |sk: &SigningKey| CommitteeSignature {
+        lock_pub: sk.verifying_key().to_bytes(),
+        committed_at: 1_760_000_200,
+        sig: sk.sign(&c_dig).to_bytes(),
+    };
+    let cert = MigrationCert {
+        anchor_id: aid,
+        genesis_manifest: Some(Box::new(rev1.clone())),
+        proposal: signed_prop,
+        imported_state_hash: imp_hash,
+        import_acks: vec![mk_ack(&s1_sk), mk_ack(&s3_sk)],
+        commit_sigs: vec![mk_cs(&s1_sk), mk_cs(&s2_sk)],
+    };
+    let (rev2, _) = cert.verify_step(&aid, &rev1).unwrap();
+    env.svc_alice
+        .update_l2_anchor_manifest(rev1.clone(), Some(env.pw))
+        .unwrap();
+    let (_, lid) = env.issue_voucher("50", Some(aid));
+    let (init_tid, ds, gen_pub) = env
+        .svc_alice
+        .with_wallet(|w| {
+            let init = &w.get_voucher_instance(&lid).unwrap().voucher.transactions[0];
+            let pub_b = human_money_core::crypto::decode_bs58_fixed::<32>(
+                init.sender_ephemeral_pub.as_deref().unwrap(),
+                "gen_pub",
+            )
+            .unwrap();
+            (
+                init.t_id.clone(),
+                l2_gateway::derive_challenge_tag_bytes(init).unwrap(),
+                pub_b,
+            )
+        })
+        .unwrap();
+    let slot0 = human_money_core::humoco_proto::derive_slot(&aid, &ds);
+    let root_sig = l2_gateway::sign_root_mig_auth(&creator_sk, &aid, &slot0, &gen_pub);
+    env.svc_alice
+        .register_l2_root_mig_sig(&init_tid, root_sig, Some(env.pw))
+        .unwrap();
+    let transfer_bytes = env.send_sources_to(&env.bob_id.clone(), &[(&lid, "10")]);
+    let mut opened = env
+        .state_bob
+        .service
+        .lock()
+        .unwrap()
+        .with_wallet_and_identity(|_, id| {
+            bundle_processor::open_and_verify_bundle(id, &transfer_bytes)
+        })
+        .unwrap()
+        .unwrap();
+    let voucher = opened.vouchers[0].clone();
+    let sig_opt = opened
+        .root_mig_sig_for(&voucher.transactions[0].t_id)
+        .or(Some(root_sig));
+    let batch =
+        l2_gateway::build_voucher_lock_batch(&voucher, 0, &opened.causal_outputs, sig_opt, 0)
+            .unwrap();
+    let e0 = &batch[0];
+    let mk_r = |sk: &SigningKey, lp: [u8; 32]| {
+        let mut rec = LockReceipt {
+            kind: LockReceiptKind::FirstWrite,
+            lock_pub: lp,
+            bucket: human_money_core::humoco_proto::derive_bucket(&aid, &lp),
+            slot: e0.slot,
+            child_lock: e0.child_lock,
+            entry_hash: e0.entry_hash().unwrap(),
+            retain_until_quarter: future_q,
+            manifest_revision: 1,
+            write_seq: 1,
+            bucket_head: [3u8; 32],
+            recipient_nonce: [4u8; 32],
+            sig: [0u8; 64],
+        };
+        rec.sig = sk.sign(&rec.digest()).to_bytes();
+        rec
+    };
+    let hist_qc = human_money_core::humoco_proto::types::QuorumCertificate {
+        slot: e0.slot,
+        child_lock: e0.child_lock,
+        receipts: vec![
+            mk_r(&s1_sk, rev1.servers[0].lock_pub),
+            mk_r(&s2_sk, rev1.servers[1].lock_pub),
+        ],
+    };
+    opened.quorum_certificates = vec![hist_qc.clone()];
+    opened
+        .anchor_manifests
+        .insert(hex::encode(aid), rev2.clone());
+    let (_, returned_qcs) = build_checkout_hop0_catchup(
+        &env.state_bob,
+        &env.bob_session,
+        &voucher,
+        &opened,
+        &aid,
+        &rev2,
+        0,
+    )
+    .expect("checkout hop-0 catchup must succeed");
+    assert_eq!(
+        returned_qcs,
+        vec![hist_qc],
+        "#14b/#5a: historical threshold >= 2 QC preserved"
     );
 }
 

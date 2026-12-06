@@ -645,12 +645,7 @@ fn collect_candidate_slot_sources(
 
             if let Ok(contacts) = state.load_contacts(service, password) {
                 for c in contacts {
-                    push_sync_slot_targets(
-                        &mut direct,
-                        &mut index_urls,
-                        &c.syncs,
-                        &disabled_set,
-                    );
+                    push_sync_slot_targets(&mut direct, &mut index_urls, &c.syncs, &disabled_set);
                 }
             }
 
@@ -912,14 +907,8 @@ async fn download_post_slots(
         } else {
             None
         };
-        match sync_client::get_slot(
-            client,
-            &read_url,
-            &base_slot_pk,
-            "post",
-            cached_slot_etag,
-        )
-        .await
+        match sync_client::get_slot(client, &read_url, &base_slot_pk, "post", cached_slot_etag)
+            .await
         {
             Ok(sync_client::SlotFetchResult::Modified { bytes, etag }) => {
                 health_updates.push((read_url.clone(), true));
@@ -999,11 +988,7 @@ async fn download_post_slots(
                         break;
                     }
                     server_post_count += 1;
-                    let slot_key = build_post_slot_cache_key(
-                        "index",
-                        &norm_read,
-                        &entry.id,
-                    );
+                    let slot_key = build_post_slot_cache_key("index", &norm_read, &entry.id);
                     seen_index_slot_keys.insert(slot_key.clone());
                     let cached_slot_etag = if use_conditional_cache {
                         cached_slot_etags.get(&slot_key).map(String::as_str)

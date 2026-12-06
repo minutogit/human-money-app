@@ -148,8 +148,8 @@ pub async fn delete_slot(
             channel
         )));
     }
-    let req = apply_signed_headers(client.delete(clean_url), signed_headers)
-        .header("X-Channel", channel);
+    let req =
+        apply_signed_headers(client.delete(clean_url), signed_headers).header("X-Channel", channel);
     send_delete_request(req, "deleting slot").await
 }
 
@@ -206,8 +206,8 @@ pub async fn delete_media_blob(
             )));
         }
     }
-    let mut req = apply_signed_headers(client.delete(clean_url), signed_headers)
-        .header("X-Channel", "media");
+    let mut req =
+        apply_signed_headers(client.delete(clean_url), signed_headers).header("X-Channel", "media");
     if let Some(id) = blob_id {
         req = req.header("X-Media-Id", id);
     }

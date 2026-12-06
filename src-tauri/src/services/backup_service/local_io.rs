@@ -120,13 +120,30 @@ pub(crate) fn sync_backup_folder_impl(
     service: &mut AppService,
     custom_standards: HashMap<String, String>,
 ) -> Result<FrontendBackupSummaryDto, FrontendError> {
-    let previous_manifest_bytes = if !force_full && base_dir.join("manifest.enc").exists() {
-        fs::read(base_dir.join("manifest.enc"))
-            .ok()
-            .filter(|bytes| {
-                serde_json::from_slice::<EncryptedBackupManifest>(bytes)
-                    .is_ok_and(|old| old.protection_mode == expected_mode)
-            })
+    let manifest_path = base_dir.join("manifest.enc");
+    let previous_manifest_bytes = if manifest_path.exists() {
+        let old_bytes = fs::read(&manifest_path).map_err(|e| FrontendError::from(e.to_string()))?;
+        let report = service
+            .inspect_mnemonic_backup_with_unlocked_identity(&old_bytes)
+            .map_err(FrontendError::from)?;
+        if matches!(
+            report.sync_state,
+            Some(
+                human_money_core::models::seal::SealSyncState::RemoteIsNewer
+                    | human_money_core::models::seal::SealSyncState::ForkDetected
+            )
+        ) {
+            return Err(FrontendError::from(
+                "Existing backup manifest is newer or forked; refusing to overwrite.".to_string(),
+            ));
+        }
+        let mode_matches = serde_json::from_slice::<EncryptedBackupManifest>(&old_bytes)
+            .is_ok_and(|old| old.protection_mode == expected_mode);
+        if !force_full && mode_matches {
+            Some(old_bytes)
+        } else {
+            None
+        }
     } else {
         None
     };
@@ -304,7 +321,7 @@ pub(crate) fn find_local_profile_collision_impl(
                 }
             }
         }
-        if sig_matches.len() == 1 {
+        if !sig_matches.is_empty() {
             let p = sig_matches[0];
             return Some(LocalProfileCollisionDto {
                 folder_name: p.folder_name.clone(),
@@ -424,15 +441,9 @@ pub(crate) fn inspect_wallet_backup_impl(
         mnemonic.and_then(|phrase| {
             let core_lang: human_money_core::MnemonicLanguage =
                 language.unwrap_or(MnemonicLanguage::English).into();
-            Wallet::new_from_mnemonic(
-                phrase,
-                passphrase,
-                core_lang,
-                "inspect".to_string(),
-                false,
-            )
-            .ok()
-            .map(|(_, id)| id)
+            Wallet::new_from_mnemonic(phrase, passphrase, core_lang, "inspect".to_string(), false)
+                .ok()
+                .map(|(_, id)| id)
         })
     } else {
         None
@@ -494,13 +505,7 @@ pub(crate) fn preview_mnemonic_identity_for_app_impl(
 ) -> Result<MnemonicIdentityPreviewDto, FrontendError> {
     let wallet_data_dir = get_wallet_data_dir(app).map_err(FrontendError::from)?;
     let service = state.lock_service()?;
-    preview_mnemonic_identity_impl(
-        mnemonic,
-        passphrase,
-        language,
-        &wallet_data_dir,
-        &service,
-    )
+    preview_mnemonic_identity_impl(mnemonic, passphrase, language, &wallet_data_dir, &service)
 }
 
 pub(crate) fn stage_dropped_backup_bytes_impl(

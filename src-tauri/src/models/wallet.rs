@@ -121,6 +121,7 @@ impl From<human_money_core::wallet::types::TransferSummary> for FrontendTransfer
 pub struct FrontendInvolvedVoucherInfo {
     pub local_instance_id: String,
     pub voucher_id: String,
+    pub standard_uuid: String,
     pub standard_name: String,
     pub unit: String,
     pub amount: String,
@@ -137,6 +138,7 @@ impl From<human_money_core::wallet::types::InvolvedVoucherInfo> for FrontendInvo
         Self {
             local_instance_id: i.local_instance_id,
             voucher_id: i.voucher_id,
+            standard_uuid: i.standard_uuid,
             standard_name: i.standard_name,
             unit: i.unit,
             amount: i.amount,
@@ -492,6 +494,7 @@ mod tests {
         let info = FrontendInvolvedVoucherInfo::from(InvolvedVoucherInfo {
             local_instance_id: "loc-1".into(),
             voucher_id: "vid-1".into(),
+            standard_uuid: "MINUTO-V1-2025-09".into(),
             standard_name: "Minuto".into(),
             unit: "Minutos".into(),
             amount: "25".into(),

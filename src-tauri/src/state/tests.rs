@@ -853,10 +853,9 @@ fn test_record_contact_sync_health_preserves_deprecating_and_revoked() {
 
 #[test]
 fn test_save_contact_rejects_own_active_profile() {
-    let temp_dir = TempDirGuard(std::env::temp_dir().join(format!(
-        "humoco_self_contact_test_{}",
-        uuid::Uuid::new_v4()
-    )));
+    let temp_dir = TempDirGuard(
+        std::env::temp_dir().join(format!("humoco_self_contact_test_{}", uuid::Uuid::new_v4())),
+    );
     let password = "test-password-123";
     let alice_service = crate::test_support::setup_test_app(
         &temp_dir.0.join("alice"),
@@ -2859,10 +2858,16 @@ fn profile_batch_commit_invalidates_uncommitted_cache_ram_on_cache_tier_failure(
         )
         .unwrap();
 
-    // Replace cache/ dir with a regular file so StorageTier::Cache fails closed after Sealed & DeviceState succeed
-    let cache_path = dir_guard.0.join("wallet").join(&folder).join("cache");
-    std::fs::remove_dir_all(&cache_path).unwrap();
-    std::fs::write(&cache_path, b"blocking-file").unwrap();
+    // Replace market_card_store.enc in cache/ with a directory so StorageTier::Cache fails closed
+    // after Sealed & DeviceState succeed (keeping root dir integrity valid for #7b)
+    let card_blob_path = dir_guard
+        .0
+        .join("wallet")
+        .join(&folder)
+        .join("cache")
+        .join("market_card_store.enc");
+    std::fs::remove_file(&card_blob_path).unwrap();
+    std::fs::create_dir(&card_blob_path).unwrap();
 
     let mut batch = super::ProfileBatchCommit::new();
     let new_ui = crate::settings::UiPreferences {
@@ -2934,7 +2939,7 @@ fn profile_batch_commit_invalidates_uncommitted_cache_ram_on_cache_tier_failure(
         "Failed Cache tier must invalidate app_notices RAM"
     );
 
-    std::fs::remove_file(&cache_path).unwrap();
+    std::fs::remove_dir(&card_blob_path).unwrap();
     assert_eq!(
         super::load_store_or_default(&mut s, super::STORE_UI_PREFERENCES, Some(pw))
             .unwrap()
@@ -3023,10 +3028,8 @@ fn evaluate_voucher_trust_distinguishes_seal_bridges_from_contacts_and_direct_se
     let seal_did = create_user_id(&seal_sk.verifying_key()).unwrap();
     let bob_sk = SigningKey::from_bytes(&[72u8; 32]);
     let bob_did = create_user_id(&bob_sk.verifying_key()).unwrap();
-    let carol_did =
-        create_user_id(&SigningKey::from_bytes(&[73u8; 32]).verifying_key()).unwrap();
-    let dave_did =
-        create_user_id(&SigningKey::from_bytes(&[74u8; 32]).verifying_key()).unwrap();
+    let carol_did = create_user_id(&SigningKey::from_bytes(&[73u8; 32]).verifying_key()).unwrap();
+    let dave_did = create_user_id(&SigningKey::from_bytes(&[74u8; 32]).verifying_key()).unwrap();
     let guarantor_did =
         create_user_id(&SigningKey::from_bytes(&[75u8; 32]).verifying_key()).unwrap();
     let unknown_creator_did =

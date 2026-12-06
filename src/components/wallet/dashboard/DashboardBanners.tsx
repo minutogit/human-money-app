@@ -670,7 +670,6 @@ export function DashboardBanners({
 
             {integrityReport &&
                 integrityReport.type !== 'valid' &&
-                integrityReport.type !== 'missingIntegrityRecord' &&
                 (() => {
                     const details = getIntegrityDetails(integrityReport);
                     return (

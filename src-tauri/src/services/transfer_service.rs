@@ -302,7 +302,7 @@ pub async fn create_transfer_bundle_impl(
                                 &summable_by_name,
                                 record_notes.clone(),
                                 record_sender_profile_name.clone(),
-                            );
+                            )?;
                             let batch =
                                 crate::state::prepare_outgoing_history_and_bundle_companions(
                                     &baseline_history,
@@ -998,48 +998,46 @@ fn build_sent_transaction_record(
     summable_by_name: &HashMap<String, bool>,
     notes: Option<String>,
     sender_profile_name: Option<String>,
-) -> TransactionRecord {
-    use crate::services::balance_service::{format_fixed_point, parse_fixed_point};
-    let mut summable_sums: HashMap<String, i128> = HashMap::new();
-    let mut countable_items: HashMap<String, u32> = HashMap::new();
+) -> Result<TransactionRecord, human_money_core::Error> {
+    let mut summary_builder = human_money_core::wallet::types::TransferSummaryBuilder::default();
     let involved_vouchers: Vec<String> = result
         .involved_sources_details
         .iter()
         .map(|d| d.local_instance_id.clone())
         .collect();
     for detail in &result.involved_sources_details {
-        let summable = wallet
-            .get_voucher_instance(&detail.local_instance_id)
+        let inst_opt = wallet.get_voucher_instance(&detail.local_instance_id);
+        let std_uuid = inst_opt
+            .map(|i| i.voucher.voucher_standard.uuid.as_str())
+            .filter(|u| !u.is_empty())
+            .or_else(|| (!detail.standard_uuid.is_empty()).then_some(detail.standard_uuid.as_str()))
+            .unwrap_or(detail.standard_name.as_str());
+        let summable = inst_opt
             .and_then(|inst| summable_by_uuid.get(&inst.voucher.voucher_standard.uuid))
+            .or_else(|| summable_by_uuid.get(&detail.standard_uuid))
             .or_else(|| summable_by_name.get(&detail.standard_name))
             .copied()
             .unwrap_or(true);
-        if summable {
-            if let Some(amt) = parse_fixed_point(&detail.amount) {
-                let sum = summable_sums
-                    .entry(detail.display_currency.clone())
-                    .or_default();
-                *sum = sum.saturating_add(amt);
-            }
-        } else {
-            let count = countable_items
-                .entry(detail.display_currency.clone())
-                .or_default();
-            *count = count.saturating_add(1);
-        }
+        let is_test = inst_opt
+            .map(|i| i.voucher.non_redeemable_test_voucher)
+            .unwrap_or(detail.is_test_voucher);
+        summary_builder.add_voucher_entry(
+            std_uuid,
+            is_test,
+            detail.display_currency.clone(),
+            &detail.amount,
+            summable,
+        )?;
     }
-    let summable_amounts = summable_sums
-        .into_iter()
-        .map(|(k, v)| (k, format_fixed_point(v)))
-        .collect();
-    TransactionRecord {
+    let summary = summary_builder.build();
+    Ok(TransactionRecord {
         id: Uuid::new_v4().to_string(),
         direction: "sent".to_string(),
         recipient_id,
         sender_id,
         timestamp: Utc::now().to_rfc3339(),
-        summable_amounts,
-        countable_items,
+        summable_amounts: summary.summable_amounts,
+        countable_items: summary.countable_items,
         involved_vouchers,
         involved_sources_details: Some(
             result
@@ -1054,7 +1052,7 @@ fn build_sent_transaction_record(
         notes,
         sender_profile_name,
         acknowledged_at: None,
-    }
+    })
 }
 
 pub fn get_transaction_history_impl(
@@ -1924,6 +1922,7 @@ mod offline_and_degraded_transfer_tests {
                         local_override: false,
                         local_note: None,
                         conflict_role: human_money_core::models::conflict::ConflictRole::default(),
+                        origin: Default::default(),
                     },
                 );
             let (matched, unrelated) = filter_conflicts_for_received_vouchers(
@@ -2604,6 +2603,7 @@ mod offline_and_degraded_transfer_tests {
             involved_vouchers_details: vec![human_money_core::wallet::types::InvolvedVoucherInfo {
                 local_instance_id: "missing-local-id".into(),
                 voucher_id: "vid-missing".into(),
+                standard_uuid: "b8f3c6a2-4d91-4f7a-9b2e-1c5d8a3f6e90".into(),
                 standard_name: "FreeTaler".into(),
                 unit: "FT".into(),
                 amount: "10".into(),
@@ -2673,6 +2673,7 @@ mod offline_and_degraded_transfer_tests {
             involved_vouchers_details: vec![human_money_core::wallet::types::InvolvedVoucherInfo {
                 local_instance_id: local_id,
                 voucher_id: voucher.voucher_id,
+                standard_uuid: voucher.voucher_standard.uuid,
                 standard_name: "FreeTaler".into(),
                 unit: "FT".into(),
                 amount: "20".into(),
@@ -2798,6 +2799,7 @@ mod offline_and_degraded_transfer_tests {
                 human_money_core::wallet::types::InvolvedVoucherInfo {
                     local_instance_id: "loc-1".into(),
                     voucher_id: "v-1".into(),
+                    standard_uuid: "b8f3c6a2-4d91-4f7a-9b2e-1c5d8a3f6e90".into(),
                     standard_name: "FreeTaler".into(),
                     unit: "Taler".into(),
                     amount: "10.50".into(),
@@ -2811,6 +2813,7 @@ mod offline_and_degraded_transfer_tests {
                 human_money_core::wallet::types::InvolvedVoucherInfo {
                     local_instance_id: "loc-2".into(),
                     voucher_id: "v-2".into(),
+                    standard_uuid: "b8f3c6a2-4d91-4f7a-9b2e-1c5d8a3f6e90".into(),
                     standard_name: "FreeTaler".into(),
                     unit: "Taler".into(),
                     amount: "4.25".into(),
@@ -2824,6 +2827,7 @@ mod offline_and_degraded_transfer_tests {
                 human_money_core::wallet::types::InvolvedVoucherInfo {
                     local_instance_id: "loc-3".into(),
                     voucher_id: "v-3".into(),
+                    standard_uuid: "artwork-uuid".into(),
                     standard_name: "ArtworkVoucher".into(),
                     unit: "ItemUnit".into(),
                     amount: "1".into(),
@@ -2852,6 +2856,7 @@ mod offline_and_degraded_transfer_tests {
                     Some("Alice".into()),
                 )
             })
+            .unwrap()
             .unwrap();
 
         assert_eq!(record.direction, "sent");
@@ -2940,6 +2945,7 @@ mod offline_and_degraded_transfer_tests {
             involved_vouchers_details: vec![human_money_core::wallet::types::InvolvedVoucherInfo {
                 local_instance_id: bob_lid.clone(),
                 voucher_id: bob_voucher.voucher_id.clone(),
+                standard_uuid: bob_voucher.voucher_standard.uuid.clone(),
                 standard_name: "FreeTaler".into(),
                 unit: "Taler".into(),
                 amount: "15".into(),
@@ -3003,6 +3009,7 @@ mod offline_and_degraded_transfer_tests {
                     local_override: false,
                     local_note: None,
                     conflict_role: human_money_core::models::conflict::ConflictRole::Witness,
+                    origin: Default::default(),
                 },
             );
         }

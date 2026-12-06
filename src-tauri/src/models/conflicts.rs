@@ -102,9 +102,9 @@ impl From<human_money_core::models::conflict::ProofOfDoubleSpend> for FrontendPr
             resolutions: p
                 .resolutions
                 .map(|res| res.into_iter().map(|r| r.into()).collect()),
-            affected_voucher_name: None,
-            voucher_standard_uuid: None,
-            non_redeemable_test_voucher: false,
+            affected_voucher_name: p.affected_voucher_name,
+            voucher_standard_uuid: p.voucher_standard_uuid,
+            non_redeemable_test_voucher: p.non_redeemable_test_voucher,
             is_cryptographically_attributed,
         }
     }
@@ -354,5 +354,24 @@ mod tests {
             }),
             FrontendTrustStatus::Resolved(ref id) if id == "p2"
         ));
+    }
+
+    #[test]
+    fn frontend_proof_preserves_test_voucher_metadata() {
+        let valid_did =
+            create_user_id(&ed25519_dalek::SigningKey::from_bytes(&[9u8; 32]).verifying_key())
+                .unwrap();
+        let mut proof = make_dummy_proof(&valid_did);
+        proof.affected_voucher_name = Some("FreeTaler".into());
+        proof.voucher_standard_uuid = Some("b8f3c6a2-4d91-4f7a-9b2e-1c5d8a3f6e90".into());
+        proof.non_redeemable_test_voucher = true;
+
+        let fe = FrontendProofOfDoubleSpend::from(proof);
+        assert_eq!(fe.affected_voucher_name.as_deref(), Some("FreeTaler"));
+        assert_eq!(
+            fe.voucher_standard_uuid.as_deref(),
+            Some("b8f3c6a2-4d91-4f7a-9b2e-1c5d8a3f6e90")
+        );
+        assert!(fe.non_redeemable_test_voucher);
     }
 }

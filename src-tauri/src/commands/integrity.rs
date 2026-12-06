@@ -238,50 +238,57 @@ mod tests {
         let eph_b58 = bs58::encode(eph).into_string();
         let fork = crypto::get_hash(format!("app-fork-{seed_byte}"));
         let ds_tag = crypto::get_ds_tag(&fork, &eph_b58).unwrap();
-        let id1 = crypto::get_hash(format!("app-tx1-{seed_byte}"));
-        let id2 = crypto::get_hash(format!("app-tx2-{seed_byte}"));
-        let trap1 = generate_sst_v5_proof(
-            &offender.signing_key,
-            &h_blind,
-            &e_pt,
-            &c_pt,
-            &ds_tag,
-            &id1,
-            "",
-        )
-        .unwrap();
-        let trap2 = generate_sst_v5_proof(
-            &offender.signing_key,
-            &h_blind,
-            &e_pt,
-            &c_pt,
-            &ds_tag,
-            &id2,
-            "",
-        )
-        .unwrap();
-        let mut txs = vec![
-            Transaction {
-                t_id: id1,
-                prev_hash: fork.clone(),
-                t_type: "transfer".into(),
-                t_time: "2026-06-01T10:00:00Z".into(),
-                recipient_id: victim.user_id.clone(),
-                sender_ephemeral_pub: Some(eph_b58.clone()),
-                trap_data: Some(trap1),
-                ..Default::default()
-            },
-            Transaction {
-                t_id: id2,
-                prev_hash: fork.clone(),
-                t_type: "transfer".into(),
-                t_time: "2026-06-01T11:00:00Z".into(),
-                recipient_id: victim.user_id.clone(),
-                sender_ephemeral_pub: Some(eph_b58),
-                trap_data: Some(trap2),
-                ..Default::default()
-            },
-        ];
+        let mut tx1 = Transaction {
+            t_id: String::new(),
+            prev_hash: fork.clone(),
+            t_type: "transfer".into(),
+            t_time: "2026-06-01T10:00:00Z".into(),
+            recipient_id: victim.user_id.clone(),
+            sender_ephemeral_pub: Some(eph_b58.clone()),
+            trap_data: None,
+            ..Default::default()
+        };
+        let mut tx2 = Transaction {
+            t_id: String::new(),
+            prev_hash: fork.clone(),
+            t_type: "transfer".into(),
+            t_time: "2026-06-01T11:00:00Z".into(),
+            recipient_id: victim.user_id.clone(),
+            sender_ephemeral_pub: Some(eph_b58),
+            trap_data: None,
+            ..Default::default()
+        };
+        let id1 =
+            crypto::get_hash(human_money_core::services::utils::to_canonical_json(&tx1).unwrap());
+        let id2 =
+            crypto::get_hash(human_money_core::services::utils::to_canonical_json(&tx2).unwrap());
+        tx1.t_id = id1.clone();
+        tx2.t_id = id2.clone();
+        tx1.trap_data = Some(
+            generate_sst_v5_proof(
+                &offender.signing_key,
+                &h_blind,
+                &e_pt,
+                &c_pt,
+                &ds_tag,
+                &id1,
+                "",
+            )
+            .unwrap(),
+        );
+        tx2.trap_data = Some(
+            generate_sst_v5_proof(
+                &offender.signing_key,
+                &h_blind,
+                &e_pt,
+                &c_pt,
+                &ds_tag,
+                &id2,
+                "",
+            )
+            .unwrap(),
+        );
+        let mut txs = vec![tx1, tx2];
         let fps = sign_proof_fingerprints(&mut txs, &input_key);
         let mut proof = create_proof_of_double_spend(
             offender.user_id.clone(),
@@ -294,6 +301,10 @@ mod tests {
         )
         .unwrap();
         proof.fingerprints = fps;
+        human_money_core::services::conflict_manager::resign_proof_of_double_spend(
+            &mut proof, &victim,
+        )
+        .unwrap();
         proof
     }
 

@@ -235,7 +235,7 @@ describe('SessionContext and Session Timeout UX (APP-017)', () => {
       expect(screen.getByTestId('has-cached-session').textContent).toBe('true');
     });
     expect(screen.getByTestId('profile-name').textContent).toBe('Alice');
-    expect(mockCheckIntegrity).toHaveBeenCalledWith({ allowSilentRepair: true });
+    expect(mockCheckIntegrity).toHaveBeenCalledWith();
 
     // Logout should properly clear everything
     await act(async () => {
@@ -267,7 +267,7 @@ describe('SessionContext and Session Timeout UX (APP-017)', () => {
       expect(screen.getByTestId('has-cached-session').textContent).toBe('false');
       expect(screen.getByTestId('profile-name').textContent).toBe('Alice');
     });
-    expect(mockCheckIntegrity).toHaveBeenCalledWith({ allowSilentRepair: false });
+    expect(mockCheckIntegrity).toHaveBeenCalledWith();
   });
 
   it('renders Sidebar with session locked indicator when session is inactive but user is authenticated', async () => {

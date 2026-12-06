@@ -754,9 +754,20 @@ impl AppState {
 
                 if history_changed || outgoing_changed {
                     info!("Saving pruned outgoing bundles / transaction history back to disk...");
+                    let outgoing_for_cache = outgoing.clone();
                     let mut batch = ProfileBatchCommit::new();
                     batch.outgoing_bundles(outgoing).history(history);
-                    batch.commit(self, service, preload_pw)?;
+                    if let Err(err) = batch.commit(self, service, preload_pw) {
+                        log::warn!(
+                            "#7b: Non-fatal failure committing pruned outgoing/history during login: {}",
+                            err
+                        );
+                        self.write_cache_slot_for_service(
+                            service,
+                            |c| &mut c.outgoing_bundles,
+                            Some(outgoing_for_cache),
+                        );
+                    }
                 } else {
                     self.write_cache_slot_for_service(
                         service,

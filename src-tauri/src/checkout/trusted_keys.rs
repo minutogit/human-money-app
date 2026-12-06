@@ -383,7 +383,7 @@ pub(crate) fn summarize_bundle_redeem_and_retention<'a>(
                 manifest_opt.as_ref(),
                 now_ms,
             )
-            .unwrap_or(false)
+            .unwrap_or(true)
             {
                 any_past_l2_retention = true;
             }
@@ -424,7 +424,8 @@ pub(super) fn build_receive_payload_and_record(
         human_money_core::services::voucher_validation::StandardRegistry::from_toml_map(standards)
             .map_err(FrontendError::from)?;
 
-    let mut transfer_summary = human_money_core::wallet::types::TransferSummary::default();
+    let mut transfer_summary_builder =
+        human_money_core::wallet::types::TransferSummaryBuilder::default();
     let mut involved_vouchers_ids = Vec::new();
     let mut involved_vouchers_details = Vec::new();
 
@@ -439,16 +440,12 @@ pub(super) fn build_receive_payload_and_record(
             .last()
             .ok_or_else(|| fail("purchase transaction missing"))?;
 
-        let display_currency = format_bff_name(
-            voucher
-                .nominal_value
-                .abbreviation
-                .as_deref()
-                .unwrap_or(&voucher.nominal_value.unit),
-            voucher.non_redeemable_test_voucher,
-        );
-
         let standard_opt = registry.get(&voucher.voucher_standard.uuid);
+        let base_currency = standard_opt
+            .map(|s| s.display_abbreviation())
+            .or(voucher.nominal_value.abbreviation.as_deref())
+            .unwrap_or(&voucher.nominal_value.unit);
+        let display_currency = format_bff_name(base_currency, voucher.non_redeemable_test_voucher);
         let balances_are_summable = standard_opt
             .map(|s| s.immutable.features.balances_are_summable)
             .unwrap_or(true);
@@ -459,8 +456,10 @@ pub(super) fn build_receive_payload_and_record(
             .map(|s| s.immutable.features.allow_partial_transfers)
             .unwrap_or(false);
 
-        transfer_summary
+        transfer_summary_builder
             .add_voucher_entry(
+                &voucher.voucher_standard.uuid,
+                voucher.non_redeemable_test_voucher,
                 display_currency.clone(),
                 &last_tx.amount,
                 balances_are_summable,
@@ -470,6 +469,7 @@ pub(super) fn build_receive_payload_and_record(
         involved_vouchers_details.push(human_money_core::wallet::types::InvolvedVoucherInfo {
             local_instance_id: local_id,
             voucher_id: voucher.voucher_id.clone(),
+            standard_uuid: voucher.voucher_standard.uuid.clone(),
             standard_name,
             unit: voucher.nominal_value.unit.clone(),
             amount: last_tx.amount.clone(),
@@ -484,6 +484,7 @@ pub(super) fn build_receive_payload_and_record(
             counterparty_name: opened_bundle.sender_profile_name.clone(),
         });
     }
+    let transfer_summary = transfer_summary_builder.build();
 
     let (conflict_summaries, unrelated_open_conflicts_count) =
         crate::services::transfer_service::filter_conflicts_for_received_vouchers(

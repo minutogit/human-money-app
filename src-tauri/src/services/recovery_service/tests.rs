@@ -16,8 +16,8 @@ use crate::test_support::{
 use chrono::Utc;
 use human_money_core::app_service::AppService;
 use humoco_market::{
-    create_social_recovery_vault_bundle, parse_emergency_kit_uri,
-    DropDescriptor, RecoveryKdfParams, RecoveryMasterPayload,
+    create_social_recovery_vault_bundle, parse_emergency_kit_uri, DropDescriptor,
+    RecoveryKdfParams, RecoveryMasterPayload,
 };
 use std::fs;
 use std::path::Path;
@@ -1526,14 +1526,8 @@ async fn test_social_recovery_locked_session_status_cache() {
     let base_dir = TempDirGuard::new("recovery_locked_session_cache");
     let pass = "TestPassword123!";
 
-    let (alice_dir, alice_state, alice_did) = create_custom_wallet_state(
-        &base_dir,
-        "Alice",
-        "alice",
-        ALICE_PHRASE,
-        None,
-        pass,
-    );
+    let (alice_dir, alice_state, alice_did) =
+        create_custom_wallet_state(&base_dir, "Alice", "alice", ALICE_PHRASE, None, pass);
     let (bob_state, bob_did) = create_wallet_state(&base_dir, "Bob", BOB_PHRASE, pass);
     let (_carol_state, carol_did) = create_wallet_state(&base_dir, "Carol", CHARLIE_PHRASE, pass);
     let (_dave_state, dave_did) = create_wallet_state(&base_dir, "Dave", READER1_PHRASE, pass);
@@ -2454,6 +2448,7 @@ async fn validate_guardians_rejects_known_offender_with_structured_i18n_code() {
                 local_override: false,
                 local_note: None,
                 conflict_role: ConflictRole::default(),
+                origin: Default::default(),
             },
         );
     }

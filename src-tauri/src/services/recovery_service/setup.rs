@@ -251,13 +251,11 @@ fn build_prepared_recovery_setup(
             Ok((sp, own, bd))
         },
     )?;
-    let reply_drops: Vec<DropDescriptor> = collect_own_reply_syncs_with_own(
-        &security_policy,
-        own_sync_fe.as_ref(),
-    )
-    .into_iter()
-    .map(Into::into)
-    .collect();
+    let reply_drops: Vec<DropDescriptor> =
+        collect_own_reply_syncs_with_own(&security_policy, own_sync_fe.as_ref())
+            .into_iter()
+            .map(Into::into)
+            .collect();
 
     Ok(PreparedRecoverySetup {
         session: snap.session,
@@ -556,13 +554,11 @@ pub async fn revoke_social_recovery_impl(
                 Ok((sp, own))
             },
         )?;
-        let reply_drops: Vec<DropDescriptor> = collect_own_reply_syncs_with_own(
-            &security_policy,
-            own_sync_fe.as_ref(),
-        )
-        .into_iter()
-        .map(Into::into)
-        .collect();
+        let reply_drops: Vec<DropDescriptor> =
+            collect_own_reply_syncs_with_own(&security_policy, own_sync_fe.as_ref())
+                .into_iter()
+                .map(Into::into)
+                .collect();
         let revoked_count = old_guardians.len();
         let owner_account_id =
             canonicalize_owner_account_id(&my_identity.user_id).map_err(FrontendError::from)?;

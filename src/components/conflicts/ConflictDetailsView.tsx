@@ -502,7 +502,7 @@ export function ConflictDetailsView({ proofId, onBack }: ConflictDetailsViewProp
                             <p className="text-sm text-theme-light leading-relaxed italic">
                                 {t('conflict.offenderDescription')}
                             </p>
-                            {matchedContact && (
+                            {matchedContact && !proof.nonRedeemableTestVoucher && (
                                 <div className="mt-4 p-4 bg-rose-50 border-2 border-rose-200 rounded-2xl space-y-3">
                                     <div className="flex items-center gap-2 text-rose-900 font-bold text-sm">
                                         <ShieldAlert size={18} className="text-rose-600 shrink-0" />
@@ -557,7 +557,17 @@ export function ConflictDetailsView({ proofId, onBack }: ConflictDetailsViewProp
                             )}
                             <div>
                                 <p className="text-xs font-semibold text-theme-light uppercase">{t('conflict.affectedVoucherLabel')}</p>
-                                <p className="text-sm font-medium">{proof.affectedVoucherName || t('conflict.genericVoucherInstance')}</p>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <p className="text-sm font-medium">{proof.affectedVoucherName || t('conflict.genericVoucherInstance')}</p>
+                                    {proof.nonRedeemableTestVoucher && (
+                                        <span
+                                            data-testid="conflict-test-voucher-badge"
+                                            className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-700 border border-slate-200"
+                                        >
+                                            {t('voucher.testVoucher')}
+                                        </span>
+                                    )}
+                                </div>
                             </div>
                             <Advanced>
                                 <div>

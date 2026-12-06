@@ -747,8 +747,7 @@ pub(crate) async fn verify_bundle_l2_precommit(
         let is_creator_redeem = l2_gateway::is_creator_redeem_for_recipient(voucher, &own_user_id);
         let now_ms = super::now().unwrap_or(0);
         if is_creator_redeem
-            && l2_gateway::is_past_l2_retention_ms(voucher, Some(&manifest), now_ms)
-                .unwrap_or(false)
+            && l2_gateway::is_past_l2_retention_ms(voucher, Some(&manifest), now_ms).unwrap_or(true)
         {
             let msg = format!(
                 "PoST L2 creator redeem {} is past bucket retention deadline; manual courtesy confirmation required",
@@ -1439,7 +1438,7 @@ mod tests {
         .await
         .expect_err("conflicting same-revision manifest must fail");
         assert!(
-            err.message.contains("revision history"),
+            err.message.contains("migration_chain fork"),
             "unexpected conflict error: {}",
             err.message
         );

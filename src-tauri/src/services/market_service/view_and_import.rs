@@ -40,8 +40,8 @@ fn auto_renew_own_card_if_needed(
         .filter(|a| a.is_published_active(now))
         .count() as u8;
     let time_left = last_card.payload.valid_until.saturating_sub(now);
-    let recipient_changed = !active_user_id.trim().is_empty()
-        && last_card.payload.did != active_user_id.trim();
+    let recipient_changed =
+        !active_user_id.trim().is_empty() && last_card.payload.did != active_user_id.trim();
     if time_left < humoco_market::CARD_AUTO_RENEW_THRESHOLD_SECS
         || last_card.payload.ad_count != active_ads_count
         || recipient_changed
@@ -272,9 +272,7 @@ pub fn get_market_view_impl(
         })
         .map(|p| {
             let mut fp = FrontendMarketPerson::from(p);
-            if let Some(contact) =
-                crate::state::find_contact_in_book(&address_book, &fp.did)
-            {
+            if let Some(contact) = crate::state::find_contact_in_book(&address_book, &fp.did) {
                 fp.is_in_address_book = true;
                 let has_contact_name = contact
                     .profile

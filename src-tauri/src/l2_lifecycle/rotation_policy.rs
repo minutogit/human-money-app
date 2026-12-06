@@ -534,13 +534,16 @@ pub(crate) fn compute_proposal_phase(
     })
 }
 
+type DecodedConflictGroup = (u64, Vec<LockEntry>);
+type DecodedSnapshotExport = (Vec<LockEntry>, Vec<DecodedConflictGroup>);
+
 fn decode_and_verify_snapshot_export(
     exp: &SnapshotExport,
     anchor_id: &[u8; 32],
     manifest: &AnchorManifest,
     committee: &humoco_proto::LockCommittee,
     prop_hash: &[u8; 32],
-) -> Option<(Vec<LockEntry>, Vec<Vec<LockEntry>>)> {
+) -> Option<DecodedSnapshotExport> {
     let snap = &exp.snapshot;
     if !committee.contains(&snap.lock_pub)
         || snap.anchor_id != *anchor_id
@@ -557,11 +560,11 @@ fn decode_and_verify_snapshot_export(
     }
     let mut decoded_conflicts = Vec::with_capacity(exp.conflicts.len());
     for group in &exp.conflicts {
-        let mut decoded_group = Vec::with_capacity(group.len());
-        for hex_s in group {
+        let mut decoded_group = Vec::with_capacity(group.entries.len());
+        for hex_s in &group.entries {
             decoded_group.push(LockEntry::from_wire_hex(hex_s).ok()?);
         }
-        decoded_conflicts.push(decoded_group);
+        decoded_conflicts.push((group.origin_rev, decoded_group));
     }
     snap.verify_with_entries(&decoded_entries, &decoded_conflicts)
         .ok()?;
@@ -572,13 +575,13 @@ fn is_decoded_export_causally_valid(
     anchor_id: &[u8; 32],
     creator_mig_pub: &[u8; 32],
     entries: &[LockEntry],
-    conflicts: &[Vec<LockEntry>],
+    conflicts: &[(u64, Vec<LockEntry>)],
     pow_base_bits: u32,
 ) -> bool {
     let mut by_slot: BTreeMap<[u8; 32], BTreeMap<[u8; 32], LockEntry>> = BTreeMap::new();
     for entry in entries
         .iter()
-        .chain(conflicts.iter().flat_map(|g| g.iter()))
+        .chain(conflicts.iter().flat_map(|(_, g)| g.iter()))
     {
         let Ok(eh) = entry.entry_hash() else {
             return false;
@@ -670,8 +673,11 @@ pub(crate) fn evaluate_proposed_phase_transition(
         .committee()
         .map_err(|e| lifecycle_err(format!("Invalid manifest committee: {}", e)))?;
 
-    let mut verified_with_decoded: Vec<(SnapshotExport, Vec<LockEntry>, Vec<Vec<LockEntry>>)> =
-        Vec::new();
+    let mut verified_with_decoded: Vec<(
+        SnapshotExport,
+        Vec<LockEntry>,
+        Vec<DecodedConflictGroup>,
+    )> = Vec::new();
     let mut seen_pubs: HashSet<LockPubKey> = HashSet::new();
     for exp in candidate_exports {
         if seen_pubs.contains(&exp.snapshot.lock_pub) {

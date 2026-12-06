@@ -163,8 +163,8 @@ pub async fn discover_available_syncs_impl(
         state.authorize_session(crate::state::RequiredAccess::Unlocked, password.as_deref())?;
     let pw = auth.pw();
 
-    let (own_sync_opt, contact_entries, security_policy, discovered_register_urls) =
-        state.with_session_required(
+    let (own_sync_opt, contact_entries, security_policy, discovered_register_urls) = state
+        .with_session_required(
             &auth.token,
             "Wallet session changed during sync discovery",
             |service| {
@@ -284,11 +284,8 @@ pub async fn discover_available_syncs_impl(
 
     let quota_exceeded_urls = state.quota_exceeded_sync_urls();
     let has_custom_priority = !security_policy.sync_priority_urls.is_empty();
-    let candidates = resolve_all_sync_candidates(
-        &security_policy,
-        own_sync_opt.as_ref(),
-        &contact_entries,
-    );
+    let candidates =
+        resolve_all_sync_candidates(&security_policy, own_sync_opt.as_ref(), &contact_entries);
 
     let results = candidates
         .into_iter()
@@ -833,20 +830,16 @@ pub(crate) async fn probe_contact_syncs_with_session(
         },
     )?;
 
-    let healthy_count = resolve_all_sync_candidates(
-        &initial_policy,
-        own_sync_fe.as_ref(),
-        &[],
-    )
-    .into_iter()
-    .filter(|c| {
-        c.kind != crate::services::sync_endpoints::SyncEndpointKind::Public
-            && !c.is_paused
-            && c.is_authorized
-            && !is_endpoint_revoked(&c.status)
-            && c.descriptor.fail_count == 0
-    })
-    .count();
+    let healthy_count = resolve_all_sync_candidates(&initial_policy, own_sync_fe.as_ref(), &[])
+        .into_iter()
+        .filter(|c| {
+            c.kind != crate::services::sync_endpoints::SyncEndpointKind::Public
+                && !c.is_paused
+                && c.is_authorized
+                && !is_endpoint_revoked(&c.status)
+                && c.descriptor.fail_count == 0
+        })
+        .count();
     let has_full_redundancy = healthy_count >= humoco_market::MAX_CARD_DROPS;
 
     let now = sync_client::current_unix_timestamp();
@@ -2268,11 +2261,7 @@ pub(crate) async fn sync_card_upload_channel(
     if !ui_prefs.market_sync_enabled {
         return None;
     }
-    let upload_targets = collect_upload_targets_for_channel(
-        security_policy,
-        own_sync,
-        "card",
-    );
+    let upload_targets = collect_upload_targets_for_channel(security_policy, own_sync, "card");
     if upload_targets.is_empty() {
         return None;
     }
@@ -2508,13 +2497,7 @@ pub(crate) async fn sync_card_upload_channel(
                     if skip_card_put
                         && delta_active
                         && prev_base_versions.as_ref() == Some(&desired_versions)
-                        && delete_delta_card_slot(
-                            client,
-                            id_ctx,
-                            drop_desc,
-                            now_secs,
-                        )
-                        .await
+                        && delete_delta_card_slot(client, id_ctx, drop_desc, now_secs).await
                     {
                         sync_state
                             .card_delta_active_by_write_url
@@ -2684,10 +2667,7 @@ pub(crate) async fn sync_card_upload_channel(
                                                         );
                                                     let delta_cleared = if delta_active {
                                                         delete_delta_card_slot(
-                                                            client,
-                                                            id_ctx,
-                                                            drop_desc,
-                                                            now_secs,
+                                                            client, id_ctx, drop_desc, now_secs,
                                                         )
                                                         .await
                                                     } else {

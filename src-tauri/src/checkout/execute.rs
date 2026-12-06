@@ -87,7 +87,20 @@ pub(super) fn build_checkout_hop0_catchup(
     let active_qcs: Vec<human_money_core::humoco_proto::types::QuorumCertificate> = sidecars
         .quorum_certificates
         .into_iter()
-        .filter(|qc| qc.manifest_revision().ok() == Some(manifest.revision))
+        .filter(|qc| {
+            let Ok(rev) = qc.manifest_revision() else {
+                return false;
+            };
+            if rev == manifest.revision {
+                true
+            } else if rev >= 1 && rev < manifest.revision {
+                manifest
+                    .committee_for_revision(rev)
+                    .is_ok_and(|c| c.threshold >= 2)
+            } else {
+                false
+            }
+        })
         .collect();
     Some((entries_hex, active_qcs))
 }
@@ -442,7 +455,7 @@ async fn prepare_checkout_bundle_requests(
                 l2_gateway::is_creator_redeem_for_recipient(&voucher, &merchant_id);
             let past = is_creator_redeem
                 && l2_gateway::is_past_l2_retention_ms(&voucher, manifest_opt.as_ref(), now()?)
-                    .unwrap_or(false);
+                    .unwrap_or(true);
             if !past {
                 return Ok(None);
             }

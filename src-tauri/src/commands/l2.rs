@@ -131,11 +131,15 @@ pub(crate) async fn create_guarantor_claim_bundle_impl(
         human_money_core::ValidatedUserId::parse(&guarantor_id).map_err(FrontendError::from)?;
     let guarantor_id = validated_guarantor.into_string();
     let normalized_amount = amount.trim().replace(',', ".");
-    let balances_are_summable =
+    let parsed_std =
         human_money_core::models::voucher_standard_definition::VoucherStandardDefinition::from_toml(
             &standard_toml,
         )
-        .map(|(def, _)| def.immutable.features.balances_are_summable)
+        .ok()
+        .map(|(def, _)| def);
+    let balances_are_summable = parsed_std
+        .as_ref()
+        .map(|def| def.immutable.features.balances_are_summable)
         .unwrap_or(true);
     let (res, intents, pow_bits, session, resolved_pw) = {
         let mut reconciled_pw: Option<zeroize::Zeroizing<String>> = None;
@@ -225,33 +229,41 @@ pub(crate) async fn create_guarantor_claim_bundle_impl(
                             human_money_core::L2TransferMode::DurableIntent(pow_bits),
                             pw,
                             |(claim_res, _intent_opt), wallet| {
-                                use crate::services::balance_service::{
-                                    format_fixed_point, parse_fixed_point,
-                                };
-                                let mut summable_sums: std::collections::HashMap<String, i128> =
-                                    std::collections::HashMap::new();
+                                let mut summary_builder =
+                                    human_money_core::wallet::types::TransferSummaryBuilder::default();
                                 let mut countable_items = std::collections::HashMap::new();
                                 if claim_res.involved_sources_details.is_empty() {
                                     countable_items.insert("Claim".to_string(), 1);
                                 } else {
                                     for detail in &claim_res.involved_sources_details {
-                                        if balances_are_summable {
-                                            if let Some(amt) = parse_fixed_point(&detail.amount) {
-                                                *summable_sums
-                                                    .entry(detail.display_currency.clone())
-                                                    .or_default() += amt;
-                                            }
-                                        } else {
-                                            *countable_items
-                                                .entry(detail.display_currency.clone())
-                                                .or_default() += 1;
-                                        }
+                                        let inst_opt =
+                                            wallet.get_voucher_instance(&detail.local_instance_id);
+                                        let std_uuid = inst_opt
+                                            .map(|i| i.voucher.voucher_standard.uuid.as_str())
+                                            .filter(|u| !u.is_empty())
+                                            .or_else(|| {
+                                                parsed_std
+                                                    .as_ref()
+                                                    .map(|d| d.immutable.identity.uuid.as_str())
+                                            })
+                                            .unwrap_or(detail.standard_uuid.as_str());
+                                        let is_test = inst_opt
+                                            .map(|i| i.voucher.non_redeemable_test_voucher)
+                                            .unwrap_or(detail.is_test_voucher);
+                                        summary_builder.add_voucher_entry(
+                                            std_uuid,
+                                            is_test,
+                                            detail.display_currency.clone(),
+                                            &detail.amount,
+                                            balances_are_summable,
+                                        )?;
                                     }
                                 }
-                                let summable_amounts = summable_sums
-                                    .into_iter()
-                                    .map(|(k, v)| (k, format_fixed_point(v)))
-                                    .collect();
+                                let built_summary = summary_builder.build();
+                                let summable_amounts = built_summary.summable_amounts;
+                                if !claim_res.involved_sources_details.is_empty() {
+                                    countable_items = built_summary.countable_items;
+                                }
 
                                 let record = TransactionRecord {
                                     id: Uuid::new_v4().to_string(),
@@ -462,7 +474,7 @@ mod tests {
     use super::*;
     use crate::settings::{InternalLifecycleState, SecurityPolicy};
     use crate::test_support::{
-        create_test_state, setup_test_app, temp_test_dir, ALICE_PHRASE, BOB_PHRASE,
+        create_test_state, setup_test_app, temp_test_dir, ALICE_PHRASE, BOB_PHRASE, CHARLIE_PHRASE,
     };
     use human_money_core::models::profile::PublicProfile;
     use human_money_core::models::voucher::{NewVoucherData, ValueDefinition};
@@ -574,8 +586,33 @@ mod tests {
             .process_and_attach_signature(&bob_sig_bundle, &standards, None, Some(pw))
             .unwrap();
 
-        let local_id = Wallet::calculate_local_instance_id(&voucher, &alice_id).unwrap();
-        (create_test_state(svc_alice), local_id, bob_id, std_toml)
+        let creator_local_id = Wallet::calculate_local_instance_id(&voucher, &alice_id).unwrap();
+        let mut svc_charlie =
+            setup_test_app(&base_dir.join("charlie"), "Charlie", CHARLIE_PHRASE, pw);
+        let charlie_id = svc_charlie
+            .with_wallet(|w| w.get_user_id().to_string())
+            .unwrap();
+        let to_charlie = svc_alice
+            .create_transfer_bundle(
+                human_money_core::wallet::MultiTransferRequest {
+                    recipient_id: charlie_id,
+                    sources: vec![human_money_core::wallet::SourceTransfer {
+                        local_instance_id: creator_local_id,
+                        amount_to_send: "100".into(),
+                    }],
+                    use_privacy_mode: Some(false),
+                    ..Default::default()
+                },
+                &standards,
+                None,
+                Some(pw),
+            )
+            .unwrap();
+        let recv = svc_charlie
+            .receive_bundle(&to_charlie.bundle_bytes, &standards, None, Some(pw), false)
+            .unwrap();
+        let local_id = recv.involved_vouchers.into_iter().next().unwrap();
+        (create_test_state(svc_charlie), local_id, bob_id, std_toml)
     }
 
     #[tokio::test]
@@ -1037,6 +1074,7 @@ mod tests {
             sig: [0; 64],
         };
         ticket.sig = sk1.sign(&ticket.digest()).to_bytes();
+        let manifest_clone = manifest.clone();
         svc_alice
             .register_l2_anchor_template_with_nonce(
                 manifest,
@@ -1082,9 +1120,49 @@ mod tests {
             .unwrap();
         let root_lid = Wallet::calculate_local_instance_id(&voucher, &alice_id).unwrap();
 
+        let mut svc_charlie = setup_test_app(
+            &dir_guard.path().join("charlie"),
+            "Charlie",
+            CHARLIE_PHRASE,
+            pw,
+        );
+        let charlie_id = svc_charlie
+            .with_wallet(|w| w.get_user_id().to_string())
+            .unwrap();
+        svc_charlie
+            .update_l2_anchor_manifest(manifest_clone, Some(pw))
+            .unwrap();
+
         let alice_state = create_test_state(svc_alice);
+        online.store(true, std::sync::atomic::Ordering::SeqCst);
+        let to_charlie = crate::services::transfer_service::create_transfer_bundle_impl(
+            None,
+            charlie_id,
+            vec![crate::models::FrontendSourceTransfer {
+                local_instance_id: root_lid,
+                amount_to_send: "100".into(),
+            }],
+            None,
+            None,
+            std_map.clone(),
+            None,
+            Some(false),
+            None,
+            Some(pw.into()),
+            &alice_state,
+        )
+        .await
+        .unwrap();
+        let recv = svc_charlie
+            .receive_bundle(&to_charlie.bundle_data, &std_map, None, Some(pw), false)
+            .unwrap();
+        let charlie_root_lid = recv.involved_vouchers.into_iter().next().unwrap();
+
+        online.store(false, std::sync::atomic::Ordering::SeqCst);
+        // Holds Charlie (non-creator holder) state so guarantor claim satisfies creator-claim guard.
+        let holder_state = create_test_state(svc_charlie);
         {
-            let mut s = alice_state.service.lock().unwrap();
+            let mut s = holder_state.service.lock().unwrap();
             s.lock_session();
             assert!(!s.is_session_active());
         }
@@ -1092,7 +1170,7 @@ mod tests {
             None,
             bob_id.clone(),
             vec![crate::models::FrontendSourceTransfer {
-                local_instance_id: root_lid,
+                local_instance_id: charlie_root_lid,
                 amount_to_send: "30".into(),
             }],
             None,
@@ -1102,20 +1180,20 @@ mod tests {
             Some(false),
             None,
             Some(pw.into()),
-            &alice_state,
+            &holder_state,
         )
         .await
         .unwrap();
         assert_ne!(res1.l2_dispatch[0].status, "confirmed");
         let change_id = {
-            let s = alice_state.service.lock().unwrap();
+            let s = holder_state.service.lock().unwrap();
             let u = s.unresolved_l2_send_intents().unwrap();
             assert_eq!(u.len(), 1);
             u[0].created_change_local_id.clone().unwrap()
         };
         GuarantorOutageFixture {
             _dir: dir_guard,
-            alice_state,
+            alice_state: holder_state,
             change_id,
             bob_id,
             std_toml,

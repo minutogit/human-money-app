@@ -404,15 +404,7 @@ async fn pull_and_merge_wot_self_on_412(
     else {
         return false;
     };
-    match sync_client::get_slot(
-        ctx.client,
-        &drop_desc.read_url,
-        &stealth_pk,
-        "wot",
-        None,
-    )
-    .await
-    {
+    match sync_client::get_slot(ctx.client, &drop_desc.read_url, &stealth_pk, "wot", None).await {
         Ok(sync_client::SlotFetchResult::Modified { bytes, etag }) => {
             if let Some(et) = etag {
                 ctx.sync_state
@@ -1119,11 +1111,7 @@ pub(crate) async fn sync_wot_upload_channel(
     uploaded_to: &mut usize,
     errors: &mut super::SyncErrorTracker,
 ) -> WotSyncUploadOutcome {
-    let wot_upload_targets = collect_upload_targets_for_channel(
-        security_policy,
-        own_sync,
-        "wot",
-    );
+    let wot_upload_targets = collect_upload_targets_for_channel(security_policy, own_sync, "wot");
     let ctx_data =
         match load_wot_upload_context(state, session, ui_prefs, &wot_upload_targets, password) {
             Ok(c) => c,

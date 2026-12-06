@@ -135,12 +135,7 @@ async fn collect_sync_probe_candidates(
                 if let Ok(stealth_pk) =
                     humoco_market::derive_member_stealth_pubkey(my_ed_sk, &info.drop_pub)
                 {
-                    collected.push_candidate(
-                        info.read_url.clone(),
-                        stealth_pk,
-                        "stealth",
-                        None,
-                    );
+                    collected.push_candidate(info.read_url.clone(), stealth_pk, "stealth", None);
                 }
 
                 // 2. Grace / previous drop key if descriptor carried a different drop_pub
@@ -156,12 +151,7 @@ async fn collect_sync_probe_candidates(
                                 None,
                             );
                             if let Some(ref p_read) = pasted.read_url {
-                                collected.push_candidate(
-                                    p_read.clone(),
-                                    grace_pk,
-                                    "grace",
-                                    None,
-                                );
+                                collected.push_candidate(p_read.clone(), grace_pk, "grace", None);
                             }
                         }
                     }
@@ -171,12 +161,7 @@ async fn collect_sync_probe_candidates(
                 if let Ok((_r_sk, _r_vk, r_hex)) =
                     humoco_market::derive_public_drop_keypair(master_seed, &canonical_write_url)
                 {
-                    collected.push_candidate(
-                        info.read_url.clone(),
-                        r_hex,
-                        "public",
-                        None,
-                    );
+                    collected.push_candidate(info.read_url.clone(), r_hex, "public", None);
                 }
 
                 // 4. Explicit slot_id from descriptor
@@ -207,18 +192,8 @@ async fn collect_sync_probe_candidates(
                 if let Ok(own_stealth) =
                     humoco_market::derive_member_stealth_pubkey_admin(&admin_sk, &admin_vk)
                 {
-                    collected.push_candidate(
-                        own_read_url,
-                        own_stealth.clone(),
-                        "own",
-                        None,
-                    );
-                    collected.push_candidate(
-                        info.read_url,
-                        own_stealth,
-                        "own",
-                        None,
-                    );
+                    collected.push_candidate(own_read_url, own_stealth.clone(), "own", None);
+                    collected.push_candidate(info.read_url, own_stealth, "own", None);
                 }
             }
             Err(info_err) => {
@@ -256,12 +231,7 @@ async fn collect_sync_probe_candidates(
                         let base_pk = humoco_market::parse_ed25519_pubkey_hex64(sid)
                             .map(hex::encode)
                             .unwrap_or_else(|_| sid.clone());
-                        collected.push_candidate(
-                            r_url,
-                            base_pk,
-                            "slot_id",
-                            Some(fallback_target),
-                        );
+                        collected.push_candidate(r_url, base_pk, "slot_id", Some(fallback_target));
                     }
                 }
                 collected
@@ -481,12 +451,7 @@ pub(crate) async fn probe_sync_backup_from_inputs(
         )
     };
 
-    let collected = collect_sync_probe_candidates(
-        parsed_inputs,
-        &my_ed_sk,
-        &master_seed,
-    )
-    .await;
+    let collected = collect_sync_probe_candidates(parsed_inputs, &my_ed_sk, &master_seed).await;
     let mut resolved_sync_targets = collected.resolved_sync_targets;
     let errors = collected.errors;
     let downloaded = download_backup_candidates(collected.candidate_tasks).await;

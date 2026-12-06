@@ -1664,13 +1664,8 @@ mod tests {
             ]
         );
 
-        let top3 = resolve_active_prioritized_sync_descriptors(
-            &policy,
-            None,
-            &[],
-            Some("card"),
-            Some(3),
-        );
+        let top3 =
+            resolve_active_prioritized_sync_descriptors(&policy, None, &[], Some("card"), Some(3));
         let top3_urls: Vec<&str> = top3.iter().map(|d| d.write_url.as_str()).collect();
         assert_eq!(top3_urls, ranked_urls);
     }

@@ -2014,7 +2014,8 @@ fn test_f2_f3_strict_card_envelope_and_no_subaccount_sibling_fallback() {
     let sib_sk = SigningKey::from_bytes(&[77u8; 32]);
     let sib_a = human_money_core::crypto::create_user_id(&sib_sk.verifying_key()).unwrap();
     let sib_missing_sk = SigningKey::from_bytes(&[78u8; 32]);
-    let sib_missing = human_money_core::crypto::create_user_id(&sib_missing_sk.verifying_key()).unwrap();
+    let sib_missing =
+        human_money_core::crypto::create_user_id(&sib_missing_sk.verifying_key()).unwrap();
     let card = humoco_market::sign_sd_card(
         humoco_market::CardPayloadInput {
             did: sib_a.clone(),
@@ -3197,11 +3198,7 @@ fn wave4_market_view_enriches_address_book_and_get_known_card_names() {
     }
 
     let snap = get_market_view_impl(Some(pw.to_string()), &alice_state).unwrap();
-    let bob_person = snap
-        .people
-        .iter()
-        .find(|p| p.did == bob_did)
-        .unwrap();
+    let bob_person = snap.people.iter().find(|p| p.did == bob_did).unwrap();
     assert!(bob_person.is_in_address_book);
     assert_eq!(bob_person.profile.first_name.as_deref(), Some("Onkel Bob"));
     assert_eq!(snap.board[0].owner_name, "Onkel Bob");
@@ -3327,11 +3324,7 @@ fn wave5_market_view_preserves_card_organization_on_nickname() {
     }
 
     let snap = get_market_view_impl(Some(pw.to_string()), &alice_state).unwrap();
-    let bob_person = snap
-        .people
-        .iter()
-        .find(|p| p.did == bob_did)
-        .unwrap();
+    let bob_person = snap.people.iter().find(|p| p.did == bob_did).unwrap();
     assert!(bob_person.is_in_address_book);
     assert_eq!(bob_person.profile.first_name.as_deref(), Some("Onkel Bob"));
     assert_eq!(
@@ -3435,8 +3428,7 @@ fn seed_media_cache_fixture(tag: &str) -> MediaCachePruneFixture {
     let state = create_test_state(alice_svc);
 
     let owner_sk = SigningKey::from_bytes(&[71u8; 32]);
-    let owner_did =
-        human_money_core::crypto::create_user_id(&owner_sk.verifying_key()).unwrap();
+    let owner_did = human_money_core::crypto::create_user_id(&owner_sk.verifying_key()).unwrap();
 
     let mut active_ads = Vec::new();
     let mut ref_keys = Vec::new();

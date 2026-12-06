@@ -309,10 +309,16 @@ pub fn login(
                     return Err(err);
                 }
             };
+            let integrity_valid = matches!(
+                service.check_integrity(Some(&password)),
+                Ok(human_money_core::IntegrityReport::Valid)
+            );
             state.commit_profile_lock(pending_lock);
             drop(service);
 
-            crate::services::common::spawn_pending_l2_reconciliation(&app, session, &password);
+            if integrity_valid {
+                crate::services::common::spawn_pending_l2_reconciliation(&app, session, &password);
+            }
 
             Ok(())
         }
@@ -432,10 +438,16 @@ pub fn handover_to_this_device(
                     return Err(err);
                 }
             };
+            let integrity_valid = matches!(
+                service.check_integrity(Some(&password)),
+                Ok(human_money_core::IntegrityReport::Valid)
+            );
             state.commit_profile_lock(pending_lock);
             drop(service);
 
-            crate::services::common::spawn_pending_l2_reconciliation(&app, session, &password);
+            if integrity_valid {
+                crate::services::common::spawn_pending_l2_reconciliation(&app, session, &password);
+            }
 
             Ok(())
         }

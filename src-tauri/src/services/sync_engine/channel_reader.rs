@@ -134,13 +134,8 @@ pub(crate) async fn ensure_cached_channel_max_bytes(
         drop_desc,
     };
     if let Ok(slot_pk) = signer.derive_slot_pubkey() {
-        if let Ok(cap) = sync_client::head_slot_capability(
-            client,
-            &drop_desc.write_url,
-            &slot_pk,
-            channel,
-        )
-        .await
+        if let Ok(cap) =
+            sync_client::head_slot_capability(client, &drop_desc.write_url, &slot_pk, channel).await
         {
             if let Some(mb) = cap.max_bytes.filter(|&v| v > 0) {
                 sync_state.channel_max_bytes_by_write_url.insert(key, mb);
@@ -799,14 +794,8 @@ pub(crate) async fn poll_sync_channels(
             .wot_slot_etags_by_write_url
             .get(&norm_write_url)
             .map(|s| s.as_str());
-        match sync_client::get_slot(
-            client,
-            &read_url,
-            &own_stealth_pk,
-            "wot",
-            wot_cached_etag,
-        )
-        .await
+        match sync_client::get_slot(client, &read_url, &own_stealth_pk, "wot", wot_cached_etag)
+            .await
         {
             Ok(SlotFetchResult::Modified { bytes: blob, etag }) => {
                 if let Some(et) = etag {
@@ -878,14 +867,8 @@ pub(crate) async fn poll_sync_channels(
                 .slot_etags
                 .get(&base_etag_key)
                 .map(|s| s.as_str());
-            match sync_client::get_slot(
-                client,
-                &read_url,
-                &base_slot_pk,
-                "card",
-                base_cached_etag,
-            )
-            .await
+            match sync_client::get_slot(client, &read_url, &base_slot_pk, "card", base_cached_etag)
+                .await
             {
                 Ok(SlotFetchResult::Modified { bytes: blob, etag }) => {
                     decode_ctx
@@ -984,14 +967,7 @@ pub(crate) async fn poll_sync_channels(
             .slot_etags
             .get(&wot_etag_key)
             .map(|s| s.as_str());
-        match sync_client::get_slot(
-            client,
-            &read_url,
-            &base_slot_pk,
-            "wot",
-            wot_cached_etag,
-        )
-        .await
+        match sync_client::get_slot(client, &read_url, &base_slot_pk, "wot", wot_cached_etag).await
         {
             Ok(SlotFetchResult::Modified { bytes: blob, etag }) => {
                 decode_ctx
@@ -1302,13 +1278,8 @@ async fn probe_public_sync_capabilities(
         if state.is_origin_cooling_down(canonical_url, std::time::Instant::now()) {
             break;
         }
-        match sync_client::head_slot_capability(
-            probe_client,
-            canonical_url,
-            access_pubkey,
-            ch,
-        )
-        .await
+        match sync_client::head_slot_capability(probe_client, canonical_url, access_pubkey, ch)
+            .await
         {
             Ok(cap) => {
                 if let Some(mb) = cap.max_bytes.filter(|&v| v > 0) {
@@ -2740,9 +2711,10 @@ mod tests {
         sync_state
             .slot_etags
             .insert(index_card_etag_key(target_read, "s1", "p1"), "se1".into());
-        sync_state
-            .slot_etags
-            .insert(index_card_etag_key(sibling_read, "s1", "card"), "se2".into());
+        sync_state.slot_etags.insert(
+            index_card_etag_key(sibling_read, "s1", "card"),
+            "se2".into(),
+        );
         sync_state
             .channel_max_bytes_by_write_url
             .insert(channel_max_bytes_key(target_write, "card"), 1024);
@@ -2800,9 +2772,11 @@ mod tests {
             .etags_by_read_url
             .contains_key(&index_etag_key(sibling_read)));
         assert_eq!(sync_state.slot_etags.len(), 1);
-        assert!(sync_state
-            .slot_etags
-            .contains_key(&index_card_etag_key(sibling_read, "s1", "card")));
+        assert!(sync_state.slot_etags.contains_key(&index_card_etag_key(
+            sibling_read,
+            "s1",
+            "card"
+        )));
         assert_eq!(sync_state.last_modified_by_read_url.len(), 1);
         assert!(sync_state
             .last_modified_by_read_url

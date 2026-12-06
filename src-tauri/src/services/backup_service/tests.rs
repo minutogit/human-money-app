@@ -3715,3 +3715,142 @@ async fn test_10c_reconcile_if_pending_refuses_clear_when_anchored_pending_remai
         "global restore spend lock must remain true while anchored PendingReconciliation voucher remains"
     );
 }
+
+#[test]
+fn sync_backup_folder_force_full_rejects_newer_manifest_and_mode_switch() {
+    let base_dir = temp_test_dir("folder_rollback_guard");
+    let wallet_dir = base_dir.join("wallet");
+    let old_wallet_dir = base_dir.join("wallet_old");
+    let sync_dir = base_dir.join("sync_folder");
+    let password = "TestPassword123!";
+    let mut service = setup_test_app(&wallet_dir, "Rollback Guard", password);
+
+    let profiles = service.list_profiles().unwrap();
+    let folder = profiles[0].folder_name.clone();
+
+    // Recursive copy of wallet_dir while at initial tx_nonce
+    fn copy_dir_all(src: &Path, dst: &Path) {
+        fs::create_dir_all(dst).unwrap();
+        for entry in fs::read_dir(src).unwrap() {
+            let entry = entry.unwrap();
+            let dst_p = dst.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy_dir_all(&entry.path(), &dst_p);
+            } else {
+                fs::copy(entry.path(), dst_p).unwrap();
+            }
+        }
+    }
+    copy_dir_all(&wallet_dir, &old_wallet_dir);
+
+    // Advance main service state (tx_nonce increases) and sync newer manifest to folder
+    let ft_toml = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
+    let uid = service
+        .with_wallet(|w| w.get_user_id().to_string())
+        .unwrap();
+    service
+        .create_new_voucher(
+            &ft_toml,
+            human_money_core::NewVoucherData {
+                nominal_value: human_money_core::ValueDefinition {
+                    amount: "10.00".into(),
+                    ..Default::default()
+                },
+                creator_profile: human_money_core::models::profile::PublicProfile {
+                    id: Some(uid),
+                    ..Default::default()
+                },
+                non_redeemable_test_voucher: true,
+                ..Default::default()
+            },
+            Some(password),
+        )
+        .unwrap();
+    sync_backup_folder_impl(
+        &sync_dir,
+        "mnemonic",
+        BackupProtection::MnemonicOnly,
+        Some(password),
+        false,
+        &mut service,
+        HashMap::new(),
+    )
+    .unwrap();
+    let newer_manifest_bytes = fs::read(sync_dir.join("manifest.enc")).unwrap();
+
+    // Open stale copy at older tx_nonce and attempt force_full overwrite -> must reject fail-closed
+    let mut old_service = AppService::new(&old_wallet_dir).unwrap();
+    old_service
+        .login(&folder, password, false, "device-test-1".to_string())
+        .unwrap();
+    let err = sync_backup_folder_impl(
+        &sync_dir,
+        "mnemonic",
+        BackupProtection::MnemonicOnly,
+        Some(password),
+        true,
+        &mut old_service,
+        HashMap::new(),
+    )
+    .unwrap_err();
+    assert!(
+        err.message.to_lowercase().contains("newer")
+            || err.message.to_lowercase().contains("rollback")
+            || err.message.to_lowercase().contains("fork")
+            || err.message.to_lowercase().contains("outdated"),
+        "#13b: force_full folder sync must fail closed against newer remote manifest, got: {err:?}"
+    );
+    assert_eq!(
+        fs::read(sync_dir.join("manifest.enc")).unwrap(),
+        newer_manifest_bytes,
+        "#13b: rejected force_full must not overwrite newer manifest.enc"
+    );
+}
+
+#[test]
+fn find_local_profile_collision_detects_when_multiple_integrity_siblings_exist() {
+    let base_dir = temp_test_dir("multi_sibling_collision");
+    let sync_dir = base_dir.join("sync_src");
+    let password = "TestPassword123!";
+    let mut service = setup_test_app(&base_dir, "Sibling A", password);
+    let user_id = service
+        .with_wallet(|w| w.get_user_id().to_string())
+        .unwrap();
+    sync_backup_folder_impl(
+        &sync_dir,
+        "mnemonic",
+        BackupProtection::MnemonicOnly,
+        Some(password),
+        false,
+        &mut service,
+        HashMap::new(),
+    )
+    .unwrap();
+    drop(service);
+
+    // Restore a second local sibling into the SAME base_dir so 2 profiles hold valid integrity records for `user_id`
+    let mut restore_svc = AppService::new(&base_dir).unwrap();
+    let creds = BackupRestoreCredentials::Mnemonic {
+        phrase: PHRASE,
+        passphrase: None,
+        language: human_money_core::MnemonicLanguage::English,
+    };
+    restore_backup_impl(
+        &sync_dir,
+        creds,
+        password,
+        "device-test-2".to_string(),
+        &mut restore_svc,
+    )
+    .unwrap();
+    drop(restore_svc);
+
+    let svc = AppService::new(&base_dir).unwrap();
+    let collision =
+        find_local_profile_collision_impl(&base_dir, &svc, &user_id, None, &HashMap::new());
+    assert_eq!(
+        collision.as_ref().map(|c| c.user_id.as_str()),
+        Some(user_id.as_str()),
+        "#13b: multiple local profiles sharing integrity-verified user_id must still report collision"
+    );
+}

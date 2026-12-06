@@ -331,13 +331,10 @@ pub async fn import_recovery_package_impl(
                         state, service, pw,
                     );
                     let reply_drops: Vec<humoco_market::DropDescriptor> =
-                        collect_own_reply_syncs_with_own(
-                            &policy,
-                            own_sync.as_ref(),
-                        )
-                        .into_iter()
-                        .map(Into::into)
-                        .collect();
+                        collect_own_reply_syncs_with_own(&policy, own_sync.as_ref())
+                            .into_iter()
+                            .map(Into::into)
+                            .collect();
 
                     let ack = GuardianVaultAck {
                         owner_did: entry.owner_did.clone(),

@@ -4838,3 +4838,238 @@ fn select_rotation_proposal_enforces_universal_threshold_floor_and_blocks_loweri
         "#8a Opt 1: must never drop threshold >= 2 down to 1 even when cosigner_mig_pubs is non-empty"
     );
 }
+
+#[test]
+fn cosigner_auto_veto_rejects_threshold_change_and_unapproved_seat_expansion() {
+    let s1_sk = SigningKey::from_bytes(&[21u8; 32]);
+    let s2_sk = SigningKey::from_bytes(&[22u8; 32]);
+    let s3_sk = SigningKey::from_bytes(&[23u8; 32]);
+    let creator_mig_sk = SigningKey::from_bytes(&[24u8; 32]);
+    let cosigner_sk = SigningKey::from_bytes(&[25u8; 32]);
+    let retain_q = humoco_proto::encode_quarter(2035, 4).unwrap();
+    let manifest = AnchorManifest {
+        revision: 1,
+        threshold: 2,
+        servers: vec![
+            make_server_entry(&s1_sk, "https://s1.example", NominatedBy::Creator),
+            make_server_entry(&s2_sk, "https://s2.example", NominatedBy::Cosigner(0)),
+        ],
+        successors: vec![],
+        authority: human_money_core::humoco_proto::AnchorAuthority {
+            creator_mig_pub: creator_mig_sk.verifying_key().to_bytes(),
+            cosigner_mig_pubs: vec![cosigner_sk.verifying_key().to_bytes()],
+        },
+        migration_chain: vec![],
+        issued_at_ms: 1_760_000_000_000,
+        retain_until_quarter: retain_q,
+    };
+    let anchor_id = manifest.rev1_anchor_id().unwrap();
+
+    // 1. Creator tries raising threshold 2 -> 3 by adding a creator seat without unanimous consent
+    let mut prop_expand = MigrationProposal {
+        anchor_id,
+        from_rev: 1,
+        to_rev: 2,
+        new_threshold: 3,
+        new_servers: vec![
+            manifest.servers[0].clone(),
+            manifest.servers[1].clone(),
+            make_server_entry(&s3_sk, "https://s3.example", NominatedBy::Creator),
+        ],
+        new_successors: vec![],
+        retain_until_quarter: manifest.retain_until_quarter,
+        proposed_at: 1_760_000_100,
+        initiator: humoco_proto::ProposalInitiator::Creator,
+        proposer_sig: None,
+        cosigner_cosigs: vec![],
+    };
+    let d1 = prop_expand.core_digest().unwrap();
+    prop_expand.proposer_sig = Some(creator_mig_sk.sign(&d1).to_bytes());
+    assert!(
+        !evaluate_polled_proposals_for_veto(&manifest, &[prop_expand], 0).is_empty(),
+        "#12: creator expanding committee / changing threshold without cosigner unanimity must be vetoed"
+    );
+
+    // 2. Same seat count expansion preserving threshold 2 -> 2 by adding another creator seat without unanimity
+    let mut prop_seat_pack = MigrationProposal {
+        anchor_id,
+        from_rev: 1,
+        to_rev: 2,
+        new_threshold: 2,
+        new_servers: vec![
+            manifest.servers[0].clone(),
+            manifest.servers[1].clone(),
+            make_server_entry(&s3_sk, "https://s3.example", NominatedBy::Creator),
+        ],
+        new_successors: vec![],
+        retain_until_quarter: manifest.retain_until_quarter,
+        proposed_at: 1_760_000_100,
+        initiator: humoco_proto::ProposalInitiator::Creator,
+        proposer_sig: None,
+        cosigner_cosigs: vec![],
+    };
+    let d2 = prop_seat_pack.core_digest().unwrap();
+    prop_seat_pack.proposer_sig = Some(creator_mig_sk.sign(&d2).to_bytes());
+    assert!(
+        !evaluate_polled_proposals_for_veto(&manifest, &[prop_seat_pack], 0).is_empty(),
+        "#12: unapproved creator seat expansion without unanimous consent must be vetoed"
+    );
+}
+
+#[tokio::test]
+async fn discover_anchor_manifest_skips_forked_higher_revision_mirror() {
+    let dir = TempDirGuard::new("disc_fork_skip");
+    let pw = "pw-disc-fork";
+    let (mut svc, _) =
+        test_utils::setup_service_with_profile(&dir.0, &test_utils::ACTORS.alice, "Alice", pw);
+    svc.unlock_session(pw, 600).unwrap();
+
+    let (s1_sk, s2a_sk, s2b_sk, s3b_sk) = (
+        SigningKey::from_bytes(&[141u8; 32]),
+        SigningKey::from_bytes(&[142u8; 32]),
+        SigningKey::from_bytes(&[143u8; 32]),
+        SigningKey::from_bytes(&[144u8; 32]),
+    );
+    let creator_mig_sk = SigningKey::from_bytes(&[145u8; 32]);
+    let now0 = 1_760_000_000u64;
+    let retain_q = encode_quarter(2035, 4).unwrap();
+    let rev1 = AnchorManifest {
+        revision: 1,
+        threshold: 1,
+        servers: vec![make_server_entry(
+            &s1_sk,
+            "https://s1.example",
+            NominatedBy::Creator,
+        )],
+        successors: vec![],
+        authority: AnchorAuthority {
+            creator_mig_pub: creator_mig_sk.verifying_key().to_bytes(),
+            cosigner_mig_pubs: vec![],
+        },
+        migration_chain: vec![],
+        issued_at_ms: now0 * 1000,
+        retain_until_quarter: retain_q,
+    };
+    let aid = rev1.rev1_anchor_id().unwrap();
+    let step_manifest = |prev: &AnchorManifest,
+                         prev_sk: &SigningKey,
+                         next_sk: &SigningKey,
+                         url: &str,
+                         to_rev: u64| {
+        let next_srv = make_server_entry(next_sk, url, NominatedBy::Creator);
+        let mut prop = MigrationProposal {
+            anchor_id: aid,
+            from_rev: to_rev - 1,
+            to_rev,
+            new_threshold: 1,
+            new_servers: vec![next_srv],
+            new_successors: vec![],
+            retain_until_quarter: retain_q,
+            proposed_at: now0 + to_rev * 10,
+            initiator: ProposalInitiator::Creator,
+            proposer_sig: None,
+            cosigner_cosigs: vec![],
+        };
+        let ph = prop.core_digest().unwrap();
+        prop.proposer_sig = Some(creator_mig_sk.sign(&ph).to_bytes());
+        let mut snap_exp = make_freeze_export(aid, prev_sk, retain_q, ph, now0 + to_rev * 10);
+        snap_exp.snapshot.from_rev = to_rev - 1;
+        snap_exp.snapshot.state_hash =
+            humoco_proto::compute_freeze_state_hash(&aid, to_rev - 1, &[], &[]).unwrap();
+        snap_exp.snapshot.sig = prev_sk.sign(&snap_exp.snapshot.digest()).to_bytes();
+        let res = resolve_import_union(&aid, prev, &prop, &[snap_exp], &[], 0).unwrap();
+        let acks = vec![make_signed_import_ack(
+            aid,
+            ph,
+            to_rev,
+            res.imported_state_hash,
+            retain_q,
+            now0 + to_rev * 10 + 1,
+            next_sk,
+        )];
+        let csigs = make_signed_commit_sigs(
+            aid,
+            ph,
+            to_rev,
+            res.imported_state_hash,
+            now0 + to_rev * 10 + 2,
+            &[prev_sk],
+        );
+        l2_rotation::assemble_migrated_manifest(
+            prev,
+            &aid,
+            prop,
+            res.imported_state_hash,
+            acks,
+            csigs,
+        )
+        .unwrap()
+        .0
+    };
+
+    let rev2_a = step_manifest(&rev1, &s1_sk, &s2a_sk, "https://s2a.example", 2);
+    let rev2_b = step_manifest(&rev1, &s1_sk, &s2b_sk, "https://s2b.example", 2);
+    let rev3_b = step_manifest(&rev2_b, &s2b_sk, &s3b_sk, "https://s3b.example", 3);
+    svc.update_l2_anchor_manifest(rev2_a.clone(), Some(pw))
+        .unwrap();
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mirror_url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    let rev3_bytes = serde_json::to_vec(&rev3_b).unwrap();
+    let mirror_task = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut buf = [0u8; 4096];
+            if stream.read(&mut buf).await.is_ok() {
+                let hdr = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+                    rev3_bytes.len()
+                );
+                if stream.write_all(hdr.as_bytes()).await.is_ok()
+                    && stream.write_all(&rev3_bytes).await.is_err()
+                {
+                    break;
+                }
+            }
+        }
+    });
+
+    let mut policy = SecurityPolicy::default();
+    policy.public_syncs.push(crate::settings::StoredPublicSync {
+        read_url: mirror_url.clone(),
+        write_url: mirror_url,
+        drop_pub: "11".repeat(32),
+        register_url: None,
+        access_pubkey: "22".repeat(32),
+        enabled: true,
+        authorized_channels: vec![],
+        status: "active".into(),
+        sunset_at: None,
+        revocation_reason: None,
+        replacement: None,
+        is_starter_sync: false,
+        registration_mode: None,
+        backup_ttl_days: None,
+    });
+    let state = AppState::new(svc);
+    let session = state.begin_session_op().unwrap();
+    {
+        let mut s = state.lock_service().unwrap();
+        state
+            .save_security_policy(&mut s, policy, Some(pw))
+            .unwrap();
+    }
+    let client = sync_client::create_sync_http_client();
+    let discovered = discover_anchor_manifest(&state, &session, &client, &aid, None, &[], Some(pw))
+        .await
+        .unwrap()
+        .expect("local manifest must survive mirror fork");
+    mirror_task.abort();
+    assert_eq!(
+        discovered.revision, 2,
+        "#5b: forked rev3 mirror must be ignored"
+    );
+    assert_eq!(
+        discovered.servers, rev2_a.servers,
+        "#5b: local rev2_a servers must remain intact"
+    );
+}

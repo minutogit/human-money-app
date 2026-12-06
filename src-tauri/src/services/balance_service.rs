@@ -204,10 +204,7 @@ pub fn calculate_aggregated_balances(
         ) {
             continue;
         }
-        let not_expired = chrono::DateTime::parse_from_rfc3339(&instance.voucher.valid_until)
-            .map(|dt| dt > chrono::Utc::now())
-            .unwrap_or(false);
-        if !not_expired {
+        if instance.voucher.is_expired(None) {
             continue;
         }
 
@@ -340,17 +337,6 @@ pub fn get_voucher_summaries_impl(
                     summary.status = "archived".to_string();
                 }
                 if let Some(instance) = w.voucher_store.vouchers.get(&summary.local_instance_id) {
-                    if summary.status == "expired"
-                        && !instance
-                            .voucher
-                            .transactions
-                            .iter()
-                            .any(|tx| tx.t_type == "redeem" || tx.t_type == "claim")
-                    {
-                        summary.current_amount = w
-                            .resolve_last_tx_spendable_amount(Some(id), &instance.voucher)
-                            .unwrap_or_else(|| "0".to_string());
-                    }
                     summary.has_layer2_anchor = instance.voucher.layer2_anchor.is_some();
                     summary.description = instance
                         .voucher
@@ -408,8 +394,7 @@ pub(crate) fn build_enriched_voucher_details(
         .as_deref()
         .unwrap_or("");
     let now_utc = chrono::Utc::now();
-    let now_rfc3339 = now_utc.to_rfc3339();
-    let is_expired = raw_details.voucher.is_expired(Some(&now_rfc3339));
+    let is_expired = raw_details.voucher.is_expired(None);
     let expired_days = if is_expired {
         chrono::DateTime::parse_from_rfc3339(&raw_details.voucher.valid_until)
             .map(|dt| (now_utc - dt.with_timezone(&chrono::Utc)).num_days().max(0) as u64)
@@ -427,7 +412,7 @@ pub(crate) fn build_enriched_voucher_details(
         manifest_opt,
         now_ms,
     )
-    .unwrap_or(false);
+    .unwrap_or(true);
 
     frontend_details.is_expired = is_expired;
     frontend_details.expired_days = expired_days;
@@ -461,9 +446,6 @@ pub fn compute_creator_balances(
         expired_count: usize,
     }
 
-    let now_utc = chrono::Utc::now();
-    let now_rfc3339 = now_utc.to_rfc3339();
-
     let mut by_creator: BTreeMap<String, BTreeMap<(String, String, bool), Bucket>> =
         BTreeMap::new();
 
@@ -491,8 +473,8 @@ pub fn compute_creator_balances(
             continue;
         }
 
-        let is_expired = matches!(inst.status, VoucherStatus::Expired)
-            || inst.voucher.is_expired(Some(&now_rfc3339));
+        let is_expired =
+            matches!(inst.status, VoucherStatus::Expired) || inst.voucher.is_expired(None);
 
         let val = w
             .resolve_last_tx_spendable_amount(Some(id), &inst.voucher)
@@ -1893,6 +1875,59 @@ mod tests {
         assert_eq!(
             parse_fixed_point(&ch_det.current_amount),
             parse_fixed_point("40")
+        );
+    }
+
+    #[test]
+    fn build_enriched_voucher_details_fails_closed_on_corrupt_l2_retention() {
+        let dir = TempDirGuard(crate::test_support::temp_test_dir(
+            "bal_retention_fail_closed",
+        ));
+        let pw = "pw-bal-ret";
+        let (mut svc, _) =
+            test_utils::setup_service_with_profile(&dir.0, &test_utils::ACTORS.alice, "Alice", pw);
+        svc.unlock_session(pw, 600).unwrap();
+        let uid = svc.with_wallet(|w| w.get_user_id().to_string()).unwrap();
+        let ft_toml = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
+        let mut v = svc
+            .create_new_voucher(
+                &ft_toml,
+                human_money_core::NewVoucherData {
+                    nominal_value: human_money_core::ValueDefinition {
+                        amount: "10.00".into(),
+                        ..Default::default()
+                    },
+                    creator_profile: human_money_core::models::profile::PublicProfile {
+                        id: Some(uid.clone()),
+                        ..Default::default()
+                    },
+                    non_redeemable_test_voucher: true,
+                    ..Default::default()
+                },
+                Some(pw),
+            )
+            .unwrap();
+        let lid = human_money_core::wallet::Wallet::calculate_local_instance_id(&v, &uid).unwrap();
+        v.layer2_anchor = Some([0x22; 32]);
+        v.transactions[0].deletable_at = Some("not-an-rfc3339-timestamp".into());
+        svc.get_unlocked_mut_for_test()
+            .0
+            .voucher_store
+            .vouchers
+            .get_mut(&lid)
+            .unwrap()
+            .voucher = v;
+
+        let state = AppState::new(svc);
+        let det = state
+            .lock_service()
+            .unwrap()
+            .with_wallet_and_identity(|w, id| build_enriched_voucher_details(&state, w, id, &lid))
+            .unwrap()
+            .unwrap();
+        assert!(
+            det.past_l2_retention,
+            "#2c: corrupt init.deletable_at must fail closed to past_l2_retention = true"
         );
     }
 }

@@ -2879,10 +2879,9 @@ async fn test_delta_channels_index_exclusion_ack_and_member_pruning() {
     .enumerate()
     {
         let nonce = format!("{:032x}", idx + 1);
-        let headers = humoco_market::sign_member_request_direct(
-            &member_sk, "PUT", ch, ts, &nonce, payload,
-        )
-        .unwrap();
+        let headers =
+            humoco_market::sign_member_request_direct(&member_sk, "PUT", ch, ts, &nonce, payload)
+                .unwrap();
         let outcome = put_slot(&client, &write_url, &headers, ch, payload, None)
             .await
             .unwrap();

@@ -471,6 +471,16 @@ fn load_backup_sync_prep(
             if ui_prefs.market_poll_wifi_only && is_wifi == Some(false) {
                 return Ok(BackupSyncPrep::SkipWifi);
             }
+            if service
+                .get_seal_lock_reason(pw)
+                .map_err(FrontendError::from)?
+                .is_some()
+            {
+                return Err(FrontendError::from(
+                    "Wallet is locked due to a seal conflict; sync backup upload aborted."
+                        .to_string(),
+                ));
+            }
             let my_ed_sk = service
                 .with_wallet_and_identity(|_w, id| id.signing_key.clone())
                 .map_err(FrontendError::from)?;
@@ -919,7 +929,7 @@ fn prepare_backup_payloads(
                             humoco_market::pad_backup_slot_bytes(&bytes, max_target_bytes).ok()
                         })
                     }
-                    Err(_) => None,
+                    Err(e) => return Err(FrontendError::from(e)),
                 }
             } else {
                 None
@@ -1049,13 +1059,8 @@ async fn upload_backup_to_target(
         drop_desc: &target.desc,
     };
     let nonce = crate::sync_client::generate_sync_nonce();
-    let signed_res = signer.sign_request(
-        "PUT",
-        upload_channel,
-        upload_now_secs,
-        &nonce,
-        upload_bytes,
-    );
+    let signed_res =
+        signer.sign_request("PUT", upload_channel, upload_now_secs, &nonce, upload_bytes);
 
     match signed_res {
         Ok(signed) => {
@@ -1340,11 +1345,7 @@ pub(crate) async fn sync_backup_with_standards_impl(
         .as_ref()
         .filter(|a| a.revocation.is_none())
         .map(|a| &a.descriptor);
-    let candidate_targets = collect_backup_sync_targets(
-        &prep.security_policy,
-        own_desc_opt,
-        None,
-    );
+    let candidate_targets = collect_backup_sync_targets(&prep.security_policy, own_desc_opt, None);
 
     if candidate_targets.is_empty() {
         return Ok(FrontendBackupSyncResult {
@@ -1360,13 +1361,9 @@ pub(crate) async fn sync_backup_with_standards_impl(
 
     // Probe which candidate drops authorize channel "backup"
     let probe_client = crate::sync_client::create_sync_probe_client();
-    let (authorized_targets, probe_errors, probe_retry_after) = discover_authorized_backup_targets(
-        state,
-        &probe_client,
-        candidate_targets,
-        &prep.my_ed_sk,
-    )
-    .await;
+    let (authorized_targets, probe_errors, probe_retry_after) =
+        discover_authorized_backup_targets(state, &probe_client, candidate_targets, &prep.my_ed_sk)
+            .await;
 
     let authorized_count = authorized_targets.len();
     if authorized_targets.is_empty() {
@@ -1530,5 +1527,52 @@ mod tests {
             base_uploaded_at + 5 * 86_400,
             &empty_force,
         ));
+    }
+
+    #[test]
+    fn load_backup_sync_prep_rejects_locked_wallet_fail_closed() {
+        struct CleanDir(std::path::PathBuf);
+        impl Drop for CleanDir {
+            fn drop(&mut self) {
+                if let Err(err) = std::fs::remove_dir_all(&self.0) {
+                    eprintln!("test temp cleanup skipped: {err}");
+                }
+            }
+        }
+        let dir = CleanDir(crate::test_support::temp_test_dir("sync_prep_lock"));
+        let pw = "TestSyncLock123!";
+        let svc = crate::test_support::setup_test_app(
+            &dir.0,
+            "LockSyncUser",
+            crate::test_support::ALICE_PHRASE,
+            pw,
+        );
+        let policy = crate::settings::SecurityPolicy {
+            sync_backup_enabled: true,
+            ..Default::default()
+        };
+        let state = AppState::new(svc);
+        let session = {
+            let mut s = state.lock_service().unwrap();
+            state.initialize_profile_session(&mut s, pw).unwrap();
+            state
+                .save_security_policy(&mut s, policy, Some(pw))
+                .unwrap();
+            s.persist_seal_lock_reason(
+                human_money_core::models::seal::SealLockReason::ForkDetected,
+                Some(pw),
+            )
+            .unwrap();
+            state.session_token_for_service(&s).unwrap()
+        };
+        let res = load_backup_sync_prep(&state, &session, Some(pw), None);
+        assert!(
+            matches!(
+                res,
+                Err(ref err) if err.message.to_lowercase().contains("locked")
+            ),
+            "#13d: locked wallet must fail closed with locked-wallet error in load_backup_sync_prep before HTTP backup probe/upload, got err={:?}",
+            res.err()
+        );
     }
 }

@@ -216,6 +216,186 @@ pub(crate) fn filter_offender_servers_from_chunks<T>(
     chunks.retain(|wave| !wave.is_empty());
 }
 
+pub(crate) async fn ensure_missing_cosigner_genesis_tickets_for_intent(
+    state: &AppState,
+    session: &crate::session::SessionToken,
+    client: &reqwest::Client,
+    local_id: &str,
+    password: Option<&str>,
+) {
+    let now_secs = sync_client::current_unix_timestamp();
+    let plan_opt = state.with_session(session, |service| {
+        let intent = match service.with_wallet(|w| w.profile.l2_send_intents.get(local_id).cloned()) {
+            Ok(Some(i)) => i,
+            _ => return Ok(None),
+        };
+        let known_heads = crate::state::load_known_head_receipts_for_anchor(
+            service,
+            &intent.anchor_id,
+            password,
+        )?;
+        let offenders = state.get_or_load_server_offender_list(service, password)?;
+        let policy = state
+            .get_or_load_security_policy(service, password)
+            .map_err(FrontendError::from)?;
+        let probe_cache = state
+            .get_or_load_internal_lifecycle(service, password)
+            .map_err(FrontendError::from)?
+            .l2_probe_cache;
+
+        let anchor_hex = hex::encode(intent.anchor_id);
+        let (root_slot_opt, existing_tickets) = service
+            .with_wallet(|w| {
+                let root_slot = resolve_voucher_for_intent(w, &intent)
+                    .and_then(|v| v.transactions.first().cloned())
+                    .and_then(|init_tx| {
+                        human_money_core::services::l2_gateway::derive_challenge_tag_bytes(&init_tx)
+                            .ok()
+                            .map(|ds| {
+                                human_money_core::humoco_proto::derive_slot(&intent.anchor_id, &ds)
+                            })
+                    })
+                    .or_else(|| {
+                        intent
+                            .entries
+                            .first()
+                            .filter(|e| e.depth == 0)
+                            .map(|e| e.slot)
+                    });
+                let mut combined = intent.genesis_tickets.clone();
+                if let Some(cached) = w.profile.l2_genesis_tickets.get(&anchor_hex) {
+                    combined.extend(cached.iter().cloned());
+                }
+                (root_slot, combined)
+            })
+            .map_err(FrontendError::from)?;
+        let Some(root_slot) = root_slot_opt else {
+            return Ok(None);
+        };
+
+        let mut auth_subset = Vec::new();
+        for srv in &intent.manifest.servers {
+            if !matches!(
+                srv.nominated_by,
+                human_money_core::humoco_proto::NominatedBy::Cosigner(_)
+            ) || crate::l2_lifecycle::is_server_key_revoked(
+                &offenders,
+                &srv.lock_pub,
+                Some(&srv.admin_pub),
+            ) {
+                continue;
+            }
+            if known_heads.contains_key(&srv.lock_pub)
+                || intent.collected_receipts.iter().any(|r| {
+                    r.lock_pub == srv.lock_pub
+                        && r.kind == LockReceiptKind::FirstWrite
+                        && r.manifest_revision == intent.manifest.revision
+                })
+            {
+                continue;
+            }
+            let has_ticket = existing_tickets.iter().any(|t| {
+                t.lock_pub == srv.lock_pub
+                    && human_money_core::services::l2_gateway::is_valid_genesis_ticket_for_manifest_and_slots(
+                        t,
+                        &intent.anchor_id,
+                        &intent.manifest,
+                        &[root_slot],
+                    )
+            });
+            if has_ticket {
+                continue;
+            }
+            let lock_hex = hex::encode(srv.lock_pub);
+            let matched_probe = probe_cache.get(&lock_hex).cloned().unwrap_or_else(|| {
+                crate::sync_client::FrontendLockServerProbeResult {
+                    write_url: srv.write_url.clone(),
+                    read_url: srv.read_url.clone(),
+                    drop_pub: hex::encode(srv.admin_pub),
+                    admin_pub: hex::encode(srv.admin_pub),
+                    lock_pub: lock_hex,
+                    delegation_valid: true,
+                    waf_probe_passed: true,
+                    selftest_passed: true,
+                    key_leak_safe: true,
+                    passed: true,
+                    latency_ms: 0,
+                    max_retention_quarter: intent.manifest.retain_until_quarter,
+                    pow_base_bits: 0,
+                    allow_pow_tickets: false,
+                    ticket_pow_bits: 16,
+                    inode_warning: false,
+                    used_inodes: 0,
+                    max_inodes: 0,
+                    max_entries_per_bucket: None,
+                    max_entries_per_bound_bucket: None,
+                    probed_at_secs: now_secs,
+                    delegation: None,
+                    error: None,
+                }
+            });
+            if let Ok(Some(auth)) =
+                crate::services::l2_anchor_service::sources_resolve_ticket_auth_for_server(
+                    service,
+                    &policy,
+                    &matched_probe,
+                    password,
+                )
+            {
+                auth_subset.push((
+                    srv.clone(),
+                    auth,
+                    matched_probe.allow_pow_tickets,
+                    matched_probe.ticket_pow_bits,
+                ));
+            }
+        }
+        if auth_subset.is_empty() {
+            Ok(None)
+        } else {
+            Ok(Some((
+                intent.anchor_id,
+                intent.manifest.retain_until_quarter,
+                root_slot,
+                auth_subset,
+            )))
+        }
+    });
+
+    let Ok(Some(Some((anchor_id, retain_q, root_slot, auth_subset)))) = plan_opt else {
+        return;
+    };
+    let (tickets, _, failed, _) =
+        crate::services::l2_anchor_service::fetch_tickets_for_server_subset(
+            client,
+            anchor_id,
+            retain_q,
+            Some(root_slot),
+            auth_subset,
+        )
+        .await;
+    if !failed.is_empty() {
+        log::debug!(
+            "S3-9 cosigner GenesisTicket refresh partial failures for {}: {:?}",
+            local_id,
+            failed
+        );
+    }
+    if !tickets.is_empty() {
+        if let Err(err) = state.with_session(session, |service| {
+            service
+                .register_l2_genesis_tickets(anchor_id, tickets, password)
+                .map_err(FrontendError::from)
+        }) {
+            log::warn!(
+                "S3-9 failed to register fetched cosigner GenesisTickets for {}: {}",
+                local_id,
+                err.message
+            );
+        }
+    }
+}
+
 async fn reconcile_due_intent(
     state: &AppState,
     session: &crate::session::SessionToken,
@@ -225,6 +405,9 @@ async fn reconcile_due_intent(
     password: Option<&str>,
 ) -> Result<(), FrontendError> {
     let local_id = &intent.local_instance_id;
+    let client = sync_client::create_sync_http_client();
+    ensure_missing_cosigner_genesis_tickets_for_intent(state, session, &client, local_id, password)
+        .await;
     let mut active_nonce = crate::checkout::random_non_zero_nonce();
     let mut pow_bits = crate::services::common::max_pow_base_bits_for_servers(
         lifecycle,
@@ -275,7 +458,6 @@ async fn reconcile_due_intent(
         return Ok(());
     }
 
-    let client = sync_client::create_sync_http_client();
     let mut dispatch = crate::gateway_resolver::dispatch_lock_committee_wave_chunks(
         &client,
         &request_chunks,
@@ -320,14 +502,26 @@ async fn reconcile_due_intent(
 
     if upgrade.upgraded_manifest.is_some() || upgrade.relocated {
         if let Some((newer_manifest, upgraded_pow_bits)) = upgrade.upgraded_manifest {
+            let persist_ok = state
+                .with_session(session, |service| {
+                    Ok(service
+                        .update_l2_anchor_manifest(newer_manifest.clone(), password)
+                        .is_ok())
+                })
+                .ok()
+                .flatten()
+                .unwrap_or(false);
+            if persist_ok {
+                ensure_missing_cosigner_genesis_tickets_for_intent(
+                    state, session, &client, local_id, password,
+                )
+                .await;
+            }
             pow_bits = pow_bits.max(upgraded_pow_bits);
             let next_nonce = crate::checkout::random_non_zero_nonce();
             let upgraded_step = state.with_session(session, |service| {
                 let latest_offenders = state.get_or_load_server_offender_list(service, password)?;
-                let updated_reqs = if service
-                    .update_l2_anchor_manifest(newer_manifest.clone(), password)
-                    .is_ok()
-                {
+                let updated_reqs = if persist_ok {
                     let known_heads = crate::state::load_known_head_receipts_for_anchor(
                         service,
                         &intent.anchor_id,
@@ -2594,5 +2788,341 @@ mod tests {
         .unwrap();
         assert_eq!(filtered, vec![valid_fw, zero_conflict]);
         assert_eq!(chosen.expect("verified competing LockEntry"), f.comp_entry);
+    }
+
+    fn spawn_ticket_and_lock_mock_server(
+        listener: tokio::net::TcpListener,
+        aid: [u8; 32],
+        retain_q: u16,
+        sk: SigningKey,
+        saw: Option<Arc<std::sync::atomic::AtomicBool>>,
+    ) -> tokio::task::JoinHandle<()> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let lp = sk.verifying_key().to_bytes();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let mut buf = [0u8; 65_536];
+                let Ok(n) = stream.read(&mut buf).await else {
+                    break;
+                };
+                if n == 0 {
+                    continue;
+                }
+                let raw = String::from_utf8_lossy(&buf[..n]);
+                let req_line = raw.lines().next().unwrap_or("");
+                let body = raw.split("\r\n\r\n").nth(1).unwrap_or("");
+                let json_body = if req_line.contains("lock_ticket") {
+                    let req: serde_json::Value = serde_json::from_str(body).unwrap();
+                    let brs = req
+                        .get("bound_root_slot")
+                        .and_then(|v| v.as_str())
+                        .map(|h| {
+                            human_money_core::humoco_proto::decode_hex_fixed::<32>(h).unwrap()
+                        });
+                    let mut gt = GenesisTicket {
+                        anchor_id: aid,
+                        retain_until_quarter: retain_q,
+                        issued_at: 1_760_050_000,
+                        lock_pub: lp,
+                        bound_root_slot: brs,
+                        sig: [0; 64],
+                    };
+                    gt.sig = sk.sign(&gt.digest()).to_bytes();
+                    serde_json::json!({ "ticket": gt }).to_string()
+                } else if req_line.contains("sync.php?lock") {
+                    let req: human_money_core::models::layer2_api::SyncLockBatchRequest =
+                        serde_json::from_str(body).unwrap();
+                    if let Some(ref f) = saw {
+                        if req.genesis_ticket.is_some() {
+                            f.store(true, std::sync::atomic::Ordering::SeqCst);
+                        }
+                    }
+                    let recs = req
+                        .entries
+                        .iter()
+                        .enumerate()
+                        .map(|(i, he)| {
+                            let e = human_money_core::humoco_proto::LockEntry::from_wire_bytes(
+                                &hex::decode(he).unwrap(),
+                            )
+                            .unwrap();
+                            let mut r = human_money_core::humoco_proto::types::LockReceipt {
+                                kind: LockReceiptKind::FirstWrite,
+                                lock_pub: lp,
+                                bucket: req.bucket,
+                                slot: e.slot,
+                                child_lock: e.child_lock,
+                                entry_hash: e.entry_hash().unwrap(),
+                                retain_until_quarter: retain_q,
+                                manifest_revision: 1,
+                                write_seq: (i + 1) as u64,
+                                bucket_head: [0x11; 32],
+                                recipient_nonce: req.recipient_nonce,
+                                sig: [0; 64],
+                            };
+                            r.sig = sk.sign(&r.digest()).to_bytes();
+                            r
+                        })
+                        .collect();
+                    serde_json::to_string(
+                        &human_money_core::models::layer2_api::SyncLockBatchResponse {
+                            status: "ok".into(),
+                            bucket: req.bucket,
+                            retain_until_quarter: retain_q,
+                            receipts: recs,
+                            conflict: None,
+                        },
+                    )
+                    .unwrap()
+                } else {
+                    if stream
+                        .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                    continue;
+                };
+                let hdr = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n", json_body.len());
+                if stream.write_all(hdr.as_bytes()).await.is_err()
+                    || stream.write_all(json_body.as_bytes()).await.is_err()
+                {
+                    break;
+                }
+            }
+        })
+    }
+
+    #[tokio::test]
+    async fn reconcile_due_intent_fetches_missing_cosigner_genesis_ticket_for_intent() {
+        let dir = temp_guard();
+        let pw = "PwIntentS39!";
+        let mut svc = crate::test_support::setup_test_app(
+            &dir.0,
+            "AliceS39",
+            crate::test_support::ALICE_PHRASE,
+            pw,
+        );
+        svc.unlock_session(pw, 600).unwrap();
+        let (sk1, sk2) = (
+            SigningKey::from_bytes(&[71u8; 32]),
+            SigningKey::from_bytes(&[72u8; 32]),
+        );
+        let creator_mig = svc
+            .with_wallet_and_identity(|_, id| {
+                l2_gateway::derive_anchor_mig_signing_key(id, &[75u8; 32])
+            })
+            .unwrap()
+            .unwrap();
+        let cosigner_mig = SigningKey::from_bytes(&[74u8; 32]);
+        let retain_q = encode_quarter(2035, 4).unwrap();
+        let l1 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let l2 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let u1 = format!(
+            "http://127.0.0.1:{}/sync.php",
+            l1.local_addr().unwrap().port()
+        );
+        let u2 = format!(
+            "http://127.0.0.1:{}/sync.php",
+            l2.local_addr().unwrap().port()
+        );
+        let manifest = human_money_core::humoco_proto::AnchorManifest {
+            revision: 1,
+            threshold: 2,
+            servers: vec![
+                crate::sync_client::signed_server_entry_for_test(
+                    u1.clone(),
+                    u1,
+                    &sk1,
+                    sk1.verifying_key().to_bytes(),
+                    NominatedBy::Creator,
+                ),
+                crate::sync_client::signed_server_entry_for_test(
+                    u2.clone(),
+                    u2.clone(),
+                    &sk2,
+                    sk2.verifying_key().to_bytes(),
+                    NominatedBy::Cosigner(0),
+                ),
+            ],
+            successors: vec![],
+            authority: human_money_core::humoco_proto::AnchorAuthority {
+                creator_mig_pub: creator_mig.verifying_key().to_bytes(),
+                cosigner_mig_pubs: vec![cosigner_mig.verifying_key().to_bytes()],
+            },
+            migration_chain: vec![],
+            issued_at_ms: 1_760_000_000_000,
+            retain_until_quarter: retain_q,
+        };
+        let aid = manifest.rev1_anchor_id().unwrap();
+        let mut t1 = GenesisTicket {
+            anchor_id: aid,
+            retain_until_quarter: retain_q,
+            issued_at: 1_760_000_000,
+            lock_pub: sk1.verifying_key().to_bytes(),
+            bound_root_slot: None,
+            sig: [0; 64],
+        };
+        t1.sig = sk1.sign(&t1.digest()).to_bytes();
+        svc.register_l2_anchor_template_with_nonce(manifest, vec![t1], Some(&[75u8; 32]), Some(pw))
+            .unwrap();
+        let uid = svc.with_wallet(|w| w.get_user_id().to_string()).unwrap();
+        let stds = HashMap::from([(
+            test_utils::REGULAR_TEST_STANDARD
+                .0
+                .immutable
+                .identity
+                .uuid
+                .clone(),
+            test_utils::REGULAR_TEST_STANDARD_TOML.clone(),
+        )]);
+        let v_init = svc
+            .create_new_voucher(
+                stds.values().next().unwrap(),
+                NewVoucherData {
+                    creator_profile: PublicProfile {
+                        id: Some(uid),
+                        ..Default::default()
+                    },
+                    nominal_value: ValueDefinition {
+                        amount: "50".into(),
+                        ..Default::default()
+                    },
+                    layer2_anchor: Some(aid),
+                    ..Default::default()
+                },
+                Some(pw),
+            )
+            .unwrap();
+        let lid = svc
+            .with_wallet(|w| {
+                w.voucher_store
+                    .vouchers
+                    .values()
+                    .find(|v| v.voucher.voucher_id == v_init.voucher_id)
+                    .unwrap()
+                    .local_instance_id
+                    .clone()
+            })
+            .unwrap();
+        let root_slot = human_money_core::humoco_proto::derive_slot(
+            &aid,
+            &l2_gateway::derive_challenge_tag_bytes(&v_init.transactions[0]).unwrap(),
+        );
+        let gen_pub = human_money_core::crypto::decode_bs58_fixed::<32>(
+            v_init.transactions[0]
+                .sender_ephemeral_pub
+                .as_deref()
+                .unwrap(),
+            "gen_pub",
+        )
+        .unwrap();
+        let root_sig = l2_gateway::sign_root_mig_auth(&creator_mig, &aid, &root_slot, &gen_pub);
+        svc.register_l2_root_mig_sig(&v_init.transactions[0].t_id, root_sig, Some(pw))
+            .unwrap();
+        let bob_did = human_money_core::crypto::create_user_id(
+            &SigningKey::from_bytes(&[0xBB; 32]).verifying_key(),
+        )
+        .unwrap();
+        svc.create_transfer_bundle_with_l2_intents(
+            human_money_core::wallet::types::MultiTransferRequest::new(
+                bob_did,
+                vec![human_money_core::wallet::types::SourceTransfer {
+                    local_instance_id: lid.clone(),
+                    amount_to_send: "20".into(),
+                }],
+            ),
+            &stds,
+            None,
+            Some(pw),
+            0,
+        )
+        .unwrap();
+        let intent = svc.pending_l2_send_intent(&lid).unwrap();
+        let s2_saw_ticket = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (t1, t2) = (
+            spawn_ticket_and_lock_mock_server(l1, aid, retain_q, sk1, None),
+            spawn_ticket_and_lock_mock_server(
+                l2,
+                aid,
+                retain_q,
+                sk2.clone(),
+                Some(Arc::clone(&s2_saw_ticket)),
+            ),
+        );
+        let mut lc = InternalLifecycleState::default();
+        let s2_hex = hex::encode(sk2.verifying_key().to_bytes());
+        lc.l2_probe_cache.insert(
+            s2_hex.clone(),
+            crate::sync_client::FrontendLockServerProbeResult {
+                write_url: u2.clone(),
+                read_url: u2,
+                drop_pub: s2_hex.clone(),
+                admin_pub: s2_hex.clone(),
+                lock_pub: s2_hex,
+                delegation_valid: true,
+                waf_probe_passed: true,
+                selftest_passed: true,
+                key_leak_safe: true,
+                passed: true,
+                latency_ms: 1,
+                max_retention_quarter: retain_q,
+                pow_base_bits: 0,
+                allow_pow_tickets: true,
+                ticket_pow_bits: 0,
+                inode_warning: false,
+                used_inodes: 0,
+                max_inodes: 100,
+                max_entries_per_bucket: None,
+                max_entries_per_bound_bucket: None,
+                probed_at_secs: 1_760_000_000,
+                delegation: None,
+                error: None,
+            },
+        );
+        let state = AppState::new(svc);
+        let session = state.begin_session_op().unwrap();
+        {
+            let mut s = state.lock_service().unwrap();
+            state
+                .save_internal_lifecycle(&mut s, lc.clone(), Some(pw))
+                .unwrap();
+        }
+        reconcile_due_intent(
+            &state,
+            &session,
+            &mut lc,
+            &intent,
+            now_ms().unwrap(),
+            Some(pw),
+        )
+        .await
+        .unwrap();
+        t1.abort();
+        t2.abort();
+        assert!(
+            s2_saw_ticket.load(std::sync::atomic::Ordering::SeqCst),
+            "S3-9: missing cosigner ticket must be attached to POST ?lock"
+        );
+        let s2_stored = state
+            .lock_service()
+            .unwrap()
+            .with_wallet(|w| {
+                w.profile
+                    .l2_genesis_tickets
+                    .get(&hex::encode(aid))
+                    .is_some_and(|ts| {
+                        ts.iter().any(|t| {
+                            t.lock_pub == sk2.verifying_key().to_bytes()
+                                && t.bound_root_slot == Some(root_slot)
+                        })
+                    })
+            })
+            .unwrap();
+        assert!(
+            s2_stored,
+            "S3-9: fetched cosigner GenesisTicket must be persisted in wallet"
+        );
     }
 }

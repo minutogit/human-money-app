@@ -397,6 +397,7 @@ fn dummy_known_offender_proof(
         local_override: false,
         local_note: None,
         conflict_role: ConflictRole::default(),
+        origin: Default::default(),
     }
 }
 

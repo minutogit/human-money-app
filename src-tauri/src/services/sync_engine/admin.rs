@@ -137,10 +137,8 @@ pub(crate) fn build_resigned_own_card_profile_for_policy(
             }
             fe
         });
-    let drops = crate::services::market_service::build_card_drops_for_policy(
-        policy,
-        own_sync_fe.as_ref(),
-    );
+    let drops =
+        crate::services::market_service::build_card_drops_for_policy(policy, own_sync_fe.as_ref());
     let now_unix = sync_client::current_unix_timestamp();
     rebuild_and_sign_own_card_with_drops(service, &mut existing, now_unix, Some(drops), password)
         .ok()?;

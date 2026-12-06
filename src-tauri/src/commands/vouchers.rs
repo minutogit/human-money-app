@@ -1165,15 +1165,12 @@ pub(crate) fn evaluate_guarantor_anchor_check_with_service(
         issues.push(GUARANTOR_ISSUE_MANIFEST_ANCHOR_MISMATCH.to_string());
     }
 
-    let retention_ok = core_voucher
-        .transactions
-        .first()
-        .and_then(|t| t.deletable_at.as_deref())
-        .and_then(|s| human_money_core::services::utils::parse_timestamp_ms(s).ok())
-        .map(|del_ms| {
-            human_money_core::humoco_proto::retention_covers(del_ms, manifest.retain_until_quarter)
-        })
-        .unwrap_or(false);
+    let retention_ok =
+        human_money_core::services::l2_gateway::verify_voucher_l2_retention_coverage(
+            core_voucher,
+            &manifest,
+        )
+        .is_ok();
     if !retention_ok {
         issues.push(GUARANTOR_ISSUE_RETENTION_MISMATCH.to_string());
     }
@@ -2714,8 +2711,8 @@ mod tests {
 
         // Without supplied manifest override, local manifest triggers banned-server rejection
         let banned_res = evaluate_guarantor_anchor_check_impl(
-            opened_test.voucher,
-            minuto_toml,
+            opened_test.voucher.clone(),
+            minuto_toml.clone(),
             None,
             Some(dels_json),
             Some(pw),
@@ -2725,6 +2722,68 @@ mod tests {
         assert!(!banned_res.passed);
         assert_eq!(banned_res.retention_ok, Some(true));
         assert_eq!(banned_res.issues, vec![GUARANTOR_ISSUE_BANNED_SERVER]);
+    }
+
+    #[test]
+    fn guarantor_anchor_check_rejects_init_deletable_at_before_valid_until() {
+        let pw = "pw-guarantor-ret-cov";
+        let (_dir_guard, mut svc_creator, svc_guar, creator_id, guar_id) =
+            setup_creator_and_guarantor("vouchers_guarantor_ret_cov", pw);
+        let guar_state = AppState::new(svc_guar);
+        let minuto_toml = load_minuto_standard_toml();
+
+        let (cover_manifest, cover_aid, c_s1, c_s2, _) = build_two_server_manifest(
+            (75, 76, 77, 78),
+            ("https://cov1.example", "https://cov2.example"),
+            encode_quarter(2099, 4).unwrap(),
+        );
+        let mut v_data = test_utils::create_minuto_voucher_data(
+            human_money_core::models::profile::PublicProfile {
+                id: Some(creator_id.clone()),
+                ..Default::default()
+            },
+        );
+        v_data.layer2_anchor = Some(cover_aid);
+        let created = svc_creator
+            .create_new_voucher(&minuto_toml, v_data, Some(pw))
+            .unwrap();
+        let local_id = Wallet::calculate_local_instance_id(&created, &creator_id).unwrap();
+        let ask_bundle = create_signing_request_bundle_impl(
+            &local_id,
+            ContainerConfig::TargetDid(guar_id, PrivacyMode::TrialDecryption),
+            None,
+            Some(pw),
+            &svc_creator,
+        )
+        .unwrap();
+        let mut bad_del_voucher = open_voucher_signing_request_impl(
+            &ask_bundle,
+            None,
+            &guar_state.lock_service().unwrap(),
+        )
+        .unwrap()
+        .voucher;
+        bad_del_voucher.valid_until = "2035-06-01T00:00:00Z".into();
+        bad_del_voucher.transactions[0].deletable_at = Some("2030-01-01T00:00:00Z".into());
+        let cov_dels =
+            build_signed_delegations_json(&cover_manifest, &[&c_s1, &c_s2], 1_760_000_000);
+        let ret_cov_res = evaluate_guarantor_anchor_check_impl(
+            bad_del_voucher,
+            minuto_toml,
+            Some(serde_json::to_string(&cover_manifest).unwrap()),
+            Some(cov_dels),
+            Some(pw),
+            &guar_state,
+        )
+        .unwrap();
+        assert!(!ret_cov_res.passed);
+        assert_eq!(ret_cov_res.retention_ok, Some(false));
+        assert!(
+            ret_cov_res
+                .issues
+                .contains(&GUARANTOR_ISSUE_RETENTION_MISMATCH.to_string()),
+            "#2b: init.deletable_at < valid_until must fail guarantor retention check"
+        );
     }
 
     #[tokio::test]
@@ -3577,7 +3636,7 @@ mod tests {
             .unwrap()
             .expect_err("conflicting same-revision supplied manifest must fail");
         assert!(
-            err.message.contains("revision history"),
+            err.message.contains("migration_chain fork"),
             "unexpected conflict error: {}",
             err.message
         );
