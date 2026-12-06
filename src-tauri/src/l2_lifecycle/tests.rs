@@ -1622,6 +1622,7 @@ fn test_rotation_select_proposal_and_timelock_phases() {
 
     let mut manifest_no_standby = manifest.clone();
     manifest_no_standby.successors.clear();
+    let anchor_no_standby = manifest_no_standby.rev1_anchor_id().unwrap();
     let mut lifecycle_with_probe = InternalLifecycleState::default();
     let s4_probe = make_signed_probe_result(
         &s4_sk,
@@ -1635,7 +1636,7 @@ fn test_rotation_select_proposal_and_timelock_phases() {
         .l2_probe_cache
         .insert(s4_probe.lock_pub.clone(), s4_probe);
     let creator_prop = select_rotation_proposal(
-        anchor_id,
+        anchor_no_standby,
         &manifest_no_standby,
         &failed,
         Some(&creator_mig_sk),

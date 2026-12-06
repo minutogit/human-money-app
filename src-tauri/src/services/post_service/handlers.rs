@@ -281,6 +281,7 @@ pub(crate) fn commit_post_transaction_bundle(
                 .map(|ev| ev.competing_entries.as_slice())
                 .unwrap_or(&[]),
             outgoing_slot_states,
+            green_checkouts: &[],
         }
     });
     let next_history_cell = std::cell::RefCell::new(None::<Vec<TransactionRecord>>);

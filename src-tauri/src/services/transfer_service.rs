@@ -901,6 +901,7 @@ pub async fn receive_bundle_impl(
             quorum_certificates: &[],
             competing_entries: &[],
             outgoing_slot_states: &borrowed_outgoing_states,
+            green_checkouts: &[],
         });
 
     let mut service = state.lock_service()?;

@@ -103,7 +103,7 @@ pub(crate) fn verify_and_filter_intent_dispatch(
     offenders: &humoco_wot::ServerOffenderList,
 ) -> Option<(
     Vec<human_money_core::humoco_proto::types::LockReceipt>,
-    Option<LockEntry>,
+    Vec<LockEntry>,
 )> {
     let valid_slots: HashSet<[u8; 32]> = current_intent.entries.iter().map(|e| e.slot).collect();
     // Verify all candidate competing entries using historical DEFAULT_LOCK_POW_BASE_BITS so one
@@ -164,7 +164,7 @@ pub(crate) fn verify_and_filter_intent_dispatch(
     // Filter across ALL slots in `current_intent.entries` (never only `.last()`), rejecting
     // malformed, revoked, or unverified-conflict receipts so 1 rogue server cannot abort the tx.
     let mut filtered_receipts = Vec::new();
-    let mut chosen_competing: Option<LockEntry> = None;
+    let mut chosen_competing: Vec<LockEntry> = Vec::new();
     for r in receipts {
         let Some(matched_entry) = current_intent.entries.iter().find(|e| e.slot == r.slot) else {
             continue;
@@ -195,8 +195,8 @@ pub(crate) fn verify_and_filter_intent_dispatch(
             else {
                 continue;
             };
-            if chosen_competing.is_none() {
-                chosen_competing = Some(verified_ce.clone());
+            if !chosen_competing.contains(verified_ce) {
+                chosen_competing.push(verified_ce.clone());
             }
         }
         filtered_receipts.push(r.clone());
@@ -756,7 +756,7 @@ async fn reconcile_due_intent(
             local_id,
             &active_nonce,
             &filtered_receipts,
-            chosen_competing.as_ref(),
+            &chosen_competing,
             DEFAULT_LOCK_POW_BASE_BITS,
             now,
             password,
@@ -2563,7 +2563,7 @@ mod tests {
                 r
             })
             .collect();
-        svc.record_intent_server_receipts(&v_lid, &nonce_q, &q_recs, None, 0, 100, Some(pw))
+        svc.record_intent_server_receipts(&v_lid, &nonce_q, &q_recs, &[], 0, 100, Some(pw))
             .unwrap();
 
         let charlie_did = did_of(0xCD);
@@ -2787,7 +2787,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(filtered, vec![valid_fw, zero_conflict]);
-        assert_eq!(chosen.expect("verified competing LockEntry"), f.comp_entry);
+        assert_eq!(chosen, vec![f.comp_entry]);
     }
 
     fn spawn_ticket_and_lock_mock_server(

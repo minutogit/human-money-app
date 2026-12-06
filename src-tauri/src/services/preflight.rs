@@ -633,12 +633,12 @@ pub async fn dispatch_l2_send_intents(
                         return Ok((nothing_expected, false, false));
                     }
 
-                    let verified_conflict = chosen_competing.is_some();
+                    let verified_conflict = !chosen_competing.is_empty();
                     match service.record_intent_server_receipts(
                         local_id,
                         &active_nonce,
                         &filtered_receipts,
-                        chosen_competing.as_ref(),
+                        &chosen_competing,
                         pow_base_bits,
                         now_ms,
                         password,

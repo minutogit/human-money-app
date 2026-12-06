@@ -1865,7 +1865,7 @@ async fn test_replace_local_profile_and_reset_password_via_backup() {
 
     let state = crate::test_support::create_test_state(service);
 
-    // 1. Reset local password via backup password
+    // 1. Reset local password via backup password on the bound device
     super::reset_local_password_via_backup_impl(
         &original_folder,
         &bkp_file,
@@ -1875,7 +1875,7 @@ async fn test_replace_local_profile_and_reset_password_via_backup() {
         None,
         None,
         new_pass,
-        "inst-pw-reset".to_string(),
+        "device-test-1".to_string(),
         &wallet_dir,
         &tmp_restore_dir,
         &state,
@@ -1891,7 +1891,7 @@ async fn test_replace_local_profile_and_reset_password_via_backup() {
                 &original_folder,
                 old_pass,
                 false,
-                "inst-pw-reset".to_string(),
+                "device-test-1".to_string(),
             )
             .expect_err("old password must be rejected after reset");
         assert!(
@@ -1905,7 +1905,7 @@ async fn test_replace_local_profile_and_reset_password_via_backup() {
             &original_folder,
             new_pass,
             false,
-            "inst-pw-reset".to_string(),
+            "device-test-1".to_string(),
         )
         .expect("new password must unlock wallet after reset");
         assert_eq!(
@@ -4291,4 +4291,88 @@ async fn restore_post_gc_anchored_voucher_stays_pending_reconciliation_then_unlo
         .get_or_load_internal_lifecycle_locked(Some(pw))
         .unwrap();
     assert!(!lc2_end.pending_restore_l2_reconciliation);
+}
+
+#[test]
+fn k3_reset_local_password_via_backup_enforces_device_mismatch_and_integrity_gate() {
+    let base_dir = temp_test_dir("k3_bkp_pw_reset_gates");
+    let wallet_dir = base_dir.join("wallet");
+    let tmp_restore_dir = base_dir.join("tmp_restore");
+    let old_pass = "OldPassGates123!";
+    let new_pass = "NewPassGates456!";
+    let bkp_pass = "BkpPassGates789!";
+
+    let mut service = AppService::new(&wallet_dir).unwrap();
+    service
+        .create_profile(
+            "Alice",
+            PHRASE,
+            None,
+            old_pass,
+            human_money_core::MnemonicLanguage::English,
+            "device-bound-k3".into(),
+            false,
+            human_money_core::ProfileCreationOrigin::Fresh,
+        )
+        .unwrap();
+    let folder = service.list_profiles().unwrap()[0].folder_name.clone();
+    let bkp_file = base_dir.join("alice.hmcbackup");
+    export_backup_file_for_test(
+        &bkp_file,
+        BackupProtection::CustomBackupPassword(bkp_pass),
+        Some(old_pass),
+        &mut service,
+        HashMap::new(),
+    )
+    .unwrap();
+    service.logout();
+
+    let state = crate::test_support::create_test_state(service);
+
+    // 1. Device mismatch MUST fail closed before modifying password or seal
+    let mismatch_err = super::reset_local_password_via_backup_impl(
+        &folder,
+        &bkp_file,
+        "password",
+        Some(bkp_pass),
+        None,
+        None,
+        None,
+        new_pass,
+        "device-other-intruder".to_string(),
+        &wallet_dir,
+        &tmp_restore_dir,
+        &state,
+        None,
+    )
+    .expect_err("device mismatch must block local backup password reset");
+    assert_eq!(mismatch_err.code, "error.auth.deviceMismatch");
+    assert!(!state.lock_service().unwrap().is_wallet_unlocked());
+
+    // 2. Missing/tampered local storage integrity on same device MUST fail closed (never silently re-signed)
+    let integrity_path = wallet_dir.join(&folder).join("storage_integrity.json");
+    std::fs::remove_file(&integrity_path).unwrap();
+    let integrity_err = super::reset_local_password_via_backup_impl(
+        &folder,
+        &bkp_file,
+        "password",
+        Some(bkp_pass),
+        None,
+        None,
+        None,
+        new_pass,
+        "device-bound-k3".to_string(),
+        &wallet_dir,
+        &tmp_restore_dir,
+        &state,
+        None,
+    )
+    .expect_err("missing/tampered storage integrity must fail closed");
+    assert_eq!(integrity_err.code, "error.internal.unknown");
+    assert!(
+        integrity_err.message.contains("integrity verification"),
+        "expected StorageError::IntegrityViolation message, got: {:?}",
+        integrity_err
+    );
+    assert!(!state.lock_service().unwrap().is_wallet_unlocked());
 }

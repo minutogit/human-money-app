@@ -7,18 +7,13 @@ use crate::{
     services::fs_helpers::{
         is_canonical_child_of, record_profile_metadata_in_dir,
         remove_profile_metadata_entry_in_dir, restore_custom_standards_to_dir, write_file_atomic,
-        TempDirGuard,
     },
     AppState,
 };
 use human_money_core::{
     app_service::{AppService, ProfileInfo},
-    models::{
-        backup::EncryptedBackupManifest,
-        seal::{LocalSealRecord, SyncStatus, WalletSeal},
-    },
-    storage::{seal_service::SealService, WalletLockGuard},
-    AuthMethod, FileStorage, UserIdentity, Wallet,
+    models::backup::EncryptedBackupManifest,
+    AuthMethod, FileStorage, UserIdentity,
 };
 
 pub(crate) fn restore_backup_impl(
@@ -539,31 +534,16 @@ pub(crate) async fn restore_wallet_backup_impl(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn recover_local_profile_with_mnemonic(
+fn finalize_local_password_reset_session(
     target_folder_name: &str,
-    phrase: &str,
-    passphrase: Option<&str>,
     new_password: &str,
-    core_lang: human_money_core::MnemonicLanguage,
-    local_instance_id: String,
     wallet_data_dir: &Path,
     state: &AppState,
     app_opt: Option<&tauri::AppHandle>,
-    expected_user_id: Option<&str>,
+    pending_lock: crate::state::PendingProfileLock,
+    mut service: std::sync::MutexGuard<'_, AppService>,
+    preserved_lock_reason: Option<human_money_core::models::seal::SealLockReason>,
 ) -> Result<crate::session::SessionToken, FrontendError> {
-    let pending_lock = state.acquire_profile_lock(target_folder_name)?;
-    let mut service = state.lock_service()?;
-    let preserved_lock_reason = service
-        .reset_local_password_with_mnemonic(
-            target_folder_name,
-            phrase,
-            passphrase,
-            new_password,
-            core_lang,
-            local_instance_id,
-            expected_user_id,
-        )
-        .map_err(FrontendError::from)?;
     if let Some(app) = app_opt {
         if let Ok(config_dir) = app.path().app_config_dir() {
             let _ = crate::pin_keystore::remove_entry(&config_dir, target_folder_name);
@@ -599,6 +579,44 @@ pub(super) fn recover_local_profile_with_mnemonic(
 }
 
 #[allow(clippy::too_many_arguments)]
+pub(super) fn recover_local_profile_with_mnemonic(
+    target_folder_name: &str,
+    phrase: &str,
+    passphrase: Option<&str>,
+    new_password: &str,
+    core_lang: human_money_core::MnemonicLanguage,
+    local_instance_id: String,
+    wallet_data_dir: &Path,
+    state: &AppState,
+    app_opt: Option<&tauri::AppHandle>,
+    expected_user_id: Option<&str>,
+) -> Result<crate::session::SessionToken, FrontendError> {
+    let pending_lock = state.acquire_profile_lock(target_folder_name)?;
+    let mut service = state.lock_service()?;
+    let preserved_lock_reason = service
+        .reset_local_password_with_mnemonic(
+            target_folder_name,
+            phrase,
+            passphrase,
+            new_password,
+            core_lang,
+            local_instance_id,
+            expected_user_id,
+        )
+        .map_err(FrontendError::from)?;
+    finalize_local_password_reset_session(
+        target_folder_name,
+        new_password,
+        wallet_data_dir,
+        state,
+        app_opt,
+        pending_lock,
+        service,
+        preserved_lock_reason,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn reset_local_password_via_backup_impl(
     target_folder_name: &str,
     source_path: &Path,
@@ -610,7 +628,7 @@ pub(crate) fn reset_local_password_via_backup_impl(
     new_password: &str,
     local_instance_id: String,
     wallet_data_dir: &Path,
-    tmp_restore_dir: &Path,
+    _tmp_restore_dir: &Path,
     state: &AppState,
     app_opt: Option<&tauri::AppHandle>,
 ) -> Result<(), FrontendError> {
@@ -654,207 +672,44 @@ pub(crate) fn reset_local_password_via_backup_impl(
         let pwd = backup_password
             .filter(|s| !s.is_empty())
             .ok_or_else(|| FrontendError::from("Missing backup password".to_string()))?;
+        let creds = BackupRestoreCredentials::BackupPassword(pwd);
 
-        fs::create_dir_all(tmp_restore_dir).map_err(|e| FrontendError::from(e.to_string()))?;
-        let temp_dir = tmp_restore_dir.join(format!("pwreset_{}", uuid::Uuid::new_v4()));
-        fs::create_dir_all(&temp_dir).map_err(|e| FrontendError::from(e.to_string()))?;
-        let _guard_dir = TempDirGuard(temp_dir.clone());
-
-        let temp_local_pw = format!("tmp_{}", uuid::Uuid::new_v4());
-        let mut temp_service = AppService::new(&temp_dir).map_err(FrontendError::from)?;
-        let resolved_path = resolve_backup_dir_for_restore(
-            source_path,
-            &temp_service,
-            &BackupRestoreCredentials::BackupPassword(pwd),
-        )?;
-        let parts = read_backup_parts(&resolved_path)?;
-        temp_service
-            .restore_backup(
-                &parts.manifest_bytes,
-                &parts.blobs,
-                BackupRestoreCredentials::BackupPassword(pwd),
-                &temp_local_pw,
-                local_instance_id.clone(),
-            )
-            .map_err(FrontendError::from)?;
-
-        let backup_identity = temp_service
-            .with_wallet_and_identity(|_, id| id.clone())
-            .map_err(FrontendError::from)?;
-        let exported_mnemonic = temp_service.export_mnemonic(&temp_local_pw).ok().flatten();
-        temp_service.logout();
-
-        if let Some((phrase, core_lang, false)) = exported_mnemonic {
-            recover_local_profile_with_mnemonic(
-                target_folder_name,
-                &phrase,
-                None,
-                new_password,
-                core_lang,
-                local_instance_id,
-                wallet_data_dir,
-                state,
-                app_opt,
-                Some(backup_identity.user_id.as_str()),
-            )?
-        } else {
-            let local_dir = wallet_data_dir.join(target_folder_name);
-            if !local_dir.exists() {
-                return Err(FrontendError::from(
-                    "Local profile directory not found".to_string(),
-                ));
-            }
-            if local_dir.join(".wallet.undo.enc").exists() {
-                return Err(FrontendError::from(
-                    "Ein unterbrochener lokaler Schreibvorgang verhindert das Passwort-Zurücksetzen per Backup-Passwort. Bitte nutze die Wiederherstellungswörter oder ersetze das Profil durch die Sicherung.".to_string(),
-                ));
-            }
-
-            let mut pending_lock = state.acquire_profile_lock(target_folder_name)?;
-            let mut service = state.lock_service()?;
-            let was_already_held =
-                matches!(pending_lock, crate::state::PendingProfileLock::AlreadyHeld);
-            state.rollback_failed_session(&mut service);
-            if was_already_held {
-                pending_lock = state.acquire_profile_lock(target_folder_name)?;
-            }
-
-            let mut local_storage = FileStorage::new(local_dir);
-            let lock_guard = WalletLockGuard::new(&local_storage)
-                .map_err(|e| FrontendError::from(e.to_string()))?;
-            let auth_rec = AuthMethod::RecoveryIdentity(&backup_identity);
-            let existing_seal = local_storage
-                .load_seal(&auth_rec)
-                .map_err(|e| FrontendError::from(e.to_string()))?;
-            if let Some(ref seal_rec) = existing_seal {
-                if seal_rec.seal.payload.user_id != backup_identity.user_id {
-                    return Err(FrontendError::from(
-                        "Backup identity does not match target local profile".to_string(),
-                    ));
-                }
-            }
-
-            let (mut local_wallet, local_identity) =
-                Wallet::load(&local_storage, &auth_rec, local_instance_id.clone())
-                    .map_err(FrontendError::from)?;
-            if local_identity.user_id != backup_identity.user_id {
-                return Err(FrontendError::from(
-                    "Backup identity does not match target local profile".to_string(),
-                ));
-            }
-            if !local_wallet.pending_events.is_empty() {
-                local_wallet
-                    .save(&mut local_storage, &local_identity, &auth_rec)
-                    .map_err(|e| FrontendError::from(e.to_string()))?;
-            }
-
-            let reset_identity = if local_identity.mnemonic_entropy.is_none()
-                && backup_identity.mnemonic_entropy.is_some()
-            {
-                &backup_identity
-            } else {
-                &local_identity
-            };
-            Wallet::reset_password(&mut local_storage, reset_identity, new_password)
-                .map_err(|e| FrontendError::from(e.to_string()))?;
-
-            let merkle_root = human_money_core::models::seal::calculate_voucher_merkle_root(
-                &local_wallet.voucher_store.vouchers,
-            );
-            let own_fp_hash = SealService::calculate_state_hash(&local_wallet.own_fingerprints)
-                .map_err(FrontendError::from)?;
-            let next_epoch = existing_seal
-                .as_ref()
-                .map_or(1, |r| (r.seal.payload.epoch as u64) + 1);
-            let comp_hash = SealService::calculate_comprehensive_state_hash(
-                next_epoch,
-                0,
-                &merkle_root,
-                &own_fp_hash,
-            );
-            let recovered_seal = WalletSeal::recover_epoch(
-                existing_seal.as_ref().map(|r| &r.seal),
-                &local_identity.user_id,
-                &local_identity,
-                &comp_hash,
-                &local_instance_id,
-            )
-            .map_err(FrontendError::from)?;
-
-            let mut recent_seals = existing_seal
-                .as_ref()
-                .map(|r| r.recent_seals.clone())
-                .unwrap_or_default();
-            let preserved_lock_reason = existing_seal.as_ref().and_then(|r| r.lock_reason.clone());
-            let mut new_record = LocalSealRecord {
-                seal: recovered_seal.clone(),
-                sync_status: SyncStatus::PendingUpload,
-                lock_reason: preserved_lock_reason.clone(),
-                recent_seals: Vec::new(),
-            };
-            new_record.recent_seals = std::mem::take(&mut recent_seals);
-            if let Some(prev) = existing_seal.as_ref() {
-                new_record.push_seal(prev.seal.clone());
-            }
-            new_record.push_seal(recovered_seal.clone());
-            let auth_new_pw = AuthMethod::Password(new_password);
-            local_storage
-                .save_seal(&auth_new_pw, &new_record)
-                .map_err(|e| FrontendError::from(e.to_string()))?;
-
-            let item_hashes = local_storage
-                .get_all_item_hashes()
-                .map_err(|e| FrontendError::from(e.to_string()))?;
-            let integrity_record = StorageIntegrityRecord::create_record(
-                &local_identity,
-                &new_record.seal,
-                item_hashes,
-            )
-            .map_err(FrontendError::from)?;
-            local_storage
-                .save_integrity(&integrity_record)
-                .map_err(|e| FrontendError::from(e.to_string()))?;
-
-            drop(lock_guard);
-
-            service
-                .login(target_folder_name, new_password, false, local_instance_id)
-                .map_err(FrontendError::from)?;
-            if let Some(app) = app_opt {
-                if let Ok(config_dir) = app.path().app_config_dir() {
-                    let _ = crate::pin_keystore::remove_entry(&config_dir, target_folder_name);
-                }
-            }
-            let _ = record_profile_metadata_in_dir(
-                wallet_data_dir,
-                target_folder_name,
-                Some(local_identity.user_id.clone()),
-            );
-            let session_res = (|| -> Result<crate::session::SessionToken, FrontendError> {
-                state
-                    .initialize_profile_session(&mut service, new_password)
-                    .map_err(FrontendError::from)?;
-                if preserved_lock_reason.is_some() {
-                    state
-                        .mutate_internal_lifecycle(&mut service, Some(new_password), |lc| {
-                            lc.pending_restore_l2_reconciliation = true;
-                        })
-                        .map_err(FrontendError::from)?;
-                }
-                state.session_token_for_service(&service)
-            })();
-            match session_res {
-                Ok(session) => {
-                    state.commit_profile_lock(pending_lock);
-                    drop(service);
-                    session
-                }
-                Err(err) => {
-                    state.rollback_failed_session(&mut service);
-                    return Err(err);
-                }
-            }
+        let mut pending_lock = state.acquire_profile_lock(target_folder_name)?;
+        let mut service = state.lock_service()?;
+        let was_already_held =
+            matches!(pending_lock, crate::state::PendingProfileLock::AlreadyHeld);
+        state.rollback_failed_session(&mut service);
+        if was_already_held {
+            pending_lock = state.acquire_profile_lock(target_folder_name)?;
         }
+
+        let resolved_path = resolve_backup_dir_for_restore(source_path, &service, &creds)?;
+        let parts = read_backup_parts(&resolved_path)?;
+        let preserved_lock_reason = match service.reset_local_password_with_backup(
+            target_folder_name,
+            &parts.manifest_bytes,
+            &parts.blobs,
+            &creds,
+            new_password,
+            local_instance_id,
+            None,
+        ) {
+            Ok(reason) => reason,
+            Err(err) => {
+                state.rollback_failed_session(&mut service);
+                return Err(FrontendError::from(err));
+            }
+        };
+        finalize_local_password_reset_session(
+            target_folder_name,
+            new_password,
+            wallet_data_dir,
+            state,
+            app_opt,
+            pending_lock,
+            service,
+            preserved_lock_reason,
+        )?
     } else {
         return Err(FrontendError::from(format!(
             "Invalid credential mode: {}",

@@ -15,6 +15,123 @@ use crate::{
     sync_client, AppState,
 };
 
+fn is_did_wot_trusted(
+    canonical_did: &str,
+    reg: &humoco_wot::TrustRegister,
+    is_known_offender: &dyn Fn(&str) -> bool,
+) -> bool {
+    let hop1_trusted = reg
+        .own_contacts
+        .get(canonical_did)
+        .is_some_and(|e| e.level >= 1);
+    let adr08_certified = reg.provider_filters.iter().any(|(iss_did, pf)| {
+        pf.local_trust_level >= 1
+            && !is_known_offender(iss_did.as_str())
+            && !is_known_offender(pf.payload.iss.as_str())
+            && pf.certified_level(canonical_did).is_some()
+    });
+    // Hop-2 reachability check via ego graph (depth <= 2 from node 0 with positive weight,
+    // strictly excluding KnownOffender depth-1 bridges)
+    let graph = reg.get_or_build_graph_cache();
+    let hop2_trusted = graph
+        .did_to_id
+        .get(canonical_did)
+        .is_some_and(|&target_idx| {
+            if target_idx == 0 {
+                return true;
+            }
+            let mut depth1_nodes = HashSet::new();
+            if let Some(edges0) = graph.outgoing.first() {
+                for e in edges0 {
+                    if e.level >= 1 {
+                        if e.to == target_idx {
+                            return true;
+                        }
+                        let bridge_is_offender = graph
+                            .id_to_did
+                            .get(e.to as usize)
+                            .is_some_and(|bridge_did| is_known_offender(bridge_did.as_str()));
+                        if !bridge_is_offender {
+                            depth1_nodes.insert(e.to);
+                        }
+                    }
+                }
+            }
+            depth1_nodes.into_iter().any(|n1| {
+                graph
+                    .outgoing
+                    .get(n1 as usize)
+                    .is_some_and(|edges1| edges1.iter().any(|e| e.to == target_idx && e.level >= 1))
+            })
+        });
+    hop1_trusted || hop2_trusted || adr08_certified
+}
+
+/// Resolves trusted non-creator guarantor `signer_id`s on `voucher` (`M1` parity with
+/// `resolve_trusted_lock_keys`): excludes `KnownOffender` guarantors and requires local contact
+/// trust (`trust_level >= 1`), Hop-1/Hop-2 WoT reachability, ADR-08 certification, or self.
+pub(super) fn resolve_trusted_guarantor_ids(
+    state: &AppState,
+    session: &crate::session::SessionToken,
+    voucher: &human_money_core::Voucher,
+) -> Result<Vec<String>, FrontendError> {
+    let canonical_creator = voucher
+        .creator_profile
+        .id
+        .as_deref()
+        .and_then(|c| canonicalize_did(c).ok());
+    state.with_session_required(
+        session,
+        "Wallet session changed while resolving guarantor trust for checkout",
+        |s| {
+            s.with_wallet(|w| {
+                // Lock order strictly `service -> profile_caches`
+                let caches_guard = state.profile_caches.lock().ok();
+                let caches_ref = caches_guard.as_ref().and_then(|g| g.as_ref());
+                let book_opt = caches_ref.and_then(|c| c.contacts.as_ref());
+                let wot_ref = caches_ref.and_then(|c| c.wot.as_ref());
+                let self_did = wot_ref
+                    .map(|r| r.self_did.clone())
+                    .or_else(|| canonicalize_did(w.get_user_id()).ok());
+                let is_known_offender =
+                    |did: &str| matches!(w.check_reputation(did), TrustStatus::KnownOffender(_));
+
+                let mut trusted = Vec::new();
+                for sig in &voucher.signatures {
+                    if sig.role != "guarantor" || is_known_offender(&sig.signer_id) {
+                        continue;
+                    }
+                    let Ok(can_g) = canonicalize_did(&sig.signer_id) else {
+                        continue;
+                    };
+                    if canonical_creator.as_deref() == Some(can_g.as_str())
+                        || is_known_offender(&can_g)
+                    {
+                        continue;
+                    }
+                    let is_self = self_did.as_deref() == Some(can_g.as_str());
+                    let book_trusted = book_opt.is_some_and(|book| {
+                        book.contacts.values().any(|c| {
+                            !is_known_offender(&c.did)
+                                && canonicalize_did(&c.did).ok().as_deref() == Some(can_g.as_str())
+                                && c.trust_level.is_some_and(|lvl| lvl >= 1)
+                        })
+                    });
+                    let wot_trusted = wot_ref
+                        .is_some_and(|reg| is_did_wot_trusted(&can_g, reg, &is_known_offender));
+                    if (is_self || book_trusted || wot_trusted)
+                        && !trusted.iter().any(|id| id == &sig.signer_id)
+                    {
+                        trusted.push(sig.signer_id.clone());
+                    }
+                }
+                trusted
+            })
+            .map_err(FrontendError::from)
+        },
+    )
+}
+
 /// Resolves trusted `LockPubKey`s (`base_trusted_keys`, `independently_pinned_creator_keys`) from:
 /// - Own Sync admin drop & trusted Sync circle (`market_selected_syncs`, `public_syncs`) filtered by `lock_trust_by_admin_pub`
 /// - Verified probes in `lifecycle.l2_probe_cache`
@@ -143,51 +260,8 @@ pub(super) async fn resolve_trusted_lock_keys(
                             contact.trust_level.map(|lvl| lvl >= 1).unwrap_or(false);
                         if !contact_trusted {
                             if let (Some(reg), Some(can_c)) = (wot_ref, can_contact.as_ref()) {
-                                let hop1_trusted =
-                                    reg.own_contacts.get(can_c).is_some_and(|e| e.level >= 1);
-                                let adr08_certified =
-                                    reg.provider_filters.iter().any(|(iss_did, pf)| {
-                                        pf.local_trust_level >= 1
-                                            && !is_known_offender(iss_did.as_str())
-                                            && !is_known_offender(pf.payload.iss.as_str())
-                                            && pf.certified_level(can_c).is_some()
-                                    });
-                                // Hop-2 reachability check via ego graph (depth <= 2 from node 0 with positive weight,
-                                // strictly excluding KnownOffender depth-1 bridges)
-                                let graph = reg.get_or_build_graph_cache();
-                                let hop2_trusted =
-                                    graph.did_to_id.get(can_c).is_some_and(|&target_idx| {
-                                        if target_idx == 0 {
-                                            return true;
-                                        }
-                                        let mut depth1_nodes = HashSet::new();
-                                        if let Some(edges0) = graph.outgoing.first() {
-                                            for e in edges0 {
-                                                if e.level >= 1 {
-                                                    if e.to == target_idx {
-                                                        return true;
-                                                    }
-                                                    let bridge_is_offender = graph
-                                                        .id_to_did
-                                                        .get(e.to as usize)
-                                                        .is_some_and(|bridge_did| {
-                                                            is_known_offender(bridge_did.as_str())
-                                                        });
-                                                    if !bridge_is_offender {
-                                                        depth1_nodes.insert(e.to);
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        depth1_nodes.into_iter().any(|n1| {
-                                            graph.outgoing.get(n1 as usize).is_some_and(|edges1| {
-                                                edges1
-                                                    .iter()
-                                                    .any(|e| e.to == target_idx && e.level >= 1)
-                                            })
-                                        })
-                                    });
-                                contact_trusted = hop1_trusted || hop2_trusted || adr08_certified;
+                                contact_trusted =
+                                    is_did_wot_trusted(can_c, reg, &is_known_offender);
                             }
                         }
 

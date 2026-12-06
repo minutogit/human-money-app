@@ -695,7 +695,7 @@ async fn test_local_password_reset_mode() {
         new_pass.to_string(),
         None,
         Some(folder_name.clone()),
-        "device-reset-1".to_string(),
+        "device-drops-test".to_string(),
         None,
         None,
         &session_file,
@@ -715,7 +715,12 @@ async fn test_local_password_reset_mode() {
     let mut s = alice_state.service.lock().unwrap();
     s.logout();
     let old_err = s
-        .login(&folder_name, old_pass, false, "device-reset-1".to_string())
+        .login(
+            &folder_name,
+            old_pass,
+            false,
+            "device-drops-test".to_string(),
+        )
         .expect_err("Old password must not unlock after reset");
     assert!(
         matches!(
@@ -725,8 +730,13 @@ async fn test_local_password_reset_mode() {
         "Expected password crypto failure, got: {:?}",
         old_err
     );
-    s.login(&folder_name, new_pass, false, "device-reset-1".to_string())
-        .expect("New password must unlock the wallet");
+    s.login(
+        &folder_name,
+        new_pass,
+        false,
+        "device-drops-test".to_string(),
+    )
+    .expect("New password must unlock the wallet");
 }
 
 #[tokio::test]
@@ -938,7 +948,7 @@ async fn test_reset_local_password_preserves_fork_lock_and_rejects_silent_unlock
         new_pass.to_string(),
         None,
         Some(folder_name.clone()),
-        "device-reset-fork".to_string(),
+        "device-drops-test".to_string(),
         None,
         None,
         &session_file,

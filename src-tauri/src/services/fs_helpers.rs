@@ -519,8 +519,10 @@ pub(crate) fn restore_custom_standards_to_dir(
 }
 
 /// RAII guard that removes a temporary restore directory when dropped.
+#[cfg(test)]
 pub(crate) struct TempDirGuard(pub(crate) PathBuf);
 
+#[cfg(test)]
 impl Drop for TempDirGuard {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);

@@ -1169,6 +1169,7 @@ async fn k2_precommit_detects_conflict_and_atomically_quarantines_voucher() {
         quorum_certificates: &qcs,
         competing_entries: &comp_entries,
         outgoing_slot_states: &[],
+        green_checkouts: &[],
     };
     let mut s = env.state_bob.service.lock().unwrap();
     s.receive_bundle_with_companions(
@@ -4135,4 +4136,157 @@ async fn checkout_and_precommit_reject_past_grace_creator_redeem_without_yellow_
     .await
     .expect_err("past-grace creator redeem checkout must fail with VoucherExpired");
     assert_eq!(chk_err.code, "error.validation.voucherExpired");
+}
+
+#[test]
+fn m1_resolve_trusted_guarantor_ids_gates_cosigner_seat_and_excludes_offender() {
+    let mut env = TwoPartyEnv::new("m1-guarantor-trust");
+    let (mut voucher, _) = env.issue_voucher("10.00", None);
+    let charlie_did = ACTORS.charlie.identity.user_id.clone();
+    voucher
+        .signatures
+        .push(human_money_core::models::voucher::VoucherSignature {
+            voucher_id: voucher.voucher_id.clone(),
+            signature_id: "sig-guarantor-charlie".to_string(),
+            signer_id: charlie_did.clone(),
+            signature: "sig".to_string(),
+            signature_time: "2026-01-01T00:00:00Z".to_string(),
+            role: "guarantor".to_string(),
+            details: None,
+            statement: None,
+        });
+
+    let sk_c = SigningKey::from_bytes(&[191u8; 32]);
+    let sk_g = SigningKey::from_bytes(&[192u8; 32]);
+    let pk_g = sk_g.verifying_key().to_bytes();
+    let manifest = AnchorManifest {
+        revision: 1,
+        threshold: 1,
+        servers: vec![
+            sync_client::signed_server_entry_for_test(
+                "https://creator-m1.example/sync.php",
+                "https://creator-m1.example/d",
+                &sk_c,
+                sk_c.verifying_key().to_bytes(),
+                NominatedBy::Creator,
+            ),
+            sync_client::signed_server_entry_for_test(
+                "https://cosigner-m1.example/sync.php",
+                "https://cosigner-m1.example/d",
+                &sk_g,
+                pk_g,
+                NominatedBy::Cosigner(0),
+            ),
+        ],
+        successors: vec![],
+        authority: human_money_core::humoco_proto::manifest::AnchorAuthority {
+            creator_mig_pub: [1u8; 32],
+            cosigner_mig_pubs: vec![[2u8; 32]],
+        },
+        migration_chain: vec![],
+        issued_at_ms: 1_760_000_000_000,
+        retain_until_quarter: encode_quarter(2035, 4).unwrap(),
+    };
+    let base_trusted = vec![pk_g];
+
+    // 1. Untrusted foreign guarantor: Cosigner(0) MUST NOT count for checkout
+    let g_untrusted = crate::checkout::trusted_keys::resolve_trusted_guarantor_ids(
+        &env.state_bob,
+        &env.bob_session,
+        &voucher,
+    )
+    .unwrap();
+    assert!(g_untrusted.is_empty());
+    let eff_untrusted = l2_gateway::effective_trusted_servers_for_voucher(
+        &voucher,
+        &manifest,
+        l2_gateway::CheckoutTrustPolicy {
+            merchant_id: &env.bob_id,
+            base_trusted_keys: &base_trusted,
+            independently_pinned_creator_keys: &[],
+            trusted_guarantor_ids: &g_untrusted,
+        },
+    );
+    assert!(eff_untrusted.is_empty());
+
+    // 2. Contact-trusted guarantor: Cosigner(0) MUST count for checkout
+    let mut book = crate::models::FrontendAddressBook::default();
+    book.contacts.insert(
+        charlie_did.clone(),
+        crate::models::FrontendContact {
+            did: charlie_did.clone(),
+            profile: crate::models::FrontendUserProfile::default(),
+            tags: vec![],
+            added_at: "2026-01-01T00:00:00Z".to_string(),
+            notes: None,
+            trust_level: Some(2),
+            desired_hops: None,
+            has_peer_list: false,
+            peer_list_updated_at: None,
+            syncs: vec![],
+            cosigner_veto_pub: None,
+        },
+    );
+    {
+        let s = env.state_bob.service.lock().unwrap();
+        env.state_bob
+            .write_cache_slot_for_service(&s, |c| &mut c.contacts, Some(book));
+    }
+    let g_trusted = crate::checkout::trusted_keys::resolve_trusted_guarantor_ids(
+        &env.state_bob,
+        &env.bob_session,
+        &voucher,
+    )
+    .unwrap();
+    assert_eq!(g_trusted, vec![charlie_did.clone()]);
+    let eff_trusted = l2_gateway::effective_trusted_servers_for_voucher(
+        &voucher,
+        &manifest,
+        l2_gateway::CheckoutTrustPolicy {
+            merchant_id: &env.bob_id,
+            base_trusted_keys: &base_trusted,
+            independently_pinned_creator_keys: &[],
+            trusted_guarantor_ids: &g_trusted,
+        },
+    );
+    assert_eq!(eff_trusted, vec![pk_g]);
+
+    // 3. KnownOffender guarantor: MUST be excluded even if contact had trust_level=2
+    {
+        let mut s = env.state_bob.service.lock().unwrap();
+        let (wallet, _) = s.get_unlocked_mut_for_test();
+        wallet.proof_store.proofs.insert(
+            "proof-m1-offender".to_string(),
+            ProofStoreEntry {
+                proof: ProofOfDoubleSpend {
+                    proof_id: "proof-m1-offender".to_string(),
+                    offender_id: charlie_did,
+                    fork_point_prev_hash: "00".repeat(32),
+                    ds_tag: "11".repeat(32),
+                    conflicting_transactions: vec![],
+                    fingerprints: vec![],
+                    relay_evidence: None,
+                    deletable_at: "2099-01-01T00:00:00Z".to_string(),
+                    reporter_id: env.bob_id.clone(),
+                    report_timestamp: "2026-01-01T00:00:00Z".to_string(),
+                    reporter_signature: "sig".to_string(),
+                    affected_voucher_name: None,
+                    voucher_standard_uuid: None,
+                    resolutions: None,
+                    non_redeemable_test_voucher: false,
+                },
+                local_override: false,
+                local_note: None,
+                conflict_role: ConflictRole::default(),
+                origin: Default::default(),
+            },
+        );
+    }
+    let g_offender = crate::checkout::trusted_keys::resolve_trusted_guarantor_ids(
+        &env.state_bob,
+        &env.bob_session,
+        &voucher,
+    )
+    .unwrap();
+    assert!(g_offender.is_empty());
 }

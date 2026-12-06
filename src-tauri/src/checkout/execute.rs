@@ -116,6 +116,7 @@ struct CommitteeCheckoutDispatch {
     dispatch: crate::gateway_resolver::CommitteeDispatchResult,
     base_trusted_keys: Vec<LockPubKey>,
     independently_pinned_creator_keys: Vec<LockPubKey>,
+    trusted_guarantor_ids: Vec<String>,
     all_competing_entries: Vec<human_money_core::models::layer2_api::LockEntry>,
     all_receipts_for_equiv: Vec<human_money_core::humoco_proto::types::LockReceipt>,
 }
@@ -639,7 +640,9 @@ async fn dispatch_checkout_with_upgrade_and_equivocation(
         ..
     } = prep;
 
-    // 4. Resolve trusted LockPubKeys & fan out committee wave chunks in parallel
+    // 4. Resolve trusted LockPubKeys + trusted guarantors (M1) & fan out committee wave chunks in parallel
+    let trusted_guarantor_ids =
+        crate::checkout::trusted_keys::resolve_trusted_guarantor_ids(state, session, &voucher)?;
     let (mut base_trusted_keys, mut independently_pinned_creator_keys) = resolve_trusted_lock_keys(
         state,
         session,
@@ -922,6 +925,7 @@ async fn dispatch_checkout_with_upgrade_and_equivocation(
         dispatch,
         base_trusted_keys,
         independently_pinned_creator_keys,
+        trusted_guarantor_ids,
         all_competing_entries,
         all_receipts_for_equiv,
     })
@@ -968,6 +972,7 @@ fn commit_confirmed_checkout(
             &commit_ctx.dispatch.receipts,
             &commit_ctx.base_trusted_keys,
             &commit_ctx.independently_pinned_creator_keys,
+            &commit_ctx.trusted_guarantor_ids,
             standards,
             now()?,
             force_accept_tolerance_bundle,
@@ -1220,9 +1225,12 @@ pub(crate) async fn checkout_bundle(
         &commit_ctx.context.target_entry_hash,
         &commit_ctx.context.recipient_nonce,
         eval_receipts.as_ref(),
-        &merchant_id,
-        &commit_ctx.base_trusted_keys,
-        &commit_ctx.independently_pinned_creator_keys,
+        l2_gateway::CheckoutTrustPolicy {
+            merchant_id: &merchant_id,
+            base_trusted_keys: &commit_ctx.base_trusted_keys,
+            independently_pinned_creator_keys: &commit_ctx.independently_pinned_creator_keys,
+            trusted_guarantor_ids: &commit_ctx.trusted_guarantor_ids,
+        },
     );
     let mut force_past_l2_retention = false;
     if commit_ctx.dispatch.had_retention_expired

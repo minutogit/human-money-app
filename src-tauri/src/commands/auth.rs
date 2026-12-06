@@ -329,6 +329,98 @@ pub fn login(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn recover_wallet_and_set_new_password_impl(
+    folder_name: &str,
+    mnemonic: &str,
+    passphrase: Option<&str>,
+    new_password: &str,
+    local_instance_id: String,
+    language: human_money_core::MnemonicLanguage,
+    expected_user_id: Option<&str>,
+    state: &AppState,
+    metadata_wallet_dir: Option<&Path>,
+    config_dir: Option<&Path>,
+) -> Result<crate::session::SessionToken, FrontendError> {
+    info!(
+        "Attempting to recover wallet and set new password with language {:?}...",
+        language
+    );
+    let pending_lock = state.acquire_profile_lock(folder_name)?;
+    let mut service = state.service.lock().unwrap();
+    match service.recover_wallet_and_set_new_password(
+        folder_name,
+        mnemonic,
+        passphrase,
+        new_password,
+        language,
+        local_instance_id,
+        expected_user_id,
+    ) {
+        Ok(()) => {
+            info!("Wallet recovered and new password set successfully!");
+
+            let user_id = service
+                .with_wallet_and_identity(|_, id| id.user_id.clone())
+                .ok();
+            if let Some(cfg_dir) = config_dir {
+                let _ = pin_keystore::remove_entry(cfg_dir, folder_name);
+            }
+            if let Some(wallet_dir) = metadata_wallet_dir {
+                if let Err(e) = crate::services::fs_helpers::record_profile_metadata_in_dir(
+                    wallet_dir,
+                    folder_name,
+                    user_id,
+                ) {
+                    error!("Failed to update profile metadata: {}", e);
+                }
+            }
+
+            if let Err(err) = state
+                .initialize_profile_session(&mut service, new_password)
+                .map_err(FrontendError::from)
+            {
+                state.rollback_failed_session(&mut service);
+                return Err(err);
+            }
+            let has_pending_reconcile = service
+                .with_wallet(|w| {
+                    w.voucher_store.vouchers.values().any(|v| {
+                        matches!(
+                            v.status,
+                            human_money_core::wallet::instance::VoucherStatus::PendingReconciliation { .. }
+                        )
+                    })
+                })
+                .unwrap_or(false);
+            if has_pending_reconcile {
+                if let Err(err) =
+                    state.mutate_internal_lifecycle(&mut service, Some(new_password), |lc| {
+                        lc.pending_restore_l2_reconciliation = true;
+                    })
+                {
+                    state.rollback_failed_session(&mut service);
+                    return Err(FrontendError::from(err));
+                }
+            }
+            let session = match state.session_token_for_service(&service) {
+                Ok(s) => s,
+                Err(err) => {
+                    state.rollback_failed_session(&mut service);
+                    return Err(err);
+                }
+            };
+            state.commit_profile_lock(pending_lock);
+            drop(service);
+            Ok(session)
+        }
+        Err(e) => {
+            error!("Wallet recovery failed: {}", e);
+            Err(FrontendError::from(e))
+        }
+    }
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub fn recover_wallet_and_set_new_password(
@@ -342,61 +434,26 @@ pub fn recover_wallet_and_set_new_password(
     state: tauri::State<AppState>,
     app: tauri::AppHandle,
 ) -> Result<(), FrontendError> {
-    info!(
-        "Attempting to recover wallet and set new password with language {:?}...",
-        language
-    );
-    let pending_lock = state.acquire_profile_lock(&folder_name)?;
-    let mut service = state.service.lock().unwrap();
-    let core_language = language.into();
-    match service.recover_wallet_and_set_new_password(
+    let config_dir = app.path().app_config_dir().ok();
+    let wallet_dir = app
+        .path()
+        .app_data_dir()
+        .ok()
+        .map(|d| d.join("wallet_data"));
+    let session = recover_wallet_and_set_new_password_impl(
         &folder_name,
         &mnemonic,
         passphrase.as_deref(),
         &new_password,
-        core_language,
         local_instance_id,
+        language.into(),
         expected_user_id.as_deref(),
-    ) {
-        Ok(()) => {
-            info!("Wallet recovered and new password set successfully!");
-
-            let user_id = service
-                .with_wallet_and_identity(|_, id| id.user_id.clone())
-                .ok();
-            if let Ok(config_dir) = app.path().app_config_dir() {
-                let _ = pin_keystore::remove_entry(&config_dir, &folder_name);
-            }
-            if let Err(e) = record_profile_metadata(&app, &folder_name, user_id) {
-                error!("Failed to update profile metadata: {}", e);
-            }
-
-            if let Err(err) = state
-                .initialize_profile_session(&mut service, &new_password)
-                .map_err(FrontendError::from)
-            {
-                state.rollback_failed_session(&mut service);
-                return Err(err);
-            }
-            let session = match state.session_token_for_service(&service) {
-                Ok(s) => s,
-                Err(err) => {
-                    state.rollback_failed_session(&mut service);
-                    return Err(err);
-                }
-            };
-            state.commit_profile_lock(pending_lock);
-            drop(service);
-
-            crate::services::common::spawn_pending_l2_reconciliation(&app, session, &new_password);
-
-            Ok(())
-        }
-        Err(e) => {
-            error!("Wallet recovery failed: {}", e);
-            Err(FrontendError::from(e))
-        }
-    }
+        &state,
+        wallet_dir.as_deref(),
+        config_dir.as_deref(),
+    )?;
+    crate::services::common::spawn_pending_l2_reconciliation(&app, session, &new_password);
+    Ok(())
 }
 
 #[tauri::command]
@@ -2545,5 +2602,134 @@ mod tests {
         let (svc_ok, ok_res) = setup_and_try_recover("fork_ok", SealLockReason::ForkDetected);
         ok_res.expect("ForkDetected recovery baseline must succeed");
         assert!(svc_ok.is_wallet_unlocked());
+    }
+
+    #[test]
+    fn k3_fork_recovery_sets_pending_restore_l2_reconciliation_only_when_vouchers_exist() {
+        use human_money_core::models::profile::PublicProfile;
+        use human_money_core::models::seal::SealLockReason;
+        use human_money_core::wallet::instance::VoucherStatus;
+        use human_money_core::{NewVoucherData, ValueDefinition};
+
+        let dir = TempDirGuard::new("k3_fork_rec_flag");
+        let pw = "OldRecPassword123!";
+        let new_pw = "NewRecPassword456!";
+
+        // 1. Wallet with a recoverable voucher: ForkDetected recovery must transition voucher to
+        // PendingReconciliation AND persist `pending_restore_l2_reconciliation = true`.
+        let w_dir = dir.path().join("with_voucher");
+        let mut svc_v = human_money_core::app_service::AppService::new(&w_dir).unwrap();
+        svc_v
+            .create_profile(
+                "AliceVoucher",
+                crate::test_support::ALICE_PHRASE,
+                None,
+                pw,
+                human_money_core::MnemonicLanguage::English,
+                "dev-rec-v".to_string(),
+                true,
+                human_money_core::ProfileCreationOrigin::Fresh,
+            )
+            .unwrap();
+        let folder_v = svc_v.list_profiles().unwrap()[0].folder_name.clone();
+        svc_v.unlock_session(pw, 60).unwrap();
+        let uid = svc_v.with_wallet(|w| w.get_user_id().to_string()).unwrap();
+        let std_toml = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
+        svc_v
+            .create_new_voucher(
+                &std_toml,
+                NewVoucherData {
+                    creator_profile: PublicProfile {
+                        id: Some(uid),
+                        ..Default::default()
+                    },
+                    nominal_value: ValueDefinition {
+                        amount: "10.00".into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                Some(pw),
+            )
+            .unwrap();
+        svc_v
+            .persist_seal_lock_reason(SealLockReason::ForkDetected, Some(pw))
+            .unwrap();
+        svc_v.logout();
+
+        let state_v = AppState::new(svc_v).with_session_lock_dir(dir.path().join("locks_v"));
+        recover_wallet_and_set_new_password_impl(
+            &folder_v,
+            crate::test_support::ALICE_PHRASE,
+            None,
+            new_pw,
+            "dev-rec-v".to_string(),
+            human_money_core::MnemonicLanguage::English,
+            None,
+            &state_v,
+            None,
+            None,
+        )
+        .unwrap();
+        let all_pending = state_v
+            .lock_service()
+            .unwrap()
+            .with_wallet(|w| {
+                !w.voucher_store.vouchers.is_empty()
+                    && w.voucher_store
+                        .vouchers
+                        .values()
+                        .all(|v| matches!(v.status, VoucherStatus::PendingReconciliation { .. }))
+            })
+            .unwrap();
+        assert!(all_pending);
+        let lc_v = state_v
+            .get_or_load_internal_lifecycle_locked(Some(new_pw))
+            .unwrap();
+        assert!(
+            lc_v.pending_restore_l2_reconciliation,
+            "K3: fork recovery with PendingReconciliation voucher must persist pending_restore_l2_reconciliation=true"
+        );
+
+        // 2. Empty wallet baseline: ForkDetected recovery keeps `pending_restore_l2_reconciliation = false`.
+        let e_dir = dir.path().join("empty");
+        let mut svc_e = human_money_core::app_service::AppService::new(&e_dir).unwrap();
+        svc_e
+            .create_profile(
+                "AliceEmpty",
+                crate::test_support::ALICE_PHRASE,
+                None,
+                pw,
+                human_money_core::MnemonicLanguage::English,
+                "dev-rec-e".to_string(),
+                true,
+                human_money_core::ProfileCreationOrigin::Fresh,
+            )
+            .unwrap();
+        let folder_e = svc_e.list_profiles().unwrap()[0].folder_name.clone();
+        svc_e.unlock_session(pw, 60).unwrap();
+        svc_e
+            .persist_seal_lock_reason(SealLockReason::ForkDetected, Some(pw))
+            .unwrap();
+        svc_e.logout();
+
+        let state_e = AppState::new(svc_e).with_session_lock_dir(dir.path().join("locks_e"));
+        recover_wallet_and_set_new_password_impl(
+            &folder_e,
+            crate::test_support::ALICE_PHRASE,
+            None,
+            new_pw,
+            "dev-rec-e".to_string(),
+            human_money_core::MnemonicLanguage::English,
+            None,
+            &state_e,
+            None,
+            None,
+        )
+        .unwrap();
+        let lc_e = state_e
+            .get_or_load_internal_lifecycle_locked(Some(new_pw))
+            .unwrap();
+        assert!(!lc_e.pending_restore_l2_reconciliation);
     }
 }
