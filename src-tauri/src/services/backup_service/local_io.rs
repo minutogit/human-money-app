@@ -141,7 +141,7 @@ pub(crate) fn sync_backup_folder_impl(
     custom_standards: HashMap<String, String>,
 ) -> Result<FrontendBackupSummaryDto, FrontendError> {
     let manifest_path = base_dir.join("manifest.enc");
-    let (previous_manifest_bytes, already_in_sync) = if manifest_path.exists() {
+    let previous_manifest_bytes = if manifest_path.exists() {
         let old_bytes = fs::read(&manifest_path).map_err(|e| FrontendError::from(e.to_string()))?;
         let report = service
             .inspect_mnemonic_backup_with_unlocked_identity(&old_bytes)
@@ -157,25 +157,18 @@ pub(crate) fn sync_backup_folder_impl(
                 "Existing backup manifest is newer or forked; refusing to overwrite.".to_string(),
             ));
         }
-        let in_sync = matches!(
-            report.sync_state,
-            Some(human_money_core::models::seal::SealSyncState::Synchronized)
-        );
         let mode_matches = serde_json::from_slice::<EncryptedBackupManifest>(&old_bytes)
             .is_ok_and(|old| old.protection_mode == expected_mode);
-        let prev = if !force_full && mode_matches {
+        if !force_full && mode_matches {
             Some(old_bytes)
         } else {
             None
-        };
-        (prev, in_sync)
+        }
     } else {
-        (None, false)
+        None
     };
 
-    if !already_in_sync {
-        pin_current_seal_for_backup(service, password)?;
-    }
+    pin_current_seal_for_backup(service, password)?;
 
     let diff = service
         .create_differential_backup(previous_manifest_bytes.as_deref(), protection, password)

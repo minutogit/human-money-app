@@ -132,28 +132,52 @@ pub fn calculate_aggregated_balances(
     struct Amounts {
         received_amount: i128,
         own_available_amount: i128,
+        own_held_active_amount: i128,
     }
 
     let mut meta_map: HashMap<(String, String, bool), AssetClassMeta> = HashMap::new();
     let mut amounts_map: HashMap<(String, String, bool), Amounts> = HashMap::new();
 
-    // 1. Sum up active spendable vouchers using Core's unified spendability predicate.
+    // 1. Sum up active spendable vouchers using Core's unified spendability predicate, while
+    //    separately tracking own unredeemed `Active` holdings even when temporarily locked by an
+    //    unresolved L2 send intent so they are never counted as circulating debt.
     let summaries = w.list_vouchers(Some(id), None, None, None);
     for s in summaries {
         let Some(inst) = w.voucher_store.vouchers.get(&s.local_instance_id) else {
             continue;
         };
-        if !w.is_instance_spendable(&s.local_instance_id, inst, None) {
-            continue;
-        }
 
         let unit = canonical_asset_unit(&inst.voucher.nominal_value);
-
         let key = (
             s.voucher_standard_uuid.clone(),
             unit.clone(),
             s.is_test_voucher,
         );
+        let amount = parse_fixed_point(&s.current_amount).unwrap_or(0);
+        let is_own_active = s.creator_id == id.user_id
+            && matches!(
+                s.status,
+                human_money_core::wallet::instance::VoucherStatus::Active
+            );
+        if is_own_active {
+            meta_map
+                .entry(key.clone())
+                .or_insert_with(|| AssetClassMeta {
+                    standard_name: s.raw_standard_name.clone(),
+                    standard_uuid: s.voucher_standard_uuid.clone(),
+                    unit: unit.clone(),
+                    is_test_voucher: s.is_test_voucher,
+                    display_currency: s.display_currency.clone(),
+                    display_standard_name: s.display_standard_name.clone(),
+                });
+            let entry = amounts_map.entry(key.clone()).or_default();
+            entry.own_held_active_amount = entry.own_held_active_amount.saturating_add(amount);
+        }
+
+        if !w.is_instance_spendable(&s.local_instance_id, inst, None) {
+            continue;
+        }
+
         meta_map
             .entry(key.clone())
             .or_insert_with(|| AssetClassMeta {
@@ -165,7 +189,6 @@ pub fn calculate_aggregated_balances(
                 display_standard_name: s.display_standard_name.clone(),
             });
 
-        let amount = parse_fixed_point(&s.current_amount).unwrap_or(0);
         let entry = amounts_map.entry(key).or_default();
         if s.creator_id == id.user_id {
             entry.own_available_amount = entry.own_available_amount.saturating_add(amount);
@@ -270,6 +293,7 @@ pub fn calculate_aggregated_balances(
         let amounts = amounts_map.get(&key).cloned().unwrap_or_default();
         let received_amount = amounts.received_amount;
         let own_available_amount = amounts.own_available_amount;
+        let own_held_active_amount = amounts.own_held_active_amount;
 
         let nominal_total: i128 = root_nominal_by_asset
             .get(&key)
@@ -279,7 +303,7 @@ pub fn calculate_aggregated_balances(
 
         let own_circulating_amount = nominal_total
             .saturating_sub(redeemed_amount)
-            .saturating_sub(own_available_amount)
+            .saturating_sub(own_held_active_amount)
             .max(0);
         let total_amount = received_amount.saturating_add(own_available_amount);
         let net_balance = received_amount.saturating_sub(own_circulating_amount);
@@ -2132,6 +2156,17 @@ mod tests {
         assert_eq!(
             parse_fixed_point(&app_after[0].own_available_amount),
             parse_fixed_point("50")
+        );
+        // R3-1: The blocked 20.00 own Active change voucher is NOT circulating debt (only 10.00 sent to Bob is).
+        assert_eq!(
+            parse_fixed_point(&app_after[0].own_circulating_amount),
+            parse_fixed_point("10"),
+            "R3-1: intent-blocked own Active voucher must not inflate own_circulating_amount"
+        );
+        assert_eq!(
+            parse_fixed_point(&app_after[0].net_balance),
+            parse_fixed_point("-10"),
+            "R3-1: net_balance must reflect 10.00 actually circulating, not 30.00"
         );
     }
 }

@@ -4388,7 +4388,7 @@ fn k3_local_backup_folder_and_file_export_pin_seal_hash_across_270_offline_mutat
     // 1. Sync to local backup folder (e.g. USB drive) and export a portable backup file.
     super::sync_backup_folder_impl(
         &backup_folder,
-        "mnemonic_only",
+        "mnemonic",
         BackupProtection::MnemonicOnly,
         Some(password),
         false,
@@ -4396,6 +4396,21 @@ fn k3_local_backup_folder_and_file_export_pin_seal_hash_across_270_offline_mutat
         HashMap::new(),
     )
     .expect("initial local backup folder sync must succeed");
+
+    let resync_idempotent = super::sync_backup_folder_impl(
+        &backup_folder,
+        "mnemonic",
+        BackupProtection::MnemonicOnly,
+        Some(password),
+        false,
+        &mut service,
+        HashMap::new(),
+    )
+    .expect("idempotent local backup folder sync must succeed");
+    assert_eq!(
+        resync_idempotent.changed_blobs, 0,
+        "R3-3: immediate re-sync must report zero changed blobs"
+    );
 
     // Advance by 1 mutation so the portable file export has a distinct seal hash from the folder backup.
     service
@@ -4444,7 +4459,7 @@ fn k3_local_backup_folder_and_file_export_pin_seal_hash_across_270_offline_mutat
 
     let resync = super::sync_backup_folder_impl(
         &backup_folder,
-        "mnemonic_only",
+        "mnemonic",
         BackupProtection::MnemonicOnly,
         Some(password),
         false,
@@ -4456,4 +4471,119 @@ fn k3_local_backup_folder_and_file_export_pin_seal_hash_across_270_offline_mutat
         resync.total_blobs > 0,
         "re-synced backup folder must report non-empty blob inventory"
     );
+}
+
+#[tokio::test]
+async fn r3_2_cloud_backup_partial_mirror_upload_pins_seal_hash_across_270_mutations() {
+    use crate::test_support::{
+        create_test_state, setup_test_app as setup_sync_test_app, ALICE_PHRASE,
+    };
+    use human_money_core::models::seal::SyncStatus;
+
+    let base_dir = temp_test_dir("r3_2_partial_mirror_pin_270");
+    let password = "TestPassword123!";
+    let service = setup_sync_test_app(&base_dir.join("wallet"), "Alice", ALICE_PHRASE, password);
+    let state = create_test_state(service);
+    let server = setup_authorized_backup_mirror(&state, password).await;
+    let (bad_port, bad_handle) = spawn_static_404_http_server().await;
+
+    let good_desc = {
+        let mut s = state.service.lock().unwrap();
+        s.unlock_session(password, 3600).unwrap();
+        let good = state
+            .load_security_policy(&mut s, Some(password))
+            .unwrap()
+            .market_selected_syncs[0]
+            .clone();
+        let mut bad = good.clone();
+        bad.write_url = format!("http://127.0.0.1:{bad_port}/sync.php");
+        bad.read_url = format!("http://127.0.0.1:{bad_port}/data");
+        state
+            .mutate_security_policy(&mut s, Some(password), |p| {
+                p.market_selected_syncs = vec![good.clone(), bad];
+            })
+            .unwrap();
+        s.save_blob(
+            crate::state::StorageTier::Sealed,
+            "r3_2_seed",
+            b"seed-data",
+            Some(password),
+        )
+        .unwrap();
+        good
+    };
+
+    // 1. Partial cloud upload: 1 mirror succeeds (`uploaded_to == 1`), 1 fails (`!clear_dirty`).
+    let partial = super::sync_backup_with_standards_impl(
+        Some(password.to_string()),
+        None,
+        HashMap::new(),
+        &state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(partial.uploaded_to, 1);
+    assert!(!partial.errors.is_empty());
+    bad_handle.abort();
+
+    // Capture the seal hash that was uploaded to `server` (`good_desc`) before >260 offline mutations.
+    let uploaded_seal_hash = {
+        let s = state.service.lock().unwrap();
+        let folder = s.list_profiles().unwrap()[0].folder_name.clone();
+        let storage =
+            human_money_core::storage::FileStorage::new(base_dir.join("wallet").join(&folder));
+        storage
+            .load_seal(&human_money_core::storage::AuthMethod::Password(password))
+            .unwrap()
+            .unwrap()
+            .seal
+            .compute_hash()
+            .unwrap()
+    };
+
+    // 2. Perform 270 offline sealed mutations (> MAX_RECENT_SEALS = 256) and verify pinned hash survives.
+    {
+        let mut s = state.service.lock().unwrap();
+        state
+            .mutate_security_policy(&mut s, Some(password), |p| {
+                p.market_selected_syncs = vec![good_desc];
+            })
+            .unwrap();
+        for i in 1..=270u32 {
+            s.save_blob(
+                crate::state::StorageTier::Sealed,
+                "r3_2_offline_tick",
+                &i.to_le_bytes(),
+                Some(password),
+            )
+            .unwrap();
+        }
+        let folder = s.list_profiles().unwrap()[0].folder_name.clone();
+        let storage =
+            human_money_core::storage::FileStorage::new(base_dir.join("wallet").join(&folder));
+        let pinned = storage
+            .load_seal(&human_money_core::storage::AuthMethod::Password(password))
+            .unwrap()
+            .unwrap()
+            .pinned_backup_hashes;
+        assert!(
+            pinned.contains(&uploaded_seal_hash),
+            "R3-2: partial mirror upload (uploaded_to > 0 && !clear_dirty) must still pin uploaded seal hash"
+        );
+    }
+
+    // 3. Re-syncing once healthy mirror recovers must succeed as Synced (never ForkDetected).
+    let recovered = super::sync_backup_with_standards_impl(
+        Some(password.to_string()),
+        None,
+        HashMap::new(),
+        &state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(recovered.uploaded_to, 1, "errors: {:?}", recovered.errors);
+    assert!(recovered.errors.is_empty());
+    let s = state.service.lock().unwrap();
+    assert_eq!(s.get_seal_sync_status().unwrap(), SyncStatus::Synced);
+    let _ = server;
 }

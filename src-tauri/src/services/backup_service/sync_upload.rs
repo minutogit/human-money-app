@@ -1294,6 +1294,12 @@ fn commit_post_upload_backup_state(
                     log::warn!("Post-sync seal acknowledgement deferred: {}", err);
                 }
             }
+        } else if stats.uploaded_to > 0 {
+            if let Some(ref seal_hash) = payloads.pending_seal_hash {
+                if let Err(err) = service.pin_backup_seal_hash(seal_hash, pw) {
+                    log::warn!("Post-sync partial seal pin deferred: {}", err);
+                }
+            }
         }
         Ok(())
     });
