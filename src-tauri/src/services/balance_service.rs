@@ -137,22 +137,17 @@ pub fn calculate_aggregated_balances(
     let mut meta_map: HashMap<(String, String, bool), AssetClassMeta> = HashMap::new();
     let mut amounts_map: HashMap<(String, String, bool), Amounts> = HashMap::new();
 
-    // 1. Sum up active vouchers using list_vouchers
+    // 1. Sum up active spendable vouchers using Core's unified spendability predicate.
     let summaries = w.list_vouchers(Some(id), None, None, None);
     for s in summaries {
-        if !matches!(
-            s.status,
-            human_money_core::wallet::instance::VoucherStatus::Active
-        ) {
+        let Some(inst) = w.voucher_store.vouchers.get(&s.local_instance_id) else {
+            continue;
+        };
+        if !w.is_instance_spendable(&s.local_instance_id, inst, None) {
             continue;
         }
 
-        let unit = w
-            .voucher_store
-            .vouchers
-            .get(&s.local_instance_id)
-            .map(|inst| canonical_asset_unit(&inst.voucher.nominal_value))
-            .unwrap_or_else(|| s.unit.clone());
+        let unit = canonical_asset_unit(&inst.voucher.nominal_value);
 
         let key = (
             s.voucher_standard_uuid.clone(),
@@ -1954,6 +1949,189 @@ mod tests {
         assert!(
             det.past_l2_retention,
             "#2c: corrupt init.deletable_at must fail closed to past_l2_retention = true"
+        );
+    }
+
+    fn register_single_server_anchor_for_test(
+        alice: &mut human_money_core::app_service::AppService,
+        pw: &str,
+    ) -> [u8; 32] {
+        use ed25519_dalek::{Signer, SigningKey};
+        use human_money_core::humoco_proto::{
+            encode_quarter, AnchorAuthority, AnchorManifest, GenesisTicket, NominatedBy,
+        };
+        let srv_sk = SigningKey::from_bytes(&[0x77u8; 32]);
+        let anchor_nonce = [0x77u8; 32];
+        let creator_mig_pub = alice
+            .with_wallet_and_identity(|_, id| {
+                human_money_core::services::l2_gateway::derive_anchor_mig_signing_key(
+                    id,
+                    &anchor_nonce,
+                )
+                .unwrap()
+                .verifying_key()
+                .to_bytes()
+            })
+            .unwrap();
+        let manifest = AnchorManifest {
+            revision: 1,
+            threshold: 1,
+            servers: vec![test_utils::signed_server_entry(
+                "https://m7b-app.example/sync.php",
+                "https://m7b-app.example/read",
+                &srv_sk,
+                srv_sk.verifying_key().to_bytes(),
+                NominatedBy::Creator,
+            )],
+            successors: vec![],
+            authority: AnchorAuthority {
+                creator_mig_pub,
+                cosigner_mig_pubs: vec![],
+            },
+            migration_chain: vec![],
+            issued_at_ms: 1_760_000_000_000,
+            retain_until_quarter: encode_quarter(2035, 4).unwrap(),
+        };
+        let aid = manifest.rev1_anchor_id().unwrap();
+        let mut ticket = GenesisTicket {
+            anchor_id: aid,
+            retain_until_quarter: manifest.retain_until_quarter,
+            issued_at: 1_760_000_000,
+            lock_pub: srv_sk.verifying_key().to_bytes(),
+            sig: [0u8; 64],
+            bound_root_slot: None,
+        };
+        ticket.sig = srv_sk.sign(&ticket.digest()).to_bytes();
+        alice
+            .register_l2_anchor_template_with_nonce(
+                manifest,
+                vec![ticket],
+                Some(&anchor_nonce),
+                Some(pw),
+            )
+            .unwrap();
+        aid
+    }
+
+    #[test]
+    fn m7b_calculate_aggregated_balances_excludes_l2_intent_blocked_vouchers() {
+        let dir = TempDirGuard(crate::test_support::temp_test_dir(
+            "m7b_balance_l2_intent_parity",
+        ));
+        let pw = "pw-m7b-app";
+        let (mut alice, _) =
+            test_utils::setup_service_with_profile(&dir.0, &test_utils::ACTORS.alice, "Alice", pw);
+        let alice_id = alice.with_wallet(|w| w.get_user_id().to_string()).unwrap();
+        let bob_id = test_utils::ACTORS.bob.identity.user_id.clone();
+        let std_def = &test_utils::REGULAR_TEST_STANDARD.0;
+        let std_toml = test_utils::REGULAR_TEST_STANDARD_TOML.as_str();
+        let stds = std::collections::HashMap::from([(
+            std_def.immutable.identity.uuid.clone(),
+            std_toml.to_string(),
+        )]);
+        let aid = register_single_server_anchor_for_test(&mut alice, pw);
+
+        // Mint 50.00 unblocked + 30.00 anchored vouchers.
+        alice
+            .create_new_voucher(
+                std_toml,
+                human_money_core::NewVoucherData {
+                    creator_profile: human_money_core::models::profile::PublicProfile {
+                        id: Some(alice_id.clone()),
+                        ..Default::default()
+                    },
+                    nominal_value: human_money_core::ValueDefinition {
+                        amount: "50.00".into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                Some(pw),
+            )
+            .unwrap();
+        let v_anchored = alice
+            .create_new_voucher(
+                std_toml,
+                human_money_core::NewVoucherData {
+                    creator_profile: human_money_core::models::profile::PublicProfile {
+                        id: Some(alice_id),
+                        ..Default::default()
+                    },
+                    nominal_value: human_money_core::ValueDefinition {
+                        amount: "30.00".into(),
+                        ..Default::default()
+                    },
+                    layer2_anchor: Some(aid),
+                    ..Default::default()
+                },
+                Some(pw),
+            )
+            .unwrap();
+        let lid_anchored = alice
+            .with_wallet(|w| {
+                w.voucher_store
+                    .vouchers
+                    .values()
+                    .find(|i| i.voucher.voucher_id == v_anchored.voucher_id)
+                    .unwrap()
+                    .local_instance_id
+                    .clone()
+            })
+            .unwrap();
+
+        // Positive baseline: before split, aggregated available balance is 80.00.
+        let bal_before = alice
+            .with_wallet_and_identity(calculate_aggregated_balances)
+            .unwrap();
+        assert_eq!(bal_before.len(), 1);
+        assert_eq!(
+            parse_fixed_point(&bal_before[0].total_amount),
+            parse_fixed_point("80")
+        );
+
+        // Split 10.00 to Bob with DurableIntent -> leaves 20.00 Active change blocked by pending L2 intent.
+        let mut req = human_money_core::wallet::types::MultiTransferRequest::new(
+            bob_id,
+            vec![human_money_core::wallet::types::SourceTransfer {
+                local_instance_id: lid_anchored,
+                amount_to_send: "10.00".into(),
+            }],
+        );
+        req.use_privacy_mode = Some(true);
+        let bundle_res = alice
+            .create_transfer_bundle_with_l2_intents(req, &stds, None, Some(pw), 0)
+            .unwrap();
+        assert!(!bundle_res.bundle_bytes.is_empty());
+        assert_eq!(
+            alice
+                .with_wallet(|w| w.profile.l2_send_intents.len())
+                .unwrap(),
+            1
+        );
+
+        // App aggregated balance must match Core spendable balance (50.00, excluding intent-blocked 20.00).
+        let (app_after, core_after) = alice
+            .with_wallet_and_identity(|w, id| {
+                (
+                    calculate_aggregated_balances(w, id),
+                    w.get_total_balance_by_currency(Some(id)),
+                )
+            })
+            .unwrap();
+        assert_eq!(core_after.len(), 1);
+        assert_eq!(
+            parse_fixed_point(&core_after[0].total_amount),
+            parse_fixed_point("50")
+        );
+        assert_eq!(app_after.len(), 1);
+        assert_eq!(
+            parse_fixed_point(&app_after[0].total_amount),
+            parse_fixed_point("50"),
+            "M7b: calculate_aggregated_balances must exclude Active vouchers blocked by unresolved L2 send intents"
+        );
+        assert_eq!(
+            parse_fixed_point(&app_after[0].own_available_amount),
+            parse_fixed_point("50")
         );
     }
 }

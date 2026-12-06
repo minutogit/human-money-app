@@ -51,13 +51,16 @@ fn actor_identity(seed: u8) -> (SigningKey, String) {
 fn synthetic_voucher(
     voucher_id: &str,
     creator_id: &str,
-    holder_id: &str,
+    holder: &human_money_core::UserIdentity,
     geo: Vec<String>,
     amount: &str,
     valid_until: &str,
     deletable_at: Option<&str>,
 ) -> Voucher {
     let (std_def, std_hash) = &*REGULAR_TEST_STANDARD;
+    let holder_id = holder.user_id.as_str();
+    let nonce_bytes = [0x5Au8; 32];
+    let nonce_b58 = bs58::encode(nonce_bytes).into_string();
     let mut txs = vec![Transaction {
         t_id: get_hash(format!("init-{}", voucher_id)),
         t_type: "init".to_string(),
@@ -69,6 +72,23 @@ fn synthetic_voucher(
         ..Default::default()
     }];
     if holder_id != creator_id {
+        let seed_arr = [0x5Bu8; 32];
+        let recv_key = human_money_core::services::crypto::derive_owned_ephemeral_key(
+            &holder.signing_key,
+            &seed_arr,
+        )
+        .unwrap();
+        let payload = human_money_core::models::voucher::RecipientPayload {
+            sender_permanent_did: creator_id.to_string(),
+            timestamp: 1_704_153_600,
+            next_key_seed: bs58::encode(seed_arr).into_string(),
+            input_key_seed: None,
+        };
+        let guard = human_money_core::services::crypto::encrypt_recipient_payload(
+            &serde_json::to_vec(&payload).unwrap(),
+            &holder.signing_key.verifying_key(),
+        )
+        .unwrap();
         txs.push(Transaction {
             t_id: get_hash(format!("tx-{}", voucher_id)),
             prev_hash: txs[0].t_id.clone(),
@@ -77,13 +97,23 @@ fn synthetic_voucher(
             sender_id: Some(creator_id.to_string()),
             recipient_id: holder_id.to_string(),
             amount: amount.to_string(),
+            privacy_guard: Some(guard),
+            receiver_ephemeral_pub_hash: Some(get_hash(recv_key.verifying_key().to_bytes())),
+            receiver_commitment_hash: Some(get_hash(recv_key.commitment_bytes().unwrap())),
             ..Default::default()
         });
+    } else {
+        let holder_key = human_money_core::services::crypto::derive_holder_ephemeral_key(
+            &holder.signing_key,
+            &nonce_bytes,
+        )
+        .unwrap();
+        txs[0].receiver_ephemeral_pub_hash = Some(get_hash(holder_key.verifying_key().to_bytes()));
     }
     Voucher {
         schema_version: 1,
         voucher_id: voucher_id.to_string(),
-        voucher_nonce: format!("nonce-{}", voucher_id),
+        voucher_nonce: nonce_b58,
         creation_date: "2024-01-01T00:00:00Z".to_string(),
         valid_until: valid_until.to_string(),
         non_redeemable_test_voucher: true,
@@ -131,9 +161,6 @@ fn prepare_transfer_plan_geo_and_ephemeral_wot_invariants() {
     let dir = TempDirGuard(temp_test_dir("plan_geo_wot"));
     let mut alice_svc = setup_test_app(&dir.0, "Alice", ALICE_PHRASE, TEST_PW);
     alice_svc.unlock_session(TEST_PW, 3600).unwrap();
-    let alice_id = alice_svc
-        .with_wallet(|w| w.get_user_id().to_string())
-        .unwrap();
     let (_charlie_sk, charlie_did) = actor_identity(21);
     let (bob_sk, bob_did) = actor_identity(22);
     let (dave_sk, dave_did) = actor_identity(23);
@@ -141,13 +168,13 @@ fn prepare_transfer_plan_geo_and_ephemeral_wot_invariants() {
 
     let valid_future = (Utc::now() + Duration::days(300)).to_rfc3339();
     {
-        let w = alice_svc.get_wallet_mut().unwrap();
+        let (w, alice_ident) = alice_svc.get_unlocked_mut_for_test();
         w.add_voucher_instance(
             "lid-eve".into(),
             synthetic_voucher(
                 "v-eve",
                 &eve_did,
-                &alice_id,
+                alice_ident,
                 vec!["ezs4".into()],
                 "50",
                 &valid_future,
@@ -160,7 +187,7 @@ fn prepare_transfer_plan_geo_and_ephemeral_wot_invariants() {
             synthetic_voucher(
                 "v-charlie",
                 &charlie_did,
-                &alice_id,
+                alice_ident,
                 vec!["51.11:10.93:5".into()],
                 "50",
                 &valid_future,
@@ -173,7 +200,7 @@ fn prepare_transfer_plan_geo_and_ephemeral_wot_invariants() {
             synthetic_voucher(
                 "v-dave",
                 &dave_did,
-                &alice_id,
+                alice_ident,
                 vec![],
                 "50",
                 &valid_future,
@@ -248,14 +275,11 @@ fn prepare_transfer_plan_returns_round_up_options_on_split_and_roundtrips_split_
     let dir = TempDirGuard(temp_test_dir("plan_round_up"));
     let mut alice_svc = setup_test_app(&dir.0, "Alice", ALICE_PHRASE, TEST_PW);
     alice_svc.unlock_session(TEST_PW, 3600).unwrap();
-    let alice_id = alice_svc
-        .with_wallet(|w| w.get_user_id().to_string())
-        .unwrap();
     let (_bob_sk, bob_did) = actor_identity(31);
 
     let valid_future = (Utc::now() + Duration::days(300)).to_rfc3339();
     {
-        let w = alice_svc.get_wallet_mut().unwrap();
+        let (w, alice_ident) = alice_svc.get_unlocked_mut_for_test();
         for (lid, vid, amt) in [
             ("lid-10a", "v-10a", "10"),
             ("lid-10b", "v-10b", "10"),
@@ -263,7 +287,7 @@ fn prepare_transfer_plan_returns_round_up_options_on_split_and_roundtrips_split_
         ] {
             w.add_voucher_instance(
                 lid.into(),
-                synthetic_voucher(vid, &bob_did, &alice_id, vec![], amt, &valid_future, None),
+                synthetic_voucher(vid, &bob_did, alice_ident, vec![], amt, &valid_future, None),
                 VoucherStatus::Active,
             );
         }
@@ -694,7 +718,7 @@ fn creator_balances_and_post_expiry_details_report_accurate_values() {
             synthetic_voucher(
                 "v-own",
                 &alice_id.user_id,
-                &alice_id.user_id,
+                &alice_id,
                 vec![],
                 "100",
                 &valid_future,
@@ -708,7 +732,7 @@ fn creator_balances_and_post_expiry_details_report_accurate_values() {
             synthetic_voucher(
                 "v-b1",
                 &bob_did,
-                &alice_id.user_id,
+                &alice_id,
                 vec![],
                 "40",
                 &valid_future,
@@ -720,7 +744,7 @@ fn creator_balances_and_post_expiry_details_report_accurate_values() {
         let mut bob_exp_past = synthetic_voucher(
             "v-b2",
             &bob_did,
-            &alice_id.user_id,
+            &alice_id,
             vec![],
             "25",
             &expired_past,
@@ -734,7 +758,7 @@ fn creator_balances_and_post_expiry_details_report_accurate_values() {
             synthetic_voucher(
                 "v-b3",
                 &bob_did,
-                &alice_id.user_id,
+                &alice_id,
                 vec![],
                 "99",
                 &expired_past,
@@ -746,7 +770,7 @@ fn creator_balances_and_post_expiry_details_report_accurate_values() {
         let mut ch_exp_keep = synthetic_voucher(
             "v-c1",
             &charlie_did,
-            &alice_id.user_id,
+            &alice_id,
             vec![],
             "10",
             &expired_past,
@@ -1050,11 +1074,11 @@ fn test_balance_excludes_restored_incomplete_draft_from_own_circulating() {
         .unwrap();
     let future_vu = (Utc::now() + Duration::days(365)).to_rfc3339();
     {
-        let (w, _) = alice_svc.get_unlocked_mut_for_test();
+        let (w, alice_ident) = alice_svc.get_unlocked_mut_for_test();
         let active_pending = synthetic_voucher(
             "v-active-pending-10c",
             &alice_id,
-            &alice_id,
+            alice_ident,
             vec![],
             "50",
             &future_vu,
@@ -1071,7 +1095,7 @@ fn test_balance_excludes_restored_incomplete_draft_from_own_circulating() {
         let draft = synthetic_voucher(
             "v-draft-10c",
             &alice_id,
-            &alice_id,
+            alice_ident,
             vec![],
             "100",
             &future_vu,
@@ -1092,7 +1116,7 @@ fn test_balance_excludes_restored_incomplete_draft_from_own_circulating() {
         let expired_pending = synthetic_voucher(
             "v-expired-pending-10c",
             &alice_id,
-            &alice_id,
+            alice_ident,
             vec![],
             "75",
             &future_vu,
@@ -1149,13 +1173,13 @@ fn balance_service_can_courtesy_redeem_respects_180d_boundary_role_and_status() 
     let valid_until_str = valid_until_dt.to_rfc3339();
 
     {
-        let (w, _) = bob_svc.get_unlocked_mut_for_test();
+        let (w, bob_ident) = bob_svc.get_unlocked_mut_for_test();
         w.add_voucher_instance(
             "holder-active".into(),
             synthetic_voucher(
                 "v-h-active",
                 &creator_id,
-                &bob_id,
+                bob_ident,
                 vec![],
                 "15",
                 &valid_until_str,
@@ -1168,7 +1192,7 @@ fn balance_service_can_courtesy_redeem_respects_180d_boundary_role_and_status() 
             synthetic_voucher(
                 "v-h-exp",
                 &creator_id,
-                &bob_id,
+                bob_ident,
                 vec![],
                 "15",
                 &valid_until_str,
@@ -1181,7 +1205,7 @@ fn balance_service_can_courtesy_redeem_respects_180d_boundary_role_and_status() 
             synthetic_voucher(
                 "v-c-exp",
                 &bob_id,
-                &bob_id,
+                bob_ident,
                 vec![],
                 "15",
                 &valid_until_str,
@@ -1194,7 +1218,7 @@ fn balance_service_can_courtesy_redeem_respects_180d_boundary_role_and_status() 
             synthetic_voucher(
                 "v-h-arch",
                 &creator_id,
-                &bob_id,
+                bob_ident,
                 vec![],
                 "15",
                 &valid_until_str,
@@ -1207,7 +1231,7 @@ fn balance_service_can_courtesy_redeem_respects_180d_boundary_role_and_status() 
             synthetic_voucher(
                 "v-h-quar",
                 &creator_id,
-                &bob_id,
+                bob_ident,
                 vec![],
                 "15",
                 &valid_until_str,
@@ -1222,7 +1246,7 @@ fn balance_service_can_courtesy_redeem_respects_180d_boundary_role_and_status() 
             synthetic_voucher(
                 "v-h-pend",
                 &creator_id,
-                &bob_id,
+                bob_ident,
                 vec![],
                 "15",
                 &valid_until_str,

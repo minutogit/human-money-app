@@ -4376,3 +4376,84 @@ fn k3_reset_local_password_via_backup_enforces_device_mismatch_and_integrity_gat
     );
     assert!(!state.lock_service().unwrap().is_wallet_unlocked());
 }
+
+#[test]
+fn k3_local_backup_folder_and_file_export_pin_seal_hash_across_270_offline_mutations() {
+    let base_dir = temp_test_dir("k3_local_backup_pin_270");
+    let wallet_dir = base_dir.join("wallet");
+    let backup_folder = base_dir.join("usb_backup");
+    let password = "TestPassword123!";
+    let mut service = setup_test_app(&wallet_dir, "Alice", password);
+
+    // 1. Sync to local backup folder (e.g. USB drive) and export a portable backup file.
+    super::sync_backup_folder_impl(
+        &backup_folder,
+        "mnemonic_only",
+        BackupProtection::MnemonicOnly,
+        Some(password),
+        false,
+        &mut service,
+        HashMap::new(),
+    )
+    .expect("initial local backup folder sync must succeed");
+
+    // Advance by 1 mutation so the portable file export has a distinct seal hash from the folder backup.
+    service
+        .save_blob(
+            crate::state::StorageTier::Sealed,
+            "k3_pre_export",
+            b"step-0",
+            Some(password),
+        )
+        .unwrap();
+    let exported = super::build_portable_backup_container_impl(
+        BackupProtection::MnemonicOnly,
+        Some(password),
+        &mut service,
+        HashMap::new(),
+    )
+    .expect("portable backup file export must succeed");
+    let exported_container: super::PortableBackupContainer =
+        serde_json::from_str(&exported.container_json).unwrap();
+    let exported_manifest_bytes =
+        human_money_core::hex::decode(&exported_container.manifest_hex).unwrap();
+
+    // 2. Perform 270 offline sealed mutations (> MAX_RECENT_SEALS = 256) so both initial seal
+    // hashes roll out of the `recent_seals` ring buffer.
+    for i in 1..=270u32 {
+        service
+            .save_blob(
+                crate::state::StorageTier::Sealed,
+                "k3_offline_tick",
+                &i.to_le_bytes(),
+                Some(password),
+            )
+            .unwrap();
+    }
+
+    // 3. Both the older portable backup file and the older USB folder manifest must still be
+    // recognized as `LocalIsNewer` (NOT `ForkDetected`), and re-syncing the folder must succeed.
+    let export_report = service
+        .inspect_mnemonic_backup_with_unlocked_identity(&exported_manifest_bytes)
+        .expect("inspecting older exported backup manifest must succeed");
+    assert_eq!(
+        export_report.sync_state,
+        Some(human_money_core::models::seal::SealSyncState::LocalIsNewer),
+        "#6: portable backup file export must pin its seal hash so >256 offline mutations stay LocalIsNewer"
+    );
+
+    let resync = super::sync_backup_folder_impl(
+        &backup_folder,
+        "mnemonic_only",
+        BackupProtection::MnemonicOnly,
+        Some(password),
+        false,
+        &mut service,
+        HashMap::new(),
+    )
+    .expect("#6: local backup folder re-sync must succeed after >256 offline mutations instead of ForkDetected");
+    assert!(
+        resync.total_blobs > 0,
+        "re-synced backup folder must report non-empty blob inventory"
+    );
+}
