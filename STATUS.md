@@ -7,6 +7,12 @@ last_updated: "2026-12-07"
 blocks: []
 blocked_by: []
 priority_tasks:
+  - id: "APP-084"
+    title: "Phase 2B Atomic Multi-Voucher Checkout (`K2`), Hop-Scoped Quarantine (`H1`), Intent Manifest Convergence (`H2`), `checkout/dispatch.rs`, and PoST Pool-2 Green Finality"
+    status: "completed"
+    priority: "critical"
+    depends_on: ["APP-083", "CORE-030"]
+    description: "Completed the 3-commit Phase 2B hardening in `human-money-app`: 1) (`c90855e`) Updated all `VoucherStatus::Quarantined` call sites/DTOs for `conflict_tx_id`, filtered stale-revision L2 receipts out of `verify_and_filter_intent_receipts` (`H2`), and upgraded `checkout_bundle` to atomic 1..=N multi-voucher Pool-2 checkout via Core `begin_multi_checkout_purchase` / `complete_multi_checkout_purchase_with_companions` while preserving `Yellow:MultiVoucherManualApproval` on mixed `[410, active]` or offline+anchored bundles (`K2`); 2) (`3589f15`) Extracted `src-tauri/src/checkout/dispatch.rs` from `checkout/execute.rs`; 3) Extended `PrecommitL2Verification::CleanQuorum` & `StoredPrecommitL2Evidence` with `OwnedGreenCheckout` (`green_checkouts`) and wired `commit_post_transaction_bundle` (`post_service/handlers.rs`) to populate `profile.l2_finalized_hops` atomically on PoST voucher receipt. Verified with `cargo fmt --check`, `cargo clippy --all-targets --offline -- -D warnings`, targeted `cargo nextest`, `npm test -- --run` (131 files / 1390 tests), `npm run build`, `scan_test_slop.py --diff HEAD`, and Revert-Red proofs."
   - id: "APP-083"
     title: "Phase 1 L2 Rotation Client Hardening (`K3`, `K4`/`T-K4-4`, `H3` Provenance)"
     status: "completed"

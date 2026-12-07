@@ -48,6 +48,8 @@ pub struct StoredPrecommitL2Evidence {
     )>,
     pub competing_entries: Vec<(human_money_core::models::layer2_api::LockEntry, u32)>,
     pub is_conflict: bool,
+    #[serde(default)]
+    pub green_checkouts: Vec<crate::checkout::OwnedGreenCheckout>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]

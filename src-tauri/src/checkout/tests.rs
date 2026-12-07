@@ -3695,6 +3695,7 @@ async fn b3_3_precommit_active_creator_redeem_succeeds_when_ancestor_qc_cached()
     match res {
         PrecommitL2Verification::CleanQuorum {
             quorum_certificates,
+            ..
         } => {
             assert_eq!(quorum_certificates.len(), 1);
             assert_eq!(quorum_certificates[0].0, init_t_id);
@@ -3822,6 +3823,7 @@ async fn b3_3_precommit_2of3_quorum_with_prior_ancestor_qc_merges_lagging_server
     match res {
         PrecommitL2Verification::CleanQuorum {
             quorum_certificates,
+            ..
         } => {
             let qcs = &quorum_certificates[0].1;
             let hop2_qc = qcs.iter().find(|q| q.child_lock == target_child).unwrap();
@@ -4398,4 +4400,97 @@ fn m1_resolve_trusted_guarantor_ids_gates_cosigner_seat_and_excludes_offender() 
     )
     .unwrap();
     assert!(g_offender.is_empty());
+}
+
+#[tokio::test]
+async fn k2_post_precommit_green_checkout_establishes_pool2_l2_finalized_hops() {
+    let mut env = TwoPartyEnv::new("k2-post-pool2-green");
+    let adm_sk = SigningKey::from_bytes(&[161u8; 32]);
+    let lock_sk = SigningKey::from_bytes(&[162u8; 32]);
+    let retain_q = encode_quarter(2035, 4).unwrap();
+    let srv = spawn_first_write_server(lock_sk.clone(), retain_q).await;
+    trust_servers_in_bob_state(&env.state_bob, retain_q, &[(srv.port, &adm_sk, &lock_sk)]);
+
+    let nonce = [0x99u8; 32];
+    let (manifest, anchor_id, tickets) = make_rev1_manifest_and_tickets(
+        &env.svc_alice,
+        &nonce,
+        retain_q,
+        1,
+        &[(&adm_sk, &lock_sk, srv.port, NominatedBy::Creator)],
+        vec![],
+    );
+    env.svc_alice
+        .register_l2_anchor_template_with_nonce(manifest, tickets, Some(&nonce), Some(env.pw))
+        .unwrap();
+
+    let (alice_v, lid_alice) = env.issue_voucher("30", Some(anchor_id));
+    let init_t_id = alice_v.transactions[0].t_id.clone();
+    let bundle = env.send_sources_to(&env.bob_id.clone(), &[(&lid_alice, "30")]);
+
+    let (l2_evidence, target_slot_hex, target_child_hex) =
+        match verify_bundle_l2_precommit(&env.state_bob, &env.bob_session, &bundle, Some(env.pw))
+            .await
+            .expect("PoST precommit must verify cleanly")
+        {
+            PrecommitL2Verification::CleanQuorum {
+                quorum_certificates,
+                green_checkouts,
+            } => {
+                assert_eq!(green_checkouts.len(), 1);
+                let s_hex = hex::encode(green_checkouts[0].target_slot);
+                let c_hex = hex::encode(green_checkouts[0].target_child_lock);
+                (
+                    crate::state::StoredPrecommitL2Evidence {
+                        quorum_certificates,
+                        competing_entries: Vec::new(),
+                        is_conflict: false,
+                        green_checkouts,
+                    },
+                    s_hex,
+                    c_hex,
+                )
+            }
+            other => panic!("expected CleanQuorum, got {other:?}"),
+        };
+
+    let baseline = crate::state::StoredPostState::default();
+    let mut svc_bob = env.state_bob.lock_service().unwrap();
+    let result = match crate::services::post_service::handlers::commit_post_transaction_bundle(
+        &mut svc_bob,
+        &env.state_bob,
+        None,
+        &bundle,
+        &env.standards,
+        Some(&l2_evidence),
+        &[],
+        false,
+        Some(env.pw),
+        &baseline,
+        &baseline,
+        |_, _| {},
+    )
+    .expect("PoST bundle commit must succeed with Pool-2 Green evidence")
+    {
+        crate::services::post_service::handlers::PostBundleCommitResult::Committed {
+            result,
+            ..
+        } => result,
+        crate::services::post_service::handlers::PostBundleCommitResult::CoreError(e) => {
+            panic!("expected Committed, got CoreError({e:?})")
+        }
+    };
+    assert_eq!(result.involved_vouchers.len(), 1);
+    let finalized = svc_bob
+        .with_wallet(|w| w.profile.l2_finalized_hops.get(&init_t_id).cloned())
+        .unwrap();
+    assert_eq!(
+        finalized
+            .as_ref()
+            .and_then(|m| m.get(&target_slot_hex))
+            .map(String::as_str),
+        Some(target_child_hex.as_str()),
+        "PoST receive must record Pool-2 Green finality in l2_finalized_hops"
+    );
+    srv.handle.abort();
 }

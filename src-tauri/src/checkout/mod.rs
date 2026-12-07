@@ -22,6 +22,7 @@ mod tests;
 
 pub(crate) use dispatch::resolve_manifest_upgrade_after_dispatch;
 pub(crate) use execute::checkout_bundle;
+pub use precommit::OwnedGreenCheckout;
 pub(crate) use precommit::{verify_bundle_l2_precommit, PrecommitL2Verification};
 pub(crate) use trusted_keys::summarize_bundle_redeem_and_retention;
 

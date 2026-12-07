@@ -18,7 +18,7 @@ use crate::state::{
     STORE_POST_POLL_CACHE, STORE_POST_STATE,
 };
 
-mod handlers;
+pub(crate) mod handlers;
 pub mod inbox_poller;
 pub mod outbox;
 #[cfg(test)]

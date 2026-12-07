@@ -12,6 +12,39 @@ use human_money_core::Voucher;
 use crate::{models::FrontendError, sync_client, AppState};
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct OwnedGreenCheckout {
+    pub voucher_init_t_id: String,
+    pub voucher_tip_t_id: String,
+    pub manifest: AnchorManifest,
+    pub target_slot: [u8; 32],
+    pub target_child_lock: [u8; 32],
+    pub target_entry_hash: [u8; 32],
+    pub expected_recipient_nonce: [u8; 32],
+    pub receipts: Vec<human_money_core::humoco_proto::types::LockReceipt>,
+    pub base_trusted_servers: Vec<LockPubKey>,
+    pub independently_pinned_creator_keys: Vec<LockPubKey>,
+    pub trusted_guarantor_ids: Vec<String>,
+}
+
+impl OwnedGreenCheckout {
+    pub(crate) fn as_borrowed(&self) -> human_money_core::ReceiveGreenCheckout<'_> {
+        human_money_core::ReceiveGreenCheckout {
+            voucher_init_t_id: &self.voucher_init_t_id,
+            voucher_tip_t_id: &self.voucher_tip_t_id,
+            manifest: &self.manifest,
+            target_slot: &self.target_slot,
+            target_child_lock: &self.target_child_lock,
+            target_entry_hash: &self.target_entry_hash,
+            expected_recipient_nonce: &self.expected_recipient_nonce,
+            receipts: &self.receipts,
+            base_trusted_servers: &self.base_trusted_servers,
+            independently_pinned_creator_keys: &self.independently_pinned_creator_keys,
+            trusted_guarantor_ids: &self.trusted_guarantor_ids,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum PrecommitL2Verification {
     OfflineOnly,
     CleanQuorum {
@@ -19,6 +52,8 @@ pub(crate) enum PrecommitL2Verification {
             String,
             Vec<human_money_core::humoco_proto::types::QuorumCertificate>,
         )>,
+        #[serde(default)]
+        green_checkouts: Vec<OwnedGreenCheckout>,
     },
     PastRetentionNeedsManualReview {
         quorum_certificates: Vec<(
@@ -688,13 +723,17 @@ pub(crate) async fn verify_bundle_l2_precommit(
         return Ok(PrecommitL2Verification::OfflineOnly);
     }
 
-    let mut active_lifecycle = state.with_session_required(
+    let (security_policy, mut active_lifecycle) = state.with_session_required(
         session,
         "Wallet session changed before pre-commit L2 verification",
         |service| {
-            state
+            let sp = state
+                .get_or_load_security_policy(service, password)
+                .map_err(FrontendError::from)?;
+            let lc = state
                 .get_or_load_internal_lifecycle(service, password)
-                .map_err(FrontendError::from)
+                .map_err(FrontendError::from)?;
+            Ok((sp, lc))
         },
     )?;
     let client = sync_client::create_sync_http_client();
@@ -703,6 +742,7 @@ pub(crate) async fn verify_bundle_l2_precommit(
         String,
         Vec<human_money_core::humoco_proto::types::QuorumCertificate>,
     )> = Vec::new();
+    let mut green_checkouts: Vec<OwnedGreenCheckout> = Vec::new();
     let mut competing_entries: Vec<(LockEntry, u32)> = Vec::new();
     let mut retry_reason: Option<String> = None;
     let mut past_retention_reason: Option<String> = None;
@@ -788,8 +828,12 @@ pub(crate) async fn verify_bundle_l2_precommit(
                 password,
             )?;
 
-        let voucher_state = if entries.is_empty() {
-            VoucherPrecommitState::CleanQuorum
+        let (voucher_state, voucher_receipts, voucher_offenders) = if entries.is_empty() {
+            (
+                VoucherPrecommitState::CleanQuorum,
+                Vec::new(),
+                humoco_wot::ServerOffenderList::default(),
+            )
         } else {
             let mut evidence = dispatch_voucher_precommit_with_retry(
                 state,
@@ -811,7 +855,11 @@ pub(crate) async fn verify_bundle_l2_precommit(
             .await?;
 
             if entries.is_empty() {
-                VoucherPrecommitState::CleanQuorum
+                (
+                    VoucherPrecommitState::CleanQuorum,
+                    evidence.dispatch.receipts,
+                    humoco_wot::ServerOffenderList::default(),
+                )
             } else {
                 if let Some(eq) = l2_gateway::detect_equivocation(&evidence.all_receipts_for_equiv)
                 {
@@ -859,7 +907,7 @@ pub(crate) async fn verify_bundle_l2_precommit(
                     &evidence.all_competing_entries,
                 );
 
-                classify_precommit_voucher_state(
+                let st = classify_precommit_voucher_state(
                     voucher,
                     &anchor_id,
                     &manifest,
@@ -872,12 +920,107 @@ pub(crate) async fn verify_bundle_l2_precommit(
                     evidence.dispatch.had_retention_expired,
                     &evidence.dispatch.receipts,
                     &mut voucher_qcs,
-                )
+                );
+                (st, evidence.dispatch.receipts, offenders)
             }
         };
 
+        let tip_t_id = voucher
+            .transactions
+            .last()
+            .map(|t| t.t_id.clone())
+            .unwrap_or_default();
         match voucher_state {
-            VoucherPrecommitState::CleanQuorum => {}
+            VoucherPrecommitState::CleanQuorum => {
+                if !init_t_id.is_empty() && !tip_t_id.is_empty() {
+                    let target_info = if let Some(target_entry) = entries.last() {
+                        target_entry.entry_hash().ok().map(|eh| {
+                            (
+                                target_entry.slot,
+                                target_entry.child_lock,
+                                eh,
+                                expected_nonce,
+                                voucher_receipts,
+                            )
+                        })
+                    } else if let Some(last_tx) = voucher.transactions.last() {
+                        l2_gateway::derive_challenge_tag_bytes(last_tx)
+                            .ok()
+                            .zip(
+                                human_money_core::crypto::decode_bs58_fixed::<32>(
+                                    &last_tx.t_id,
+                                    "tip",
+                                )
+                                .ok(),
+                            )
+                            .and_then(|(ds, child)| {
+                                let slot =
+                                    human_money_core::humoco_proto::derive_slot(&anchor_id, &ds);
+                                voucher_qcs
+                                    .iter()
+                                    .rfind(|qc| qc.slot == slot && qc.child_lock == child)
+                                    .and_then(|qc| {
+                                        qc.receipts.first().map(|r| {
+                                            (
+                                                slot,
+                                                child,
+                                                r.entry_hash,
+                                                r.recipient_nonce,
+                                                qc.receipts.clone(),
+                                            )
+                                        })
+                                    })
+                            })
+                    } else {
+                        None
+                    };
+                    if let Some((slot, child, eh, nonce, receipts_for_green)) = target_info {
+                        let trusted_guarantor_ids =
+                            super::trusted_keys::resolve_trusted_guarantor_ids(
+                                state, session, voucher,
+                            )?;
+                        let (mut base_trusted, mut pinned_creator) =
+                            super::trusted_keys::resolve_trusted_lock_keys(
+                                state,
+                                session,
+                                &security_policy,
+                                &active_lifecycle,
+                                &client,
+                                voucher.creator_profile.id.as_deref(),
+                                Some(&manifest),
+                                password,
+                            )
+                            .await?;
+                        let admin_by_lock: HashMap<LockPubKey, [u8; 32]> = manifest
+                            .servers
+                            .iter()
+                            .map(|s| (s.lock_pub, s.admin_pub))
+                            .collect();
+                        let not_revoked = |pk: &LockPubKey| {
+                            !crate::l2_lifecycle::is_server_key_revoked(
+                                &voucher_offenders,
+                                pk,
+                                admin_by_lock.get(pk),
+                            )
+                        };
+                        base_trusted.retain(not_revoked);
+                        pinned_creator.retain(not_revoked);
+                        green_checkouts.push(OwnedGreenCheckout {
+                            voucher_init_t_id: init_t_id.clone(),
+                            voucher_tip_t_id: tip_t_id,
+                            manifest,
+                            target_slot: slot,
+                            target_child_lock: child,
+                            target_entry_hash: eh,
+                            expected_recipient_nonce: nonce,
+                            receipts: receipts_for_green,
+                            base_trusted_servers: base_trusted,
+                            independently_pinned_creator_keys: pinned_creator,
+                            trusted_guarantor_ids,
+                        });
+                    }
+                }
+            }
             VoucherPrecommitState::PastRetentionNeedsManualReview(reason) => {
                 if past_retention_reason.is_none() {
                     past_retention_reason = Some(reason);
@@ -924,6 +1067,7 @@ pub(crate) async fn verify_bundle_l2_precommit(
     }
     Ok(PrecommitL2Verification::CleanQuorum {
         quorum_certificates,
+        green_checkouts,
     })
 }
 
