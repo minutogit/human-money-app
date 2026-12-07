@@ -1,6 +1,7 @@
 import { FileSignature, History, CheckCircle2, Trash2, MapPin, Building2, ExternalLink } from 'lucide-react';
 import { Card } from '../ui/Card';
 import { HelpIcon } from '../ui/HelpIcon';
+import { ExternalContactLink } from '../ui/ExternalContactLink';
 import { Advanced } from '../ui/Advanced';
 import { TechId } from '../ui/TechId';
 import { useTranslation } from 'react-i18next';
@@ -109,15 +110,14 @@ export function TimelineSection({
                         )}
                         {sig.details?.url?.trim() &&
                           (safeUrl ? (
-                            <a
-                              href={safeUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-0.5 text-theme-primary hover:underline"
+                            <ExternalContactLink
+                              kind="url"
+                              value={sig.details.url.trim()}
+                              className="inline-flex items-center gap-0.5 text-theme-primary hover:underline cursor-pointer"
                             >
                               <ExternalLink size={10} />
                               <span>{safeUrl}</span>
-                            </a>
+                            </ExternalContactLink>
                           ) : (
                             <span>{sig.details.url.trim()}</span>
                           ))}

@@ -250,7 +250,7 @@ describe('StatusChip Component', () => {
         expect(screen.queryByTestId('status-chip-popover')).toBeNull();
     });
 
-    it('renders recommendation when active ads are expiring soon', async () => {
+    it('does not show expiring ads in the system StatusChip popover', async () => {
         vi.mocked(backupService.getBackupStatus).mockResolvedValue(healthyBackup);
         vi.mocked(marketService.getSyncOverviewStatus).mockResolvedValue({
             connectedCount: 1,
@@ -262,7 +262,19 @@ describe('StatusChip Component', () => {
         });
         vi.mocked(marketService.getMyMarketProfile).mockResolvedValue({
             profile: { id: 'did:key:test' },
-            visibility: {} as never,
+            visibility: {
+                name: 'everyone',
+                organization: 'everyone',
+                community: 'everyone',
+                city: 'everyone',
+                url: 'everyone',
+                picture: 'everyone',
+                street: 'contacts',
+                email: 'contacts',
+                phone: 'contacts',
+                coordinates: 'contacts',
+                gender: 'nobody',
+            },
             skills: [],
             ads: [
                 {
@@ -286,12 +298,12 @@ describe('StatusChip Component', () => {
         render(<StatusChip />);
 
         await waitFor(() => {
-            expect(screen.getByText('1 Empfehlung')).toBeInTheDocument();
+            expect(screen.getByText('Alles in Ordnung')).toBeInTheDocument();
         });
 
         fireEvent.click(screen.getByTestId('status-chip-button'));
-        expect(screen.getByTestId('status-chip-row-ads')).toBeInTheDocument();
-        expect(screen.getByText('statusChip.oneAdExpiring:7')).toBeInTheDocument();
+        expect(screen.queryByTestId('status-chip-row-ads')).not.toBeInTheDocument();
+        expect(marketService.getMyMarketProfile).not.toHaveBeenCalled();
     });
 
     it('refreshes status via APP_EVENTS and triggers gentle daily sync at most once', async () => {
@@ -457,7 +469,19 @@ describe('StatusChip Component', () => {
         });
         vi.mocked(marketService.getMyMarketProfile).mockResolvedValue({
             profile: { id: 'did:key:test' },
-            visibility: {} as never,
+            visibility: {
+                name: 'everyone',
+                organization: 'everyone',
+                community: 'everyone',
+                city: 'everyone',
+                url: 'everyone',
+                picture: 'everyone',
+                street: 'contacts',
+                email: 'contacts',
+                phone: 'contacts',
+                coordinates: 'contacts',
+                gender: 'nobody',
+            },
             skills: [],
             ads: [
                 {
@@ -498,9 +522,9 @@ describe('StatusChip Component', () => {
         fireEvent.click(screen.getByTestId('status-chip-button'));
         expect(screen.getByText('Backup-Ordner ist nicht erreichbar.')).toBeInTheDocument();
         expect(screen.getByText('Sync wartet auf Freigabe.')).toBeInTheDocument();
-        expect(screen.getByText('statusChip.adsExpiring:2')).toBeInTheDocument();
+        expect(screen.queryByTestId('status-chip-row-ads')).not.toBeInTheDocument();
 
-        // Transition backup via BACKUP_UPDATED event into dirty warning state -> 3 warnings total
+        // Transition backup via BACKUP_UPDATED event into dirty warning state -> 2 warnings total (backup + sync)
         await act(async () => {
             emitAppEvent(APP_EVENTS.BACKUP_UPDATED, {
                 ...healthyBackup,
@@ -510,12 +534,12 @@ describe('StatusChip Component', () => {
         });
 
         await waitFor(() => {
-            expect(screen.getByText('3 Empfehlungen')).toBeInTheDocument();
+            expect(screen.getByText('2 Empfehlungen')).toBeInTheDocument();
         });
-
-        const adsRow = screen.getByTestId('status-chip-row-ads');
-        fireEvent.click(within(adsRow).getByRole('button', { name: 'Öffnen' }));
-        expect(mockNavigate).toHaveBeenCalledWith({ view: 'marketplace', initialTab: 'mine' });
+        expect(screen.queryByTestId('status-chip-row-ads')).not.toBeInTheDocument();
+        const syncRow = screen.getByTestId('status-chip-row-sync');
+        fireEvent.click(within(syncRow).getByRole('button', { name: /Öffnen|Open/i }));
+        expect(mockNavigateToSettingsSection).toHaveBeenCalledWith('sync');
     });
 
     it('closes popover on Escape or outside mousedown and updates via SYNC_STATUS_UPDATED_EVENT', async () => {

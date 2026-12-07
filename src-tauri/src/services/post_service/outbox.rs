@@ -1902,6 +1902,9 @@ pub async fn accept_wot_handshake_impl(
                     )
                     .map_err(FrontendError::from)?;
 
+                if let Ok(latest_post) = load_post_state_with_service(service, pw) {
+                    let _ = state.reconcile_app_notices_with_post_state(service, &latest_post, pw);
+                }
                 Ok(sender_did)
             },
         )?
@@ -2249,6 +2252,10 @@ async fn send_thread_reply_locked(
 
     let mut updated_thread = thread.clone();
     merge_and_save_post_state(state, session, &baseline, &mut post_state, pw)?;
+    let _ = state.with_session(session, |service| {
+        let _ = state.reconcile_app_notices_with_post_state(service, &post_state, pw);
+        Ok(())
+    });
 
     let own_baseline = post_state.clone();
     let _own_outcome = flush_post_slots_with_scope(

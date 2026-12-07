@@ -52,6 +52,7 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
     const [firstName, setFirstName] = useState('');
     const [lastName, setLastName] = useState('');
     const [organization, setOrganization] = useState('');
+    const [pictureUrl, setPictureUrl] = useState<string | null>(null);
     const [tags, setTags] = useState<string[]>([]);
     const [notes, setNotes] = useState('');
     const [newTag, setNewTag] = useState('');
@@ -157,6 +158,7 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
             setFirstName(existingContact.profile.firstName || '');
             setLastName(existingContact.profile.lastName || '');
             setOrganization(existingContact.profile.organization || '');
+            setPictureUrl(existingContact.profile.pictureUrl || null);
             setTags(existingContact.tags);
             setNotes(existingContact.notes || '');
             setShowTagsNotes(
@@ -184,6 +186,7 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
                 setFirstName(initialProfile.firstName || '');
                 setLastName(initialProfile.lastName || '');
                 setOrganization(initialProfile.organization || '');
+                setPictureUrl(initialProfile.pictureUrl || null);
                 if (initialDid) setDid(initialDid);
                 setTags([]);
                 setNotes('');
@@ -195,6 +198,7 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
                 setFirstName('');
                 setLastName('');
                 setOrganization('');
+                setPictureUrl(null);
                 setTags([]);
                 setNotes('');
                 setTrustLevel(null);
@@ -220,6 +224,7 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
                     return;
                 }
                 setDid(resolved.recipientId);
+                setPictureUrl(resolved.pictureUrl?.trim() || null);
                 if (
                     resolved.displayName &&
                     !firstNameRef.current &&
@@ -383,6 +388,7 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
                     firstName: firstName.trim() || undefined,
                     lastName: lastName.trim() || undefined,
                     organization: organization.trim() || undefined,
+                    pictureUrl: pictureUrl || undefined,
                 },
                 tags,
                 notes: notes.trim() || undefined,
@@ -442,7 +448,7 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
                 <div className="flex items-center gap-4">
                     <UserAvatar
                         size={64}
-                        pictureUrl={existingContact?.profile.pictureUrl || initialProfile?.pictureUrl}
+                        pictureUrl={pictureUrl}
                         name={contactDisplayName}
                     />
                     <div className="min-w-0 flex-1">
@@ -539,12 +545,14 @@ const ContactDialog: React.FC<ContactDialogProps> = ({
                                             cardResolveGenRef.current += 1;
                                             setIsResolvingCard(false);
                                             setDid(parsed.did);
+                                            setPictureUrl(null);
                                             return;
                                         }
                                         cardResolveGenRef.current += 1;
                                         setIsResolvingCard(false);
                                         const val = rawVal.replace(/\s+/g, '');
                                         setDid(val);
+                                        setPictureUrl(null);
                                     }}
                                     disabled={!!existingContact}
                                     data-testid="contact-did-input"

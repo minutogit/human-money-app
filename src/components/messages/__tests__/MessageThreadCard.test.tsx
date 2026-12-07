@@ -49,7 +49,7 @@ describe("MessageThreadCard", () => {
         await waitFor(() => {
             expect(onSendReply).toHaveBeenCalledWith("thr_1", "Ja, 14 Uhr passt.");
         });
-        expect(onMarkRead).toHaveBeenCalledWith("thr_1");
+        expect(onMarkRead).not.toHaveBeenCalled();
     });
 
     it("locks reply composer when MAX_MESSAGES_PER_THREAD (200) is reached", () => {

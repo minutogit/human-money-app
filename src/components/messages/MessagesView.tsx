@@ -10,7 +10,7 @@ import {
     FrontendPostInboxSummary,
 } from "../../types";
 import { useNavigation } from "../../context/NavigationContext";
-import { useOptionalSession } from "../../context/SessionContext";
+import { useOptionalSession, type ProtectActionOptions } from "../../context/SessionContext";
 import { protectCommandOptions } from "../../services/commandPolicy";
 import { contactService } from "../../services/contactService";
 import { marketService } from "../../services/marketService";
@@ -42,7 +42,14 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
     const { t } = useTranslation();
     const { navigate, goBack } = useNavigation();
     const session = useOptionalSession();
-    const protectAction = session?.protectAction ?? (async <T,>(fn: (pwd: string | null) => Promise<T>) => fn(null));
+    const protectAction = useCallback(
+        <T,>(
+            fn: (pwd: string | null) => Promise<T>,
+            options?: ProtectActionOptions,
+        ): Promise<T | void> =>
+            session?.protectAction ? session.protectAction(fn, options) : fn(null),
+        [session],
+    );
 
     const [inbox, setInbox] = useState<FrontendPostInboxSummary | null>(null);
     const [contacts, setContacts] = useState<Contact[]>([]);
@@ -255,7 +262,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
         await loadData(false);
     };
 
-    const handleMarkRead = async (threadId: string) => {
+    const handleMarkRead = useCallback(async (threadId: string) => {
         const target = allThreads.find((tItem) => tItem.threadId === threadId);
         if (!target || !target.unread) return;
         try {
@@ -269,7 +276,24 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
         } catch {
             // Non-critical background read status update
         }
-    };
+    }, [allThreads, protectAction, loadData]);
+
+    const autoMarkReadAttemptedRef = useRef<Map<string, number>>(new Map());
+    useEffect(() => {
+        if (isLoading || session?.hasCachedSession !== true) return;
+        for (const thread of filteredThreads) {
+            if (!thread.unread) {
+                autoMarkReadAttemptedRef.current.delete(thread.threadId);
+                continue;
+            }
+            if (!expandedThreadIds.has(thread.threadId)) continue;
+            if (autoMarkReadAttemptedRef.current.get(thread.threadId) === thread.updatedAt) {
+                continue;
+            }
+            autoMarkReadAttemptedRef.current.set(thread.threadId, thread.updatedAt);
+            void handleMarkRead(thread.threadId);
+        }
+    }, [isLoading, session?.hasCachedSession, filteredThreads, expandedThreadIds, handleMarkRead]);
 
     const handleDismiss = async (threadId: string) => {
         await protectAction(

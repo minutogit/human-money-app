@@ -24,7 +24,6 @@ export interface BoardTabProps {
     onPay?: (ownerDid: string) => void;
     onOwnerClick?: (ownerDid: string, isOwn?: boolean) => void;
     onEditOwnAd?: (ad: Ad) => void;
-    onMutePerson?: (ownerDid: string, ownerName: string) => void;
     myPictureUrl?: string | null;
     mediaAutoLoadMaxHops?: number;
     wifiOnly?: boolean;
@@ -55,7 +54,6 @@ export const BoardTab: React.FC<BoardTabProps> = ({
     onPay,
     onOwnerClick,
     onEditOwnAd,
-    onMutePerson,
     myPictureUrl,
     mediaAutoLoadMaxHops = 2,
     wifiOnly = false,
@@ -335,7 +333,6 @@ export const BoardTab: React.FC<BoardTabProps> = ({
                                 onInquire={onInquire}
                                 onPay={onPay ? () => onPay(targetOwnerDid) : undefined}
                                 onOwnerClick={onOwnerClick}
-                                onMutePerson={!item.isOwn ? onMutePerson : undefined}
                             />
                         );
                     })}

@@ -137,6 +137,19 @@ pub(crate) fn save_post_state_with_service(
     Ok(())
 }
 
+/// Atomically persists `StoredPostState` at inbox consumption sites and reconciles
+/// dependent `STORE_APP_NOTICES` entries 1-way (`STORE_POST_STATE` -> `STORE_APP_NOTICES`).
+pub(crate) fn commit_post_state_and_reconcile_notices(
+    state: &AppState,
+    service: &mut human_money_core::app_service::AppService,
+    post_state: &StoredPostState,
+    password: Option<&str>,
+) -> Result<(), FrontendError> {
+    save_post_state_with_service(state, service, post_state, password)?;
+    state.reconcile_app_notices_with_post_state(service, post_state, password)?;
+    Ok(())
+}
+
 /// Loads `StoredPostPollCache` (`StorageTier::Cache`), falling back to default on `StorageError::NotFound`.
 pub(crate) fn load_post_poll_cache_with_service(
     service: &mut human_money_core::app_service::AppService,

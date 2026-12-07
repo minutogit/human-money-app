@@ -11,6 +11,7 @@ import {
     UiPreferencesPatch,
     VoucherL2StatusDto,
 } from "../types";
+import { notifyAppNoticesUpdated } from "../utils/syncEvents";
 
 export type { VoucherL2StatusDto, LockProtectionOverviewDto };
 
@@ -42,9 +43,11 @@ export const settingsService = {
     },
 
     clearLocalCache: async (password?: string | null): Promise<number> => {
-        return await invoke<number>("clear_local_cache", {
+        const count = await invoke<number>("clear_local_cache", {
             password: password ?? null,
         });
+        notifyAppNoticesUpdated();
+        return count;
     },
 
     getLatestLogs: async (): Promise<string> => {

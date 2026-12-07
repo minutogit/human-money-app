@@ -1,5 +1,5 @@
 // src-tauri/src/state/profile_cache.rs
-use super::contacts_repo::enrich_contact_with_wot;
+use super::contacts_repo::{enrich_contact_with_card, enrich_contact_with_wot};
 use super::store_registry::{
     serialize_store, StorageTier, StoreSpec, OWN_MEDIA_PREFIX, STORE_ADDRESS_BOOK,
     STORE_APP_NOTICES, STORE_BACKUP_SYNC_STATE, STORE_GUARDIAN_VAULT, STORE_INTERNAL_LIFECYCLE,
@@ -1200,6 +1200,7 @@ impl AppState {
             let mut contacts: Vec<FrontendContact> = book.contacts.values().cloned().collect();
             for c in contacts.iter_mut() {
                 enrich_contact_with_wot(c, caches.wot.as_ref());
+                enrich_contact_with_card(c, caches.card_store.as_ref());
             }
             contacts.sort_by(|a, b| {
                 let name_a = a.profile.first_name.as_deref().unwrap_or("");

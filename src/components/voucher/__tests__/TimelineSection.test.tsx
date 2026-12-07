@@ -290,11 +290,13 @@ describe('TimelineSection', () => {
         expect(screen.getByText('marta@dorf.example')).toBeInTheDocument();
         expect(screen.getByText('+49 761 1234')).toBeInTheDocument();
 
-        const safeLink = screen.getByRole('link', { name: 'https://dorf.example' });
-        expect(safeLink).toHaveAttribute('href', 'https://dorf.example');
+        const safeBtn = screen.getByRole('button', { name: 'https://dorf.example' });
+        expect(safeBtn).toBeInTheDocument();
+        expect(screen.queryByRole('link')).not.toBeInTheDocument();
 
-        // Unsafe javascript: scheme MUST render as inert text, never as an anchor link
+        // Unsafe javascript: scheme MUST render as inert text, never as a link or button
         expect(screen.getByText('javascript:alert(1)')).toBeInTheDocument();
         expect(screen.queryByRole('link', { name: 'javascript:alert(1)' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'javascript:alert(1)' })).not.toBeInTheDocument();
     });
 });

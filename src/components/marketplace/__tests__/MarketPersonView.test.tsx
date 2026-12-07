@@ -225,8 +225,9 @@ describe('MarketPersonView Component', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'javascript:alert(1)' }));
-    await Promise.resolve();
+    expect(screen.getByText('javascript:alert(1)')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'javascript:alert(1)' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'javascript:alert(1)' })).not.toBeInTheDocument();
     expect(openUrl).not.toHaveBeenCalled();
 
     rerender(
@@ -238,8 +239,9 @@ describe('MarketPersonView Component', () => {
         onBack={vi.fn()}
       />
     );
-    fireEvent.click(screen.getByRole('button', { name: 'file:///etc/passwd' }));
-    await Promise.resolve();
+    expect(screen.getByText('file:///etc/passwd')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'file:///etc/passwd' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'file:///etc/passwd' })).not.toBeInTheDocument();
     expect(openUrl).not.toHaveBeenCalled();
 
     rerender(
@@ -510,5 +512,37 @@ describe('MarketPersonView Component', () => {
     const heading = screen.getByRole('heading', { level: 3, name: /Fähigkeiten & Angebote|Skills & Offers/i });
     expect(heading).toBeInTheDocument();
     expect(heading.textContent).not.toMatch(/max\.\s*8/i);
+  });
+
+  it('opens email and phone targets via openExternalTarget buttons without raw anchor links', async () => {
+    render(
+      <MarketPersonView
+        person={{
+          ...basePerson,
+          profile: {
+            ...basePerson.profile,
+            email: 'imker@example.org',
+            phone: '+49 170 5551234',
+          },
+        }}
+        onMutePerson={vi.fn()}
+        onBack={vi.fn()}
+      />
+    );
+
+    expect(document.querySelectorAll('a')).toHaveLength(0);
+    expect(screen.getByTestId('market-person-mute-btn')).toHaveTextContent(
+      /Als Spam blockieren|Block as spam/i
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'imker@example.org' }));
+    await waitFor(() => {
+      expect(openUrl).toHaveBeenCalledWith('mailto:imker@example.org');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '+49 170 5551234' }));
+    await waitFor(() => {
+      expect(openUrl).toHaveBeenCalledWith('tel:+491705551234');
+    });
   });
 });

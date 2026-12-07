@@ -1,7 +1,8 @@
 import { Buffer } from 'node:buffer';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi, Mock } from 'vitest';
 import { SendView } from '../SendView';
+import { SendConfirmPanel } from '../SendConfirmPanel';
 import { sendReducer, initialSendState } from '../sendTransferHelpers';
 import { evaluateWalletSyncAlert } from '../../../utils/walletSyncAlert';
 import { invalidateContactResolverCache } from '../../../hooks/useContactResolver';
@@ -2268,6 +2269,45 @@ amount_decimal_places = 4`,
     });
     expect(screen.queryByTestId('courtesy-redeem-banner')).not.toBeInTheDocument();
     expect(invoke).not.toHaveBeenCalledWith('prepare_transfer_plan', expect.anything());
+  });
+
+  it('disables confirmation modal Execute button while SendConfirmPanel isProcessing is true', () => {
+    const recipientDid = 'did:key:z6MkuRecipient1111111111111111';
+    render(
+      <UiModeProvider initialMode="simple">
+        <SendConfirmPanel
+          recipientId={recipientDid}
+          contacts={[]}
+          selectedMap={new Map([['inst-1', '10']])}
+          selectionStats={{ Minuto: { totalExact: '10', count: 1 } }}
+          availableVouchers={[]}
+          uuidToPrecisionMap={new Map()}
+          privacyMode="public"
+          isProcessing={true}
+          isPreviewPending={false}
+          showConfirm={true}
+          confirmedSnapshot={{
+            draftKey: 'draft-1',
+            recipientId: recipientDid,
+            selectedMap: new Map([['inst-1', '10']]),
+            selectionStats: { Minuto: { totalExact: '10', count: 1 } },
+            notes: '',
+            sendProfileName: true,
+            customSenderName: 'Alice',
+            privacyMode: 'public',
+            sendCardOverride: null,
+            roundUpSummary: null,
+          }}
+          onPrepareTransfer={vi.fn()}
+          onConfirmExecute={vi.fn()}
+          onCancelConfirm={vi.fn()}
+        />
+      </UiModeProvider>,
+    );
+
+    const dialog = screen.getByRole('dialog');
+    const confirmBtn = within(dialog).getByRole('button', { name: /Processing|Wird verarbeitet/i });
+    expect(confirmBtn).toBeDisabled();
   });
 });
 

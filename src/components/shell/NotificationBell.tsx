@@ -12,7 +12,7 @@ import {
     Users,
     X,
 } from "lucide-react";
-import { FrontendAppNotice } from "../../types";
+import { FrontendAppNotice, FrontendAppNoticesResponse } from "../../types";
 import { marketService } from "../../services/marketService";
 import { useNavigation } from "../../context/NavigationContext";
 import { useSession } from "../../context/SessionContext";
@@ -20,7 +20,6 @@ import {
     APP_NOTICES_UPDATED_EVENT,
     notifyAppNoticesUpdated,
 } from "../../utils/syncEvents";
-import { APP_EVENTS, useAppEvent } from "../../utils/appEvents";
 import { describeAppNotice, formatLastSyncLabel } from "../../utils/appNotices";
 import { runManualSyncChannelsWithFeedback } from "./manualSyncToast";
 
@@ -37,16 +36,20 @@ export const NotificationBell: React.FC = () => {
     const popoverRef = useRef<HTMLDivElement>(null);
     const triggerRef = useRef<HTMLButtonElement>(null);
 
+    const applyNoticesSnapshot = useCallback((res: FrontendAppNoticesResponse | null | undefined) => {
+        setNotices(res?.notices || []);
+        setLastSyncAt(res?.lastSyncAt ?? null);
+    }, []);
+
     const loadNotices = useCallback(async () => {
         if (!isAuthenticated || typeof marketService?.getAppNotices !== "function") return;
         try {
             const res = await marketService.getAppNotices();
-            setNotices(res?.notices || []);
-            setLastSyncAt(res?.lastSyncAt ?? null);
+            applyNoticesSnapshot(res);
         } catch {
             // Silently ignore when locked or unavailable
         }
-    }, [isAuthenticated]);
+    }, [isAuthenticated, applyNoticesSnapshot]);
 
     useEffect(() => {
         if (!isAuthenticated) {
@@ -56,22 +59,19 @@ export const NotificationBell: React.FC = () => {
         }
         void loadNotices();
 
-        const onUpdated = () => {
-            void loadNotices();
+        const onUpdated = (e: Event) => {
+            const detail = (e as CustomEvent<FrontendAppNoticesResponse | undefined>).detail;
+            if (detail && Array.isArray(detail.notices)) {
+                applyNoticesSnapshot(detail);
+            } else {
+                void loadNotices();
+            }
         };
         window.addEventListener(APP_NOTICES_UPDATED_EVENT, onUpdated);
         return () => {
             window.removeEventListener(APP_NOTICES_UPDATED_EVENT, onUpdated);
         };
-    }, [isAuthenticated, loadNotices]);
-
-    useAppEvent(APP_EVENTS.POST_INBOX_UPDATED, () => {
-        void loadNotices();
-    }, isAuthenticated);
-
-    useAppEvent(APP_EVENTS.SYNC_COMPLETED, () => {
-        void loadNotices();
-    }, isAuthenticated);
+    }, [isAuthenticated, loadNotices, applyNoticesSnapshot]);
 
     useEffect(() => {
         if (!isOpen) return;
@@ -118,8 +118,8 @@ export const NotificationBell: React.FC = () => {
                     return await marketService.markAppNoticesRead(notice.id, pwd || undefined);
                 });
                 if (res) {
-                    setNotices(res.notices || []);
-                    notifyAppNoticesUpdated();
+                    applyNoticesSnapshot(res);
+                    notifyAppNoticesUpdated(res);
                 }
             } catch {
                 // ignore
@@ -136,8 +136,8 @@ export const NotificationBell: React.FC = () => {
                 return await marketService.markAppNoticesRead(null, pwd || undefined);
             });
             if (res) {
-                setNotices(res.notices || []);
-                notifyAppNoticesUpdated();
+                applyNoticesSnapshot(res);
+                notifyAppNoticesUpdated(res);
             }
         } catch {
             // ignore
@@ -151,8 +151,8 @@ export const NotificationBell: React.FC = () => {
                 return await marketService.clearAppNotices(pwd || undefined);
             });
             if (res) {
-                setNotices(res.notices || []);
-                notifyAppNoticesUpdated();
+                applyNoticesSnapshot(res);
+                notifyAppNoticesUpdated(res);
             }
         } catch {
             // ignore

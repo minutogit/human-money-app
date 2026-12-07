@@ -3878,3 +3878,164 @@ fn ws3_explicit_password_forwards_to_lifecycle_key_and_rejects_wrong_pw() {
         "signed card must carry the persisted cosigner_veto_pub"
     );
 }
+
+#[test]
+fn test_build_share_artifacts_and_resolve_card_recipient_preserve_picture_and_tombstone_clears_contact() {
+    use base64::engine::general_purpose::STANDARD;
+    use base64::Engine;
+
+    let base_dir = temp_test_dir("card_avatar_share_resolve_tombstone");
+    let pw = "TestPassword123!";
+    let alice_svc = setup_test_app(&base_dir.path().join("alice"), "Alice", ALICE_PHRASE, pw);
+    let bob_svc = setup_test_app(&base_dir.path().join("bob"), "Bob", BOB_PHRASE, pw);
+    let alice_did = alice_svc.with_wallet(|w| w.get_user_id().to_string()).unwrap();
+    let alice_state = create_test_state(alice_svc);
+    let bob_state = create_test_state(bob_svc);
+
+    let picture_uri = format!(
+        "data:image/webp;base64,{}",
+        STANDARD.encode(make_test_vp8_webp(96, 96))
+    );
+    let saved_profile = save_my_market_profile_impl(
+        FrontendSaveMyMarketProfileRequest {
+            profile: FrontendUserProfile {
+                first_name: Some("Alice".to_string()),
+                last_name: Some("Card".to_string()),
+                picture_url: Some(picture_uri.clone()),
+                ..Default::default()
+            },
+            visibility: CardFieldVisibility {
+                picture: FieldAudience::Everyone,
+                ..Default::default()
+            },
+            skills: vec![],
+            max_hops: 2,
+            validity_years: 2,
+            allow_inquiries: true,
+            published: Some(true),
+        },
+        Some(pw.to_string()),
+        &alice_state,
+    )
+    .unwrap();
+
+    let share_uri = saved_profile
+        .share_uri
+        .clone()
+        .expect("published profile must produce full share_uri");
+
+    // Recipient resolves share_uri and receives Alice's avatar picture_url
+    let resolved = resolve_card_recipient_impl(share_uri.clone(), &bob_state).unwrap();
+    assert_eq!(resolved.did, alice_did);
+    assert_eq!(resolved.picture_url.as_deref(), Some(picture_uri.as_str()));
+
+    // Seed Alice as an existing contact without avatar before importing her card
+    {
+        let mut bob_guard = bob_state.lock_service().unwrap();
+        let alice_contact = crate::models::FrontendContact {
+            did: alice_did.clone(),
+            profile: human_money_core::models::profile::PublicProfile {
+                first_name: Some("Alice".to_string()),
+                picture_url: None,
+                ..Default::default()
+            }
+            .into(),
+            tags: vec![],
+            added_at: "2026-12-07T00:00:00Z".to_string(),
+            notes: None,
+            trust_level: None,
+            desired_hops: None,
+            has_peer_list: false,
+            peer_list_updated_at: None,
+            syncs: vec![],
+            cosigner_veto_pub: None,
+        };
+        bob_state
+            .save_contact_with_companions(&mut bob_guard, alice_contact, Some(pw), false, |_, _, _| {
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    // Importing Alice's card returns her picture_url and updates the stored contact's picture_url
+    let import_res =
+        import_contact_card_impl(share_uri, Some(pw.to_string()), &bob_state).unwrap();
+    assert_eq!(import_res.did.as_deref(), Some(alice_did.as_str()));
+    assert_eq!(
+        import_res
+            .imported_profile
+            .as_ref()
+            .and_then(|p| p.picture_url.as_deref()),
+        Some(picture_uri.as_str())
+    );
+    let bob_contacts = {
+        let mut bob_guard = bob_state.lock_service().unwrap();
+        bob_state.load_contacts(&mut bob_guard, Some(pw)).unwrap()
+    };
+    assert_eq!(
+        bob_contacts
+            .iter()
+            .find(|c| c.did == alice_did)
+            .and_then(|c| c.profile.picture_url.as_deref()),
+        Some(picture_uri.as_str())
+    );
+
+    // Alice unpublishes her card -> generates tombstone envelope; Bob importing it clears cached avatar
+    let unpublished = save_my_market_profile_impl(
+        FrontendSaveMyMarketProfileRequest {
+            profile: FrontendUserProfile {
+                first_name: Some("Alice".to_string()),
+                last_name: Some("Card".to_string()),
+                organization: Some("Regensburg".to_string()),
+                picture_url: Some(picture_uri),
+                ..Default::default()
+            },
+            visibility: CardFieldVisibility {
+                organization: FieldAudience::Everyone,
+                picture: FieldAudience::Everyone,
+                ..Default::default()
+            },
+            skills: vec![],
+            max_hops: 2,
+            validity_years: 2,
+            allow_inquiries: true,
+            published: Some(false),
+        },
+        Some(pw.to_string()),
+        &alice_state,
+    )
+    .unwrap();
+    assert!(!unpublished.published);
+
+    let alice_tombstone_env = {
+        let mut alice_guard = alice_state.lock_service().unwrap();
+        let store = super::storage::load_own_market_profile_state(
+            &alice_state,
+            &mut alice_guard,
+            Some(pw),
+        )
+        .unwrap();
+        let card = store
+            .last_card
+            .expect("unpublishing should preserve tombstone card for propagation");
+        assert!(card.disclosures.is_empty());
+        serde_json::to_string(&humoco_market::own_envelope(
+            humoco_market::render_wire(&card, 1, humoco_market::WireFilter::Full).unwrap(),
+        ))
+        .unwrap()
+    };
+
+    import_contact_card_impl(alice_tombstone_env, Some(pw.to_string()), &bob_state).unwrap();
+    let bob_contacts_after = {
+        let mut bob_guard = bob_state.lock_service().unwrap();
+        bob_state.load_contacts(&mut bob_guard, Some(pw)).unwrap()
+    };
+    assert_eq!(
+        bob_contacts_after
+            .iter()
+            .find(|c| c.did == alice_did)
+            .and_then(|c| c.profile.picture_url.as_ref()),
+        None,
+        "importing a tombstone card must clear cached contact picture_url"
+    );
+}

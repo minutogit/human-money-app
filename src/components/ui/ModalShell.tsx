@@ -105,7 +105,7 @@ export function ModalShell({
                 )}
 
                 {(title || description) && (
-                    <div className={`px-6 pt-6 pb-3 ${onClose && !hideCloseButton ? 'pr-14' : ''}`}>
+                    <div className={`px-6 pt-6 pb-3 shrink-0 ${onClose && !hideCloseButton ? 'pr-14' : ''}`}>
                         {title && (
                             typeof title === 'string' ? (
                                 <h2 className="text-xl font-bold text-theme-primary mb-2">{title}</h2>
@@ -120,13 +120,13 @@ export function ModalShell({
                 )}
 
                 {children && (
-                    <div className="px-6 py-3 overflow-y-auto overflow-x-hidden flex-1">
+                    <div className="px-6 py-3 overflow-y-auto overflow-x-hidden flex-1 min-h-0">
                         {children}
                     </div>
                 )}
 
                 {footer && (
-                    <div className="px-6 py-4 border-t border-theme-subtle/60 bg-white/50">
+                    <div className="px-6 py-4 shrink-0 border-t border-theme-subtle/60 bg-white/50">
                         {footer}
                     </div>
                 )}

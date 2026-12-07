@@ -28,7 +28,7 @@ import {
     Heart,
     MessageSquare,
     Clock,
-    EyeOff,
+    ShieldBan,
 } from 'lucide-react';
 import {
     FrontendMarketPerson,
@@ -57,7 +57,7 @@ import { logger } from '../../utils/log';
 import { Advanced } from '../ui/Advanced';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
-import { openUrl } from '@tauri-apps/plugin-opener';
+import { ExternalContactLink } from '../ui/ExternalContactLink';
 
 export interface MarketPersonViewProps {
     person: FrontendMarketPerson;
@@ -217,28 +217,6 @@ export const MarketPersonView: React.FC<MarketPersonViewProps> = ({
         }
     };
 
-    const handleOpenWebsite = async (url: string) => {
-        const trimmed = url.trim();
-        if (!trimmed) return;
-        const candidate = /^[a-zA-Z][a-zA-Z\d+.-]*:/.test(trimmed) ? trimmed : `https://${trimmed}`;
-        let parsed: URL;
-        try {
-            parsed = new URL(candidate);
-        } catch {
-            logger.warn(`Refused to open invalid website URL: ${url}`);
-            return;
-        }
-        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-            logger.warn(`Refused to open website with unsupported scheme: ${parsed.protocol}`);
-            return;
-        }
-        try {
-            await openUrl(parsed.toString());
-        } catch (err) {
-            logger.warn(`Failed to open website ${url}: ${stringifyError(err)}`);
-        }
-    };
-
     // Messaging flow
     const findExistingThread = useCallback(
         (ctx: ThreadContext): FrontendMessageThread | undefined => {
@@ -387,11 +365,11 @@ export const MarketPersonView: React.FC<MarketPersonViewProps> = ({
                             size="sm"
                             onClick={() => onMutePerson(currentPerson.did, displayName)}
                             data-testid="market-person-mute-btn"
-                            title={t('marketplace.mutePersonBtn', 'Person ausblenden')}
+                            title={t('marketplace.mutePersonBtn', 'Als Spam blockieren')}
                             className="gap-2 shadow-sm text-theme-light hover:text-rose-700 hover:border-rose-300"
                         >
-                            <EyeOff size={15} />
-                            <span>{t('marketplace.mutePersonBtn', 'Person ausblenden')}</span>
+                            <ShieldBan size={15} />
+                            <span>{t('marketplace.mutePersonBtn', 'Als Spam blockieren')}</span>
                         </Button>
                     )}
                 </div>
@@ -581,29 +559,39 @@ export const MarketPersonView: React.FC<MarketPersonViewProps> = ({
                         {currentPerson.profile.email && (
                             <div className="flex items-center gap-2">
                                 <Mail size={15} className="shrink-0 text-theme-primary" />
-                                <a href={`mailto:${currentPerson.profile.email}`} className="hover:underline truncate">
-                                    {currentPerson.profile.email}
-                                </a>
+                                <ExternalContactLink
+                                    kind="email"
+                                    value={currentPerson.profile.email}
+                                    className="hover:underline truncate text-left cursor-pointer"
+                                />
                             </div>
                         )}
                         {currentPerson.profile.phone && (
                             <div className="flex items-center gap-2">
                                 <Phone size={15} className="shrink-0 text-theme-primary" />
-                                <a href={`tel:${currentPerson.profile.phone}`} className="hover:underline truncate">
-                                    {currentPerson.profile.phone}
-                                </a>
+                                <ExternalContactLink
+                                    kind="phone"
+                                    value={currentPerson.profile.phone}
+                                    className="hover:underline truncate text-left cursor-pointer"
+                                />
                             </div>
                         )}
                         {currentPerson.profile.url && (
                             <div className="flex items-center gap-2">
                                 <Globe size={15} className="shrink-0 text-theme-primary" />
-                                <button
-                                    type="button"
-                                    onClick={() => handleOpenWebsite(currentPerson.profile.url!)}
-                                    className="hover:underline truncate text-theme-primary text-left"
+                                <ExternalContactLink
+                                    kind="url"
+                                    value={
+                                        /^[a-zA-Z][a-zA-Z\d+.-]*:/.test(
+                                            currentPerson.profile.url.trim(),
+                                        )
+                                            ? currentPerson.profile.url.trim()
+                                            : `https://${currentPerson.profile.url.trim()}`
+                                    }
+                                    className="hover:underline truncate text-theme-primary text-left cursor-pointer"
                                 >
                                     {currentPerson.profile.url}
-                                </button>
+                                </ExternalContactLink>
                             </div>
                         )}
                     </div>

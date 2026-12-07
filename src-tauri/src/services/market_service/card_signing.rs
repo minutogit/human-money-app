@@ -39,6 +39,7 @@ pub fn build_share_artifacts(
     let file_wire = serde_json::to_string_pretty(&file_env).map_err(|e| {
         FrontendError::from(format!("Failed to serialize file CardEnvelope: {}", e))
     })?;
+    let (_, full_share_uri, _) = build_envelope_share_uri_and_qr(&file_env)?;
 
     if let Some(qr_wire) = humoco_market::render_wire(
         card,
@@ -46,18 +47,17 @@ pub fn build_share_artifacts(
         humoco_market::WireFilter::FitBytes(humoco_market::MAX_SCREEN_QR_BYTES),
     ) {
         let qr_env = humoco_market::own_envelope(qr_wire.clone());
-        let (_, qr_share_uri, qr_svg) = build_envelope_share_uri_and_qr(&qr_env)?;
+        let (_, _, qr_svg) = build_envelope_share_uri_and_qr(&qr_env)?;
         if qr_svg.is_some() {
             return Ok(ShareArtifacts {
                 file_wire,
-                share_uri: qr_share_uri,
+                share_uri: full_share_uri,
                 qr_svg,
                 qr_is_partial: qr_wire.len() < raw_file_wire.len(),
             });
         }
     }
 
-    let (_, full_share_uri, _) = build_envelope_share_uri_and_qr(&file_env)?;
     Ok(ShareArtifacts {
         file_wire,
         share_uri: full_share_uri,

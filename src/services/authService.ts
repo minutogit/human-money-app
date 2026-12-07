@@ -40,6 +40,11 @@ export interface HandoverArgs {
     targetInstanceId: string;
 }
 
+export interface ChangePasswordResultDto {
+    sessionStatus: SessionStatusDto;
+    pinWasReset: boolean;
+}
+
 export const authService = {
     listProfiles: async () => {
         return await invoke<ProfileInfo[]>("list_profiles");
@@ -152,6 +157,18 @@ export const authService = {
     elevateSessionWithPassword: async (masterPassword: string): Promise<SessionStatusDto> => {
         return await invoke<SessionStatusDto>("elevate_session_with_password", {
             masterPassword,
+        });
+    },
+
+    changeProfilePassword: async (
+        oldPassword: string,
+        newPassword: string,
+        folderName?: string
+    ): Promise<ChangePasswordResultDto> => {
+        return await invoke<ChangePasswordResultDto>("change_profile_password", {
+            oldPassword,
+            newPassword,
+            folderName: folderName ?? null,
         });
     },
 };

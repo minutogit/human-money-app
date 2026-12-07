@@ -603,6 +603,7 @@ pub fn run() {
             enable_profile_pin,
             disable_profile_pin,
             elevate_session_with_password,
+            change_profile_password,
             recover_wallet_and_set_new_password,
             logout,
             delete_profile,

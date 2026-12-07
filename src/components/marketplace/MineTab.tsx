@@ -65,6 +65,9 @@ export const MineTab: React.FC<MineTabProps> = ({
     const draftAds = myProfile.ads.filter((a) => !a.published);
     const publishedAds = myProfile.ads.filter((a) => a.published && a.status === 'active');
     const expiredAds = myProfile.ads.filter((a) => a.published && a.status === 'expired');
+    const expiringPublishedCount = publishedAds.filter(
+        (ad) => ad.kind !== 'event' && ad.daysLeft <= 14,
+    ).length;
 
     const renderKindBadge = (ad: FrontendMyAd) => {
         const kindLabel =
@@ -172,13 +175,28 @@ export const MineTab: React.FC<MineTabProps> = ({
             {/* (b) Meine Inserate                                      */}
             {/* ======================================================== */}
             <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                    <div>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 flex-wrap">
                         <h3 className="text-xs font-black uppercase tracking-wider text-theme-secondary flex items-center gap-2">
                             <Tag size={14} className="text-theme-primary" />
                             <span>{t('marketplace.myAdsTitle', 'Meine Inserate')}</span>
                             <span className="text-theme-light font-normal">({publishedAds.length + draftAds.length})</span>
                         </h3>
+                        {expiringPublishedCount > 0 && (
+                            <span
+                                data-testid="mine-expiring-ads-chip"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200/80"
+                            >
+                                <Clock size={11} className="text-amber-600 shrink-0" />
+                                <span>
+                                    {expiringPublishedCount === 1
+                                        ? t('marketplace.expiringAdsChipSingle', '1 läuft bald ab')
+                                        : t('marketplace.expiringAdsChip', '{{count}} laufen bald ab', {
+                                              count: expiringPublishedCount,
+                                          })}
+                                </span>
+                            </span>
+                        )}
                     </div>
                     <Button
                         size="xs"
@@ -226,10 +244,15 @@ export const MineTab: React.FC<MineTabProps> = ({
                         )}
                         {publishedAds.map((ad) => {
                             const isEvent = ad.kind === 'event';
+                            const isExpiringSoon = !isEvent && ad.daysLeft <= 14;
                             return (
                                 <div
                                     key={ad.id}
-                                    className="p-4 sm:p-5 rounded-2xl bg-white border border-theme-subtle flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 shadow-xs"
+                                    className={`p-4 sm:p-5 rounded-2xl flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 shadow-xs border ${
+                                        isExpiringSoon
+                                            ? 'bg-amber-50/35 border-amber-300/80'
+                                            : 'bg-white border-theme-subtle'
+                                    }`}
                                     data-testid={`my-active-ad-${ad.id}`}
                                 >
                                     <div className="space-y-1.5 min-w-0 flex-1 w-full">
@@ -286,7 +309,11 @@ export const MineTab: React.FC<MineTabProps> = ({
                                                     size="xs"
                                                     variant="outline"
                                                     onClick={() => (onQuickRenewAd ? onQuickRenewAd(ad) : onRenewAd(ad))}
-                                                    className="flex items-center gap-1"
+                                                    className={`flex items-center gap-1 ${
+                                                        isExpiringSoon
+                                                            ? 'border-amber-300 bg-amber-50/70 text-amber-900 hover:bg-amber-100'
+                                                            : ''
+                                                    }`}
                                                     data-testid={`quick-renew-ad-${ad.id}`}
                                                 >
                                                     <RefreshCw size={13} />

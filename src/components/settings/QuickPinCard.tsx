@@ -20,12 +20,15 @@ export interface QuickPinCardProps {
     onPinStatusChange?: (enabled: boolean) => void;
     footer?: React.ReactNode;
     titleKey?: string;
+    /** Bumped by sibling AppAccessCard sections (e.g. password change) to reload PIN status. */
+    pinResetVersion?: number;
 }
 
 export const QuickPinCard: React.FC<QuickPinCardProps> = ({
     onPinStatusChange,
     footer,
     titleKey = 'settings.quickPinTitle',
+    pinResetVersion = 0,
 }) => {
     const { t } = useTranslation();
     const { folderName, accessMode = 'full', elevateSession, refreshSessionStatus } = useSession();
@@ -73,8 +76,10 @@ export const QuickPinCard: React.FC<QuickPinCardProps> = ({
     }, [folderName]);
 
     useEffect(() => {
-        refreshStatus();
-    }, [refreshStatus]);
+        if (pinResetVersion >= 0) {
+            refreshStatus();
+        }
+    }, [refreshStatus, pinResetVersion]);
 
     const sanitizePinInput = (val: string) => val.replace(/\D/g, '').slice(0, 8);
 

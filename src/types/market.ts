@@ -494,6 +494,7 @@ export interface FrontendResolvedCardRecipient {
     recipientId: string;
     did: string;
     displayName?: string | null;
+    pictureUrl?: string | null;
 }
 
 export interface FrontendUnsupportedPostItem {

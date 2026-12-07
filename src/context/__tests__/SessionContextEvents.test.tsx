@@ -353,7 +353,8 @@ describe('SessionContext Tauri event bridge', () => {
 
       expect(received).toContain(APP_EVENTS.MARKET_CARD_UPDATED);
       expect(received).toContain(APP_EVENTS.SYNC_COMPLETED);
-      expect(received).not.toContain(APP_EVENTS.CONTACTS_UPDATED);
+      expect(received).toContain(APP_EVENTS.CONTACTS_UPDATED);
+      expect(received).not.toContain(APP_EVENTS.WOT_UPDATED);
     } finally {
       window.removeEventListener(APP_EVENTS.MARKET_CARD_UPDATED, onCard);
       window.removeEventListener(APP_EVENTS.CONTACTS_UPDATED, onContacts);

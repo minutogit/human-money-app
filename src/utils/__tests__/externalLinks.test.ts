@@ -1,6 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { isStrictHttpsUrl, openStrictHttpsUrl } from '../externalLinks';
+import {
+    isStrictHttpsUrl,
+    normalizeExternalTarget,
+    openExternalTarget,
+    openStrictHttpsUrl,
+} from '../externalLinks';
+import { copyToClipboard } from '../clipboard';
+import { TRANSIENT_SYNC_TOAST_EVENT } from '../syncEvents';
+
+vi.mock('../clipboard', () => ({
+    copyToClipboard: vi.fn().mockResolvedValue(true),
+}));
 
 describe('externalLinks strict HTTPS guard', () => {
     beforeEach(() => {
@@ -56,5 +67,78 @@ describe('externalLinks strict HTTPS guard', () => {
         const opened = await openStrictHttpsUrl('https://bio-verband.example/info');
         expect(opened).toBe(false);
         expect(openUrl).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('normalizeExternalTarget and openExternalTarget', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        vi.mocked(copyToClipboard).mockResolvedValue(true);
+    });
+
+    it('accepts safe email addresses and rejects header/query injection attempts', async () => {
+        expect(normalizeExternalTarget(' alice.bob+shop@example.org ', 'email')).toEqual({
+            uri: 'mailto:alice.bob+shop@example.org',
+            copyValue: 'alice.bob+shop@example.org',
+        });
+
+        for (const badEmail of [
+            'alice@example.org?cc=evil@attacker.org',
+            'alice@example.org&subject=hi',
+            'alice@example.org#frag',
+            'alice\nbcc:evil@x.com@example.org',
+            'alice\rbcc:evil@x.com@example.org',
+            'alice @example.org',
+            'a@b@example.org',
+            'alice@localhost',
+            'alice@.example.org',
+        ]) {
+            expect(normalizeExternalTarget(badEmail, 'email')).toBeNull();
+            expect(await openExternalTarget(badEmail, 'email')).toBe('invalid');
+        }
+        expect(openUrl).not.toHaveBeenCalled();
+    });
+
+    it('accepts safe phone numbers and blocks USSD/DTMF special sequences', async () => {
+        expect(normalizeExternalTarget(' +49 (170) 123-4567 ', 'phone')).toEqual({
+            uri: 'tel:+491701234567',
+            copyValue: '+49 (170) 123-4567',
+        });
+
+        for (const badPhone of [
+            '*100#',
+            '#31#01701234567',
+            '+491701234567;wait',
+            '0170/12345',
+            '12+3456',
+            '12',
+            'abc1234',
+        ]) {
+            expect(normalizeExternalTarget(badPhone, 'phone')).toBeNull();
+            expect(await openExternalTarget(badPhone, 'phone')).toBe('invalid');
+        }
+        expect(openUrl).not.toHaveBeenCalled();
+    });
+
+    it('opens valid mailto/tel/url via openUrl and falls back to clipboard + toast if opener fails', async () => {
+        expect(await openExternalTarget('marta@dorf.example', 'email')).toBe('opened');
+        expect(openUrl).toHaveBeenCalledWith('mailto:marta@dorf.example');
+
+        expect(await openExternalTarget('+49 761 1234', 'phone')).toBe('opened');
+        expect(openUrl).toHaveBeenCalledWith('tel:+497611234');
+
+        const events: CustomEvent[] = [];
+        const listener = (e: Event) => events.push(e as CustomEvent);
+        window.addEventListener(TRANSIENT_SYNC_TOAST_EVENT, listener);
+        try {
+            vi.mocked(openUrl).mockRejectedValueOnce(new Error('no mail client'));
+            const result = await openExternalTarget('marta@dorf.example', 'email');
+            expect(result).toBe('copied');
+            expect(copyToClipboard).toHaveBeenCalledWith('marta@dorf.example');
+            expect(events).toHaveLength(1);
+            expect(events[0].detail.message).toContain('marta@dorf.example');
+        } finally {
+            window.removeEventListener(TRANSIENT_SYNC_TOAST_EVENT, listener);
+        }
     });
 });

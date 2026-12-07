@@ -35,6 +35,13 @@ pub(crate) enum PostDispatchOutcome {
     UnsupportedPayload { payload_type: String },
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct MessageNoticeTarget {
+    pub thread_id: String,
+    pub counterparty_name: Option<String>,
+    pub is_new_thread: bool,
+}
+
 /// Counters and notices accumulated while dispatching decrypted incoming Post envelopes.
 #[derive(Default)]
 pub(crate) struct PostDispatchStats {
@@ -49,7 +56,7 @@ pub(crate) struct PostDispatchStats {
     pub new_thread_messages: usize,
     pub new_tolerance_payments: usize,
     pub pruned_boxes: usize,
-    pub last_message_notice_target: Option<(String, Option<String>)>,
+    pub message_notice_targets: Vec<MessageNoticeTarget>,
     pub errors: Vec<String>,
 }
 
@@ -1236,7 +1243,11 @@ fn handle_message_thread_start(
     }
 
     let ts = super::clamp_post_ts(start.created_at, ctx.now_secs);
-    stats.last_message_notice_target = Some((start.thread_id.clone(), sender_name.clone()));
+    stats.message_notice_targets.push(MessageNoticeTarget {
+        thread_id: start.thread_id.clone(),
+        counterparty_name: sender_name.clone(),
+        is_new_thread: true,
+    });
     post_state.message_threads.push(FrontendMessageThread {
         thread_id: start.thread_id.clone(),
         context: frontend_context,
@@ -1333,7 +1344,11 @@ fn handle_message_thread_reply(
     let cp_name =
         resolve_counterparty_info_for_session(ctx.state, ctx.session, ctx.sender_did, ctx.password)
             .0;
-    stats.last_message_notice_target = Some((thread.thread_id.clone(), cp_name));
+    stats.message_notice_targets.push(MessageNoticeTarget {
+        thread_id: thread.thread_id.clone(),
+        counterparty_name: cp_name,
+        is_new_thread: false,
+    });
     queue_ack_receipt(ctx, post_state, None);
     PostDispatchOutcome::Handled
 }

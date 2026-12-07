@@ -297,6 +297,18 @@ impl From<human_money_core::app_service::AppFacadeError> for FrontendError {
             human_money_core::app_service::AppFacadeError::Storage(
                 human_money_core::StorageError::AuthenticationFailed,
             ) => "error.auth.invalidPassword".to_string(),
+            human_money_core::app_service::AppFacadeError::Storage(
+                human_money_core::StorageError::EmptyPassword,
+            ) => "error.auth.passwordRequired".to_string(),
+            human_money_core::app_service::AppFacadeError::ValidationFailed(msg) => {
+                if msg.contains("must differ from current password") {
+                    "error.auth.newPasswordSameAsCurrent".to_string()
+                } else {
+                    let (c, d) = classify_error(msg);
+                    details = d;
+                    c
+                }
+            }
             human_money_core::app_service::AppFacadeError::Json(msg) => {
                 if msg.starts_with("Failed to parse ") || msg.starts_with("Failed to serialize ") {
                     "error.internal.unknown".to_string()
@@ -1186,6 +1198,16 @@ mod tests {
             human_money_core::StorageError::AuthenticationFailed,
         ));
         assert_eq!(auth_err.code, "error.auth.invalidPassword");
+
+        let empty_pw_err = FrontendError::from(AppFacadeError::Storage(
+            human_money_core::StorageError::EmptyPassword,
+        ));
+        assert_eq!(empty_pw_err.code, "error.auth.passwordRequired");
+
+        let same_pw_err = FrontendError::from(AppFacadeError::ValidationFailed(
+            "New password must differ from current password.".into(),
+        ));
+        assert_eq!(same_pw_err.code, "error.auth.newPasswordSameAsCurrent");
 
         let login_wrap = FrontendError::from(AppFacadeError::Crypto(
             "Login failed (check password): Storage Error: Authentication failed".into(),

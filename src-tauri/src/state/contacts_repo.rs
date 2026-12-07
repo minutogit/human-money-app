@@ -36,9 +36,11 @@ impl AppState {
             };
 
         let wot_opt = self.cache_wot();
+        let card_store_opt = self.load_card_store_or_cached(service, password).ok();
         let mut contacts: Vec<FrontendContact> = address_book.contacts.into_values().collect();
         for c in contacts.iter_mut() {
             enrich_contact_with_wot(c, wot_opt.as_ref());
+            enrich_contact_with_card(c, card_store_opt.as_ref());
             c.syncs.truncate(humoco_market::MAX_CARD_DROPS);
         }
         contacts.sort_by(|a, b| {
@@ -227,22 +229,25 @@ impl AppState {
                 Vec<crate::models::FrontendSyncDescriptor>,
                 Option<String>,
             ) = match self.load_card_store_or_cached(service, password) {
-                Ok(store) => find_card_in_store(&store, &contact.did)
-                    .map(|sc| {
-                        let veto_pub = if sc.card.disclosures.is_empty() {
-                            None
-                        } else {
-                            sc.card.payload.cosigner_veto_pub.clone()
-                        };
-                        (
-                            sanitize_untrusted_sync_descriptors(
-                                &sc.card.payload.drops,
-                                humoco_market::MAX_CARD_DROPS,
-                            ),
-                            veto_pub,
-                        )
-                    })
-                    .unwrap_or_default(),
+                Ok(store) => {
+                    enrich_contact_with_card(&mut contact, Some(&store));
+                    find_card_in_store(&store, &contact.did)
+                        .map(|sc| {
+                            let veto_pub = if sc.card.disclosures.is_empty() {
+                                None
+                            } else {
+                                sc.card.payload.cosigner_veto_pub.clone()
+                            };
+                            (
+                                sanitize_untrusted_sync_descriptors(
+                                    &sc.card.payload.drops,
+                                    humoco_market::MAX_CARD_DROPS,
+                                ),
+                                veto_pub,
+                            )
+                        })
+                        .unwrap_or_default()
+                }
                 Err(e) => {
                     log::warn!("Failed to load CardStore during save_contact: {}", e);
                     (Vec::new(), None)
@@ -631,6 +636,16 @@ impl AppState {
                             }
                         }
                         let _ = changed;
+                    } else if let Ok(mut book) = load_store_or_default::<FrontendAddressBook>(
+                        service,
+                        STORE_ADDRESS_BOOK,
+                        password,
+                    ) {
+                        if clear_contact_picture_on_card_tombstone(&mut book, &did)
+                            && save_store(service, STORE_ADDRESS_BOOK, &book, password).is_ok()
+                        {
+                            self.set_cached_contacts_for_service(service, Some(book));
+                        }
                     }
                 }
             }
@@ -1147,6 +1162,51 @@ pub(crate) fn apply_card_cosigner_veto_pub_to_contact(
         } else {
             false
         }
+    })
+}
+
+/// Enriches an address-book contact's `picture_url` from a known published `CardStore` entry
+/// when the stored contact lacks an avatar. Never applies pictures from empty tombstone cards.
+pub(crate) fn enrich_contact_with_card(
+    contact: &mut FrontendContact,
+    card_store_opt: Option<&humoco_market::CardStore>,
+) {
+    let has_pic = contact
+        .profile
+        .picture_url
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|s| !s.is_empty());
+    if has_pic {
+        return;
+    }
+    let Some(store) = card_store_opt else {
+        return;
+    };
+    let Some(stored) = find_card_in_store(store, &contact.did) else {
+        return;
+    };
+    if stored.card.disclosures.is_empty() {
+        return;
+    }
+    let card_profile = humoco_market::extract_public_profile(&stored.card);
+    if let Some(pic) = card_profile
+        .picture_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        contact.profile.picture_url = Some(pic.to_string());
+    }
+}
+
+/// Clears cached `picture_url` on matching address-book contacts when a card tombstone arrives.
+pub(crate) fn clear_contact_picture_on_card_tombstone(
+    address_book: &mut FrontendAddressBook,
+    card_did: &str,
+) -> bool {
+    apply_to_matching_contacts(address_book, card_did, |contact| {
+        contact.profile.picture_url.take().is_some()
     })
 }
 

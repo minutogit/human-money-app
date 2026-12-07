@@ -168,6 +168,7 @@ export const COMMAND_ACCESS_POLICY = {
     // Full (requires master password or elevated Full session)
     enable_profile_pin: "full",
     disable_profile_pin: "full",
+    change_profile_password: "full",
     delete_profile: "full",
     create_new_voucher: "full",
     patch_security_policy: "full",
@@ -210,6 +211,7 @@ export type RegisteredTauriCommand = keyof typeof COMMAND_ACCESS_POLICY;
  */
 export const EXPLICIT_PASSWORD_REAUTH_COMMANDS: ReadonlySet<RegisteredTauriCommand> = new Set([
     "delete_profile",
+    "change_profile_password",
 ]);
 
 export function protectCommandOptions(

@@ -4,6 +4,7 @@ import { UserAvatar } from '../../ui/UserAvatar';
 import { NotificationBell } from '../NotificationBell';
 import { EventToastStack } from '../EventToastStack';
 import { marketService } from '../../../services/marketService';
+import { APP_EVENTS, emitAppEvent } from '../../../utils/appEvents';
 import { notifyAppNoticesUpdated, showTransientSyncToast } from '../../../utils/syncEvents';
 
 vi.mock('../../../services/marketService');
@@ -343,6 +344,138 @@ describe('UserAvatar, NotificationBell and EventToastStack', () => {
             expect(mockProtectAction).toHaveBeenCalled();
             expect(marketService.markAppNoticesRead).toHaveBeenCalledWith('n-toast-1', 'toast-pw');
             expect(mockNavigate).toHaveBeenCalledWith({ view: 'wallet' });
+        });
+    });
+
+    it('NotificationBell applies snapshot details without extra refetches and ignores unrelated sync events', async () => {
+        const nowSecs = Math.floor(Date.now() / 1000);
+        vi.mocked(marketService.getAppNotices).mockResolvedValueOnce({
+            lastSyncAt: nowSecs - 60,
+            notices: [
+                {
+                    id: 'n-msg-1',
+                    kind: 'message',
+                    createdAt: nowSecs - 30,
+                    read: false,
+                    importedPayments: 0,
+                    importedReceipts: 0,
+                    importedSignatures: 0,
+                    newSignRequests: 0,
+                    newWotHandshakes: 0,
+                    newMessageThreads: 1,
+                    newThreadMessages: 0,
+                    importedCards: 0,
+                    newAds: 0,
+                    counterpartyName: 'Alice',
+                    threadId: 'thr-alice-1',
+                },
+            ],
+        });
+
+        render(<NotificationBell />);
+        expect(await screen.findByTestId('notification-bell-badge')).toHaveTextContent('1');
+        expect(marketService.getAppNotices).toHaveBeenCalledTimes(1);
+
+        // Unrelated POST_INBOX_UPDATED / SYNC_COMPLETED must NOT cause redundant bell refetches
+        act(() => {
+            emitAppEvent(APP_EVENTS.POST_INBOX_UPDATED);
+            emitAppEvent(APP_EVENTS.SYNC_COMPLETED, { source: 'post' });
+        });
+        expect(marketService.getAppNotices).toHaveBeenCalledTimes(1);
+
+        // Passing snapshot detail clears unread badge immediately with zero additional getAppNotices calls
+        act(() => {
+            notifyAppNoticesUpdated({
+                lastSyncAt: nowSecs,
+                notices: [
+                    {
+                        id: 'n-msg-1',
+                        kind: 'message',
+                        createdAt: nowSecs - 30,
+                        read: true,
+                        importedPayments: 0,
+                        importedReceipts: 0,
+                        importedSignatures: 0,
+                        newSignRequests: 0,
+                        newWotHandshakes: 0,
+                        newMessageThreads: 1,
+                        newThreadMessages: 0,
+                        importedCards: 0,
+                        newAds: 0,
+                        counterpartyName: 'Alice',
+                        threadId: 'thr-alice-1',
+                    },
+                ],
+            });
+        });
+        expect(screen.queryByTestId('notification-bell-badge')).not.toBeInTheDocument();
+        expect(marketService.getAppNotices).toHaveBeenCalledTimes(1);
+    });
+
+    it('EventToastStack automatically closes active notice toast when notice becomes read', async () => {
+        const nowSecs = Math.floor(Date.now() / 1000);
+        vi.mocked(marketService.getAppNotices).mockResolvedValueOnce({
+            lastSyncAt: nowSecs - 60,
+            notices: [],
+        });
+
+        render(<EventToastStack />);
+        await waitFor(() => {
+            expect(marketService.getAppNotices).toHaveBeenCalledTimes(1);
+        });
+
+        act(() => {
+            notifyAppNoticesUpdated({
+                lastSyncAt: nowSecs - 5,
+                notices: [
+                    {
+                        id: 'n-msg-live',
+                        kind: 'message',
+                        createdAt: nowSecs - 5,
+                        read: false,
+                        importedPayments: 0,
+                        importedReceipts: 0,
+                        importedSignatures: 0,
+                        newSignRequests: 0,
+                        newWotHandshakes: 0,
+                        newMessageThreads: 1,
+                        newThreadMessages: 0,
+                        importedCards: 0,
+                        newAds: 0,
+                        counterpartyName: 'Alice',
+                        threadId: 'thr-live-1',
+                    },
+                ],
+            });
+        });
+        expect(await screen.findByText('Neue Nachricht')).toBeInTheDocument();
+
+        act(() => {
+            notifyAppNoticesUpdated({
+                lastSyncAt: nowSecs,
+                notices: [
+                    {
+                        id: 'n-msg-live',
+                        kind: 'message',
+                        createdAt: nowSecs - 5,
+                        read: true,
+                        importedPayments: 0,
+                        importedReceipts: 0,
+                        importedSignatures: 0,
+                        newSignRequests: 0,
+                        newWotHandshakes: 0,
+                        newMessageThreads: 1,
+                        newThreadMessages: 0,
+                        importedCards: 0,
+                        newAds: 0,
+                        counterpartyName: 'Alice',
+                        threadId: 'thr-live-1',
+                    },
+                ],
+            });
+        });
+        await waitFor(() => {
+            expect(screen.queryByText('Neue Nachricht')).not.toBeInTheDocument();
         });
     });
 });

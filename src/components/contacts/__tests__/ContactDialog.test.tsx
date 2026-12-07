@@ -625,4 +625,59 @@ describe('ContactDialog Component', () => {
     fireEvent.click(enabledBtn);
     expect(onMessageContact).toHaveBeenCalledWith(withSync);
   });
+
+  it('populates pictureUrl from resolved card payload on preview/save and clears it when DID is changed manually', async () => {
+    const picUrl = 'data:image/webp;base64,QUJDREVGRw==';
+    vi.mocked(marketService.resolveCardRecipient).mockResolvedValue({
+      recipientId: 'did:key:z6MkCardWithAvatar111',
+      did: 'did:key:z6MkCardWithAvatar111',
+      displayName: 'Clara Card',
+      pictureUrl: picUrl,
+    });
+
+    render(
+      <UiModeProvider>
+        <ContactDialog
+          isOpen={true}
+          onClose={mockOnClose}
+          onSave={mockOnSave}
+        />
+      </UiModeProvider>
+    );
+
+    const didInput = screen.getByTestId('contact-did-input');
+    fireEvent.change(didInput, {
+      target: { value: 'humoco://card?env=eyJ0ZXN0IjoxfQ' },
+    });
+
+    await waitFor(() => {
+      const img = document.querySelector('img');
+      expect(img).not.toBeNull();
+      expect(img).toHaveAttribute('src', picUrl);
+    });
+
+    const saveBtn = screen.getByRole('button', {
+      name: /contacts\.saveContact|Kontakt speichern|Save Contact/i,
+    });
+    fireEvent.click(saveBtn);
+
+    await waitFor(() => {
+      expect(mockOnSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          did: 'did:key:z6MkCardWithAvatar111',
+          profile: expect.objectContaining({
+            pictureUrl: picUrl,
+          }),
+        })
+      );
+    });
+
+    // Manually changing the DID clears the previous card pictureUrl
+    fireEvent.change(didInput, {
+      target: { value: 'did:key:z6MkManualOtherDid222' },
+    });
+    await waitFor(() => {
+      expect(document.querySelector('img')).toBeNull();
+    });
+  });
 });

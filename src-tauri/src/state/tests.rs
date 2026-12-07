@@ -3413,3 +3413,620 @@ fn apply_card_profile_to_contact_sets_and_clears_picture_url() {
         &explicit_none
     ));
 }
+
+fn make_test_notice(id: &str, kind: &str, created_at: u64, read: bool) -> crate::models::FrontendAppNotice {
+    crate::models::FrontendAppNotice {
+        id: id.to_string(),
+        kind: kind.to_string(),
+        created_at,
+        read,
+        imported_payments: usize::from(kind == "payment"),
+        imported_receipts: 0,
+        imported_signatures: 0,
+        new_sign_requests: 0,
+        new_wot_handshakes: 0,
+        new_message_threads: 0,
+        new_thread_messages: 0,
+        imported_cards: 0,
+        new_ads: 0,
+        counterparty_name: None,
+        thread_id: None,
+    }
+}
+
+#[test]
+fn test_apply_app_notices_update_coalesces_message_threads_and_caps_max() {
+    let mut store = crate::models::StoredAppNotices {
+        last_sync_at: Some(200),
+        notices: vec![
+            crate::models::FrontendAppNotice {
+                id: "msg-t1-old".to_string(),
+                kind: "message".to_string(),
+                created_at: 100,
+                read: false,
+                imported_payments: 0,
+                imported_receipts: 0,
+                imported_signatures: 0,
+                new_sign_requests: 0,
+                new_wot_handshakes: 0,
+                new_message_threads: 1,
+                new_thread_messages: 3,
+                imported_cards: 0,
+                new_ads: 0,
+                counterparty_name: Some("Alice".to_string()),
+                thread_id: Some("thr-1".to_string()),
+            },
+            crate::models::FrontendAppNotice {
+                id: "msg-t3-keep".to_string(),
+                kind: "message".to_string(),
+                created_at: 95,
+                read: false,
+                imported_payments: 0,
+                imported_receipts: 0,
+                imported_signatures: 0,
+                new_sign_requests: 0,
+                new_wot_handshakes: 0,
+                new_message_threads: 1,
+                new_thread_messages: 0,
+                imported_cards: 0,
+                new_ads: 0,
+                counterparty_name: Some("Clara".to_string()),
+                thread_id: Some("thr-3".to_string()),
+            },
+            crate::models::FrontendAppNotice {
+                id: "msg-t2-read".to_string(),
+                kind: "message".to_string(),
+                created_at: 90,
+                read: true,
+                imported_payments: 0,
+                imported_receipts: 0,
+                imported_signatures: 0,
+                new_sign_requests: 0,
+                new_wot_handshakes: 0,
+                new_message_threads: 2,
+                new_thread_messages: 1,
+                imported_cards: 0,
+                new_ads: 0,
+                counterparty_name: None,
+                thread_id: Some("thr-2".to_string()),
+            },
+            make_test_notice("pay-keep", "payment", 80, false),
+        ],
+    };
+
+    // Coalesces unread thr-1 cleanly, resets already-read thr-2 without adding old counts,
+    // and ignores older last_sync_at timestamps.
+    super::storage::apply_app_notices_update(
+        &mut store,
+        Some(150),
+        vec![
+            crate::models::FrontendAppNotice {
+                id: "msg-t1-new".to_string(),
+                kind: "message".to_string(),
+                created_at: 210,
+                read: false,
+                imported_payments: 0,
+                imported_receipts: 0,
+                imported_signatures: 0,
+                new_sign_requests: 0,
+                new_wot_handshakes: 0,
+                new_message_threads: 0,
+                new_thread_messages: 2,
+                imported_cards: 0,
+                new_ads: 0,
+                counterparty_name: None,
+                thread_id: Some("thr-1".to_string()),
+            },
+            crate::models::FrontendAppNotice {
+                id: "msg-t2-new".to_string(),
+                kind: "message".to_string(),
+                created_at: 220,
+                read: false,
+                imported_payments: 0,
+                imported_receipts: 0,
+                imported_signatures: 0,
+                new_sign_requests: 0,
+                new_wot_handshakes: 0,
+                new_message_threads: 0,
+                new_thread_messages: 1,
+                imported_cards: 0,
+                new_ads: 0,
+                counterparty_name: Some("Bob".to_string()),
+                thread_id: Some("thr-2".to_string()),
+            },
+        ],
+    );
+
+    assert_eq!(store.last_sync_at, Some(200));
+    assert_eq!(store.notices.len(), 4);
+    let t1 = &store.notices[0];
+    assert_eq!(t1.thread_id.as_deref(), Some("thr-1"));
+    assert_eq!(t1.new_message_threads, 1);
+    assert_eq!(t1.new_thread_messages, 5);
+    assert_eq!(t1.counterparty_name.as_deref(), Some("Alice"));
+    assert!(!t1.read);
+
+    let t2 = &store.notices[1];
+    assert_eq!(t2.thread_id.as_deref(), Some("thr-2"));
+    assert_eq!(t2.new_message_threads, 0);
+    assert_eq!(t2.new_thread_messages, 1);
+    assert_eq!(t2.counterparty_name.as_deref(), Some("Bob"));
+    assert!(!t2.read);
+    assert_eq!(store.notices[2].id, "msg-t3-keep");
+    assert_eq!(store.notices[2].thread_id.as_deref(), Some("thr-3"));
+    assert_eq!(store.notices[3].id, "pay-keep");
+
+    // Advances last_sync_at when newer and enforces MAX_APP_NOTICES ceiling.
+    let overflow: Vec<_> = (0..(super::MAX_APP_NOTICES + 10))
+        .map(|i| make_test_notice(&format!("ov-{i}"), "payment", 300 + i as u64, false))
+        .collect();
+    super::storage::apply_app_notices_update(&mut store, Some(400), overflow);
+    assert_eq!(store.last_sync_at, Some(400));
+    assert_eq!(store.notices.len(), super::MAX_APP_NOTICES);
+}
+
+#[test]
+fn test_reconcile_app_notices_with_post_state_marks_read_by_thread_and_trust_queue() {
+    let make_thread = |id: &str, unread: bool| crate::models::FrontendMessageThread {
+        thread_id: id.to_string(),
+        context: crate::models::FrontendThreadContext::Direct,
+        counterparty_did: "did:key:z6MkTest".to_string(),
+        counterparty_name: Some("Alice".to_string()),
+        counterparty_picture_url: None,
+        is_contact: true,
+        created_at: 10,
+        updated_at: 20,
+        unread,
+        reply_syncs: vec![],
+        messages: vec![],
+    };
+
+    let mut msg_t1 = make_test_notice("m1", "message", 10, false);
+    msg_t1.thread_id = Some("thr-read".to_string());
+    msg_t1.new_message_threads = 1;
+
+    let mut msg_t2 = make_test_notice("m2", "message", 11, false);
+    msg_t2.thread_id = Some("thr-unread".to_string());
+    msg_t2.new_message_threads = 1;
+
+    let mut msg_dismissed = make_test_notice("m3", "message", 12, false);
+    msg_dismissed.thread_id = Some("thr-gone".to_string());
+    msg_dismissed.new_thread_messages = 1;
+
+    let mut msg_legacy = make_test_notice("m-legacy", "message", 13, false);
+    msg_legacy.new_message_threads = 1;
+
+    let mut trust_pending = make_test_notice("tr-pending", "trust", 14, false);
+    trust_pending.new_wot_handshakes = 1;
+
+    let mut trust_sign_active = make_test_notice("tr-sign-active", "trust", 14, false);
+    trust_sign_active.new_sign_requests = 2;
+
+    let mut trust_empty_counters = make_test_notice("tr-empty", "trust", 14, false);
+    trust_empty_counters.imported_signatures = 0;
+
+    let mut trust_sig = make_test_notice("tr-sig", "trust", 15, false);
+    trust_sig.new_wot_handshakes = 1;
+    trust_sig.imported_signatures = 1;
+
+    let mut notices = vec![
+        msg_t1,
+        msg_t2,
+        msg_dismissed,
+        msg_legacy,
+        trust_pending,
+        trust_sign_active,
+        trust_empty_counters,
+        trust_sig,
+    ];
+
+    let pending_req = crate::models::FrontendPendingSignRequest {
+        msg_id: "sr-1".to_string(),
+        sender_did: "did:key:z6MkReq".to_string(),
+        sender_name: None,
+        created_at: 10,
+        reply_syncs: vec![],
+        container_bytes: vec![1, 2, 3],
+    };
+
+    let post_state_partial = super::StoredPostState {
+        message_threads: vec![make_thread("thr-read", false), make_thread("thr-unread", true)],
+        pending_sign_requests: vec![pending_req],
+        ..Default::default()
+    };
+
+    assert!(super::storage::reconcile_app_notices_with_post_state(
+        &mut notices,
+        &post_state_partial
+    ));
+    assert!(notices[0].read, "read thread notice must become read");
+    assert!(!notices[1].read, "unrelated unread thread notice must stay unread");
+    assert!(notices[2].read, "dismissed thread notice must become read");
+    assert!(
+        !notices[3].read,
+        "legacy threadless notice stays unread while any unread thread exists"
+    );
+    assert!(
+        notices[4].read,
+        "trust notice whose pending_wot_handshakes is empty becomes read even if pending_sign_requests is non-empty"
+    );
+    assert!(
+        !notices[5].read,
+        "trust notice with pending_sign_requests stays unread"
+    );
+    assert!(
+        !notices[6].read,
+        "trust notice with all pending counters zero must stay unchanged"
+    );
+    assert!(
+        !notices[7].read,
+        "trust notice with historical imported_signatures stays unread"
+    );
+
+    // Once all threads and pending queues are cleared, remaining items mark read and second call returns false.
+    let post_state_all_read = super::StoredPostState {
+        message_threads: vec![make_thread("thr-read", false), make_thread("thr-unread", false)],
+        ..Default::default()
+    };
+    assert!(super::storage::reconcile_app_notices_with_post_state(
+        &mut notices,
+        &post_state_all_read
+    ));
+    assert!(notices[1].read);
+    assert!(notices[3].read);
+    assert!(notices[5].read);
+    assert!(!notices[6].read);
+    assert!(!super::storage::reconcile_app_notices_with_post_state(
+        &mut notices,
+        &post_state_all_read
+    ));
+}
+
+#[test]
+fn test_app_state_reconcile_app_notices_with_post_state_persists_changes() {
+    let dir_guard = crate::services::fs_helpers::TempDirGuard(
+        crate::test_support::temp_test_dir("reconcile_notices_store"),
+    );
+    let pw = "ReconcileTest1!";
+    let mut service = human_money_core::app_service::AppService::new(&dir_guard.0).unwrap();
+    let mnemonic = human_money_core::app_service::AppService::generate_mnemonic(
+        12,
+        human_money_core::MnemonicLanguage::English,
+    )
+    .unwrap();
+    service
+        .create_profile(
+            "Reconciler",
+            &mnemonic,
+            None,
+            pw,
+            human_money_core::MnemonicLanguage::English,
+            "dev-rec".to_string(),
+            false,
+            human_money_core::ProfileCreationOrigin::Fresh,
+        )
+        .unwrap();
+    let app_state = super::AppState::new(service);
+    let mut svc = app_state.lock_service().unwrap();
+    let mut unread_notice = make_test_notice("persisted-m1", "message", 20, false);
+    unread_notice.thread_id = Some("thr-read".to_string());
+    app_state
+        .save_app_notices(
+            &mut svc,
+            &crate::models::StoredAppNotices {
+                last_sync_at: Some(20),
+                notices: vec![unread_notice],
+            },
+            Some(pw),
+        )
+        .unwrap();
+    let post_state_all_read = super::StoredPostState::default();
+    assert!(app_state
+        .reconcile_app_notices_with_post_state(&mut svc, &post_state_all_read, Some(pw))
+        .unwrap());
+    assert!(!app_state
+        .reconcile_app_notices_with_post_state(&mut svc, &post_state_all_read, Some(pw))
+        .unwrap());
+    let persisted =
+        crate::state::load_store_or_default(&mut svc, super::STORE_APP_NOTICES, Some(pw)).unwrap();
+    assert!(persisted.notices[0].read);
+}
+
+#[test]
+fn test_reconcile_app_notices_with_post_state_handles_pending_wot_handshakes() {
+    let mut trust_wot_active = make_test_notice("tr-wot-active", "trust", 10, false);
+    trust_wot_active.new_wot_handshakes = 1;
+
+    let mut trust_sign_cleared = make_test_notice("tr-sign-cleared", "trust", 11, false);
+    trust_sign_cleared.new_sign_requests = 1;
+
+    let mut notices = vec![trust_wot_active, trust_sign_cleared];
+    let post_state = super::StoredPostState {
+        pending_wot_handshakes: vec![crate::models::FrontendPendingWotHandshake {
+            msg_id: "wh-1".to_string(),
+            sender_did: "did:key:z6MkWot".to_string(),
+            sender_name: None,
+            proposed_level: 1,
+            reply_requested: false,
+            created_at: 10,
+        }],
+        ..Default::default()
+    };
+
+    assert!(super::storage::reconcile_app_notices_with_post_state(
+        &mut notices,
+        &post_state
+    ));
+    assert!(
+        !notices[0].read,
+        "trust notice must stay unread while pending_wot_handshakes is non-empty"
+    );
+    assert!(
+        notices[1].read,
+        "sign-only trust notice must become read even while pending_wot_handshakes is non-empty"
+    );
+}
+
+fn make_test_webp_avatar_uri() -> String {
+    use base64::Engine;
+    let mut bytes = Vec::with_capacity(30);
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&(22u32).to_le_bytes());
+    bytes.extend_from_slice(b"WEBP");
+    bytes.extend_from_slice(b"VP8 ");
+    bytes.extend_from_slice(&(10u32).to_le_bytes());
+    bytes.extend_from_slice(&[0x00, 0x00, 0x00, 0x9d, 0x01, 0x2a]);
+    bytes.extend_from_slice(&96u16.to_le_bytes());
+    bytes.extend_from_slice(&96u16.to_le_bytes());
+    format!(
+        "data:image/webp;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    )
+}
+
+#[test]
+fn test_enrich_contact_with_card_and_clear_on_tombstone() {
+    use ed25519_dalek::SigningKey;
+    use humoco_market::{
+        CardItem, CardPayloadInput, CardStore, StoredCard, render_wire, sign_sd_card, WireFilter,
+    };
+    use human_money_core::services::crypto::identity::create_user_id;
+
+    let sk = SigningKey::from_bytes(&[7u8; 32]);
+    let did = create_user_id(&sk.verifying_key()).unwrap();
+    let card_pic = make_test_webp_avatar_uri();
+    let payload_input = CardPayloadInput {
+        did: did.clone(),
+        v: 1,
+        valid_until: u64::MAX,
+        max_hops: 2,
+        ad_count: 0,
+        allow_inquiries: true,
+        drops: vec![],
+        cosigner_veto_pub: None,
+    };
+
+    let full_card = sign_sd_card(
+        payload_input.clone(),
+        vec![
+            (
+                CardItem::Name {
+                    first_name: Some("Bob".to_string()),
+                    last_name: None,
+                },
+                1,
+            ),
+            (CardItem::Picture(card_pic.clone()), 1),
+        ],
+        &sk,
+    )
+    .unwrap();
+    let full_wire = render_wire(&full_card, 1, WireFilter::Full).unwrap();
+
+    let mut store = CardStore::default();
+    store.cards.insert(
+        did.clone(),
+        StoredCard {
+            card: full_card,
+            card_wire: full_wire,
+            hops: 1,
+            received_at: 1,
+        },
+    );
+
+    let mut contact = crate::models::FrontendContact {
+        did: did.clone(),
+        profile: human_money_core::models::profile::PublicProfile {
+            first_name: Some("Bob".to_string()),
+            picture_url: None,
+            ..Default::default()
+        }
+        .into(),
+        tags: vec![],
+        added_at: "2026-12-07T00:00:00Z".to_string(),
+        notes: None,
+        trust_level: None,
+        desired_hops: None,
+        has_peer_list: false,
+        peer_list_updated_at: None,
+        syncs: vec![],
+        cosigner_veto_pub: None,
+    };
+
+    // Missing picture_url is enriched from CardStore
+    super::contacts_repo::enrich_contact_with_card(&mut contact, Some(&store));
+    assert_eq!(contact.profile.picture_url.as_deref(), Some(card_pic.as_str()));
+
+    // Explicit existing picture_url is preserved even if CardStore has another value
+    contact.profile.picture_url = Some("data:image/webp;base64,Q1VTVE9N".to_string());
+    super::contacts_repo::enrich_contact_with_card(&mut contact, Some(&store));
+    assert_eq!(
+        contact.profile.picture_url.as_deref(),
+        Some("data:image/webp;base64,Q1VTVE9N")
+    );
+
+    // Tombstone card must never enrich a blank picture_url
+    let tombstone_card = sign_sd_card(
+        CardPayloadInput {
+            v: 2,
+            ..payload_input
+        },
+        vec![],
+        &sk,
+    )
+    .unwrap();
+    let tombstone_wire = render_wire(&tombstone_card, 1, WireFilter::Full).unwrap();
+    store.cards.insert(
+        did.clone(),
+        StoredCard {
+            card: tombstone_card,
+            card_wire: tombstone_wire,
+            hops: 1,
+            received_at: 2,
+        },
+    );
+    let mut blank_contact = contact.clone();
+    blank_contact.profile.picture_url = None;
+    super::contacts_repo::enrich_contact_with_card(&mut blank_contact, Some(&store));
+    assert_eq!(blank_contact.profile.picture_url, None);
+
+    // Tombstone clearing clears picture_url from matching contacts and reports change accurately
+    let mut book = crate::models::FrontendAddressBook::default();
+    book.contacts.insert(did.clone(), contact);
+    assert!(super::clear_contact_picture_on_card_tombstone(&mut book, &did));
+    assert_eq!(
+        book.contacts.get(&did).and_then(|c| c.profile.picture_url.as_ref()),
+        None
+    );
+    assert!(!super::clear_contact_picture_on_card_tombstone(&mut book, &did));
+}
+
+#[test]
+fn test_load_contacts_and_cached_contacts_hydrate_avatar_from_card_store() {
+    use ed25519_dalek::SigningKey;
+    use humoco_market::{
+        CardItem, CardPayloadInput, CardStore, StoredCard, render_wire, sign_sd_card, WireFilter,
+    };
+    use human_money_core::services::crypto::identity::create_user_id;
+
+    let pw = "TestPass123!";
+    let dir = TempDirGuard(crate::test_support::temp_test_dir("load_contacts_avatar"));
+    let state = crate::test_support::create_test_state(
+        crate::test_support::setup_test_app(
+            &dir.0.join("alice"),
+            "Alice",
+            crate::test_support::ALICE_PHRASE,
+            pw,
+        ),
+    );
+    state
+        .authorize(crate::state::RequiredAccess::Unlocked, Some(pw))
+        .unwrap();
+    let mut service = state.lock_service().unwrap();
+
+    let bob_sk = SigningKey::from_bytes(&[11u8; 32]);
+    let bob_did = create_user_id(&bob_sk.verifying_key()).unwrap();
+    let bob_pic = make_test_webp_avatar_uri();
+    let bob_card = sign_sd_card(
+        CardPayloadInput {
+            did: bob_did.clone(),
+            v: 1,
+            valid_until: u64::MAX,
+            max_hops: 2,
+            ad_count: 0,
+            allow_inquiries: true,
+            drops: vec![],
+            cosigner_veto_pub: None,
+        },
+        vec![
+            (
+                CardItem::Name {
+                    first_name: Some("Bob".to_string()),
+                    last_name: None,
+                },
+                1,
+            ),
+            (CardItem::Picture(bob_pic.to_string()), 1),
+        ],
+        &bob_sk,
+    )
+    .unwrap();
+    let bob_wire = render_wire(&bob_card, 1, WireFilter::Full).unwrap();
+
+    let mut card_store = CardStore::default();
+    card_store.cards.insert(
+        bob_did.clone(),
+        StoredCard {
+            card: bob_card,
+            card_wire: bob_wire,
+            hops: 1,
+            received_at: 10,
+        },
+    );
+    state
+        .save_card_store(&mut service, &card_store, Some(pw))
+        .unwrap();
+
+    // Persist an address book contact WITHOUT picture_url, simulating an older contact before CardStore pic arrived
+    let mut book = crate::models::FrontendAddressBook::default();
+    book.contacts.insert(
+        bob_did.clone(),
+        crate::models::FrontendContact {
+            did: bob_did.clone(),
+            profile: human_money_core::models::profile::PublicProfile {
+                first_name: Some("Bob".to_string()),
+                picture_url: None,
+                ..Default::default()
+            }
+            .into(),
+            tags: vec![],
+            added_at: "2026-12-07T00:00:00Z".to_string(),
+            notes: None,
+            trust_level: None,
+            desired_hops: None,
+            has_peer_list: false,
+            peer_list_updated_at: None,
+            syncs: vec![],
+            cosigner_veto_pub: None,
+        },
+    );
+    super::save_store(&mut service, super::STORE_ADDRESS_BOOK, &book, Some(pw)).unwrap();
+
+    // Drop caches & unlock session so load_contacts(&mut service, None) exercises cold-cache hydration
+    state.set_cached_card_store_for_service(&service, None);
+    state.set_cached_contacts_for_service(&service, None);
+    service.unlock_session(pw, 900).unwrap();
+
+    let loaded = state.load_contacts(&mut service, None).unwrap();
+    assert_eq!(loaded.len(), 1);
+    assert_eq!(loaded[0].profile.picture_url.as_deref(), Some(bob_pic.as_str()));
+
+    let cached = state.get_cached_contacts().unwrap();
+    assert_eq!(cached.len(), 1);
+    assert_eq!(cached[0].profile.picture_url.as_deref(), Some(bob_pic.as_str()));
+
+    // Also verify saving a new contact whose DID exists in CardStore hydrates its picture_url
+    let bob_new = crate::models::FrontendContact {
+        did: bob_did.clone(),
+        profile: human_money_core::models::profile::PublicProfile {
+            first_name: Some("Bob New".to_string()),
+            picture_url: None,
+            ..Default::default()
+        }
+        .into(),
+        tags: vec![],
+        added_at: "2026-12-07T00:00:00Z".to_string(),
+        notes: None,
+        trust_level: None,
+        desired_hops: None,
+        has_peer_list: false,
+        peer_list_updated_at: None,
+        syncs: vec![],
+        cosigner_veto_pub: None,
+    };
+    state
+        .save_contact_with_companions(&mut service, bob_new, Some(pw), false, |_, _, _| Ok(()))
+        .unwrap();
+    let after_save = state.get_cached_contacts().unwrap();
+    assert_eq!(after_save[0].profile.picture_url.as_deref(), Some(bob_pic.as_str()));
+}

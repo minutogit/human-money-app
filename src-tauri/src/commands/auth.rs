@@ -1306,6 +1306,85 @@ pub fn elevate_session_with_password(
     elevate_session_with_password_impl(&master_password, &state)
 }
 
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangePasswordResultDto {
+    pub session_status: SessionStatusDto,
+    pub pin_was_reset: bool,
+}
+
+pub fn change_profile_password_impl(
+    old_password: &str,
+    new_password: &str,
+    folder_name: &str,
+    keystore_dir: &Path,
+    state: &AppState,
+) -> Result<ChangePasswordResultDto, FrontendError> {
+    let mut service = state
+        .service
+        .lock()
+        .map_err(|_| FrontendError::from("Wallet service unavailable".to_string()))?;
+    require_unlocked_active_profile(&service, folder_name)?;
+
+    let had_pin = service
+        .has_secondary_auth(folder_name)
+        .map_err(FrontendError::from)?
+        || pin_keystore::get_entry(keystore_dir, folder_name)
+            .map_err(FrontendError::from)?
+            .is_some();
+
+    match service.change_password(old_password, new_password) {
+        Ok(()) => {
+            pin_keystore::remove_entry(keystore_dir, folder_name).map_err(FrontendError::from)?;
+            state.clear_one_shot_pin_grant();
+            if service.is_session_active() {
+                state.notify_sync_coordinator();
+            }
+            Ok(ChangePasswordResultDto {
+                session_status: build_session_status(&service),
+                pin_was_reset: had_pin,
+            })
+        }
+        Err(err) => {
+            if matches!(err, human_money_core::Error::UncertainOutcome { .. }) {
+                let _ = pin_keystore::remove_entry(keystore_dir, folder_name);
+                state.clear_one_shot_pin_grant();
+            }
+            Err(FrontendError::from(err))
+        }
+    }
+}
+
+#[tauri::command]
+pub fn change_profile_password(
+    old_password: String,
+    new_password: String,
+    folder_name: Option<String>,
+    state: tauri::State<AppState>,
+    app: tauri::AppHandle,
+) -> Result<ChangePasswordResultDto, FrontendError> {
+    let keystore_dir = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| FrontendError::from(e.to_string()))?;
+    let wallet_data_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| FrontendError::from(e.to_string()))?
+        .join("wallet_data");
+    let resolved_folder = {
+        let service = state.service.lock().unwrap();
+        resolve_active_profile_folder(&service, folder_name.as_deref(), &wallet_data_dir)?
+    };
+    change_profile_password_impl(
+        &old_password,
+        &new_password,
+        &resolved_folder,
+        &keystore_dir,
+        &state,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2731,5 +2810,111 @@ mod tests {
             .get_or_load_internal_lifecycle_locked(Some(new_pw))
             .unwrap();
         assert!(!lc_e.pending_restore_l2_reconciliation);
+    }
+
+    #[test]
+    fn test_change_profile_password_resets_pin_and_rejects_wrong_or_same_passwords() {
+        let env = setup_pin_test_profile("change_pw_pin_reset", true, "dev-chg-1");
+        let new_pw = "  NewMaster-Pass-ü99!  ";
+        let final_pw = "FinalMaster-Pass-00!";
+
+        // 1. Wrong old password fails before mutating anything
+        let wrong_err = change_profile_password_impl(
+            "WrongMasterPw",
+            new_pw,
+            &env.folder,
+            &env.keystore_dir,
+            &env.app_state,
+        )
+        .unwrap_err();
+        assert_eq!(wrong_err.code, "error.auth.invalidPassword");
+
+        // 2. Identical old/new password maps to distinct validation error code
+        let same_err = change_profile_password_impl(
+            env.master_pw,
+            env.master_pw,
+            &env.folder,
+            &env.keystore_dir,
+            &env.app_state,
+        )
+        .unwrap_err();
+        assert_eq!(same_err.code, "error.auth.newPasswordSameAsCurrent");
+
+        // 3. Password change without active PIN returns pin_was_reset = false and preserves whitespace
+        let no_pin_res = change_profile_password_impl(
+            env.master_pw,
+            new_pw,
+            &env.folder,
+            &env.keystore_dir,
+            &env.app_state,
+        )
+        .unwrap();
+        assert!(!no_pin_res.pin_was_reset);
+        assert_eq!(no_pin_res.session_status.access_mode, "full");
+
+        // 4. Enable PIN under new_pw, log in via PIN (DailyPay), verify PIN forgery fails & old PIN intact
+        enable_profile_pin_impl(
+            new_pw,
+            "654321",
+            "dailyPay",
+            &env.folder,
+            &env.keystore_dir,
+            "dev-chg-1",
+            &env.app_state,
+        )
+        .unwrap();
+        {
+            let mut svc = env.app_state.service.lock().unwrap();
+            svc.logout();
+        }
+        login_with_pin_impl(
+            &env.folder,
+            "654321",
+            false,
+            "dev-chg-1".to_string(),
+            &env.keystore_dir,
+            "dev-chg-1",
+            &env.app_state,
+            None,
+        )
+        .unwrap();
+
+        let pin_as_old_err = change_profile_password_impl(
+            "654321",
+            final_pw,
+            &env.folder,
+            &env.keystore_dir,
+            &env.app_state,
+        )
+        .unwrap_err();
+        assert_eq!(pin_as_old_err.code, "error.auth.invalidPassword");
+        assert!(
+            pin_keystore::get_entry(&env.keystore_dir, &env.folder)
+                .unwrap()
+                .is_some(),
+            "failed password change must preserve PIN keystore entry"
+        );
+
+        // 5. Real master password succeeds even from DailyPay session, wipes PIN & keystore, and promotes to Full
+        let pin_reset_res = change_profile_password_impl(
+            new_pw,
+            final_pw,
+            &env.folder,
+            &env.keystore_dir,
+            &env.app_state,
+        )
+        .unwrap();
+        assert!(pin_reset_res.pin_was_reset);
+        assert_eq!(pin_reset_res.session_status.access_mode, "full");
+        assert_eq!(pin_reset_res.session_status.base_access_mode, "full");
+        assert!(
+            pin_keystore::get_entry(&env.keystore_dir, &env.folder)
+                .unwrap()
+                .is_none(),
+            "PIN keystore entry must be removed after password change"
+        );
+        let pin_status =
+            get_profile_pin_status_impl(&env.folder, &env.keystore_dir, &env.app_state).unwrap();
+        assert!(!pin_status.enabled);
     }
 }

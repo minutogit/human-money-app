@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi, Mock } from 'vitest';
 import { SignRequestView } from '../SignRequestView';
 import { UiModeProvider } from '../../../context/UiModeContext';
@@ -52,6 +52,11 @@ vi.mock('../../../services/postService', () => ({
 }));
 
 describe('SignRequestView Component (Minuto Standard)', () => {
+  const confirmOpenModal = (buttonPattern: RegExp) => {
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByTestId('sign-confirm-modal-content')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: buttonPattern }));
+  };
   const mockVoucherDetails: VoucherDetails = {
     localInstanceId: 'voucher-123',
     status: 'active',
@@ -367,6 +372,7 @@ uuid = "minuto-uuid-123"`,
     });
 
     fireEvent.click(screen.getByRole('button', { name: /Sign Now/i }));
+    confirmOpenModal(/Sign Now/i);
 
     await waitFor(() => {
       expect(invoke).toHaveBeenCalledWith('create_detached_signature_response_bundle', {
@@ -393,6 +399,7 @@ uuid = "minuto-uuid-123"`,
 
     const signButton = screen.getByRole('button', { name: /Sign Now/i });
     fireEvent.click(signButton);
+    confirmOpenModal(/Sign Now/i);
 
     await waitFor(() => {
       expect(invoke).toHaveBeenCalledWith('create_detached_signature_response_bundle', {
@@ -443,6 +450,7 @@ uuid = "minuto-uuid-123"`,
 
     const signButton = screen.getByRole('button', { name: /Sign Now/i });
     fireEvent.click(signButton);
+    confirmOpenModal(/Sign Now/i);
 
     await waitFor(() => {
       expect(mockProtectAction).toHaveBeenCalledWith(expect.any(Function), { requireFullAccess: true });
@@ -483,6 +491,7 @@ uuid = "minuto-uuid-123"`,
 
     const signButton = screen.getByRole('button', { name: /Sign Now/i });
     fireEvent.click(signButton);
+    confirmOpenModal(/Sign Now/i);
 
     await waitFor(() => {
       // Must fall back to file save and dismiss the pending request item
@@ -638,6 +647,7 @@ uuid = "minuto-uuid-123"`,
 
     const trustBtn = await screen.findByRole('button', { name: /Trust these services & sign/i });
     fireEvent.click(trustBtn);
+    confirmOpenModal(/Trust these services & sign/i);
 
     await waitFor(() => {
       expect(invoke).toHaveBeenCalledWith('set_lock_server_trust', {
@@ -734,6 +744,7 @@ uuid = "minuto-uuid-123"`,
 
     const signBtn = await screen.findByRole('button', { name: /Sign Now/i });
     fireEvent.click(signBtn);
+    confirmOpenModal(/Sign Now/i);
 
     await waitFor(() => {
       expect(invoke).toHaveBeenCalledWith(
@@ -887,6 +898,7 @@ uuid = "minuto-uuid-123"`,
 
     const trustBtn = await screen.findByRole('button', { name: /Trust these services & sign/i });
     fireEvent.click(trustBtn);
+    confirmOpenModal(/Trust these services & sign/i);
 
     await waitFor(() => {
       expect(
@@ -1117,6 +1129,7 @@ allowed_signature_roles = ["guarantor", "witness"]
     expect(statementInput.value).toBe('  Verified in town hall  ');
 
     fireEvent.click(screen.getByRole('button', { name: /Sign Now/i }));
+    confirmOpenModal(/Sign Now/i);
 
     await waitFor(() => {
       expect(invoke).toHaveBeenCalledWith(
@@ -1137,6 +1150,7 @@ allowed_signature_roles = ["guarantor", "witness"]
       expect(screen.getByRole('button', { name: /Sign Now/i })).toBeEnabled();
     });
     fireEvent.click(screen.getByRole('button', { name: /Sign Now/i }));
+    confirmOpenModal(/Sign Now/i);
 
     expect(await screen.findByText('/tmp/exports/signature-voucher-.sig')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Show in File Manager|Reveal in Folder|Im Dateimanager zeigen/i })).toBeInTheDocument();
@@ -1151,6 +1165,7 @@ allowed_signature_roles = ["guarantor", "witness"]
       expect(screen.getByRole('button', { name: /Sign Now/i })).toBeEnabled();
     });
     fireEvent.click(screen.getByRole('button', { name: /Sign Now/i }));
+    confirmOpenModal(/Sign Now/i);
 
     expect(await screen.findByRole('button', { name: /^Done$|^Fertig$/i })).toBeInTheDocument();
     expect(screen.queryByText(androidUri)).not.toBeInTheDocument();
@@ -1220,5 +1235,111 @@ allowed_signature_roles = ["notary"]
       );
     });
     expect(screen.getByRole('button', { name: /Sign Now/i })).toBeDisabled();
+  });
+
+  it('requires SignConfirmModal confirmation before invoking protectAction or signing and cancels cleanly', async () => {
+    render(<SignRequestView voucherData={mockVoucherDetails} onBack={mockOnBack} />);
+
+    const signBtn = await screen.findByRole('button', { name: /Sign Now/i });
+    await waitFor(() => expect(signBtn).toBeEnabled());
+
+    fireEvent.click(signBtn);
+
+    const dialog = screen.getByRole('dialog');
+    const summary = within(dialog).getByTestId('sign-confirm-modal-content');
+    expect(summary).toHaveTextContent(/Guarantor|Bürge/i);
+    expect(summary).toHaveTextContent('John Doe');
+    expect(summary).toHaveTextContent('100');
+    expect(summary).toHaveTextContent('MIN');
+    expect(within(dialog).getByTestId('sign-confirm-liability-callout')).toBeInTheDocument();
+
+    // Neither auth prompt nor signing RPC has run while modal is open
+    expect(mockProtectAction).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalledWith(
+      'create_detached_signature_response_bundle',
+      expect.anything(),
+    );
+
+    // Cancelling closes the modal without signing
+    fireEvent.click(within(dialog).getByRole('button', { name: /Abbrechen|Cancel/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    expect(mockProtectAction).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalledWith(
+      'create_detached_signature_response_bundle',
+      expect.anything(),
+    );
+  });
+
+  it('closes SignConfirmModal BEFORE protectAction resolves in trust-and-sign mode and blocks rapid double triggers', async () => {
+    const baseImpl = (invoke as Mock).getMockImplementation();
+    (invoke as Mock).mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'evaluate_guarantor_anchor_check') {
+        return Promise.resolve({
+          required: true,
+          passed: true,
+          hasLayer2Anchor: true,
+          retentionOk: true,
+          sybilIndependentCount: 2,
+          threshold: 2,
+          serverCount: 2,
+          untrustedServersCount: 1,
+          servers: [
+            {
+              lockPub: '11'.repeat(32),
+              adminPub: 'aa'.repeat(32),
+              writeUrl: 'https://s1.example/sync.php',
+              trusted: true,
+            },
+            {
+              lockPub: '22'.repeat(32),
+              adminPub: 'bb'.repeat(32),
+              writeUrl: 'https://s2.example/sync.php',
+              trusted: false,
+            },
+          ],
+          issues: [],
+        });
+      }
+      return baseImpl ? baseImpl(cmd, args) : Promise.resolve(undefined);
+    });
+
+    let resolveAuth!: (val: unknown) => void;
+    mockProtectAction.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveAuth = resolve;
+        }),
+    );
+
+    render(<SignRequestView voucherData={mockVoucherDetails} onBack={mockOnBack} />);
+
+    const trustBtn = await screen.findByRole('button', { name: /Trust these services & sign/i });
+    await waitFor(() => expect(trustBtn).toBeEnabled());
+
+    fireEvent.click(trustBtn);
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByTestId('sign-confirm-trust-callout')).toBeInTheDocument();
+
+    const confirmBtn = within(dialog).getByRole('button', { name: /Trust these services & sign/i });
+    fireEvent.click(confirmBtn);
+    fireEvent.click(confirmBtn);
+
+    // Modal MUST close immediately before protectAction resolves, and only one protectAction runs
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    expect(mockProtectAction).toHaveBeenCalledTimes(1);
+
+    // Cancelling authentication (returning null) leaves signing uncalled and screen usable
+    resolveAuth(null);
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Sign Now/i })).toBeInTheDocument();
+    });
+    expect(invoke).not.toHaveBeenCalledWith(
+      'create_detached_signature_response_bundle',
+      expect.anything(),
+    );
   });
 });

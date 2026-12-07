@@ -1,6 +1,7 @@
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi, Mock } from 'vitest';
 import { MarketplaceView } from '../MarketplaceView';
+import { MineTab } from '../MineTab';
 import { UiModeProvider } from '../../../context/UiModeContext';
 import { APP_EVENTS, emitAppEvent } from '../../../utils/appEvents';
 import { notifyMyProfileUpdated, notifySyncStatusUpdated } from '../../../utils/syncEvents';
@@ -1222,11 +1223,22 @@ describe('MarketplaceView Component', () => {
     );
 
     const bobAdCard = await screen.findByTestId('ad-card-ad-bob-1');
-    fireEvent.click(within(bobAdCard).getByTestId('ad-mute-person-btn'));
+    expect(within(bobAdCard).queryByTestId('ad-mute-person-btn')).not.toBeInTheDocument();
 
-    // Confirmation modal appears before muting
-    expect(screen.getByText(/Person ausblenden\?|Hide person\?/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /^Ausblenden$|^Hide$/i }));
+    // Navigate into Bob's person view to block as spam
+    fireEvent.click(within(bobAdCard).getByRole('button', { name: /Bob Carpentry/i }));
+    const blockBtn = await screen.findByTestId('market-person-mute-btn');
+    fireEvent.click(blockBtn);
+
+    // Honest spam-blocking confirmation modal appears
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText(/Als Spam blockieren\?|Block as spam\?/i)).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/Adressbuch und Gutscheine bleiben|address book contacts and vouchers remain/i),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: /^Als Spam blockieren$|^Block as spam$/i }),
+    );
 
     await waitFor(() => {
       expect(invoke).toHaveBeenCalledWith('patch_ui_preferences', {
@@ -1416,5 +1428,126 @@ describe('MarketplaceView Component', () => {
 
     expect(await screen.findByText('Bio Honey 500g')).toBeInTheDocument();
     expect(screen.queryByText(/^Laden\.\.\.$|^Loading\.\.\.$/i)).not.toBeInTheDocument();
+  });
+
+  it('MineTab renders mine-expiring-ads-chip strictly for published active non-event ads with daysLeft <= 14', () => {
+    const emptyInbox: FrontendPostInboxSummary = {
+      pendingWotHandshakes: [],
+      pendingSignRequests: [],
+      pendingPaymentRequests: [],
+      messageThreads: [],
+      unacknowledgedPayments: [],
+    };
+    const baseMyProfile: FrontendMyMarketProfile = {
+      profile: { id: 'did:key:zSelf', firstName: 'Alice' },
+      visibility: {
+        name: 'everyone',
+        organization: 'everyone',
+        community: 'everyone',
+        city: 'everyone',
+        url: 'everyone',
+        picture: 'everyone',
+        street: 'contacts',
+        email: 'contacts',
+        phone: 'contacts',
+        coordinates: 'contacts',
+        gender: 'nobody',
+      },
+      skills: [],
+      ads: [
+        {
+          id: 'ad-expiring',
+          kind: 'offer',
+          title: 'Honey Expiring',
+          publishedAt: 100,
+          expiresAt: 200,
+          allowInquiries: true,
+          status: 'active',
+          daysLeft: 14,
+          published: true,
+        },
+        {
+          id: 'ad-fresh',
+          kind: 'offer',
+          title: 'Bread Fresh',
+          publishedAt: 100,
+          expiresAt: 500,
+          allowInquiries: true,
+          status: 'active',
+          daysLeft: 15,
+          published: true,
+        },
+        {
+          id: 'ad-event',
+          kind: 'event',
+          title: 'Market Meetup',
+          publishedAt: 100,
+          expiresAt: 200,
+          eventAt: Math.floor(Date.now() / 1000) + 86400,
+          allowInquiries: true,
+          status: 'active',
+          daysLeft: 2,
+          published: true,
+        },
+        {
+          id: 'ad-draft',
+          kind: 'request',
+          title: 'Draft Request',
+          publishedAt: 100,
+          expiresAt: 200,
+          allowInquiries: true,
+          status: 'active',
+          daysLeft: 3,
+          published: false,
+        },
+      ],
+      maxHops: 2,
+      validityYears: 2,
+      allowInquiries: true,
+      published: true,
+      qrIsPartial: false,
+    };
+
+    const { rerender } = render(
+      <UiModeProvider initialMode="simple">
+        <MineTab
+          myProfile={baseMyProfile}
+          inbox={emptyInbox}
+          onOpenProfileEditor={vi.fn()}
+          onOpenShareCard={vi.fn()}
+          onTogglePublished={vi.fn().mockResolvedValue(undefined)}
+          onCreateAd={vi.fn()}
+          onEditAd={vi.fn()}
+          onRenewAd={vi.fn()}
+          onDeleteAd={vi.fn().mockResolvedValue(undefined)}
+        />
+      </UiModeProvider>
+    );
+
+    const chip = screen.getByTestId('mine-expiring-ads-chip');
+    expect(chip).toHaveTextContent(/1 läuft bald ab|1 expiring soon/i);
+    expect(screen.getByTestId('my-active-ad-ad-expiring').className).toContain('border-amber-300');
+    expect(screen.getByTestId('my-active-ad-ad-fresh').className).not.toContain('border-amber-300');
+
+    // Removing the daysLeft <= 14 offer removes the chip cleanly
+    rerender(
+      <UiModeProvider initialMode="simple">
+        <MineTab
+          myProfile={{
+            ...baseMyProfile,
+            ads: baseMyProfile.ads.filter((a) => a.id !== 'ad-expiring'),
+          }}
+          inbox={emptyInbox}
+          onOpenProfileEditor={vi.fn()}
+          onOpenShareCard={vi.fn()}
+          onTogglePublished={vi.fn().mockResolvedValue(undefined)}
+          onCreateAd={vi.fn()}
+          onEditAd={vi.fn()}
+          onRenewAd={vi.fn()}
+          onDeleteAd={vi.fn().mockResolvedValue(undefined)}
+        />
+      </UiModeProvider>
+    );
+    expect(screen.queryByTestId('mine-expiring-ads-chip')).not.toBeInTheDocument();
   });
 });

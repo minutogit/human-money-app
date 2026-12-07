@@ -251,12 +251,12 @@ export function MarketplaceOptionsPanel({
                             data-testid="marketplace-muted-people-section"
                         >
                             <div className="text-xs font-bold text-theme-secondary">
-                                {t('marketplace.mutedPeopleTitle', 'Ausgeblendete Personen')} ({mutedPeople.length})
+                                {t('marketplace.mutedPeopleTitle', 'Blockierte Anbieter (Spam-Schutz)')} ({mutedPeople.length})
                             </div>
                             <p className="text-[11px] text-theme-light leading-snug">
                                 {t(
                                     'marketplace.mutedPeopleDesc',
-                                    'Inserate und Visitenkarten dieser Personen sind ausgeblendet und werden nicht weitergeleitet.',
+                                    'Marktplatz-Einträge dieser Anbieter sind wegen Spam ausgeblendet und werden nicht weitergeleitet. Kontakte und Gutscheine bleiben unberührt.',
                                 )}
                             </p>
                             <div className="space-y-1.5 pt-1">
@@ -281,7 +281,7 @@ export function MarketplaceOptionsPanel({
                                                     className="shrink-0 flex items-center gap-1"
                                                 >
                                                     <Eye size={12} />
-                                                    <span>{t('marketplace.unmutePersonBtn', 'Wieder einblenden')}</span>
+                                                    <span>{t('marketplace.unmutePersonBtn', 'Blockierung aufheben')}</span>
                                                 </Button>
                                             )}
                                         </div>

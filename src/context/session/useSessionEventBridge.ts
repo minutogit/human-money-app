@@ -14,7 +14,8 @@ import { APP_EVENTS, emitAppEvent } from '../../utils/appEvents';
 import { detectIsWifiConnection } from '../../utils/networkStatus';
 import {
     MY_PROFILE_UPDATED_EVENT,
-    notifyAppNoticesUpdated,
+    dispatchMarketSyncEvents,
+    dispatchPostSyncEvents,
     notifySyncStatusUpdated,
 } from '../../utils/syncEvents';
 import { tourBridge } from '../../utils/tourBridge';
@@ -140,61 +141,17 @@ export function useSessionEventBridge({
                         if (!res) return;
                         const retrySecs = rateLimitManager.extractRetryAfter(res);
                         if (retrySecs) rateLimitManager.setCooldown(retrySecs);
-                        const hasInboxChanges =
-                            res.uploadedTo > 0 ||
-                            res.importedPayments > 0 ||
-                            res.importedReceipts > 0 ||
-                            res.importedSignatures > 0 ||
-                            res.newSignRequests > 0 ||
-                            res.newWotHandshakes > 0 ||
-                            (res.importedWotLists ?? 0) > 0 ||
-                            res.newMessageThreads > 0 ||
-                            res.newThreadMessages > 0 ||
-                            (res.newTolerancePayments ?? 0) > 0 ||
-                            res.prunedBoxes > 0;
-                        if (hasInboxChanges) {
-                            emitAppEvent(APP_EVENTS.POST_INBOX_UPDATED);
-                            emitAppEvent(APP_EVENTS.SYNC_COMPLETED, { source: 'post' });
-                        }
-                        if (res.newWotHandshakes > 0 || (res.importedWotLists ?? 0) > 0) {
-                            emitAppEvent(APP_EVENTS.WOT_UPDATED);
-                        }
-                        if (hasInboxChanges || res.polledSyncs > 0) {
-                            notifyAppNoticesUpdated();
-                        }
+                        dispatchPostSyncEvents(res);
                     },
                 ),
                 register<FrontendMarketSyncResult | null>(
                     'humoco://market-synced',
                     (res) => {
-                        notifyAppNoticesUpdated();
-                        if (!res) return;
-                        const retrySecs = rateLimitManager.extractRetryAfter(res);
-                        if (retrySecs) rateLimitManager.setCooldown(retrySecs);
-                        const hasRevokedOwnSyncs = (res.revokedOwnSyncs?.length ?? 0) > 0;
-                        if (hasRevokedOwnSyncs) {
-                            notifySyncStatusUpdated();
+                        if (res) {
+                            const retrySecs = rateLimitManager.extractRetryAfter(res);
+                            if (retrySecs) rateLimitManager.setCooldown(retrySecs);
                         }
-                        const tombstones = res.appliedTombstones ?? 0;
-                        if (res.importedCards > 0 || tombstones > 0 || (res.newAds ?? 0) > 0) {
-                            emitAppEvent(APP_EVENTS.MARKET_CARD_UPDATED);
-                        }
-                        if (res.importedCards > 0) {
-                            emitAppEvent(APP_EVENTS.CONTACTS_UPDATED);
-                        }
-                        if (res.importedWotLists > 0) {
-                            emitAppEvent(APP_EVENTS.WOT_UPDATED);
-                        }
-                        if (
-                            res.uploadedTo > 0 ||
-                            res.polledSyncs > 0 ||
-                            res.importedCards > 0 ||
-                            tombstones > 0 ||
-                            res.importedWotLists > 0 ||
-                            hasRevokedOwnSyncs
-                        ) {
-                            emitAppEvent(APP_EVENTS.SYNC_COMPLETED, { source: 'market' });
-                        }
+                        dispatchMarketSyncEvents(res);
                     },
                 ),
                 register<unknown>('humoco://conflicts-updated', () => {

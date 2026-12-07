@@ -504,8 +504,7 @@ describe('AdCard Component', () => {
     }
   });
 
-  it('shows category badge for non-other, shows city/distance only when not remote, and invokes mute callback', () => {
-    const onMutePerson = vi.fn();
+  it('shows category badge for non-other, shows city/distance only when not remote, and never renders a mute button on board cards', () => {
     const { rerender } = render(
       <AdCard
         ad={{ ...mockAdOffer, category: 'food', isRemote: false }}
@@ -513,15 +512,12 @@ describe('AdCard Component', () => {
         ownerName="Alice Imkerei"
         ownerCity="Augsburg"
         distanceKm={3.7}
-        onMutePerson={onMutePerson}
       />
     );
 
     expect(screen.getByTestId('ad-category-badge')).toHaveTextContent(/Lebensmittel & Garten|Food & Garden/i);
     expect(screen.getByTestId('ad-location-badge')).toHaveTextContent('Augsburg · ~4 km');
-
-    fireEvent.click(screen.getByTestId('ad-mute-person-btn'));
-    expect(onMutePerson).toHaveBeenCalledWith('did:key:z6MkuAlice', 'Alice Imkerei');
+    expect(screen.queryByTestId('ad-mute-person-btn')).not.toBeInTheDocument();
 
     rerender(
       <AdCard
@@ -531,7 +527,6 @@ describe('AdCard Component', () => {
         ownerCity="Augsburg"
         distanceKm={3.7}
         isOwn={true}
-        onMutePerson={onMutePerson}
       />
     );
 

@@ -6,6 +6,11 @@ import { Button } from "../ui/Button";
 import { useSession } from "../../context/SessionContext";
 import { protectCommandOptions } from "../../services/commandPolicy";
 import { ConfirmationModal } from "../ui/ConfirmationModal";
+import {
+    ConfirmSummaryCallout,
+    ConfirmSummaryList,
+    ConfirmSummaryRow,
+} from "../ui/ConfirmSummary";
 import { ModalShell } from "../ui/ModalShell";
 import { isBackendError, translateError } from "../../utils/errorHelper";
 import { PageLayout } from "../ui/PageLayout";
@@ -365,83 +370,78 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
             <ConfirmationModal
                 isOpen={showConfirm}
                 title={t('voucher.create.confirmTitle')}
-                description={
-                    <div className="space-y-4 pt-2">
-                        <div className="p-6 bg-theme-primary/5 rounded-[32px] border border-theme-primary/20 text-center">
-                            <p className="text-[10px] font-black uppercase tracking-[0.2em] text-theme-light mb-2">{t('voucher.create.confirmNewLabel')}</p>
-                            <p className="text-3xl font-black text-theme-primary tracking-tighter">
-                                {(() => {
-                                    if (!parsedStandard) return amount;
-                                    const abbreviation = parsedStandard.immutable.blueprint.abbreviation;
-                                    const unit = parsedStandard.immutable.blueprint.unit;
-                                    let displayUnit = abbreviation || unit || t('voucher.create.units');
-                                    if (nonRedeemable && !displayUnit.trimStart().toUpperCase().startsWith("TEST")) displayUnit = `TEST-${displayUnit}`;
-                                    return `${amount} ${displayUnit}`;
-                                })()}
-                            </p>
-                        </div>
-                        <p className="text-sm font-medium text-theme-secondary leading-relaxed">
-                            {t('voucher.create.confirmDescription')}
-                        </p>
-                        {(() => {
-                            const disclosed = summarizeDisclosedFields(
-                                identity,
-                                { includeGender: requiresGender },
-                                t,
-                            );
-                            if (disclosed.length === 0) return null;
-                            return (
-                                <div
-                                    data-testid="create-confirm-disclosed-fields"
-                                    className="p-3.5 rounded-2xl bg-bg-app/70 border border-theme-subtle space-y-2 text-left"
-                                >
-                                    <p className="text-[10px] font-black uppercase tracking-widest text-theme-light">
-                                        {t(
-                                            'voucher.create.confirmDisclosedHeader',
-                                            'Im Gutschein dauerhaft sichtbar',
-                                        )}
-                                    </p>
-                                    <dl className="space-y-1 text-xs">
-                                        {disclosed.map((item) => (
-                                            <div key={item.key} className="flex justify-between gap-3">
-                                                <dt className="font-semibold text-theme-light shrink-0">
-                                                    {item.label}
-                                                </dt>
-                                                <dd className="font-bold text-theme-secondary text-right break-words min-w-0">
-                                                    {item.value}
-                                                </dd>
-                                            </div>
-                                        ))}
-                                    </dl>
-                                </div>
-                            );
-                        })()}
-                        {(() => {
-                            const preparedReqs = prepareVoucherData().requiredSignatures;
-                            const entries = preparedReqs ? Object.entries(preparedReqs) : [];
-                            if (entries.length === 0) return null;
-                            const summary = entries
-                                .map(([role, count]) => `${count}× ${translateSignatureRole(role, t)}`)
-                                .join(", ");
-                            return (
-                                <p
-                                    data-testid="create-confirm-required-signatures"
-                                    className="text-xs font-bold text-amber-900 bg-amber-50 border border-amber-200 rounded-2xl px-3.5 py-2.5"
-                                >
-                                    {t('voucher.create.confirmRequiredSignatures', {
-                                        summary,
-                                        defaultValue: 'Requires before circulation: {{summary}}',
-                                    })}
-                                </p>
-                            );
-                        })()}
-                    </div>
-                }
+                description={t('voucher.create.confirmDescription')}
                 confirmText={t('voucher.create')}
                 onConfirm={() => void executeCreation(false)}
                 onCancel={() => setShowConfirm(false)}
                 isProcessing={isLoading}
-            />
+            >
+                <div className="space-y-3">
+                    <div className="p-5 bg-theme-primary/5 rounded-[28px] border border-theme-primary/20 text-center">
+                        <p className="text-[10px] font-black uppercase tracking-[0.2em] text-theme-light mb-1.5">
+                            {t('voucher.create.confirmNewLabel')}
+                        </p>
+                        <p className="text-3xl font-black text-theme-primary tracking-tighter">
+                            {(() => {
+                                if (!parsedStandard) return amount;
+                                const abbreviation = parsedStandard.immutable.blueprint.abbreviation;
+                                const unit = parsedStandard.immutable.blueprint.unit;
+                                let displayUnit = abbreviation || unit || t('voucher.create.units');
+                                if (nonRedeemable && !displayUnit.trimStart().toUpperCase().startsWith("TEST")) {
+                                    displayUnit = `TEST-${displayUnit}`;
+                                }
+                                return `${amount} ${displayUnit}`;
+                            })()}
+                        </p>
+                    </div>
+                    {(() => {
+                        const disclosed = summarizeDisclosedFields(
+                            identity,
+                            { includeGender: requiresGender },
+                            t,
+                        );
+                        if (disclosed.length === 0) return null;
+                        return (
+                            <ConfirmSummaryList testId="create-confirm-disclosed-fields">
+                                <div className="px-4 py-2 text-[10px] font-black uppercase tracking-widest text-theme-light">
+                                    {t(
+                                        'voucher.create.confirmDisclosedHeader',
+                                        'Im Gutschein dauerhaft sichtbar',
+                                    )}
+                                </div>
+                                {disclosed.map((item) => (
+                                    <ConfirmSummaryRow
+                                        key={item.key}
+                                        label={item.label}
+                                        value={item.value}
+                                    />
+                                ))}
+                            </ConfirmSummaryList>
+                        );
+                    })()}
+                    {(() => {
+                        const preparedReqs = prepareVoucherData().requiredSignatures;
+                        const entries = preparedReqs ? Object.entries(preparedReqs) : [];
+                        if (entries.length === 0) return null;
+                        const summary = entries
+                            .map(([role, count]) => `${count}× ${translateSignatureRole(role, t)}`)
+                            .join(", ");
+                        return (
+                            <ConfirmSummaryCallout
+                                tone="warning"
+                                testId="create-confirm-required-signatures"
+                            >
+                                <span className="font-bold">
+                                    {t('voucher.create.confirmRequiredSignatures', {
+                                        summary,
+                                        defaultValue: 'Requires before circulation: {{summary}}',
+                                    })}
+                                </span>
+                            </ConfirmSummaryCallout>
+                        );
+                    })()}
+                </div>
+            </ConfirmationModal>
 
             <ModalShell
                 isOpen={showL2UnavailableModal}
@@ -524,22 +524,21 @@ export function CreateVoucher({ onVoucherCreated, onCancel }: CreateVoucherProps
                 isOpen={showTestVoucherWarning}
                 title={t('common.warning')}
                 confirmVariant="danger"
-                description={
-                    <div className="space-y-4 pt-2">
-                        <div className="p-5 bg-rose-50 border border-rose-100 rounded-3xl flex items-start gap-4">
-                            <ShieldAlert size={24} className="text-rose-500 mt-1 shrink-0" />
-                            <p className="text-sm font-medium text-rose-900 leading-relaxed">
-                                {t('voucher.create.testWarningDesc')}
-                            </p>
-                        </div>
-                        <p className="text-sm font-bold text-theme-secondary">{t('voucher.create.testWarningProceed')}</p>
-                    </div>
-                }
+                description={t('voucher.create.testWarningProceed')}
                 confirmText={t('voucher.create.createRealVoucher')}
                 cancelText={t('voucher.create.backToSafety')}
                 onConfirm={() => { setNonRedeemable(false); setShowTestVoucherWarning(false); }}
                 onCancel={() => { setNonRedeemable(true); setShowTestVoucherWarning(false); }}
-            />
+            >
+                <ConfirmSummaryCallout tone="danger">
+                    <div className="flex items-start gap-3">
+                        <ShieldAlert size={20} className="text-rose-500 mt-0.5 shrink-0" />
+                        <p className="text-sm font-medium leading-relaxed">
+                            {t('voucher.create.testWarningDesc')}
+                        </p>
+                    </div>
+                </ConfirmSummaryCallout>
+            </ConfirmationModal>
         </PageLayout>
     );
 }

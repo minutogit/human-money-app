@@ -27,7 +27,7 @@ import { SecurityBackupTab } from './SecurityBackupTab';
 import { ConnectionTab } from './ConnectionTab';
 import { AdvancedTab } from './AdvancedTab';
 import { IdentityRecoveryCard } from './IdentityRecoveryCard';
-import { QuickPinCard } from './QuickPinCard';
+import { AppAccessCard } from './AppAccessCard';
 import { AutoSyncSummaryCard } from './AutoSyncSummaryCard';
 import { SyncServiceSettingsCard } from './SyncServiceSettingsCard';
 import {
@@ -36,7 +36,6 @@ import {
     getSessionDraft,
 } from './sync/syncHelpers';
 import { StandardsManager } from '../standards/StandardsManager';
-import { SessionTimeoutControl } from './ViewAndLockCard';
 import { DangerZoneCard } from './DangerZoneCard';
 import { NetworkProtectionCard } from './NetworkProtectionCard';
 import { UpdateSettingsCard } from './UpdateSettingsCard';
@@ -351,24 +350,15 @@ export function SettingsView({ onBack }: SettingsViewProps) {
             </div>
 
             {/* 3. App-Zugang & Sperre (direkt hinter Sicherung, vor Abgleich) */}
-            <div id="settings-access-section">
-                <QuickPinCard
-                    titleKey="settings.appAccessTitle"
-                    onPinStatusChange={setHasQuickPin}
-                    footer={
-                        <div className="pt-4 border-t border-theme-subtle/50">
-                            <SessionTimeoutControl
-                                inputId="viewAndLockTimeoutInput"
-                                sessionTimeoutSeconds={config?.securityPolicy.sessionTimeoutSeconds ?? 600}
-                                hasQuickPin={hasQuickPin}
-                                onSaveTimeout={(seconds) =>
-                                    handlePatchSecurityPolicy({ sessionTimeoutSeconds: seconds })
-                                }
-                            />
-                        </div>
-                    }
-                />
-            </div>
+            <AppAccessCard
+                inputId="viewAndLockTimeoutInput"
+                sessionTimeoutSeconds={config?.securityPolicy.sessionTimeoutSeconds ?? 600}
+                hasQuickPin={hasQuickPin}
+                onPinStatusChange={setHasQuickPin}
+                onSaveTimeout={(seconds) =>
+                    handlePatchSecurityPolicy({ sessionTimeoutSeconds: seconds })
+                }
+            />
 
             {/* 4. Abgleich & Sichtbarkeit */}
             <div id="settings-sync-section" className="space-y-4">

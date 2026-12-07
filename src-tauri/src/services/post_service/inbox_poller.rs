@@ -29,10 +29,10 @@ use super::handlers::{
     dispatch_post_payload, PostDispatchOutcome, PostDispatchStats, PostEnvelopeContext,
 };
 use super::{
-    clamp_post_ts, load_post_poll_cache_with_service, load_post_state_read_only_for_session,
-    merge_and_save_post_poll_cache, merge_and_save_post_state, push_pruned_outbox_tag16,
-    resolve_counterparty_info_for_session, save_post_state_with_service, scoped_processed_msg_key,
-    CounterpartyInfoResolver,
+    clamp_post_ts, commit_post_state_and_reconcile_notices, load_post_poll_cache_with_service,
+    load_post_state_read_only_for_session, merge_and_save_post_poll_cache,
+    merge_and_save_post_state, push_pruned_outbox_tag16, resolve_counterparty_info_for_session,
+    save_post_state_with_service, scoped_processed_msg_key, CounterpartyInfoResolver,
 };
 use crate::services::post_service::outbox::flush_post_slots_impl;
 use crate::services::sync_endpoints::{
@@ -65,7 +65,9 @@ pub fn mark_message_thread_read_impl(
         }
     }
     if changed {
-        save_post_state_with_service(state, &mut service, &post_state, pw)?;
+        commit_post_state_and_reconcile_notices(state, &mut service, &post_state, pw)?;
+    } else {
+        let _ = state.reconcile_app_notices_with_post_state(&mut service, &post_state, pw)?;
     }
     Ok(())
 }
@@ -104,7 +106,9 @@ pub fn dismiss_message_thread_impl(
         .message_threads
         .retain(|t| t.thread_id != thread_id);
     if post_state.message_threads.len() != before {
-        save_post_state_with_service(state, &mut service, &post_state, pw)?;
+        commit_post_state_and_reconcile_notices(state, &mut service, &post_state, pw)?;
+    } else {
+        let _ = state.reconcile_app_notices_with_post_state(&mut service, &post_state, pw)?;
     }
     Ok(())
 }
@@ -406,7 +410,7 @@ pub fn dismiss_pending_post_item_impl(
             )));
         }
     }
-    save_post_state_with_service(state, &mut service, &post_state, pw)
+    commit_post_state_and_reconcile_notices(state, &mut service, &post_state, pw)
 }
 
 /// Returns the current Post inbox summary enriched with counterparty contact metadata.
@@ -1295,7 +1299,11 @@ fn open_verified_container(
     }
 }
 
-fn build_post_notices(stats: &PostDispatchStats, now_secs: u64) -> Vec<FrontendAppNotice> {
+fn build_post_notices(
+    stats: &PostDispatchStats,
+    post_state: &StoredPostState,
+    now_secs: u64,
+) -> Vec<FrontendAppNotice> {
     let mut post_notices = Vec::new();
     if stats.imported_payments > 0 {
         post_notices.push(FrontendAppNotice {
@@ -1316,33 +1324,59 @@ fn build_post_notices(stats: &PostDispatchStats, now_secs: u64) -> Vec<FrontendA
             thread_id: None,
         });
     }
-    if stats.new_message_threads > 0 || stats.new_thread_messages > 0 {
-        let (thread_id, cp_name) = if stats.new_message_threads + stats.new_thread_messages == 1 {
-            match &stats.last_message_notice_target {
-                Some((id, name)) => (Some(id.clone()), name.clone()),
-                None => (None, None),
+
+    if !stats.message_notice_targets.is_empty() {
+        let mut grouped: Vec<(String, Option<String>, usize, usize)> = Vec::new();
+        for target in &stats.message_notice_targets {
+            if !post_state
+                .message_threads
+                .iter()
+                .any(|t| t.thread_id == target.thread_id && t.unread)
+            {
+                continue;
             }
-        } else {
-            (None, None)
-        };
-        post_notices.push(FrontendAppNotice {
-            id: uuid::Uuid::new_v4().to_string(),
-            kind: "message".to_string(),
-            created_at: now_secs,
-            read: false,
-            imported_payments: 0,
-            imported_receipts: 0,
-            imported_signatures: 0,
-            new_sign_requests: 0,
-            new_wot_handshakes: 0,
-            new_message_threads: stats.new_message_threads,
-            new_thread_messages: stats.new_thread_messages,
-            imported_cards: 0,
-            new_ads: 0,
-            counterparty_name: cp_name,
-            thread_id,
-        });
+            if let Some((_, existing_cp, new_t, new_m)) = grouped
+                .iter_mut()
+                .find(|(tid, _, _, _)| *tid == target.thread_id)
+            {
+                if existing_cp.is_none() {
+                    *existing_cp = target.counterparty_name.clone();
+                }
+                if target.is_new_thread {
+                    *new_t += 1;
+                } else {
+                    *new_m += 1;
+                }
+            } else {
+                grouped.push((
+                    target.thread_id.clone(),
+                    target.counterparty_name.clone(),
+                    usize::from(target.is_new_thread),
+                    usize::from(!target.is_new_thread),
+                ));
+            }
+        }
+        for (thread_id, cp_name, new_message_threads, new_thread_messages) in grouped {
+            post_notices.push(FrontendAppNotice {
+                id: uuid::Uuid::new_v4().to_string(),
+                kind: "message".to_string(),
+                created_at: now_secs,
+                read: false,
+                imported_payments: 0,
+                imported_receipts: 0,
+                imported_signatures: 0,
+                new_sign_requests: 0,
+                new_wot_handshakes: 0,
+                new_message_threads,
+                new_thread_messages,
+                imported_cards: 0,
+                new_ads: 0,
+                counterparty_name: cp_name,
+                thread_id: Some(thread_id),
+            });
+        }
     }
+
     if stats.new_wot_handshakes > 0 || stats.new_sign_requests > 0 || stats.imported_signatures > 0
     {
         post_notices.push(FrontendAppNotice {
@@ -1910,6 +1944,20 @@ pub async fn sync_post_channels_with_options_impl(
         merge_and_save_post_poll_cache(state, &session, &baseline_poll_cache, &mut poll_cache, pw)?;
     }
 
+    let post_notices = build_post_notices(&stats, &post_state, now_secs);
+    let pre_flush_sync_ts = if any_post_poll_succeeded {
+        Some(now_secs)
+    } else {
+        None
+    };
+    if pre_flush_sync_ts.is_some() || !post_notices.is_empty() {
+        let _ = state.with_session(&session, |service| {
+            state.append_app_notices_with_service(service, pre_flush_sync_ts, post_notices, pw);
+            let _ = state.reconcile_app_notices_with_post_state(service, &post_state, pw);
+            Ok(())
+        });
+    }
+
     let flush_outcome =
         flush_post_slots_impl(state, &session, &mut post_state, None, &[], pw).await;
     let uploaded_to = flush_outcome.deposited_to;
@@ -1925,16 +1973,9 @@ pub async fn sync_post_channels_with_options_impl(
     if post_state != baseline_post_state {
         merge_and_save_post_state(state, &session, &baseline_post_state, &mut post_state, pw)?;
     }
-
-    let post_notices = build_post_notices(&stats, now_secs);
-    let last_sync_ts = if uploaded_to > 0 || any_post_poll_succeeded {
-        Some(now_secs)
-    } else {
-        None
-    };
-    if last_sync_ts.is_some() || !post_notices.is_empty() {
+    if uploaded_to > 0 && pre_flush_sync_ts.is_none() {
         let _ = state.with_session(&session, |service| {
-            state.append_app_notices_with_service(service, last_sync_ts, post_notices, pw);
+            state.append_app_notices_with_service(service, Some(now_secs), Vec::new(), pw);
             Ok(())
         });
     }

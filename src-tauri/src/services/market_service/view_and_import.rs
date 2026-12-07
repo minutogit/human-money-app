@@ -537,6 +537,12 @@ pub fn resolve_card_recipient_impl(
         recipient_id: card.payload.did.clone(),
         did: card.payload.did,
         display_name: format_card_display_name(&profile),
+        picture_url: profile
+            .picture_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
     })
 }
 
@@ -652,6 +658,14 @@ pub fn import_contact_card_impl(
                             &did,
                             Some(veto_pub),
                         );
+                    }
+                } else {
+                    let mut address_book =
+                        load_store_or_default(&mut service, STORE_ADDRESS_BOOK, pw)
+                            .map_err(FrontendError::from)?;
+                    if crate::state::clear_contact_picture_on_card_tombstone(&mut address_book, &did)
+                    {
+                        updated_address_book = Some(address_book);
                     }
                 }
             }

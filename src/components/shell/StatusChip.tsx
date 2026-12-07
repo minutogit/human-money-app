@@ -8,7 +8,6 @@ import {
     ShieldAlert,
     ChevronDown,
     X,
-    Tag,
     RefreshCw,
     ListChecks,
     ArrowRight,
@@ -76,11 +75,7 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
     // 3. Voucher conflicts state
     const [conflictsCount, setConflictsCount] = useState<number>(0);
 
-    // 4. Expiring ads state
-    const [expiringAdsCount, setExpiringAdsCount] = useState<number>(0);
-    const [minExpiringDays, setMinExpiringDays] = useState<number>(0);
-
-    // 5. Lifecycle sync lock / fork state
+    // 4. Lifecycle sync lock / fork state
     const [lifecycleState, setLifecycleState] = useState<FrontendLifecycleStateDto | null>(null);
 
     // Popover state
@@ -186,26 +181,6 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
         }
     }, [isAuthenticated]);
 
-    // Fetch expiring ads
-    const refreshAds = useCallback(async () => {
-        if (!isAuthenticated) {
-            return;
-        }
-        try {
-            const profile = await marketService.getMyMarketProfile();
-            if (!profile?.ads) return;
-            const expiring = profile.ads.filter(
-                (a) => a.status === "active" && a.daysLeft <= 14
-            );
-            setExpiringAdsCount(expiring.length);
-            setMinExpiringDays(
-                expiring.length > 0 ? Math.min(...expiring.map((a) => a.daysLeft)) : 0
-            );
-        } catch {
-            // Silently retain last known status
-        }
-    }, [isAuthenticated]);
-
     const refreshLifecycle = useCallback(async () => {
         if (!isAuthenticated || typeof settingsService?.getConfig !== "function") {
             return;
@@ -223,9 +198,8 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
         void refreshBackup();
         void refreshSync();
         void refreshConflicts();
-        void refreshAds();
         void refreshLifecycle();
-    }, [isAuthenticated, refreshBackup, refreshSync, refreshConflicts, refreshAds, refreshLifecycle]);
+    }, [isAuthenticated, refreshBackup, refreshSync, refreshConflicts, refreshLifecycle]);
 
     useEffect(() => {
         if (!isAuthenticated) {
@@ -250,7 +224,6 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
                 lastSyncAt: null,
             });
             setConflictsCount(0);
-            setExpiringAdsCount(0);
             return;
         }
 
@@ -302,7 +275,6 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
         () => {
             void refreshBackup();
             void refreshSync();
-            void refreshAds();
             void refreshLifecycle();
         },
         isAuthenticated,
@@ -312,14 +284,6 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
         APP_EVENTS.CONFLICTS_UPDATED,
         () => {
             void refreshConflicts();
-        },
-        isAuthenticated,
-    );
-
-    useAppEvent(
-        APP_EVENTS.MARKET_CARD_UPDATED,
-        () => {
-            void refreshAds();
         },
         isAuthenticated,
     );
@@ -482,12 +446,9 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
         (syncLevel === "critical" ? 1 : 0) +
         (protectionLevel === "critical" ? 1 : 0);
 
-    const adsIsWarning = expiringAdsCount > 0;
-
     const warningCount =
         (backupLevel === "warning" ? 1 : 0) +
-        (syncLevel === "warning" ? 1 : 0) +
-        (adsIsWarning ? 1 : 0);
+        (syncLevel === "warning" ? 1 : 0);
 
     const overallLevel: StatusLevel =
         criticalCount > 0 ? "critical" : warningCount > 0 ? "warning" : "healthy";
@@ -713,44 +674,6 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
                                     : t("statusChip.myVouchersBtn", "Meine Gutscheine")}
                             </Button>
                         </div>
-
-                        {/* Row 4: Ablaufende Inserate */}
-                        {expiringAdsCount > 0 && (
-                            <div
-                                className="p-3 rounded-xl bg-amber-50/50 border border-amber-200/60 flex items-start justify-between gap-3"
-                                data-testid="status-chip-row-ads"
-                            >
-                                <div className="flex items-start gap-2.5 min-w-0">
-                                    <div className="p-1.5 rounded-lg bg-amber-100 text-amber-700 shrink-0 mt-0.5">
-                                        <Tag size={16} />
-                                    </div>
-                                    <div className="min-w-0">
-                                        <div className="flex items-center gap-1.5">
-                                            <span className="w-1.5 h-1.5 rounded-full shrink-0 bg-amber-500" />
-                                            <p className="text-xs font-bold text-theme-primary">
-                                                {t("statusChip.adsTitle", "Inserate")}
-                                            </p>
-                                        </div>
-                                        <p className="text-xs text-theme-light mt-0.5 leading-tight">
-                                            {expiringAdsCount === 1
-                                                ? t("statusChip.oneAdExpiring", { days: minExpiringDays })
-                                                : t("statusChip.adsExpiring", { count: expiringAdsCount, days: minExpiringDays })}
-                                        </p>
-                                    </div>
-                                </div>
-                                <Button
-                                    size="xs"
-                                    variant="outline"
-                                    onClick={() => {
-                                        setIsOpen(false);
-                                        navigate({ view: 'marketplace', initialTab: 'mine' });
-                                    }}
-                                    className="shrink-0"
-                                >
-                                    {t("statusChip.open", "Öffnen")}
-                                </Button>
-                            </div>
-                        )}
                     </div>
 
                     <div className="mt-3 pt-2.5 border-t border-theme-subtle/50">

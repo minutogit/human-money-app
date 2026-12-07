@@ -1829,6 +1829,9 @@ pub(crate) fn import_decrypted_card_bundle(
             if let Some(stored) = store.cards.get(&did) {
                 if stored.card.disclosures.is_empty() {
                     applied_tombstones += 1;
+                    if crate::state::clear_contact_picture_on_card_tombstone(address_book, &did) {
+                        *contacts_changed = true;
+                    }
                 } else {
                     count += 1;
                     sync_state

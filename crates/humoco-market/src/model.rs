@@ -23,7 +23,7 @@ pub const CARD_AUTO_RENEW_THRESHOLD_SECS: u64 = 30 * 86_400;
 pub const CARD_SD_PADDED_LEN: usize = 32;
 
 pub const MAX_CARD_WIRE_BYTES: usize = 16_384;
-pub const MAX_BUNDLE_CARD_WIRE_BYTES: usize = 7_168;
+pub const MAX_BUNDLE_CARD_WIRE_BYTES: usize = 8_000;
 /// Practical screen-to-screen smartphone QR byte limit (ECC Level M, <= v18).
 pub const MAX_SCREEN_QR_BYTES: usize = 550;
 /// Larger QR byte limit for A4 printed Emergency Kits (ECC Level M, <= v23).

@@ -917,6 +917,8 @@ pub struct FrontendResolvedCardRecipient {
     pub did: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture_url: Option<String>,
 }
 
 #[cfg(test)]

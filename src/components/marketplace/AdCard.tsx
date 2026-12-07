@@ -1,7 +1,7 @@
 // src/components/marketplace/AdCard.tsx
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { MessageSquare, ArrowRight, Clock, Calendar, Tag, ChevronDown, ChevronUp, Globe, ImageOff, Image as ImageIcon, Edit3, MapPin, EyeOff } from 'lucide-react';
+import { MessageSquare, ArrowRight, Clock, Calendar, Tag, ChevronDown, ChevronUp, Globe, ImageOff, Image as ImageIcon, Edit3, MapPin } from 'lucide-react';
 import { UserAvatar } from '../ui/UserAvatar';
 import { AD_CATEGORY_LABEL_KEYS, Ad, FrontendEntrySource, FrontendTrustTier } from '../../types';
 import { Button } from '../ui/Button';
@@ -60,7 +60,6 @@ export interface AdCardProps {
     onInquire?: (ad: Ad, ownerDid: string, ownerName: string) => void;
     onPay?: (ownerDid: string) => void;
     onOwnerClick?: (ownerDid: string, isOwn?: boolean) => void;
-    onMutePerson?: (ownerDid: string, ownerName: string) => void;
 }
 
 export const AdCard: React.FC<AdCardProps> = ({
@@ -82,7 +81,6 @@ export const AdCard: React.FC<AdCardProps> = ({
     onInquire,
     onPay,
     onOwnerClick,
-    onMutePerson,
 }) => {
     const { t, i18n } = useTranslation();
     const [isExpanded, setIsExpanded] = useState(false);
@@ -413,18 +411,6 @@ export const AdCard: React.FC<AdCardProps> = ({
                         )
                     ) : (
                         <>
-                            {onMutePerson && (
-                                <button
-                                    type="button"
-                                    onClick={() => onMutePerson(ownerDid, displayName)}
-                                    title={t('marketplace.mutePersonBtn', 'Person ausblenden')}
-                                    aria-label={t('marketplace.mutePersonBtn', 'Person ausblenden')}
-                                    data-testid="ad-mute-person-btn"
-                                    className="p-1.5 rounded-lg text-theme-light hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
-                                >
-                                    <EyeOff size={14} />
-                                </button>
-                            )}
                             {(ad.allowInquiries ?? allowInquiries ?? true) && onInquire && (
                                 <Button
                                     size="xs"

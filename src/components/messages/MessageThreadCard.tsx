@@ -103,7 +103,6 @@ export const MessageThreadCard: React.FC<MessageThreadCardProps> = ({
         try {
             await onSendReply(thread.threadId, trimmedDraft);
             setDraftText("");
-            markReadIfNeeded();
         } catch (err) {
             setSendError(translateError(err, t));
         } finally {

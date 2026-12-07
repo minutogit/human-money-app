@@ -9,6 +9,7 @@ import { marketService } from "../../../services/marketService";
 
 const mockNavigate = vi.fn();
 const mockGoBack = vi.fn();
+let mockHasCachedSession = false;
 
 vi.mock("../../../context/NavigationContext", () => ({
     useNavigation: () => ({
@@ -19,6 +20,7 @@ vi.mock("../../../context/NavigationContext", () => ({
 
 vi.mock("../../../context/SessionContext", () => ({
     useOptionalSession: () => ({
+        hasCachedSession: mockHasCachedSession,
         protectAction: vi.fn(async <T,>(cb: (pw?: string | null) => Promise<T>) => cb(null)),
     }),
 }));
@@ -326,5 +328,23 @@ describe("MessagesView", () => {
         });
 
         expect(await screen.findByTestId("message-thread-thr_ad_1")).toBeInTheDocument();
+    });
+
+    it("auto-marks expanded unread thread as read only when hasCachedSession is true", async () => {
+        mockHasCachedSession = false;
+        vi.mocked(postService.getPostInboxSummary).mockResolvedValue(makeInbox([adThread]));
+
+        const { unmount } = render(<MessagesView initialThreadId="thr_ad_1" />);
+        await screen.findByTestId("message-input-thr_ad_1");
+        expect(postService.markMessageThreadRead).not.toHaveBeenCalled();
+        unmount();
+
+        mockHasCachedSession = true;
+        render(<MessagesView initialThreadId="thr_ad_1" />);
+        await waitFor(() => {
+            expect(postService.markMessageThreadRead).toHaveBeenCalledTimes(1);
+            expect(postService.markMessageThreadRead).toHaveBeenCalledWith("thr_ad_1", undefined);
+        });
+        mockHasCachedSession = false;
     });
 });

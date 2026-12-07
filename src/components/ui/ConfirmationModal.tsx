@@ -6,7 +6,8 @@ import { ModalShell } from './ModalShell';
 export interface ConfirmationModalProps {
     isOpen: boolean;
     title: string;
-    description: React.ReactNode;
+    description?: React.ReactNode;
+    children?: React.ReactNode;
     confirmVariant?: "primary" | "secondary" | "outline" | "danger";
     confirmText?: string;
     cancelText?: string;
@@ -20,6 +21,7 @@ export function ConfirmationModal({
     isOpen, 
     title, 
     description, 
+    children,
     confirmVariant = "primary",
     confirmText, 
     cancelText, 
@@ -58,6 +60,8 @@ export function ConfirmationModal({
                     </Button>
                 </div>
             }
-        />
+        >
+            {children}
+        </ModalShell>
     );
 }

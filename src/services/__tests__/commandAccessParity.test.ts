@@ -195,7 +195,7 @@ function extractRustCommandTierMap(): Map<string, CommandAccessTier> {
         // Also recognize explicit admin-key helper and Core Full master-password verification
         if (
             /\bload_admin_with_signing_key\s*\(/.test(body) ||
-            /\bservice\s*\.\s*(?:delete_profile|export_mnemonic|disable_secondary_auth)\s*\(/.test(
+            /\bservice\s*\.\s*(?:delete_profile|export_mnemonic|disable_secondary_auth|change_password)\s*\(/.test(
                 body,
             )
         ) {
@@ -724,5 +724,13 @@ describe("Tauri command access policy parity (F3)", () => {
         expect(unGatedFullCalls).toEqual([]);
         expect(multiDailyPayBlocks).toEqual([]);
         expect(badDeleteCalls).toEqual([]);
+    });
+
+    it('gates change_profile_password behind Full tier and explicit password re-authentication', () => {
+        expect(COMMAND_ACCESS_POLICY.change_profile_password).toBe('full');
+        expect(EXPLICIT_PASSWORD_REAUTH_COMMANDS.has('change_profile_password')).toBe(true);
+        expect(protectCommandOptions('change_profile_password')).toEqual({
+            requireFullAccess: true,
+        });
     });
 });

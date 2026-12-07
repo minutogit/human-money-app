@@ -74,14 +74,14 @@ export function MarketplaceView({
     const muteConfirmationModal = (
         <ConfirmationModal
             isOpen={muteTarget !== null}
-            title={t('marketplace.mutePersonConfirmTitle', 'Person ausblenden?')}
+            title={t('marketplace.mutePersonConfirmTitle', 'Als Spam blockieren?')}
             description={t('marketplace.mutePersonConfirmDesc', {
                 name: muteTarget?.name || t('marketplace.unknownPerson', 'Unbekannte Person'),
                 defaultValue:
-                    'Alle Inserate von {{name}} werden ausgeblendet und die Visitenkarte wird nicht mehr an deine Kontakte weitergeleitet. Du kannst das jederzeit in den Marktplatz-Optionen rückgängig machen.',
+                    'Alle Marktplatz-Einträge von {{name}} werden auf diesem Gerät ausgeblendet und die Visitenkarte nicht weitergeleitet. Deine Kontakte im Adressbuch und Gutscheine bleiben davon unberührt. Du kannst die Blockierung jederzeit in den Marktplatz-Optionen aufheben.',
             })}
             confirmVariant="danger"
-            confirmText={t('marketplace.mutePersonConfirmBtn', 'Ausblenden')}
+            confirmText={t('marketplace.mutePersonConfirmBtn', 'Als Spam blockieren')}
             isProcessing={isMuting}
             onConfirm={confirmMutePerson}
             onCancel={() => {
@@ -291,7 +291,6 @@ export function MarketplaceView({
                             }
                             onInquire={view.handleBoardInquire}
                             onPay={view.handleBoardPay}
-                            onMutePerson={requestMutePerson}
                             onOwnerClick={(ownerDid, isOwn) => {
                                 if (
                                     isOwn ||
@@ -383,7 +382,6 @@ export function MarketplaceView({
                 }}
                 onConfirmPublishAndAd={view.handleConfirmPublishAndAd}
             />
-            {muteConfirmationModal}
         </PageLayout>
     );
 }

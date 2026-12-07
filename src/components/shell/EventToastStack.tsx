@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { X, Wallet, MessageSquare, Store, Users, Info, ArrowRight } from "lucide-react";
-import { AppState, FrontendAppNotice } from "../../types";
+import { AppState, FrontendAppNotice, FrontendAppNoticesResponse } from "../../types";
 import { marketService } from "../../services/marketService";
 import { useSession } from "../../context/SessionContext";
 import { useNavigation } from "../../context/NavigationContext";
@@ -90,11 +90,32 @@ export const EventToastStack: React.FC = () => {
     }, [isAuthenticated]);
 
     useEffect(() => {
-        const onNoticesUpdated = async () => {
+        const onNoticesUpdated = async (e: Event) => {
             if (!isAuthenticated || typeof marketService?.getAppNotices !== "function") return;
             try {
-                const res = await marketService.getAppNotices();
+                const detail = (e as CustomEvent<FrontendAppNoticesResponse | undefined>).detail;
+                const res = detail && Array.isArray(detail.notices)
+                    ? detail
+                    : await marketService.getAppNotices();
                 const list: FrontendAppNotice[] = res?.notices || [];
+
+                const unreadNoticeIds = new Set(list.filter((n) => !n.read).map((n) => n.id));
+                setToasts((prev) => {
+                    let changed = false;
+                    const kept = prev.filter((toast) => {
+                        if (!toast.noticeId) return true;
+                        if (unreadNoticeIds.has(toast.noticeId)) return true;
+                        const timer = timersRef.current.get(toast.id);
+                        if (timer !== undefined) {
+                            window.clearTimeout(timer);
+                            timersRef.current.delete(toast.id);
+                        }
+                        changed = true;
+                        return false;
+                    });
+                    return changed ? kept : prev;
+                });
+
                 if (seenNoticeIdsRef.current === null) {
                     seenNoticeIdsRef.current = new Set(list.map((n) => n.id));
                     return;

@@ -12,6 +12,7 @@ import { notifySyncStatusUpdated } from '../../utils/syncEvents';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { ConfirmationModal } from '../ui/ConfirmationModal';
+import { ConfirmSummaryList, ConfirmSummaryRow } from '../ui/ConfirmSummary';
 import type {
     AppConfigDto,
     ClaimBundleDto,
@@ -330,7 +331,19 @@ export function GuarantorClaimPanel({
                 onConfirm={handleCreateGuarantorClaim}
                 onCancel={() => setShowConfirm(false)}
                 isProcessing={isClaimingGuarantor}
-            />
+            >
+                <ConfirmSummaryList>
+                    <ConfirmSummaryRow
+                        label={t('voucher.signRequest.confirmAmountLabel', 'Betrag')}
+                        value={`${normalizedAmount} ${details.displayCurrency}`}
+                        emphasize
+                    />
+                    <ConfirmSummaryRow
+                        label={t('voucher.role.guarantor', 'Bürge')}
+                        value={formatSignerLabel(selectedSigner, selectedIndex >= 0 ? selectedIndex : undefined)}
+                    />
+                </ConfirmSummaryList>
+            </ConfirmationModal>
         </Card>
     );
 }

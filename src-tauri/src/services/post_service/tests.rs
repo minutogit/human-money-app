@@ -5925,3 +5925,120 @@ fn m4b_concurrent_pending_payment_requests_add_and_dismiss_survive_merge() {
         .collect();
     assert_eq!(ids, vec!["req-keep", "req-concurrent"]);
 }
+
+fn load_message_notices_for_test(
+    state: &AppState,
+    password: &str,
+) -> Vec<crate::models::FrontendAppNotice> {
+    let mut s = state.lock_service().unwrap();
+    crate::state::load_store_or_default(&mut s, crate::state::STORE_APP_NOTICES, Some(password))
+        .unwrap()
+        .notices
+        .into_iter()
+        .filter(|n| n.kind == "message")
+        .collect()
+}
+
+#[tokio::test]
+async fn test_multi_thread_post_notices_reconcile_per_thread_and_on_reply() {
+    let dir_guard = TempDirGuard(temp_test_dir("multi_thread_notice_reconcile"));
+    let password = "TestPassword123!";
+    let fix = setup_two_party_sync_fixture(&dir_guard.0, password, Some(1), true).await;
+
+    let ad_thread = start_message_thread_via_post_impl(
+        fix.bob_did.clone(),
+        FrontendThreadContext::Ad {
+            ad_id: "0123456789abcdef".to_string(),
+            ad_title: "Honey".to_string(),
+        },
+        "Thread one question".to_string(),
+        fix.bob_syncs.clone(),
+        Some(password.to_string()),
+        &fix.alice_state,
+    )
+    .await
+    .unwrap();
+    let direct_thread = start_message_thread_via_post_impl(
+        fix.bob_did.clone(),
+        FrontendThreadContext::Direct,
+        "Thread two direct message".to_string(),
+        fix.bob_syncs.clone(),
+        Some(password.to_string()),
+        &fix.alice_state,
+    )
+    .await
+    .unwrap();
+
+    let bob_sync =
+        sync_post_channels_impl(None, None, None, Some(password.to_string()), &fix.bob_state)
+            .await
+            .unwrap();
+    assert_eq!(bob_sync.new_message_threads, 2);
+
+    let notices_after_sync = load_message_notices_for_test(&fix.bob_state, password);
+    assert_eq!(notices_after_sync.len(), 2);
+    assert!(notices_after_sync
+        .iter()
+        .any(|n| n.thread_id.as_deref() == Some(&ad_thread.thread_id) && !n.read));
+    assert!(notices_after_sync
+        .iter()
+        .any(|n| n.thread_id.as_deref() == Some(&direct_thread.thread_id) && !n.read));
+
+    // Marking ad_thread read clears only ad_thread's notice while direct_thread stays unread.
+    mark_message_thread_read_impl(
+        ad_thread.thread_id.clone(),
+        Some(password.to_string()),
+        &fix.bob_state,
+    )
+    .unwrap();
+    let notices_after_mark = load_message_notices_for_test(&fix.bob_state, password);
+    assert!(notices_after_mark
+        .iter()
+        .find(|n| n.thread_id.as_deref() == Some(&ad_thread.thread_id))
+        .unwrap()
+        .read);
+    assert!(!notices_after_mark
+        .iter()
+        .find(|n| n.thread_id.as_deref() == Some(&direct_thread.thread_id))
+        .unwrap()
+        .read);
+
+    // Dismissing direct_thread clears direct_thread's notice too.
+    dismiss_message_thread_impl(
+        direct_thread.thread_id.clone(),
+        Some(password.to_string()),
+        &fix.bob_state,
+    )
+    .unwrap();
+    assert!(load_message_notices_for_test(&fix.bob_state, password)
+        .iter()
+        .find(|n| n.thread_id.as_deref() == Some(&direct_thread.thread_id))
+        .unwrap()
+        .read);
+
+    // Replying to a freshly unread thread also clears its bell notice.
+    send_thread_reply_via_post_impl(
+        ad_thread.thread_id.clone(),
+        "Follow-up from Alice".to_string(),
+        Some(password.to_string()),
+        &fix.alice_state,
+    )
+    .await
+    .unwrap();
+    sync_post_channels_impl(None, None, None, Some(password.to_string()), &fix.bob_state)
+        .await
+        .unwrap();
+    send_thread_reply_via_post_impl(
+        ad_thread.thread_id.clone(),
+        "Reply from Bob".to_string(),
+        Some(password.to_string()),
+        &fix.bob_state,
+    )
+    .await
+    .unwrap();
+    assert!(load_message_notices_for_test(&fix.bob_state, password)
+        .iter()
+        .find(|n| n.thread_id.as_deref() == Some(&ad_thread.thread_id))
+        .unwrap()
+        .read);
+}

@@ -2,10 +2,9 @@
 import React from 'react';
 import { AppConfigDto, SecurityPolicyPatch } from '../../types';
 import { BackupSettingsCard } from './BackupSettingsCard';
-import { QuickPinCard } from './QuickPinCard';
+import { AppAccessCard } from './AppAccessCard';
 import { IdentityRecoveryCard } from './IdentityRecoveryCard';
 import { DangerZoneCard } from './DangerZoneCard';
-import { SessionTimeoutControl } from './ViewAndLockCard';
 
 export interface SecurityBackupTabProps {
     config: AppConfigDto | null;
@@ -37,25 +36,16 @@ export const SecurityBackupTab: React.FC<SecurityBackupTabProps> = ({
                 <IdentityRecoveryCard />
             </div>
 
-            {/* 3. App Access & Lock (Quick PIN + Session Timeout bundled directly after backup) */}
-            <div id="settings-access-section">
-                <QuickPinCard
-                    titleKey="settings.appAccessTitle"
-                    onPinStatusChange={onPinStatusChange}
-                    footer={
-                        <div className="pt-4 border-t border-theme-subtle/50">
-                            <SessionTimeoutControl
-                                inputId="securityBackupTimeoutInput"
-                                sessionTimeoutSeconds={config?.securityPolicy.sessionTimeoutSeconds ?? 600}
-                                hasQuickPin={hasQuickPin}
-                                onSaveTimeout={(seconds) =>
-                                    onPatchSecurityPolicy({ sessionTimeoutSeconds: seconds })
-                                }
-                            />
-                        </div>
-                    }
-                />
-            </div>
+            {/* 3. App Access & Lock (Quick PIN + Change Password + Session Timeout bundled directly after backup) */}
+            <AppAccessCard
+                inputId="securityBackupTimeoutInput"
+                sessionTimeoutSeconds={config?.securityPolicy.sessionTimeoutSeconds ?? 600}
+                hasQuickPin={hasQuickPin}
+                onPinStatusChange={onPinStatusChange}
+                onSaveTimeout={(seconds) =>
+                    onPatchSecurityPolicy({ sessionTimeoutSeconds: seconds })
+                }
+            />
 
             {/* 4. Danger Zone */}
             <div id="settings-danger-section">

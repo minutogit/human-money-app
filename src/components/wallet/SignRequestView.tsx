@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { voucherService } from '../../services/voucherService';
 import { postService } from '../../services/postService';
 import { settingsService } from '../../services/settingsService';
@@ -30,6 +30,7 @@ import { Input } from '../ui/Input';
 import { Disclosure } from '../ui/Disclosure';
 import { HelpIcon } from '../ui/HelpIcon';
 import { PageLayout } from '../ui/PageLayout';
+import { SignConfirmModal, SignConfirmMode, SignConfirmSnapshot } from './SignConfirmModal';
 import { AlertBanner } from '../ui/AlertBanner';
 import { TrustBadge } from '../ui/TrustBadge';
 import { Advanced } from '../ui/Advanced';
@@ -98,6 +99,8 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
     const [guarantorCheckError, setGuarantorCheckError] = useState<string | null>(null);
     const [isTrustingServers, setIsTrustingServers] = useState(false);
     const [discoveredManifestJson, setDiscoveredManifestJson] = useState<string | null>(null);
+    const [signConfirmSnapshot, setSignConfirmSnapshot] = useState<SignConfirmSnapshot | null>(null);
+    const signInFlightRef = useRef(false);
 
     const effectiveManifestJson =
         anchorManifestJson ?? voucherData.anchorManifestJson ?? discoveredManifestJson;
@@ -531,6 +534,97 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
     }
 
     const formatDateTime = (iso?: string) => iso ? new Date(iso).toLocaleString() : t('common.na');
+
+    const openSignConfirm = (mode: SignConfirmMode) => {
+        if (signInFlightRef.current || isSigning || isTrustingServers || !selectedRole) {
+            return;
+        }
+        const untrustedCount =
+            mode === 'trustAndSign'
+                ? (guarantorCheck?.servers.filter((s) => !s.trusted).length ?? 0)
+                : 0;
+        if (mode === 'trustAndSign' && untrustedCount === 0) {
+            return;
+        }
+        const roleMeta = getRoleMeta(selectedRole);
+        const roleLabel = t(`voucher.role.${selectedRole}`, { defaultValue: selectedRole });
+        const creatorParts = [
+            voucherData.voucher.creator.firstName,
+            voucherData.voucher.creator.lastName,
+        ]
+            .filter(Boolean)
+            .join(' ')
+            .trim();
+        const creatorName =
+            creatorParts ||
+            voucherData.voucher.creator.organization ||
+            t('common.na');
+        const decimalPlaces =
+            parsedStandard?.immutable?.features?.amountDecimalPlaces ??
+            getDecimalFractionLength(voucherData.voucher.nominalValue.amount, false);
+        const formattedAmount = formatAmount(
+            voucherData.voucher.nominalValue.amount,
+            decimalPlaces,
+        );
+        const validUntilLabel = voucherData.voucher.validUntil
+            ? formatDateTime(voucherData.voucher.validUntil)
+            : null;
+
+        setSignConfirmSnapshot({
+            mode,
+            roleLabel,
+            carriesLiability: roleMeta.carriesLiability,
+            creatorName,
+            formattedAmount,
+            currency: voucherData.displayCurrency,
+            validUntilLabel,
+            untrustedServicesCount: untrustedCount,
+        });
+    };
+
+    const handleConfirmSign = async () => {
+        const snapshot = signConfirmSnapshot;
+        if (!snapshot || signInFlightRef.current) return;
+
+        // Close confirmation modal BEFORE protectAction / file-save dialogs can appear
+        signInFlightRef.current = true;
+        setSignConfirmSnapshot(null);
+
+        try {
+            if (snapshot.mode === 'trustAndSign') {
+                const untrusted = guarantorCheck?.servers.filter((s) => !s.trusted) ?? [];
+                if (untrusted.length === 0) return;
+                setIsTrustingServers(true);
+                const succeededAdminPubs = new Set<string>();
+                try {
+                    await handleSign(untrusted, (adminPub) => {
+                        succeededAdminPubs.add(adminPub);
+                    });
+                } finally {
+                    if (succeededAdminPubs.size > 0) {
+                        setGuarantorCheck((prev) => {
+                            if (!prev) return prev;
+                            const updatedServers = prev.servers.map((s) =>
+                                succeededAdminPubs.has(s.adminPub)
+                                    ? { ...s, trusted: true }
+                                    : s
+                            );
+                            return {
+                                ...prev,
+                                untrustedServersCount: updatedServers.filter((s) => !s.trusted).length,
+                                servers: updatedServers,
+                            };
+                        });
+                    }
+                    setIsTrustingServers(false);
+                }
+            } else {
+                await handleSign();
+            }
+        } finally {
+            signInFlightRef.current = false;
+        }
+    };
 
     if (postSentSuccess) {
         return (
@@ -1403,39 +1497,17 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                                                 disabled={
                                                     isTrustingServers ||
                                                     isSigning ||
+                                                    alreadySignedBySelf ||
                                                     !selectedRole ||
                                                     isGuarantorAnchorBlocked ||
                                                     isImpactLoading ||
-                                                    (impact !== null && (!impact.isAllowedRole || impact.fatalConflicts.length > 0))
+                                                    (impact !== null &&
+                                                        (!impact.isAllowedRole ||
+                                                            Boolean(impact.alreadySigned) ||
+                                                            Boolean(impact.maxSignaturesReached) ||
+                                                            impact.fatalConflicts.length > 0))
                                                 }
-                                                onClick={async () => {
-                                                    const untrusted = guarantorCheck.servers.filter((s) => !s.trusted);
-                                                    if (untrusted.length === 0) return;
-                                                    setIsTrustingServers(true);
-                                                    const succeededAdminPubs = new Set<string>();
-                                                    try {
-                                                        await handleSign(untrusted, (adminPub) => {
-                                                            succeededAdminPubs.add(adminPub);
-                                                        });
-                                                    } finally {
-                                                        if (succeededAdminPubs.size > 0) {
-                                                            setGuarantorCheck((prev) => {
-                                                                if (!prev) return prev;
-                                                                const updatedServers = prev.servers.map((s) =>
-                                                                    succeededAdminPubs.has(s.adminPub)
-                                                                        ? { ...s, trusted: true }
-                                                                        : s
-                                                                );
-                                                                return {
-                                                                    ...prev,
-                                                                    untrustedServersCount: updatedServers.filter((s) => !s.trusted).length,
-                                                                    servers: updatedServers,
-                                                                };
-                                                            });
-                                                        }
-                                                        setIsTrustingServers(false);
-                                                    }
-                                                }}
+                                                onClick={() => openSignConfirm('trustAndSign')}
                                             >
                                                 {t(
                                                     'voucher.signRequest.trustAndSignBtn',
@@ -1548,12 +1620,11 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                 <div className="flex flex-col gap-4">
                     <Button
                         size="lg"
-                        onClick={() => {
-                            void handleSign();
-                        }}
+                        onClick={() => openSignConfirm('sign')}
                         disabled={
                             !selectedRole ||
                             isSigning ||
+                            isTrustingServers ||
                             alreadySignedBySelf ||
                             isGuarantorAnchorBlocked ||
                             (impact !== null &&
@@ -1573,6 +1644,13 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                     </p>
                 </div>
             </div>
+            <SignConfirmModal
+                snapshot={signConfirmSnapshot}
+                onConfirm={() => {
+                    void handleConfirmSign();
+                }}
+                onCancel={() => setSignConfirmSnapshot(null)}
+            />
         </PageLayout>
     );
 }
