@@ -1290,7 +1290,8 @@ pub(crate) mod tests {
 
     #[test]
     fn test_get_sync_overview_status_pending_vs_connected() {
-        let base_dir = temp_test_dir("overview_status");
+        let base_dir_guard = TempDirGuard(temp_test_dir("overview_status"));
+        let base_dir = &base_dir_guard.0;
         let password = "TestPassword123!";
         let service = setup_test_app(&base_dir.join("user"), "User", ALICE_PHRASE, password);
         let state = create_test_state(service);
@@ -1553,7 +1554,8 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn test_probe_contact_syncs_healthy_sync_probes_unverified_once_without_reprobing_pending(
     ) {
-        let base_dir = temp_test_dir("healthy_probe_unverified");
+        let base_dir_guard = TempDirGuard(temp_test_dir("healthy_probe_unverified"));
+        let base_dir = &base_dir_guard.0;
         let password = "TestPassword123!";
         let bob_service = setup_test_app(&base_dir.join("bob"), "Bob", BOB_PHRASE, password);
         let bob_state = create_test_state(bob_service);
@@ -1708,7 +1710,8 @@ pub(crate) mod tests {
 
     #[test]
     fn test_preview_contact_trust_change() {
-        let base_dir = temp_test_dir("trust_preview");
+        let base_dir_guard = TempDirGuard(temp_test_dir("trust_preview"));
+        let base_dir = &base_dir_guard.0;
         let password = "TestPassword123!";
         let alice_service =
             setup_test_app(&base_dir.join("alice"), "Alice", ALICE_PHRASE, password);
@@ -2024,7 +2027,8 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn test_push_channel_members_hash_check_and_trust_change() {
-        let base_dir = temp_test_dir("members_hash_check");
+        let base_dir_guard = TempDirGuard(temp_test_dir("members_hash_check"));
+        let base_dir = &base_dir_guard.0;
         let password = "TestPassword123!";
 
         let alice_service =
@@ -2455,7 +2459,8 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn test_quiet_friend_without_own_card_forwards_stored_cards() {
-        let base_dir = temp_test_dir("quiet_friend_forward");
+        let base_dir_guard = TempDirGuard(temp_test_dir("quiet_friend_forward"));
+        let base_dir = &base_dir_guard.0;
         let password = "TestPassword123!";
 
         let alice_service =
@@ -2605,7 +2610,8 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn test_muted_person_card_is_not_forwarded_while_non_muted_is_forwarded() {
-        let base_dir = temp_test_dir("muted_non_forward");
+        let base_dir_guard = TempDirGuard(temp_test_dir("muted_non_forward"));
+        let base_dir = &base_dir_guard.0;
         let password = "TestPassword123!";
 
         let alice_service =
@@ -2767,7 +2773,8 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn test_sync_admin_status_requires_finalized_live_server() {
-        let base_dir = temp_test_dir("admin_status_finalized");
+        let base_dir_guard = TempDirGuard(temp_test_dir("admin_status_finalized"));
+        let base_dir = &base_dir_guard.0;
         let password = "pw";
         let alice_service =
             setup_test_app(&base_dir.join("alice"), "Alice", ALICE_PHRASE, password);
@@ -2857,7 +2864,8 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn test_probe_distinguishes_reachable_head_error_from_offline_and_validates_admin_read_url(
     ) {
-        let base_dir = temp_test_dir("probe_head_error_vs_offline");
+        let base_dir_guard = TempDirGuard(temp_test_dir("probe_head_error_vs_offline"));
+        let base_dir = &base_dir_guard.0;
         let password = "pw";
 
         // Custom mini HTTP server where ?info returns 200 OK, PUT ?members returns 204,
@@ -3024,7 +3032,8 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn test_sync_admin_quotas_setup_status_and_remote_update() {
-        let base_dir = temp_test_dir("sync_admin_quotas");
+        let base_dir_guard = TempDirGuard(temp_test_dir("sync_admin_quotas"));
+        let base_dir = &base_dir_guard.0;
         let password = "TestPassword123!";
 
         let alice_service =

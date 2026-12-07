@@ -1319,7 +1319,10 @@ mod tests {
 
     #[test]
     fn patch_ui_preferences_muted_dids_rejects_self_mute_and_canonicalizes_peers() {
-        let dir = crate::test_support::temp_test_dir("muted_dids_self_guard");
+        let dir_guard = crate::services::fs_helpers::TempDirGuard(
+            crate::test_support::temp_test_dir("muted_dids_self_guard"),
+        );
+        let dir = &dir_guard.0;
         let pw = "TestPassword123!";
         let service = crate::test_support::setup_test_app(
             dir.as_path(),

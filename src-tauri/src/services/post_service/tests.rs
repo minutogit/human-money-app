@@ -5451,10 +5451,12 @@ async fn pending_auth_public_sync_with_empty_access_pubkey_is_skipped_without_po
 
 #[tokio::test]
 async fn displaced_public_sync_stops_inbox_polling_and_507_toggles_quota_exceeded_host() {
-    let dir = temp_test_dir("displaced_public_and_507");
+    let dir_guard =
+        crate::services::fs_helpers::TempDirGuard(temp_test_dir("displaced_public_and_507"));
+    let dir = &dir_guard.0;
     let password = "MasterSecret99!";
     let (mut svc, _) = human_money_core::test_utils::setup_service_with_profile(
-        &dir,
+        dir,
         &human_money_core::test_utils::ACTORS.alice,
         "Alice",
         password,
@@ -5560,10 +5562,12 @@ async fn displaced_public_sync_stops_inbox_polling_and_507_toggles_quota_exceede
 
 #[tokio::test]
 async fn quota_exceeded_507_is_channel_scoped_and_hides_when_paused() {
-    let dir = temp_test_dir("quota_507_scoped");
+    let dir_guard =
+        crate::services::fs_helpers::TempDirGuard(temp_test_dir("quota_507_scoped"));
+    let dir = &dir_guard.0;
     let password = "MasterSecret99!";
     let (mut svc, _) = human_money_core::test_utils::setup_service_with_profile(
-        &dir,
+        dir,
         &human_money_core::test_utils::ACTORS.alice,
         "Alice",
         password,
