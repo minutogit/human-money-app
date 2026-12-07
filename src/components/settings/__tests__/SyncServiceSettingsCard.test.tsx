@@ -1367,6 +1367,84 @@ describe('SyncServiceSettingsCard Component', () => {
         });
     });
 
+    it('preserves sub-min user draft across background SYNC_STATUS_UPDATED_EVENT refresh while applying committed server updates', async () => {
+        const cfg = createDefaultConfig();
+        const initialStatus: FrontendSyncAdminStatus = {
+            descriptor: {
+                readUrl: 'https://sync.example/draft',
+                writeUrl: 'https://sync.example/draft',
+                dropPub: 'pub-draft',
+                status: 'active',
+                failCount: 0,
+            },
+            adminPubkey: 'a'.repeat(64),
+            dataDir: 'd-draft',
+            maxMembers: 50,
+            maxTotalStorageMb: 500,
+            maxUserStorageMb: 20,
+            usedBytes: 0,
+            maxBytes: 500 * 1024 * 1024,
+            softWarning: false,
+            cardPolicy: { directMin: 2, hop2Enabled: true, bridgeMin: 2, hop2Min: 2 },
+            allow: [],
+            totalMemberCount: 0,
+            revocation: null,
+        };
+        vi.mocked(marketService.getSyncAdminStatus).mockResolvedValue(initialStatus);
+        vi.mocked(marketService.updateSyncAdminConfig).mockResolvedValue({
+            ...initialStatus,
+            maxTotalStorageMb: 200,
+            maxBytes: 200 * 1024 * 1024,
+        });
+
+        render(
+            <UiModeProvider initialMode="expert">
+                <SyncServiceSettingsCard config={cfg} onConfigUpdated={vi.fn()} />
+            </UiModeProvider>
+        );
+
+        fireEvent.click(screen.getByText(/Eigenen Dienst bereitstellen|Host Own Service/i));
+        await screen.findByText(/0 \/ 500 MB/);
+
+        const storageInput = document.getElementById('admin-maxTotalStorageMb') as HTMLInputElement;
+        expect(storageInput.value).toBe('500');
+
+        // Sub-min partial input keeps isHostDirtyRef false while user is mid-typing "5" -> "50"
+        fireEvent.change(storageInput, { target: { value: '5' } });
+        expect(storageInput.value).toBe('5');
+
+        const callsBeforeRefresh = vi.mocked(marketService.getSyncAdminStatus).mock.calls.length;
+        vi.mocked(marketService.getSyncAdminStatus).mockResolvedValue({
+            ...initialStatus,
+            maxTotalStorageMb: 1024,
+            maxBytes: 1024 * 1024 * 1024,
+        });
+        act(() => {
+            window.dispatchEvent(new Event(SYNC_STATUS_UPDATED_EVENT));
+        });
+        await waitFor(() => {
+            expect(vi.mocked(marketService.getSyncAdminStatus).mock.calls.length).toBeGreaterThan(
+                callsBeforeRefresh
+            );
+        });
+        await screen.findByText(/0 \/ 1024 MB/);
+
+        // Background refresh must NOT overwrite the user's in-progress sub-min draft
+        expect(storageInput.value).toBe('5');
+
+        // Completing valid input clears draft, commits, and adopts the server response without blur
+        fireEvent.change(storageInput, { target: { value: '50' } });
+        expect(storageInput.value).toBe('50');
+
+        const updatePolicyBtn = screen.getByRole('button', {
+            name: /Update Access Rules on Server|Zugriffsregeln auf dem Server aktualisieren/i,
+        });
+        fireEvent.click(updatePolicyBtn);
+        await waitFor(() => {
+            expect(storageInput.value).toBe('200');
+        });
+    });
+
     it('hides Host Own Service tab in Simple mode and gates public sync auth buttons on pending_auth', async () => {
         const cfg = createDefaultConfig();
         cfg.securityPolicy.publicSyncs = [

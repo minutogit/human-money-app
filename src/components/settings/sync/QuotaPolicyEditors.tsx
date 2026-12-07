@@ -1,5 +1,5 @@
 // src/components/settings/sync/QuotaPolicyEditors.tsx
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { HelpCircle } from 'lucide-react';
 import { FrontendMemberPolicyDto } from '../../../types';
@@ -54,11 +54,8 @@ const QuotaNumberField: React.FC<QuotaNumberFieldProps> = ({
     value,
     onChange,
 }) => {
-    const [localValue, setLocalValue] = useState(String(value));
-
-    useEffect(() => {
-        setLocalValue(String(value));
-    }, [value]);
+    const [draft, setDraft] = useState<string | null>(null);
+    const displayValue = draft ?? String(value);
 
     const clampValue = (raw: string): number => {
         const parsed = Number(raw);
@@ -80,10 +77,9 @@ const QuotaNumberField: React.FC<QuotaNumberFieldProps> = ({
                 type="number"
                 min={min}
                 max={max}
-                value={localValue}
+                value={displayValue}
                 onChange={(e) => {
                     const nextRaw = e.target.value;
-                    setLocalValue(nextRaw);
                     const parsed = Number(nextRaw);
                     if (
                         nextRaw.trim() !== '' &&
@@ -91,12 +87,15 @@ const QuotaNumberField: React.FC<QuotaNumberFieldProps> = ({
                         parsed >= min &&
                         (clampMax === undefined || parsed <= clampMax)
                     ) {
+                        setDraft(String(parsed) === nextRaw ? null : nextRaw);
                         onChange(parsed);
+                    } else {
+                        setDraft(nextRaw);
                     }
                 }}
                 onBlur={() => {
-                    const clamped = clampValue(localValue);
-                    setLocalValue(String(clamped));
+                    const clamped = clampValue(displayValue);
+                    setDraft(null);
                     onChange(clamped);
                 }}
                 className="w-full rounded-xl border border-theme-subtle bg-bg-app px-2.5 py-1.5 text-xs text-theme-secondary focus:outline-none focus:ring-1 focus:ring-theme-primary"
