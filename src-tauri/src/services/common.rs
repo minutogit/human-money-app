@@ -56,17 +56,55 @@ pub(crate) fn get_wallet_master_seed(
 
 pub(crate) use crate::services::sync_endpoints::{canonical_drop_pub_hex, normalize_sync_url};
 
+/// Canonical standard slot channels hosted on a Drop/Sync endpoint.
+pub(crate) const STANDARD_SLOT_CHANNELS: [&str; 6] = [
+    "card",
+    "card_delta",
+    "wot",
+    "backup",
+    "backup_delta",
+    "post",
+];
+
+/// Capability probe channels (`HEAD ?channel=<ch>`) supported by Drop/Sync endpoints.
+pub(crate) const AUTH_CAPABILITY_CHANNELS: [&str; 5] = ["card", "wot", "backup", "post", "lock"];
+
 /// Unifies direct public-sync and stealth drop-channel signing across `sync`, `post`, and `backup`.
 pub(crate) struct DropChannelSigner<'a> {
-    pub is_public: bool,
     pub master_seed: &'a [u8; 32],
     pub my_ed_sk: &'a ed25519_dalek::SigningKey,
     pub drop_desc: &'a humoco_market::DropDescriptor,
 }
 
 impl<'a> DropChannelSigner<'a> {
+    pub(crate) fn new(
+        master_seed: &'a [u8; 32],
+        my_ed_sk: &'a ed25519_dalek::SigningKey,
+        drop_desc: &'a humoco_market::DropDescriptor,
+    ) -> Self {
+        Self {
+            master_seed,
+            my_ed_sk,
+            drop_desc,
+        }
+    }
+
+    pub(crate) fn from_identity(
+        id: &'a SyncIdentityContext,
+        drop_desc: &'a humoco_market::DropDescriptor,
+    ) -> Self {
+        Self::new(&id.master_seed, &id.my_ed_sk, drop_desc)
+    }
+
+    pub(crate) fn is_public_slot(&self) -> bool {
+        self.drop_desc
+            .slot_id
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
+    }
+
     pub(crate) fn derive_slot_pubkey(&self) -> Result<String, String> {
-        if self.is_public || self.drop_desc.slot_id.is_some() {
+        if self.is_public_slot() {
             let (_, r_vk, _) = humoco_market::derive_public_drop_keypair(
                 self.master_seed,
                 &self.drop_desc.write_url,
@@ -87,7 +125,7 @@ impl<'a> DropChannelSigner<'a> {
         nonce: &str,
         payload: &[u8],
     ) -> Result<humoco_market::SignedDropHeaders, String> {
-        if self.is_public || self.drop_desc.slot_id.is_some() {
+        if self.is_public_slot() {
             let (r_sk, _, _) = humoco_market::derive_public_drop_keypair(
                 self.master_seed,
                 &self.drop_desc.write_url,

@@ -1470,15 +1470,10 @@ async fn upload_farewell_card_to_displaced_publics(
         let drop_desc = humoco_market::DropDescriptor {
             write_url: ps.write_url.clone(),
             read_url: ps.read_url.clone(),
-            slot_id: Some(ps.access_pubkey.clone()),
+            slot_id: (!ps.access_pubkey.trim().is_empty()).then(|| ps.access_pubkey.clone()),
             drop_pub: ps.drop_pub.clone(),
         };
-        let signer = DropChannelSigner {
-            is_public: true,
-            master_seed: &id_ctx.master_seed,
-            my_ed_sk: &id_ctx.my_ed_sk,
-            drop_desc: &drop_desc,
-        };
+        let signer = DropChannelSigner::from_identity(id_ctx, &drop_desc);
         if let Ok(signed) = signer.sign_request(
             "PUT",
             "card",
@@ -2174,12 +2169,7 @@ async fn delete_stale_card_slots(
             ));
             continue;
         }
-        let signer = DropChannelSigner {
-            is_public: false,
-            master_seed: &id_ctx.master_seed,
-            my_ed_sk: &id_ctx.my_ed_sk,
-            drop_desc,
-        };
+        let signer = DropChannelSigner::from_identity(id_ctx, drop_desc);
         let mut target_ok = true;
         for slot_ch in ["card", "card_delta"] {
             match signer.sign_request(
@@ -2528,12 +2518,7 @@ pub(crate) async fn sync_card_upload_channel(
                             None
                         };
 
-                        let signer = DropChannelSigner {
-                            is_public: false,
-                            master_seed: &id_ctx.master_seed,
-                            my_ed_sk: &id_ctx.my_ed_sk,
-                            drop_desc,
-                        };
+                        let signer = DropChannelSigner::from_identity(id_ctx, drop_desc);
 
                         if let Some(delta_blob) = maybe_delta_blob {
                             match signer.sign_request(

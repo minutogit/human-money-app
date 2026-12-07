@@ -92,12 +92,7 @@ pub(crate) async fn upload_media_blobs_to_target(
         }
 
         let media_ch = format!("media:{}", blob_id);
-        let signer = DropChannelSigner {
-            is_public: false,
-            master_seed: &id_ctx.master_seed,
-            my_ed_sk: &id_ctx.my_ed_sk,
-            drop_desc,
-        };
+        let signer = DropChannelSigner::from_identity(id_ctx, drop_desc);
         match signer.sign_request(
             "PUT",
             &media_ch,
@@ -206,12 +201,7 @@ pub(crate) async fn gc_orphaned_media_blobs(
         }
 
         let media_ch = format!("media:{}", blob_id);
-        let signer = DropChannelSigner {
-            is_public: false,
-            master_seed: &id_ctx.master_seed,
-            my_ed_sk: &id_ctx.my_ed_sk,
-            drop_desc: &drop_desc,
-        };
+        let signer = DropChannelSigner::from_identity(id_ctx, &drop_desc);
         match signer.sign_request(
             "DELETE",
             &media_ch,

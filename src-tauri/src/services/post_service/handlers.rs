@@ -99,9 +99,7 @@ pub(crate) async fn dispatch_post_payload(
         PayloadType::TransactionBundle => {
             handle_transaction_bundle(ctx, post_state, baseline_post_state, stats).await
         }
-        PayloadType::VoucherForSigning => {
-            as_outcome(handle_voucher_for_signing(ctx, post_state, stats))
-        }
+        PayloadType::VoucherForSigning => handle_voucher_for_signing(ctx, post_state, stats),
         PayloadType::DetachedSignature => as_outcome(handle_detached_signature(
             ctx,
             post_state,
@@ -161,6 +159,8 @@ fn queue_ack_receipt(
 const MAX_PENDING_TOLERANCE_PAYMENTS: usize = 20;
 const MAX_PENDING_TOLERANCE_TOTAL_B64_BYTES: usize = 4 * 1024 * 1024;
 const MAX_PENDING_SIGN_REQUESTS: usize = 32;
+const MAX_PENDING_SIGN_REQUESTS_PER_SENDER: usize = 4;
+const MAX_SIGN_REQUEST_CONTAINER_BYTES: usize = 512 * 1024;
 const MAX_PENDING_WOT_HANDSHAKES: usize = 50;
 const MAX_PENDING_QUEUE_BYTES: usize = 4 * 1024 * 1024;
 
@@ -583,21 +583,63 @@ fn handle_voucher_for_signing(
     ctx: &PostEnvelopeContext<'_>,
     post_state: &mut StoredPostState,
     stats: &mut PostDispatchStats,
-) -> bool {
+) -> PostDispatchOutcome {
     if post_state
         .pending_sign_requests
         .iter()
         .any(|r| r.msg_id == ctx.envelope.msg_id && are_dids_equal(&r.sender_did, ctx.sender_did))
     {
         queue_ack_receipt(ctx, post_state, None);
-        return true;
+        return PostDispatchOutcome::Handled;
     }
+    if ctx.envelope.container_bytes.len() > MAX_SIGN_REQUEST_CONTAINER_BYTES {
+        stats.errors.push(format!(
+            "Dropped oversized voucher signing request from {} ({} bytes)",
+            ctx.sender_did,
+            ctx.envelope.container_bytes.len()
+        ));
+        return PostDispatchOutcome::Handled;
+    }
+    let validated = match ctx.state.with_session(ctx.session, |service| {
+        match service.open_voucher_signing_request(&ctx.envelope.container_bytes, ctx.password) {
+            Ok(bundle) => Ok(bundle
+                .voucher
+                .creator_profile
+                .id
+                .as_deref()
+                .is_some_and(|cid| are_dids_equal(cid, ctx.sender_did))),
+            Err(e) => {
+                log::warn!(
+                    "Rejected malformed/unreadable voucher signing request from {}: {}",
+                    ctx.sender_did,
+                    e
+                );
+                Ok(false)
+            }
+        }
+    }) {
+        Ok(Some(res)) => res,
+        Ok(None) | Err(_) => return PostDispatchOutcome::RetryLater,
+    };
+    if !validated {
+        stats.errors.push(format!(
+            "Dropped invalid or spoofed voucher signing request from {}",
+            ctx.sender_did
+        ));
+        return PostDispatchOutcome::Handled;
+    }
+    let sender_pending_count = post_state
+        .pending_sign_requests
+        .iter()
+        .filter(|r| are_dids_equal(&r.sender_did, ctx.sender_did))
+        .count();
     let current_bytes: usize = post_state
         .pending_sign_requests
         .iter()
         .map(|r| r.container_bytes.len())
         .sum();
-    if post_state.pending_sign_requests.len() >= MAX_PENDING_SIGN_REQUESTS
+    if sender_pending_count >= MAX_PENDING_SIGN_REQUESTS_PER_SENDER
+        || post_state.pending_sign_requests.len() >= MAX_PENDING_SIGN_REQUESTS
         || current_bytes.saturating_add(ctx.envelope.container_bytes.len())
             > MAX_PENDING_QUEUE_BYTES
     {
@@ -605,7 +647,7 @@ fn handle_voucher_for_signing(
             "Pending sign request queue limit reached; answer or dismiss requests first"
                 .to_string(),
         );
-        return false;
+        return PostDispatchOutcome::RetryLater;
     }
     let (sender_name, _, _) =
         resolve_counterparty_info_for_session(ctx.state, ctx.session, ctx.sender_did, ctx.password);
@@ -624,7 +666,7 @@ fn handle_voucher_for_signing(
         });
     stats.new_sign_requests += 1;
     queue_ack_receipt(ctx, post_state, None);
-    true
+    PostDispatchOutcome::Handled
 }
 
 fn is_retryable_post_attach_error(err: &human_money_core::app_service::AppFacadeError) -> bool {

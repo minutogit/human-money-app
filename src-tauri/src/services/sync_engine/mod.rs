@@ -267,7 +267,7 @@ pub async fn sync_market_channels_with_options(
     let mut sync_health_updates: Vec<(String, bool)> = Vec::new();
     let mut decoded_card_bundles: Vec<(String, humoco_market::CardBundle)> = Vec::new();
     let mut decoded_wot_packages: Vec<(String, humoco_wot::WotSyncPackage)> = Vec::new();
-    let mut decoded_wot_self_snapshots: Vec<wot_sync::WotSelfSyncSnapshot> =
+    let mut decoded_wot_self_snapshots: Vec<wot_sync::VerifiedWotSelfSnapshot> =
         wot_upload_outcome.merged_self_snapshots;
 
     if !skip_poll && state.is_generation_current(session.generation) {

@@ -7,6 +7,12 @@ last_updated: "2026-12-07"
 blocks: []
 blocked_by: []
 priority_tasks:
+  - id: "APP-085"
+    title: "Phase 3B Systemic Hardening: Authenticated WoT Self-Sync (`K1`), Signer/Channel Unification (`H7+M5a`), PoST Trust-Tiering (`H8`, `M4a/b`), and ADR-09 Fork Wiring (`M5c`)"
+    status: "completed"
+    priority: "critical"
+    depends_on: ["APP-084", "WOT-019"]
+    description: "Completed Phase 3B hardening in `human-money-app`: 1) (`M5c`) Mapped `WotError::SuccessorForkDetected` to `error.wot.equivocation` (`models/error.rs`) and refused forked key successor chains in `l2_lifecycle/offenders.rs::resolve_current_did`; 2) (`H7+M5a`) Unified `STANDARD_SLOT_CHANNELS` (6 channels incl. `\"wot\"`) & `AUTH_CAPABILITY_CHANNELS` in `services/common.rs`, removed manual `is_public` boolean on `DropChannelSigner`, migrated all stealth/public/wot callers (`admin.rs`, `card_sync.rs`, `media_sync.rs`, `wot_sync.rs`, `channel_reader.rs`, `post_service`, `backup_service`), updated `remove_public_sync_impl` to delete `\"wot\"` too, and stopped dropping cached `wot` ETag/fingerprint after self-sync PUTs; 3) (`K1`) Added domain-separated signed `SignedWotSelfSyncWire` + private `VerifiedWotSelfSnapshot` (`wot_sync.rs`), blocked foreign/index slots from feeding `decoded_wot_self_snapshots`, enforced `If-Match: none` cold-upload guard, and implemented 4-state own-slot handling (hard-stop on `hmc_wot_self_sync_v2+`, non-merging CAS overwrite on legacy unsigned/corrupt `hmc_wot_self_sync_v1`); 4) (`H8+M4a/b`) Replaced global `.sort()` polling in `inbox_poller.rs` with tiered `tier1_own` -> `tier2_trusted` -> `tier3_untrusted_cards` (capped at 64 targets/slots, sorted by hops/recency) and isolated Tier-3 incomplete/RetryLater errors from trusted `poll_cache`, added cryptographic `VoucherForSigning` + `creator_profile.id` + per-sender cap 4 validation (`handlers.rs`), added `pending_payment_requests` 3-way merge + struct exhaustiveness guards (`post_service/mod.rs`), and captured immediate baseline in `outbox.rs`. Verified with `cargo fmt --check`, `cargo clippy --all-targets --offline -- -D warnings`, targeted `nextest`, `m4a_*`, Vitest (`131/131` files, `1390/1390` tests), `scan_test_slop.py` (0 new CRIT/HIGH/MED), and Revert-Red proofs on K1 & H8."
   - id: "APP-084"
     title: "Phase 2B Atomic Multi-Voucher Checkout (`K2`), Hop-Scoped Quarantine (`H1`), Intent Manifest Convergence (`H2`), `checkout/dispatch.rs`, and PoST Pool-2 Green Finality"
     status: "completed"

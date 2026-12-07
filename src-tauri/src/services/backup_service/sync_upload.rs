@@ -337,7 +337,6 @@ pub(super) struct AuthorizedBackupTarget {
     desc: humoco_market::DropDescriptor,
     norm_write_url: String,
     cap_pubkey: String,
-    is_public: bool,
     remote_base_etag: Option<String>,
     remote_delta_etag: Option<String>,
     ttl_days: Option<u32>,
@@ -507,14 +506,13 @@ async fn discover_authorized_backup_targets(
     let mut probe_errors = Vec::new();
     let mut max_retry_after_secs: Option<u64> = None;
     for sync_desc in candidate_targets {
-        let (cap_pubkey, is_public) = if let Some(ref slot_id) = sync_desc.slot_id {
-            let clean_sid = humoco_market::parse_ed25519_pubkey_hex64(slot_id)
+        let cap_pubkey = if let Some(ref slot_id) = sync_desc.slot_id {
+            humoco_market::parse_ed25519_pubkey_hex64(slot_id)
                 .map(hex::encode)
-                .unwrap_or_else(|_| slot_id.clone());
-            (clean_sid, true)
+                .unwrap_or_else(|_| slot_id.clone())
         } else {
             match humoco_market::derive_member_stealth_pubkey(my_ed_sk, &sync_desc.drop_pub) {
-                Ok(pk) => (pk, false),
+                Ok(pk) => pk,
                 Err(_) => continue,
             }
         };
@@ -551,7 +549,6 @@ async fn discover_authorized_backup_targets(
                         desc: sync_desc,
                         norm_write_url,
                         cap_pubkey,
-                        is_public,
                         remote_base_etag: cap.slot_etag,
                         remote_delta_etag,
                         ttl_days: cap.ttl_days,
@@ -1052,12 +1049,7 @@ async fn upload_backup_to_target(
         return;
     }
 
-    let signer = DropChannelSigner {
-        is_public: target.is_public,
-        master_seed: &prep.master_seed,
-        my_ed_sk: &prep.my_ed_sk,
-        drop_desc: &target.desc,
-    };
+    let signer = DropChannelSigner::new(&prep.master_seed, &prep.my_ed_sk, &target.desc);
     let nonce = crate::sync_client::generate_sync_nonce();
     let signed_res =
         signer.sign_request("PUT", upload_channel, upload_now_secs, &nonce, upload_bytes);
@@ -1509,7 +1501,6 @@ mod tests {
             },
             norm_write_url,
             cap_pubkey: "cc".repeat(32),
-            is_public: true,
             remote_base_etag: Some("etag1".to_string()),
             remote_delta_etag: None,
             ttl_days: Some(10), // half TTL = 5 days (< 7 day BACKUP_BASE_TTL_SECS)

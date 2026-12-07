@@ -109,7 +109,8 @@ impl From<humoco_wot::WotError> for FrontendError {
             humoco_wot::WotError::InvalidHopLimit(_) => "error.wot.invalidHopLimit",
             humoco_wot::WotError::SelfTrustForbidden => "error.wot.selfTrustForbidden",
             humoco_wot::WotError::FutureTimestamp { .. } => "error.wot.futureTimestamp",
-            humoco_wot::WotError::EquivocationDetected { .. } => "error.wot.equivocation",
+            humoco_wot::WotError::EquivocationDetected { .. }
+            | humoco_wot::WotError::SuccessorForkDetected { .. } => "error.wot.equivocation",
             humoco_wot::WotError::LimitExceeded(_) => "error.wot.limitExceeded",
             humoco_wot::WotError::Serialization(_) => "error.wot.serialization",
             humoco_wot::WotError::UnsupportedFutureFormat { .. } => {
@@ -742,6 +743,13 @@ mod tests {
                 WotError::EquivocationDetected {
                     issuer: "did:key:z1".into(),
                     version: 3,
+                },
+                "error.wot.equivocation",
+            ),
+            (
+                WotError::SuccessorForkDetected {
+                    old_did: "did:key:z1".into(),
+                    successors: vec!["did:key:z2".into(), "did:key:z3".into()],
                 },
                 "error.wot.equivocation",
             ),

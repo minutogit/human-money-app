@@ -711,12 +711,7 @@ async fn upload_single_post_target(
     max_slot_bytes: usize,
     now_secs: u64,
 ) -> Result<UploadSlotResult, PostUploadTargetError> {
-    let signer = DropChannelSigner {
-        is_public: sync_desc.slot_id.is_some(),
-        master_seed: &id_ctx.master_seed,
-        my_ed_sk: &id_ctx.my_ed_sk,
-        drop_desc: sync_desc,
-    };
+    let signer = DropChannelSigner::from_identity(id_ctx, sync_desc);
     let id = signer.derive_slot_pubkey()?;
     let nonce = sync_client::generate_sync_nonce();
     let signed = signer.sign_request("PUT", "post", now_secs, &nonce, &packed.blob)?;
@@ -2318,6 +2313,7 @@ pub async fn send_payment_request_via_post_impl(
 
     let _post_guard = state.post_op_lock.lock().await;
     let mut post_state = load_post_state_for_session(state, &session, pw)?;
+    let baseline = post_state.clone();
     let signing_ctx = load_post_signing_context_for_session(state, &session, pw)?;
 
     let (sender_name, sender_geo, own_wot_list_sd_jwt) = state.with_session_required(
@@ -2438,7 +2434,6 @@ pub async fn send_payment_request_via_post_impl(
         .find(|e| e.msg_id == msg_id)
         .map(|e| e.entry.tag16);
 
-    let baseline = load_post_state_for_session(state, &session, pw)?;
     merge_and_save_post_state(state, &session, &baseline, &mut post_state, pw)?;
 
     let post_flush_baseline = post_state.clone();

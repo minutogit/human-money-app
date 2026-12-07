@@ -420,14 +420,9 @@ fn insert_packed_post_slot(
             slot_id: Some(pol.public_syncs[0].access_pubkey.clone()),
             drop_pub: pol.public_syncs[0].drop_pub.clone(),
         };
-        let spk = crate::services::common::DropChannelSigner {
-            is_public: true,
-            master_seed: &ctx.master_seed,
-            my_ed_sk: &ctx.my_ed_sk,
-            drop_desc: &desc,
-        }
-        .derive_slot_pubkey()
-        .unwrap();
+        let spk = crate::services::common::DropChannelSigner::from_identity(&ctx, &desc)
+            .derive_slot_pubkey()
+            .unwrap();
         let packed =
             humoco_market::pack_post_slot(&ctx.master_seed, boxes, DROP_POST_MAX_BYTES).unwrap();
         (format!("{}.post", spk), packed.blob)
@@ -2607,16 +2602,17 @@ async fn s10_f9_f10_incoming_container_validation_skew_and_ssrf_bounds() {
     .unwrap();
     assert_eq!(cleartext_inq.et, EncryptionType::None);
 
-    let signed_req_bytes = serde_json::to_vec(
-        &SecureContainer::seal(
-            &alice_id,
-            &ContainerConfig::TargetDid(bob_did.clone(), PrivacyMode::TrialDecryption),
-            br#"{"dummy":true}"#,
-            PayloadType::VoucherForSigning,
+    let req_local_id = create_freetaler_voucher(&alice_state, &alice_did, "100", None, password);
+    let signed_req_bytes = {
+        let s = alice_state.service.lock().unwrap();
+        s.create_signing_request_bundle(
+            &req_local_id,
+            ContainerConfig::TargetDid(bob_did.clone(), PrivacyMode::TrialDecryption),
+            None,
+            Some(password),
         )
-        .unwrap(),
-    )
-    .unwrap();
+        .unwrap()
+    };
 
     let ssrf_drops = vec![humoco_market::DropDescriptor {
         write_url: "http://169.254.169.254/drop".to_string(),
@@ -5669,4 +5665,263 @@ async fn quota_exceeded_507_is_channel_scoped_and_hides_when_paused() {
     )
     .unwrap();
     assert!(ov2.quota_exceeded_hosts.is_empty());
+}
+
+async fn setup_m4a_sender_recipient(
+    dir_root: &std::path::Path,
+    pw: &str,
+) -> (
+    AppState,
+    AppState,
+    String,
+    human_money_core::UserIdentity,
+    ed25519_dalek::SigningKey,
+    String,
+    ed25519_dalek::VerifyingKey,
+    MockSyncServer,
+) {
+    let alice_state = create_test_state(setup_test_app(
+        &dir_root.join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        pw,
+    ));
+    let bob_state = create_test_state(setup_test_app(&dir_root.join("bob"), "Bob", BOB_PHRASE, pw));
+    let (alice_did, alice_id, alice_sk) = alice_state
+        .service
+        .lock()
+        .unwrap()
+        .with_wallet_and_identity(|_, id| (id.user_id.clone(), id.clone(), id.signing_key.clone()))
+        .unwrap();
+    let bob_did = wallet_user_id(&bob_state);
+    let bob_pk = human_money_core::crypto::get_pubkey_from_user_id(&bob_did).unwrap();
+    let server = MockSyncServer::start(DROP_PUB_A.to_string(), ADMIN_A.to_string()).await;
+    let (write_url, alice_info) = setup_test_sync(&server, DROP_PUB_A, pw, &alice_state).await;
+    let (_, bob_info) = setup_test_sync(&server, DROP_PUB_A, pw, &bob_state).await;
+    assert!(!bob_info.access_pubkey.is_empty());
+    save_test_contact(
+        &bob_state,
+        &alice_did,
+        "Alice",
+        Some(1),
+        vec![make_sync_desc(
+            &write_url,
+            &server,
+            DROP_PUB_A,
+            &alice_info.access_pubkey,
+        )],
+        pw,
+    );
+    save_test_contact(&alice_state, &bob_did, "Bob", Some(1), vec![], pw);
+    (
+        alice_state,
+        bob_state,
+        alice_did,
+        alice_id,
+        alice_sk,
+        bob_did,
+        bob_pk,
+        server,
+    )
+}
+
+#[tokio::test]
+async fn m4a_junk_and_spoofed_signing_requests_drop_without_ack() {
+    use human_money_core::models::secure_container::{
+        ContainerConfig, PayloadType, PrivacyMode, SecureContainer,
+    };
+
+    let dir_guard = TempDirGuard(temp_test_dir("m4a_junk_spoof"));
+    let pw = "TestPassword123!";
+    let (alice_state, bob_state, alice_did, alice_id, alice_sk, bob_did, bob_pk, server) =
+        setup_m4a_sender_recipient(&dir_guard.0, pw).await;
+    let carol_state = create_test_state(
+        human_money_core::test_utils::setup_service_with_profile(
+            &dir_guard.0.join("carol"),
+            &human_money_core::test_utils::ACTORS.charlie,
+            "Carol",
+            pw,
+        )
+        .0,
+    );
+    let carol_lid =
+        create_freetaler_voucher(&carol_state, &wallet_user_id(&carol_state), "10", None, pw);
+    let carol_req = carol_state
+        .service
+        .lock()
+        .unwrap()
+        .create_signing_request_bundle(
+            &carol_lid,
+            ContainerConfig::TargetDid(bob_did.clone(), PrivacyMode::TrialDecryption),
+            None,
+            Some(pw),
+        )
+        .unwrap();
+    let carol_bundle = bob_state
+        .service
+        .lock()
+        .unwrap()
+        .open_voucher_signing_request(&carol_req, Some(pw))
+        .unwrap();
+    let seal_container = |payload: &[u8]| {
+        serde_json::to_vec(
+            &SecureContainer::seal(
+                &alice_id,
+                &ContainerConfig::TargetDid(bob_did.clone(), PrivacyMode::TrialDecryption),
+                payload,
+                PayloadType::VoucherForSigning,
+            )
+            .unwrap(),
+        )
+        .unwrap()
+    };
+    let alice_sealed_carol = seal_container(&serde_json::to_vec(&carol_bundle).unwrap());
+    let junk_req = seal_container(br#"{"not":"a-signing-request"}"#);
+    let now = crate::sync_client::current_unix_timestamp();
+    let boxes = vec![
+        seal_post_box(
+            &alice_sk,
+            &bob_pk,
+            &PostEnvelope::new("spoof-req", alice_did.clone(), now, vec![], carol_req),
+        )
+        .unwrap(),
+        seal_post_box(
+            &alice_sk,
+            &bob_pk,
+            &PostEnvelope::new(
+                "spoof-inner",
+                alice_did.clone(),
+                now,
+                vec![],
+                alice_sealed_carol,
+            ),
+        )
+        .unwrap(),
+        seal_post_box(
+            &alice_sk,
+            &bob_pk,
+            &PostEnvelope::new("junk-req", alice_did.clone(), now, vec![], junk_req),
+        )
+        .unwrap(),
+    ];
+    insert_packed_post_slot(&alice_state, &server, &boxes, pw);
+
+    let res = sync_post_channels_impl(None, None, None, Some(pw.to_string()), &bob_state)
+        .await
+        .unwrap();
+    assert_eq!(res.new_sign_requests, 0);
+    let bob_ps = load_post_state(&bob_state, Some(pw)).unwrap();
+    assert!(bob_ps.pending_sign_requests.is_empty());
+    assert!(
+        bob_ps.outbox_entries.is_empty(),
+        "no ACKs for dropped junk/spoof"
+    );
+    assert!(bob_ps.processed_msg_ids.contains_key(
+        &crate::services::post_service::scoped_processed_msg_key(&alice_did, "spoof-inner")
+    ));
+    assert!(bob_ps.processed_msg_ids.contains_key(
+        &crate::services::post_service::scoped_processed_msg_key(&alice_did, "junk-req")
+    ));
+}
+
+#[tokio::test]
+async fn m4a_per_sender_signing_request_cap_stops_at_four() {
+    use human_money_core::models::secure_container::{ContainerConfig, PrivacyMode};
+
+    let dir_guard = TempDirGuard(temp_test_dir("m4a_cap_four"));
+    let pw = "TestPassword123!";
+    let (alice_state, bob_state, alice_did, _alice_id, alice_sk, bob_did, bob_pk, server) =
+        setup_m4a_sender_recipient(&dir_guard.0, pw).await;
+    let now = crate::sync_client::current_unix_timestamp();
+    let mut boxes = Vec::new();
+    for i in 0..5usize {
+        let lid = create_freetaler_voucher(&alice_state, &alice_did, "20", None, pw);
+        let bytes = alice_state
+            .service
+            .lock()
+            .unwrap()
+            .create_signing_request_bundle(
+                &lid,
+                ContainerConfig::TargetDid(bob_did.clone(), PrivacyMode::TrialDecryption),
+                None,
+                Some(pw),
+            )
+            .unwrap();
+        boxes.push(
+            seal_post_box(
+                &alice_sk,
+                &bob_pk,
+                &PostEnvelope::new(
+                    format!("valid-req-{i}"),
+                    alice_did.clone(),
+                    now,
+                    vec![],
+                    bytes,
+                ),
+            )
+            .unwrap(),
+        );
+    }
+    insert_packed_post_slot(&alice_state, &server, &boxes, pw);
+
+    let res = sync_post_channels_impl(None, None, None, Some(pw.to_string()), &bob_state)
+        .await
+        .unwrap();
+    assert_eq!(res.new_sign_requests, 4, "per-sender cap must stop at 4");
+    let bob_ps = load_post_state(&bob_state, Some(pw)).unwrap();
+    assert_eq!(bob_ps.pending_sign_requests.len(), 4);
+    assert_eq!(bob_ps.outbox_entries.len(), 4);
+}
+
+#[test]
+fn m4b_concurrent_pending_payment_requests_add_and_dismiss_survive_merge() {
+    let dir_guard = TempDirGuard(temp_test_dir("m4b_payment_req_merge"));
+    let pw = "TestPassword123!";
+    let state = create_test_state(setup_test_app(&dir_guard.0, "Alice", ALICE_PHRASE, pw));
+    let sender = wallet_user_id(&state);
+    let make_req = |id: &str| crate::models::FrontendPendingPaymentRequest {
+        msg_id: id.to_string(),
+        request_id: id.to_string(),
+        sender_did: sender.clone(),
+        sender_name: None,
+        created_at: 100,
+        name: None,
+        standard_uuid: None,
+        standard_name: None,
+        unit: None,
+        amount: None,
+        note: None,
+        is_test: Some(true),
+        geo: vec![],
+        ephemeral_wot_list: None,
+    };
+
+    let baseline = StoredPostState {
+        pending_payment_requests: vec![make_req("req-keep"), make_req("req-dismiss")],
+        ..Default::default()
+    };
+    let latest = StoredPostState {
+        pending_payment_requests: vec![
+            make_req("req-keep"),
+            make_req("req-dismiss"),
+            make_req("req-concurrent"),
+        ],
+        ..Default::default()
+    };
+    let mut working = StoredPostState {
+        pending_payment_requests: vec![make_req("req-keep")],
+        ..Default::default()
+    };
+    {
+        let mut s = state.lock_service().unwrap();
+        crate::state::save_store(&mut s, crate::state::STORE_POST_STATE, &latest, Some(pw))
+            .unwrap();
+        merge_post_state_with_service(&mut s, &baseline, &mut working, Some(pw)).unwrap();
+    }
+    let ids: Vec<&str> = working
+        .pending_payment_requests
+        .iter()
+        .map(|r| r.msg_id.as_str())
+        .collect();
+    assert_eq!(ids, vec!["req-keep", "req-concurrent"]);
 }

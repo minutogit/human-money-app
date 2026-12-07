@@ -168,6 +168,15 @@ pub(crate) fn merge_post_poll_cache_3way(
     working: &mut StoredPostPollCache,
     latest: &StoredPostPollCache,
 ) {
+    // Exhaustiveness guard: keep every field of StoredPostPollCache merged here.
+    let StoredPostPollCache {
+        slot_etags_by_write_url: _,
+        read_index_etags: _,
+        read_index_last_modified: _,
+        read_slot_etags: _,
+        last_senders_fingerprint: _,
+        last_poll_at: _,
+    } = baseline;
     if latest == baseline {
         return;
     }
@@ -387,6 +396,22 @@ pub(crate) fn merge_post_state_with_service(
     working: &mut StoredPostState,
     password: Option<&str>,
 ) -> Result<(), FrontendError> {
+    // Exhaustiveness guard: keep every field of StoredPostState merged here.
+    let StoredPostState {
+        outbox_entries: _,
+        processed_msg_ids: _,
+        pending_sign_requests: _,
+        pending_wot_handshakes: _,
+        pending_payment_requests: _,
+        pending_wot_packages_by_msg_id: _,
+        message_threads: _,
+        unsupported_messages: _,
+        pending_tolerance_payments: _,
+        message_rate_tracker: _,
+        outbox_rotation_tick: _,
+        replied_sign_request_ids: _,
+        pruned_outbox_tag16s: _,
+    } = baseline;
     let latest: StoredPostState =
         load_store_or_default(service, STORE_POST_STATE, password).map_err(FrontendError::from)?;
 
@@ -427,6 +452,12 @@ pub(crate) fn merge_post_state_with_service(
             &mut working.pending_wot_handshakes,
             &latest.pending_wot_handshakes,
             |h| scoped_processed_msg_key(&h.sender_did, &h.msg_id),
+        );
+        merge_vec_by_id(
+            &baseline.pending_payment_requests,
+            &mut working.pending_payment_requests,
+            &latest.pending_payment_requests,
+            |p| scoped_processed_msg_key(&p.sender_did, &p.msg_id),
         );
         merge_btree_map_3way(
             &baseline.pending_wot_packages_by_msg_id,

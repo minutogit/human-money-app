@@ -23,7 +23,7 @@ pub(crate) struct PollOutcome {
     pub decrypted_slots: usize,
     pub decoded_card_bundles: Vec<(String, humoco_market::CardBundle)>,
     pub decoded_wot_packages: Vec<(String, humoco_wot::WotSyncPackage)>,
-    pub decoded_wot_self_snapshots: Vec<super::wot_sync::WotSelfSyncSnapshot>,
+    pub decoded_wot_self_snapshots: Vec<super::wot_sync::VerifiedWotSelfSnapshot>,
     pub sync_health_updates: Vec<(String, bool)>,
 }
 
@@ -127,12 +127,7 @@ pub(crate) async fn ensure_cached_channel_max_bytes(
     if let Some(&cached) = sync_state.channel_max_bytes_by_write_url.get(&key) {
         return cached;
     }
-    let signer = DropChannelSigner {
-        is_public: drop_desc.slot_id.is_some(),
-        master_seed: &id_ctx.master_seed,
-        my_ed_sk: &id_ctx.my_ed_sk,
-        drop_desc,
-    };
+    let signer = DropChannelSigner::from_identity(id_ctx, drop_desc);
     if let Ok(slot_pk) = signer.derive_slot_pubkey() {
         if let Ok(cap) =
             sync_client::head_slot_capability(client, &drop_desc.write_url, &slot_pk, channel).await
@@ -153,13 +148,13 @@ pub(crate) async fn delete_delta_card_slot(
     now_secs: u64,
 ) -> bool {
     let nonce = sync_client::generate_sync_nonce();
-    let Ok(del_signed) = (DropChannelSigner {
-        is_public: false,
-        master_seed: &id_ctx.master_seed,
-        my_ed_sk: &id_ctx.my_ed_sk,
-        drop_desc,
-    })
-    .sign_request("DELETE", "card_delta", now_secs, &nonce, b"") else {
+    let Ok(del_signed) = DropChannelSigner::from_identity(id_ctx, drop_desc).sign_request(
+        "DELETE",
+        "card_delta",
+        now_secs,
+        &nonce,
+        b"",
+    ) else {
         return false;
     };
     sync_client::delete_slot(client, &drop_desc.write_url, &del_signed, "card_delta")
@@ -669,11 +664,15 @@ fn process_wot_slot_blob(
                 ctx.outcome.decrypted_slots += 1;
             }
             for bytes in payloads {
-                if let Ok(snapshot) =
-                    serde_json::from_slice::<super::wot_sync::WotSelfSyncSnapshot>(&bytes)
-                {
-                    if snapshot.kind == super::wot_sync::WOT_SELF_SYNC_KIND {
-                        ctx.outcome.decoded_wot_self_snapshots.push(snapshot);
+                // Skip self-sync snapshots (either valid or legacy/corrupt): foreign/index slots
+                // MUST NEVER feed `decoded_wot_self_snapshots`, and polling a shared `wot` index
+                // that happens to include the caller's own slot must not log parse errors.
+                if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+                    if val
+                        .get("kind")
+                        .and_then(|v| v.as_str())
+                        .is_some_and(|k| k.starts_with("hmc_wot_self_sync_v"))
+                    {
                         continue;
                     }
                 }
@@ -756,11 +755,9 @@ pub(crate) async fn poll_sync_channels(
         if norm_r.is_empty() || norm_w.is_empty() {
             continue;
         }
-        if let Ok(stealth_pk) =
-            humoco_market::derive_member_stealth_pubkey(&id_ctx.my_ed_sk, &t.drop_pub)
-        {
-            if seen_own_wot.insert((norm_r.clone(), stealth_pk.clone())) {
-                own_wot_slot_fetches.push((norm_r, norm_w, stealth_pk));
+        if let Ok(slot_pk) = DropChannelSigner::from_identity(id_ctx, t).derive_slot_pubkey() {
+            if seen_own_wot.insert((norm_r.clone(), slot_pk.clone())) {
+                own_wot_slot_fetches.push((norm_r, norm_w, slot_pk));
             }
         }
     }
@@ -798,22 +795,69 @@ pub(crate) async fn poll_sync_channels(
             .await
         {
             Ok(SlotFetchResult::Modified { bytes: blob, etag }) => {
-                if let Some(et) = etag {
-                    decode_ctx
-                        .sync_state
-                        .wot_slot_etags_by_write_url
-                        .insert(norm_write_url, et);
-                }
-                if let Ok(payloads) =
-                    humoco_market::open_all_multi_class_slot_blobs(&blob, decode_ctx.my_x25519_sk)
+                match humoco_market::open_all_multi_class_slot_blobs(&blob, decode_ctx.my_x25519_sk)
                 {
-                    for bytes in payloads {
-                        if let Ok(snapshot) =
-                            serde_json::from_slice::<super::wot_sync::WotSelfSyncSnapshot>(&bytes)
-                        {
-                            if snapshot.kind == super::wot_sync::WOT_SELF_SYNC_KIND {
-                                decode_ctx.outcome.decoded_wot_self_snapshots.push(snapshot);
+                    Ok(payloads) => {
+                        let mut blocked_future = false;
+                        for bytes in payloads {
+                            match super::wot_sync::try_decode_verified_wot_self_snapshot(
+                                &bytes,
+                                &id_ctx.my_did,
+                                now_secs,
+                            ) {
+                                super::wot_sync::WotSelfDecodeOutcome::Verified(snap) => {
+                                    decode_ctx.outcome.decoded_wot_self_snapshots.push(snap);
+                                }
+                                super::wot_sync::WotSelfDecodeOutcome::UnsupportedFutureFormat {
+                                    kind,
+                                } => {
+                                    blocked_future = true;
+                                    decode_ctx.errors.errors.push(format!(
+                                        "Own wot slot on {} uses unsupported future self-sync format '{}'",
+                                        read_url, kind
+                                    ));
+                                    break;
+                                }
+                                super::wot_sync::WotSelfDecodeOutcome::CorruptOrLegacy(reason) => {
+                                    log::warn!(
+                                        "Ignoring legacy/corrupt own wot self-sync payload on {} (keeping ETag for CAS overwrite): {}",
+                                        read_url,
+                                        reason
+                                    );
+                                }
+                                super::wot_sync::WotSelfDecodeOutcome::NotSelfSnapshot => {}
                             }
+                        }
+                        if !blocked_future {
+                            if let Some(et) = etag {
+                                decode_ctx
+                                    .sync_state
+                                    .wot_slot_etags_by_write_url
+                                    .insert(norm_write_url, et);
+                            }
+                        }
+                    }
+                    Err(humoco_market::MarketError::UnsupportedFutureFormat {
+                        component,
+                        found,
+                        max_supported,
+                    }) => {
+                        decode_ctx.errors.errors.push(format!(
+                            "Own wot slot on {} uses unsupported future format {} v{} (max supported v{})",
+                            read_url, component, found, max_supported
+                        ));
+                    }
+                    Err(e) => {
+                        log::warn!(
+                            "Ignoring unreadable own wot slot blob on {} (keeping ETag for CAS overwrite): {}",
+                            read_url,
+                            e
+                        );
+                        if let Some(et) = etag {
+                            decode_ctx
+                                .sync_state
+                                .wot_slot_etags_by_write_url
+                                .insert(norm_write_url, et);
                         }
                     }
                 }
@@ -1271,7 +1315,7 @@ async fn probe_public_sync_capabilities(
 ) -> Vec<String> {
     let mut authorized_channels = Vec::new();
     let mut channel_max_bytes_updates = Vec::new();
-    for ch in ["card", "wot", "backup", "post", "lock"] {
+    for ch in crate::services::common::AUTH_CAPABILITY_CHANNELS {
         if !state.is_generation_current(session.generation) {
             return authorized_channels;
         }
@@ -2097,8 +2141,7 @@ pub async fn remove_public_sync_impl(
         let client = sync_client::create_sync_http_client();
         let now = sync_client::current_unix_timestamp();
 
-        let slot_targets: [&str; 5] = ["card", "card_delta", "backup", "backup_delta", "post"];
-        for channel in slot_targets {
+        for channel in crate::services::common::STANDARD_SLOT_CHANNELS {
             let nonce = sync_client::generate_sync_nonce();
             let signed = humoco_market::sign_member_request_direct(
                 &r_sk, "DELETE", channel, now, &nonce, b"",
@@ -3683,13 +3726,13 @@ mod tests {
             .unwrap();
 
         let deletes = recorded.lock().unwrap().clone();
-        assert_eq!(deletes.len(), 5);
+        assert_eq!(deletes.len(), 6);
         assert!(deletes.iter().any(|d| d.ends_with("|ch=card")));
         assert!(deletes.iter().any(|d| d.ends_with("|ch=card_delta")));
+        assert!(deletes.iter().any(|d| d.ends_with("|ch=wot")));
         assert!(deletes.iter().any(|d| d.ends_with("|ch=backup")));
         assert!(deletes.iter().any(|d| d.ends_with("|ch=backup_delta")));
         assert!(deletes.iter().any(|d| d.ends_with("|ch=post")));
-        assert!(!deletes.iter().any(|d| d.contains("ch=wot")));
         assert!(!deletes.iter().any(|d| d.contains("?account")));
 
         {
@@ -3946,5 +3989,70 @@ mod tests {
             .expect("task must complete once recovery_op_lock releases")
             .unwrap()
             .unwrap();
+    }
+
+    #[test]
+    fn k1_foreign_wot_slot_self_snapshot_is_never_accepted() {
+        let alice_sk = ed25519_dalek::SigningKey::from_bytes(&[1u8; 32]);
+        let alice_vk = alice_sk.verifying_key();
+        let alice_did = human_money_core::crypto::create_user_id(&alice_vk).unwrap();
+        let alice_x_sk = human_money_core::crypto::ed25519_sk_to_x25519_sk(&alice_sk);
+        let mallory_did = human_money_core::crypto::create_user_id(
+            &ed25519_dalek::SigningKey::from_bytes(&[2u8; 32]).verifying_key(),
+        )
+        .unwrap();
+
+        let forged_snap = super::super::wot_sync::WotSelfSyncSnapshot {
+            own_contacts: std::collections::BTreeMap::from([(
+                mallory_did,
+                humoco_wot::OwnTrustEntry {
+                    level: 3,
+                    desired_hops: 2,
+                    updated_at: 999,
+                },
+            )]),
+            tombstones: std::collections::BTreeMap::new(),
+            own_list_max_hops: 2,
+            max_hops_updated_at: 0,
+        };
+        let (wire_bytes, _) = super::super::wot_sync::encode_signed_wot_self_snapshot(
+            &forged_snap,
+            &alice_did,
+            &alice_sk,
+            1_795_000_000,
+        )
+        .unwrap();
+        let blob = humoco_market::seal_multi_class_slot_blob(
+            &[(wire_bytes.as_slice(), &[alice_vk])],
+            262_144,
+        )
+        .unwrap();
+
+        let mut outcome = PollOutcome {
+            polled_syncs: 0,
+            decrypted_slots: 0,
+            decoded_card_bundles: Vec::new(),
+            decoded_wot_packages: Vec::new(),
+            decoded_wot_self_snapshots: Vec::new(),
+            sync_health_updates: Vec::new(),
+        };
+        let mut sync_state = StoredSyncState::default();
+        let mut errors = super::super::SyncErrorTracker::default();
+        let mut decode_ctx = SlotDecodeContext {
+            my_x25519_sk: &alice_x_sk,
+            sync_state: &mut sync_state,
+            outcome: &mut outcome,
+            errors: &mut errors,
+        };
+        process_wot_slot_blob(
+            &mut decode_ctx,
+            &blob,
+            "https://peer-slot.example.org/d",
+            "foreign wot slot",
+            true,
+        );
+        assert!(outcome.decoded_wot_self_snapshots.is_empty());
+        assert!(outcome.decoded_wot_packages.is_empty());
+        assert!(errors.errors.is_empty());
     }
 }

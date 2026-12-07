@@ -342,7 +342,7 @@ pub(crate) async fn push_all_channel_members(
         "Active wallet session changed before channel members could be computed",
         |service| {
             let mut list = Vec::new();
-            for ch in ["card", "wot", "backup", "post", "lock"] {
+            for ch in crate::services::common::AUTH_CAPABILITY_CHANNELS {
                 let (_stats, pks) =
                     compute_admin_sync_members_with_stats(state, service, admin, ch, password)?;
                 list.push((ch, pks));

@@ -204,5 +204,52 @@ pub fn resolve_current_did(
     let attestations = load_key_successor_attestations(service, password)?;
     let canonical = crate::state::canonicalize_did(did)
         .map_err(|e| FrontendError::from(format!("Invalid DID '{}': {}", did.trim(), e)))?;
-    Ok(resolve_successor_chain(&canonical, &attestations, now_secs).unwrap_or(canonical))
+    match resolve_successor_chain(&canonical, &attestations, now_secs) {
+        Ok(resolved) => Ok(resolved),
+        Err(e) => {
+            log::warn!(
+                "Refusing forked/invalid KeySuccessorAttestation chain for {}: {}",
+                canonical,
+                e
+            );
+            Ok(canonical)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::fs_helpers::TempDirGuard;
+    use humoco_wot::{Ed25519WotSigner, KeyRotationReason, WotSigner};
+
+    #[test]
+    fn m5c_resolve_current_did_refuses_forked_attestations() {
+        let dir = TempDirGuard(crate::test_support::temp_test_dir("m5c_fork_app"));
+        let mut svc = crate::test_support::setup_test_app(
+            &dir.0,
+            "Alice",
+            crate::test_support::ALICE_PHRASE,
+            "pw",
+        );
+        let a = Ed25519WotSigner::new(ed25519_dalek::SigningKey::from_bytes(&[71u8; 32])).unwrap();
+        let b = Ed25519WotSigner::new(ed25519_dalek::SigningKey::from_bytes(&[72u8; 32])).unwrap();
+        let c = Ed25519WotSigner::new(ed25519_dalek::SigningKey::from_bytes(&[73u8; 32])).unwrap();
+        let now = 1_795_000_000u64;
+        let att_ab =
+            KeySuccessorAttestation::sign_dual(&a, &b, KeyRotationReason::Routine, None, now)
+                .unwrap();
+        let att_ac = KeySuccessorAttestation::sign_dual(
+            &a,
+            &c,
+            KeyRotationReason::Compromise,
+            None,
+            now + 10,
+        )
+        .unwrap();
+        save_key_successor_attestations(&mut svc, &[att_ab, att_ac], Some("pw")).unwrap();
+
+        let resolved = resolve_current_did(&mut svc, a.did(), now + 20, Some("pw")).unwrap();
+        assert_eq!(resolved, a.did());
+    }
 }
