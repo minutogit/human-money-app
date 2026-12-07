@@ -230,8 +230,8 @@ export const VoucherCard = React.memo(({
                             </div>
                             
                             {!isExpanded && (
-                                <div className="flex items-center gap-6">
-                                    <div className="text-right">
+                                <div className="flex items-center justify-between md:justify-end gap-6">
+                                    <div className="text-left md:text-right">
                                         <p className="text-[10px] font-black text-theme-light uppercase tracking-widest mb-1">{t('voucher.validUntilLabel')}</p>
                                         <p className="text-xs font-bold text-theme-secondary">{formatDate(voucher.validUntil)}</p>
                                     </div>

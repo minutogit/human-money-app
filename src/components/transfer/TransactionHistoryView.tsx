@@ -121,10 +121,14 @@ export function TransactionHistoryView() {
                                     <Info size={28} />
                                 </div>
                                 <p className="text-theme-secondary font-bold text-sm">
-                                    {t('history.noMatchingTx')}
+                                    {state.history.length > 0
+                                        ? t('history.noMatchingTx')
+                                        : t('history.emptyTitle', 'Noch keine Zahlungen vorhanden')}
                                 </p>
                                 <p className="text-xs text-theme-light">
-                                    {t('history.adjustFilter')}
+                                    {state.history.length > 0
+                                        ? t('history.adjustFilter')
+                                        : t('history.emptyDesc', 'Sobald du Gutscheine sendest oder empfängst, erscheinen deine Belege hier.')}
                                 </p>
                                 <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
                                     {state.history.length > 0 ? (

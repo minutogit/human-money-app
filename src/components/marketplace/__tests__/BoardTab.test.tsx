@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { BoardTab } from '../BoardTab';
 import { clearAdImageCache } from '../AdCard';
@@ -70,7 +70,7 @@ describe('BoardTab Component', () => {
     expect(screen.queryByText('Suche Balken')).not.toBeInTheDocument();
 
     // Filter by search (text)
-    const searchInput = screen.getByPlaceholderText(/Inserate nach Titel, Text oder Name durchsuchen|Search ads/i);
+    const searchInput = screen.getByPlaceholderText(/Inserate durchsuchen|Search ads/i);
     fireEvent.change(searchInput, { target: { value: 'Blütenhonig' } });
     expect(screen.getByText('Bio-Honig 500g')).toBeInTheDocument();
     expect(screen.queryByText('Suche Balken')).not.toBeInTheDocument();
@@ -620,16 +620,28 @@ describe('BoardTab Component', () => {
     expect(screen.getByTestId('ad-card-image-placeholder')).toBeInTheDocument();
     expect(getAdImageSpy).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: /Gutschein senden|Send voucher/i }));
+    // Open Far Alice ad detail modal for Pay
+    fireEvent.click(screen.getByTestId('ad-card-ad-hop3-img'));
+    const payDialog = screen.getByRole('dialog');
+    fireEvent.click(within(payDialog).getByRole('button', { name: /Gutschein senden|Send voucher/i }));
     expect(onPay).toHaveBeenCalledWith(targetDid);
 
-    fireEvent.click(screen.getByRole('button', { name: /^Anfragen$|^Inquire$/i }));
+    // Reopen Far Alice ad detail modal for Inquire
+    fireEvent.click(screen.getByTestId('ad-card-ad-hop3-img'));
+    const inquireDialog = screen.getByRole('dialog');
+    fireEvent.click(within(inquireDialog).getByRole('button', { name: /^Anfragen$|^Inquire$/i }));
     expect(onInquire).toHaveBeenCalledWith(itemsWithFarAndOwn[0].ad, targetDid, 'Far Alice');
 
-    fireEvent.click(screen.getByText('Far Alice'));
+    // Reopen Far Alice ad detail modal for Owner click
+    fireEvent.click(screen.getByTestId('ad-card-ad-hop3-img'));
+    const ownerDialog = screen.getByRole('dialog');
+    fireEvent.click(within(ownerDialog).getByTestId('ad-detail-owner-btn'));
     expect(onOwnerClick).toHaveBeenCalledWith(targetDid);
 
-    fireEvent.click(screen.getByTestId('ad-edit-own-btn'));
+    // Open own ad detail modal for Edit
+    fireEvent.click(screen.getByTestId('ad-card-ad-own-board'));
+    const ownDialog = screen.getByRole('dialog');
+    fireEvent.click(within(ownDialog).getByTestId('ad-edit-own-btn'));
     expect(onEditOwnAd).toHaveBeenCalledWith(itemsWithFarAndOwn[1].ad);
   });
 

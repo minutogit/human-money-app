@@ -357,7 +357,7 @@ describe('MarketplaceView Component', () => {
     expect(screen.getByText('Suche Eichenbohlen')).toBeInTheDocument();
 
     // Filter by search input
-    const searchInput = screen.getByPlaceholderText(/Inserate nach Titel, Text oder Name durchsuchen|Search ads/i);
+    const searchInput = screen.getByPlaceholderText(/Inserate durchsuchen|Search ads/i);
     fireEvent.change(searchInput, { target: { value: 'Honey' } });
 
     expect(screen.getByText('Bio Honey 500g')).toBeInTheDocument();
@@ -410,9 +410,11 @@ describe('MarketplaceView Component', () => {
       expect(screen.getByText('Alice Honey Farm')).toBeInTheDocument();
     });
 
-    // Click owner name on board card
-    const ownerBtn = screen.getByText('Alice Honey Farm');
-    fireEvent.click(ownerBtn);
+    // Open Alice's board ad detail modal and click owner link
+    const aliceAdCard = await screen.findByTestId('ad-card-ad-alice-1');
+    fireEvent.click(aliceAdCard);
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByTestId('ad-detail-owner-btn'));
 
     // Should render MarketPersonView
     await waitFor(() => {
@@ -446,7 +448,7 @@ describe('MarketplaceView Component', () => {
     });
 
     // Fill title and text
-    const titleInput = screen.getByPlaceholderText(/z\. B\. Brennholz abzugeben|e\.g\. Firewood/i);
+    const titleInput = screen.getByPlaceholderText(/z\. B\. Brennholz|e\.g\. Firewood/i);
     fireEvent.change(titleInput, { target: { value: 'Frische Äpfel abzugeben' } });
 
     const textInput = screen.getByTestId('ad-text-input');
@@ -947,15 +949,19 @@ describe('MarketplaceView Component', () => {
     render(<MarketplaceView />);
     const aliceCard = await screen.findByTestId('ad-card-ad-alice-1');
 
-    // Pay on Alice card navigates to send_vouchers
-    fireEvent.click(within(aliceCard).getByRole('button', { name: /Gutschein senden|Send voucher/i }));
+    // Open Alice card detail modal -> Pay navigates to send_vouchers
+    fireEvent.click(aliceCard);
+    const payDialog = screen.getByRole('dialog');
+    fireEvent.click(within(payDialog).getByRole('button', { name: /Gutschein senden|Send voucher/i }));
     expect(mockNavigate).toHaveBeenCalledWith({
       view: 'send_vouchers',
       initialRecipientId: 'did:key:z6MkuAlice',
     });
 
-    // Inquire on Alice card opens MarketPersonView with compose modal for her ad
-    fireEvent.click(within(aliceCard).getByRole('button', { name: /^Anfragen$|^Inquire$/i }));
+    // Reopen Alice card detail modal -> Inquire opens MarketPersonView with compose modal for her ad
+    fireEvent.click(screen.getByTestId('ad-card-ad-alice-1'));
+    const inquireDialog = screen.getByRole('dialog');
+    fireEvent.click(within(inquireDialog).getByRole('button', { name: /^Anfragen$|^Inquire$/i }));
     expect(await screen.findByTestId('compose-context-label')).toHaveTextContent(
       /Bio Honey 500g/,
     );
@@ -963,9 +969,11 @@ describe('MarketplaceView Component', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Abbrechen$|^Cancel$/i }));
     fireEvent.click(screen.getByRole('button', { name: /Zurück|Back/i }));
 
-    // Clicking owner button on own board ad navigates directly to Mine tab
+    // Clicking owner button inside own board ad detail modal navigates directly to Mine tab
     const ownCard = await screen.findByTestId('ad-card-ad-own-on-board');
-    fireEvent.click(within(ownCard).getByText('Me Self'));
+    fireEvent.click(ownCard);
+    const ownDialog = screen.getByRole('dialog');
+    fireEvent.click(within(ownDialog).getByTestId('ad-detail-owner-btn'));
     await waitFor(() => {
       expect(screen.getByTestId('my-published-card-summary')).toBeInTheDocument();
     });
@@ -1235,8 +1243,10 @@ describe('MarketplaceView Component', () => {
     const bobAdCard = await screen.findByTestId('ad-card-ad-bob-1');
     expect(within(bobAdCard).queryByTestId('ad-mute-person-btn')).not.toBeInTheDocument();
 
-    // Navigate into Bob's person view to block as spam
-    fireEvent.click(within(bobAdCard).getByRole('button', { name: /Bob Carpentry/i }));
+    // Open Bob's ad detail modal and navigate into Bob's person view to block as spam
+    fireEvent.click(bobAdCard);
+    const bobAdDialog = screen.getByRole('dialog');
+    fireEvent.click(within(bobAdDialog).getByTestId('ad-detail-owner-btn'));
     const blockBtn = await screen.findByTestId('market-person-mute-btn');
     fireEvent.click(blockBtn);
 

@@ -567,7 +567,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                         title={t("messages.emptyTitle", "Noch keine Nachrichten")}
                         description={t(
                             "messages.emptyDesc",
-                            "Du kannst anderen über ihre Inserate, ihre Visitenkarte oder direkt im Adressbuch schreiben."
+                            "Du kannst anderen über ihre Inserate, ihre Visitenkarte oder direkt unter „Kontakte & Vertrauen“ schreiben."
                         )}
                     />
                 ) : (

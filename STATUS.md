@@ -1,9 +1,9 @@
 ---
 project: human-money-app
-version: "0.7.2"
+version: "0.7.3"
 phase: "beta"
 health: "green"
-last_updated: "2026-12-07"
+last_updated: "2026-12-08"
 blocks: []
 blocked_by: []
 priority_tasks:

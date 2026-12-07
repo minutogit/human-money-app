@@ -78,7 +78,13 @@ export function PageHeader({
     return (
         <header className={`flex-shrink-0 px-4 sm:px-6 py-2.5 mb-4 border-b border-theme-subtle/50 ${className}`.trim()}>
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-                <div className="flex items-center gap-3 min-w-[min(100%,14rem)] flex-[1_1_14rem]">
+                <div
+                    className={`flex items-center gap-3 ${
+                        effectiveTitle || description
+                            ? 'min-w-[min(100%,14rem)] flex-[1_1_14rem]'
+                            : 'shrink-0'
+                    }`}
+                >
                     {onBack && <BackButton onClick={onBack} />}
                     {(effectiveTitle || description) && (
                         <div className="flex flex-col min-w-0">

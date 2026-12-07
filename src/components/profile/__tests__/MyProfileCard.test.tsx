@@ -64,6 +64,46 @@ describe('MyProfileCard Component', () => {
     expect(onEdit).toHaveBeenCalledTimes(1);
   });
 
+  it('shows draft-ad empty-card hint when profile card has only unpublished draft ads', () => {
+    const nowSecs = Math.floor(Date.now() / 1000);
+    const draftOnlyProfile: FrontendMyMarketProfile = {
+      profile: { id: 'did:key:z6MkEmpty' },
+      visibility: baseVisibility,
+      skills: [],
+      maxHops: 2,
+      validityYears: 2,
+      allowInquiries: true,
+      published: false,
+      qrIsPartial: false,
+      ads: [
+        {
+          id: 'draft-1',
+          kind: 'offer',
+          title: 'Bio-Äpfel',
+          text: 'Frisch aus dem Garten',
+          publishedAt: nowSecs - 60,
+          expiresAt: nowSecs + 86400 * 30,
+          allowInquiries: true,
+          published: false,
+          status: 'draft',
+          daysLeft: 30,
+        },
+      ],
+    };
+
+    render(
+      <MyProfileCard
+        myProfile={draftOnlyProfile}
+        onEdit={vi.fn()}
+        onTogglePublished={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+
+    expect(
+      screen.getByText(/Entwurfs-Inserat veröffentlichen|publish your draft ad/i)
+    ).toBeInTheDocument();
+  });
+
   it('shows visible error alert and working Retry button when loading own profile card fails', async () => {
     const recoveredProfile: FrontendMyMarketProfile = {
       profile: { id: 'did:key:z6MkAlice', firstName: 'Alice' },

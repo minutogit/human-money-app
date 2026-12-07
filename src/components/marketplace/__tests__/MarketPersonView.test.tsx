@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MarketPersonView } from '../MarketPersonView';
 import { UiModeProvider } from '../../../context/UiModeContext';
@@ -526,6 +526,40 @@ describe('MarketPersonView Component', () => {
     const heading = screen.getByRole('heading', { level: 3, name: /Fähigkeiten & Angebote|Skills & Offers/i });
     expect(heading).toBeInTheDocument();
     expect(heading.textContent).not.toMatch(/max\.\s*8/i);
+  });
+
+  it('opens active ad detail modal and triggers ad inquiry compose modal', async () => {
+    const nowSecs = Math.floor(Date.now() / 1000);
+    const personWithAds: FrontendMarketPerson = {
+      ...basePerson,
+      activeAds: [
+        {
+          id: 'ad-person-1',
+          kind: 'offer',
+          title: 'Frisches Eichenbrennholz',
+          text: '2 Ster trockenes Holz',
+          pricing: '120 Minuto',
+          publishedAt: nowSecs - 3600,
+          expiresAt: nowSecs + 86400 * 30,
+          allowInquiries: true,
+        },
+      ],
+    };
+
+    render(<MarketPersonView person={personWithAds} onBack={vi.fn()} />);
+
+    fireEvent.click(screen.getByTestId('ad-card-ad-person-1'));
+    const detailDialog = screen.getByRole('dialog');
+    expect(detailDialog).toHaveTextContent('Frisches Eichenbrennholz');
+    expect(detailDialog).toHaveTextContent('2 Ster trockenes Holz');
+
+    fireEvent.click(
+      within(detailDialog).getByRole('button', { name: /^Anfragen$|^Inquire$/i }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('compose-context-label')).toHaveTextContent(/Frisches Eichenbrennholz/);
+    });
   });
 
   it('opens email and phone targets via openExternalTarget buttons without raw anchor links', async () => {

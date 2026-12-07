@@ -532,7 +532,7 @@ describe('GeoRegionEditor', () => {
             const btn = screen.getByTestId(testId);
             expect(btn.className).toContain('max-w-full');
             expect(btn.className).toContain('whitespace-normal');
-            expect(btn.className).toContain('text-left');
+            expect(btn.className).toContain('text-center');
         }
     });
 });

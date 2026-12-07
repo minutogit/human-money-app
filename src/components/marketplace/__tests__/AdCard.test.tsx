@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AdCard, clearAdImageCache, resolveAuthorHops } from '../AdCard';
 import { Ad } from '../../../types';
@@ -33,7 +33,7 @@ describe('AdCard Component', () => {
     allowInquiries: true,
   };
 
-  it('renders offer badge, title, text, pricing, owner, and days left', () => {
+  it('renders compact preview and opens detail modal on click to navigate to owner', () => {
     const onOwnerClick = vi.fn();
     render(
       <AdCard
@@ -45,18 +45,23 @@ describe('AdCard Component', () => {
       />
     );
 
-    expect(screen.getByText(/Angebot|Offer/i)).toBeInTheDocument();
-    expect(screen.getByText('Apfelsaft frisch gepresst')).toBeInTheDocument();
-    expect(screen.getByText('5 Liter Bag-in-Box Bio-Apfelsaft aus Streuobstanbau')).toBeInTheDocument();
-    expect(screen.getByText('10 Minuto')).toBeInTheDocument();
-    expect(screen.getByText('Alice Imkerei')).toBeInTheDocument();
-    const daysBadge = screen.getByText(/noch 30 Tage|30 days left/i).parentElement;
+    const card = screen.getByTestId('ad-card-ad-1');
+    expect(within(card).getByText(/Angebot|Offer/i)).toBeInTheDocument();
+    expect(within(card).getByText('Apfelsaft frisch gepresst')).toBeInTheDocument();
+    expect(within(card).getByText('5 Liter Bag-in-Box Bio-Apfelsaft aus Streuobstanbau')).toBeInTheDocument();
+    expect(within(card).getByText('10 Minuto')).toBeInTheDocument();
+    expect(within(card).getByText('Alice Imkerei')).toBeInTheDocument();
+    const daysBadge = within(card).getByText(/noch 30 Tage|30 days left/i).parentElement;
     expect(daysBadge).toBeInTheDocument();
     expect(daysBadge).not.toHaveClass('bg-amber-50');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-    // Click owner
-    fireEvent.click(screen.getByText('Alice Imkerei'));
+    // Open detail modal and click owner
+    fireEvent.click(card);
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByTestId('ad-detail-owner-btn'));
     expect(onOwnerClick).toHaveBeenCalledWith('did:key:z6MkuAlice');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('renders request badge with warning color when <= 14 days left', () => {
@@ -75,7 +80,7 @@ describe('AdCard Component', () => {
     expect(warningBadge).toHaveClass('bg-amber-50', 'text-amber-800');
   });
 
-  it('handles inquire and pay buttons when enabled', () => {
+  it('opens detail modal for inquire and pay actions and closes modal after action', () => {
     const onInquire = vi.fn();
     const onPay = vi.fn();
 
@@ -90,13 +95,23 @@ describe('AdCard Component', () => {
       />
     );
 
-    const inquireBtn = screen.getByRole('button', { name: /Anfragen|Inquire/i });
+    // Compact card does not render inline action buttons
+    expect(screen.queryByRole('button', { name: /^Anfragen$|^Inquire$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Gutschein senden|Send voucher/i })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('ad-card-ad-1'));
+    const dialog = screen.getByRole('dialog');
+    const inquireBtn = within(dialog).getByRole('button', { name: /Anfragen|Inquire/i });
     fireEvent.click(inquireBtn);
     expect(onInquire).toHaveBeenCalledWith(mockAdOffer, 'did:key:z6MkuAlice', 'Alice Imkerei');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-    const payBtn = screen.getByRole('button', { name: /Gutschein senden|Send voucher/i });
+    fireEvent.click(screen.getByTestId('ad-card-ad-1'));
+    const payDialog = screen.getByRole('dialog');
+    const payBtn = within(payDialog).getByRole('button', { name: /Gutschein senden|Send voucher/i });
     fireEvent.click(payBtn);
     expect(onPay).toHaveBeenCalledWith('did:key:z6MkuAlice');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('renders remote badge when ad is remote', () => {
@@ -130,7 +145,7 @@ describe('AdCard Component', () => {
     expect(marketService.getAdImage).toHaveBeenCalledWith('did:key:z6MkuAlice', 'img-tok-123');
   });
 
-  it('renders ad-card-image-unavailable ("Bild nicht mehr verfügbar") when getAdImage returns null', async () => {
+  it('renders ad-card-image-unavailable on card and detail modal when getAdImage returns null', async () => {
     vi.spyOn(marketService, 'getAdImage').mockResolvedValue(null);
 
     render(
@@ -143,7 +158,13 @@ describe('AdCard Component', () => {
 
     const unavailableElement = await screen.findByTestId('ad-card-image-unavailable');
     expect(unavailableElement).toBeInTheDocument();
-    expect(screen.getByText(/Bild nicht mehr verfügbar|Image no longer available/i)).toBeInTheDocument();
+    expect(unavailableElement).toHaveAttribute('aria-label', expect.stringMatching(/Bild nicht mehr verfügbar|Image no longer available/i));
+
+    fireEvent.click(screen.getByTestId('ad-card-ad-1'));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByTestId('ad-detail-image-unavailable')).toHaveTextContent(
+      /Bild nicht mehr verfügbar|Image no longer available/i
+    );
   });
 
   it('switches to ad-card-image-unavailable when <img onError> fires', async () => {
@@ -166,7 +187,7 @@ describe('AdCard Component', () => {
     expect(screen.queryByTestId('ad-card-image')).not.toBeInTheDocument();
   });
 
-  it('handles own ads correctly: displays myAd badge, hides inquiry/pay, renders edit button, passes isOwn to onOwnerClick', () => {
+  it('handles own ads correctly in detail modal: displays myAd badge, hides inquiry/pay, renders edit button, passes isOwn to onOwnerClick', () => {
     const onEditOwnAd = vi.fn();
     const onInquire = vi.fn();
     const onPay = vi.fn();
@@ -187,21 +208,28 @@ describe('AdCard Component', () => {
 
     expect(screen.getByTestId('ad-own-badge')).toBeInTheDocument();
     expect(screen.getByText(/Mein Inserat|My Ad/i)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Anfragen|Inquire/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Bezahlen|Pay/i })).not.toBeInTheDocument();
 
-    const editBtn = screen.getByTestId('ad-edit-own-btn');
+    fireEvent.click(screen.getByTestId('ad-card-ad-1'));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).queryByRole('button', { name: /Anfragen|Inquire/i })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: /Gutschein senden|Send voucher/i })).not.toBeInTheDocument();
+
+    const editBtn = within(dialog).getByTestId('ad-edit-own-btn');
     expect(editBtn).toBeInTheDocument();
     fireEvent.click(editBtn);
     expect(onEditOwnAd).toHaveBeenCalledWith(mockAdOffer);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-    // Clicking owner button passes isOwn = true
-    const ownerBtn = screen.getByRole('button', { name: /Mein Angebot|My Offer|Alice/i });
+    // Reopen modal and click owner button -> passes isOwn = true
+    fireEvent.click(screen.getByTestId('ad-card-ad-1'));
+    const reopenedDialog = screen.getByRole('dialog');
+    const ownerBtn = within(reopenedDialog).getByTestId('ad-detail-owner-btn');
     fireEvent.click(ownerBtn);
     expect(onOwnerClick).toHaveBeenCalledWith('did:key:z6MkuAlice', true);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('defers image fetch when authorHops exceeds mediaAutoLoadMaxHops and loads on click', async () => {
+  it('defers image fetch when authorHops exceeds mediaAutoLoadMaxHops, stays deferred on modal open, and loads on click', async () => {
     const mockDataUri = 'data:image/webp;base64,deferredImgData';
     const getAdImageSpy = vi.spyOn(marketService, 'getAdImage').mockResolvedValue(mockDataUri);
 
@@ -216,13 +244,22 @@ describe('AdCard Component', () => {
     );
 
     expect(screen.getByTestId('ad-card-image-placeholder')).toBeInTheDocument();
-    expect(screen.getByTestId('ad-card-load-image-btn')).toBeInTheDocument();
+    expect(screen.queryByTestId('ad-card-load-image-btn')).not.toBeInTheDocument();
     expect(getAdImageSpy).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByTestId('ad-card-load-image-btn'));
+    // Opening the detail modal must NOT auto-fetch deferred image
+    fireEvent.click(screen.getByTestId('ad-card-ad-1'));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByTestId('ad-detail-image-placeholder')).toBeInTheDocument();
+    expect(within(dialog).getByTestId('ad-card-load-image-btn')).toBeInTheDocument();
+    expect(getAdImageSpy).not.toHaveBeenCalled();
 
-    const loadedImg = await screen.findByTestId('ad-card-image');
-    expect(loadedImg).toHaveAttribute('src', mockDataUri);
+    fireEvent.click(within(dialog).getByTestId('ad-card-load-image-btn'));
+
+    const loadedDetailImg = await within(dialog).findByTestId('ad-detail-image');
+    expect(loadedDetailImg).toHaveAttribute('src', mockDataUri);
+    expect(screen.getByTestId('ad-card-image')).toHaveAttribute('src', mockDataUri);
+    expect(getAdImageSpy).toHaveBeenCalledTimes(1);
     expect(getAdImageSpy).toHaveBeenCalledWith('did:key:z6MkuFarUser', 'img-tok-hop3');
   });
 
@@ -250,9 +287,14 @@ describe('AdCard Component', () => {
       expect(screen.getByTestId('ad-card-image-placeholder')).toBeInTheDocument();
       expect(getAdImageSpy).not.toHaveBeenCalled();
 
-      fireEvent.click(screen.getByTestId('ad-card-load-image-btn'));
-      const loadedImg = await screen.findByTestId('ad-card-image');
+      fireEvent.click(screen.getByTestId('ad-card-ad-1'));
+      const dialog = screen.getByRole('dialog');
+      expect(getAdImageSpy).not.toHaveBeenCalled();
+
+      fireEvent.click(within(dialog).getByTestId('ad-card-load-image-btn'));
+      const loadedImg = await within(dialog).findByTestId('ad-detail-image');
       expect(loadedImg).toHaveAttribute('src', mockDataUri);
+      expect(screen.getByTestId('ad-card-image')).toHaveAttribute('src', mockDataUri);
     } finally {
       if (originalDescriptor) {
         Object.defineProperty(navigator, 'connection', originalDescriptor);
@@ -346,7 +388,9 @@ describe('AdCard Component', () => {
     );
 
     expect(screen.getByTestId('ad-card-image-placeholder')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('ad-card-load-image-btn'));
+    fireEvent.click(screen.getByTestId('ad-card-ad-1'));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByTestId('ad-card-load-image-btn'));
 
     const loadedA = await screen.findByTestId('ad-card-image');
     expect(loadedA).toHaveAttribute('src', 'data:image/webp;base64,tok-a');
@@ -375,7 +419,7 @@ describe('AdCard Component', () => {
     expect(resolveAuthorHops([{ kind: 'card', hops: 3 }, { kind: 'card', hops: 2 }])).toBe(2);
   });
 
-  it('hides inquire button when ad.allowInquiries is false even when allowInquiries prop is true', () => {
+  it('hides inquire button in detail modal when ad.allowInquiries is false even when allowInquiries prop is true', () => {
     const onInquire = vi.fn();
     const onPay = vi.fn();
 
@@ -390,30 +434,69 @@ describe('AdCard Component', () => {
       />
     );
 
-    expect(screen.queryByRole('button', { name: /Anfragen|Inquire/i })).not.toBeInTheDocument();
-    const payBtn = screen.getByRole('button', { name: /Gutschein senden|Send voucher/i });
+    fireEvent.click(screen.getByTestId('ad-card-ad-1'));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).queryByRole('button', { name: /Anfragen|Inquire/i })).not.toBeInTheDocument();
+    const payBtn = within(dialog).getByRole('button', { name: /Gutschein senden|Send voucher/i });
     fireEvent.click(payBtn);
     expect(onPay).toHaveBeenCalledWith('did:key:z6MkuAlice');
   });
 
-  it('toggles long description text between clamped and expanded states', () => {
+  it('shows clamped preview on card, full un-clamped text and uncropped image in modal, and closes cleanly via Escape or close button without reopening', async () => {
     const longText = 'A'.repeat(110);
+    const mockDataUri = 'data:image/webp;base64,fullPreviewData';
+    vi.spyOn(marketService, 'getAdImage').mockResolvedValue(mockDataUri);
+
     render(
       <AdCard
-        ad={{ ...mockAdOffer, text: longText }}
+        ad={{ ...mockAdOffer, text: longText, imageToken: 'img-tok-full' }}
         ownerDid="did:key:z6MkuAlice"
         ownerName="Alice"
       />
     );
 
-    const paragraph = screen.getByText(longText);
-    expect(paragraph).toHaveClass('line-clamp-2');
+    const card = screen.getByTestId('ad-card-ad-1');
+    const previewParagraph = within(card).getByText(longText);
+    expect(previewParagraph).toHaveClass('line-clamp-2');
+    expect(await within(card).findByTestId('ad-card-image')).toHaveClass('object-cover');
 
-    fireEvent.click(screen.getByRole('button', { name: /Mehr anzeigen|Show more/i }));
-    expect(paragraph).not.toHaveClass('line-clamp-2');
+    // Open via keyboard Enter
+    fireEvent.keyDown(card, { key: 'Enter' });
+    const dialog = screen.getByRole('dialog');
+    const detailText = within(dialog).getByTestId('ad-detail-text');
+    expect(detailText).toHaveTextContent(longText);
+    expect(detailText).not.toHaveClass('line-clamp-2');
+    expect(within(dialog).getByRole('heading', { level: 2, name: mockAdOffer.title })).toBeInTheDocument();
+    expect(within(dialog).getAllByText(/noch \d+ Tage|days left/i)).toHaveLength(1);
 
-    fireEvent.click(screen.getByRole('button', { name: /Weniger anzeigen|Show less/i }));
-    expect(paragraph).toHaveClass('line-clamp-2');
+    const detailImg = within(dialog).getByTestId('ad-detail-image');
+    expect(detailImg).toHaveAttribute('src', mockDataUri);
+    expect(detailImg).toHaveClass('object-contain');
+
+    // Clicking close button inside Portal must NOT bubble back to card and reopen modal
+    fireEvent.click(within(dialog).getByRole('button', { name: /Dialog schließen|Close dialog/i }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    // Open via keyboard Space and close via Escape
+    fireEvent.keyDown(card, { key: ' ' });
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('renders static owner info instead of an owner button in modal when onOwnerClick is omitted', () => {
+    render(
+      <AdCard
+        ad={mockAdOffer}
+        ownerDid="did:key:z6MkuAlice"
+        ownerName="Alice Imkerei"
+      />
+    );
+
+    fireEvent.click(screen.getByTestId('ad-card-ad-1'));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Alice Imkerei')).toBeInTheDocument();
+    expect(within(dialog).queryByTestId('ad-detail-owner-btn')).not.toBeInTheDocument();
   });
 
   it('renders singular one-day label, expired zero-day label, and redacts raw DID fallback in Simple Mode while revealing in Expert Mode', () => {
@@ -456,7 +539,11 @@ describe('AdCard Component', () => {
       </UiModeProvider>
     );
 
-    expect(screen.getByText('did:key:z6MkpTHR8VNsBxYAAWHu...dvktH')).toBeInTheDocument();
+    // Compact card hides raw DID; Expert Mode reveals truncated DID in detail modal
+    expect(container.textContent).not.toContain('did:key:');
+    fireEvent.click(screen.getByTestId('ad-card-ad-1'));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('did:key:z6MkpTHR8VNsBxYAAWHu...dvktH')).toBeInTheDocument();
   });
 
   it('handles image fetch rejection and auto-loads own ads despite wifiOnly on cellular connection', async () => {
@@ -535,7 +622,7 @@ describe('AdCard Component', () => {
     expect(screen.queryByTestId('ad-mute-person-btn')).not.toBeInTheDocument();
   });
 
-  it('renders author avatar image inside owner link when ownerPictureUrl is supplied and falls back when omitted', () => {
+  it('renders author avatar image inside card and modal when ownerPictureUrl is supplied and falls back when omitted', () => {
     const validAvatarUri = 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
     const { rerender } = render(
       <AdCard
@@ -547,11 +634,16 @@ describe('AdCard Component', () => {
       />
     );
 
-    const ownerBtn = screen.getByText('Alice Imkerei').closest('button');
-    expect(ownerBtn).not.toBeNull();
-    const avatarImg = ownerBtn?.querySelector('img');
+    const card = screen.getByTestId('ad-card-ad-1');
+    const avatarImg = card.querySelector('img');
     expect(avatarImg).not.toBeNull();
     expect(avatarImg).toHaveAttribute('src', validAvatarUri);
+
+    fireEvent.click(card);
+    const dialog = screen.getByRole('dialog');
+    const ownerBtn = within(dialog).getByTestId('ad-detail-owner-btn');
+    expect(ownerBtn.querySelector('img')).toHaveAttribute('src', validAvatarUri);
+    fireEvent.click(within(dialog).getByRole('button', { name: /Dialog schließen|Close dialog/i }));
 
     rerender(
       <AdCard
@@ -563,6 +655,6 @@ describe('AdCard Component', () => {
       />
     );
 
-    expect(screen.getByText('Alice Imkerei').closest('button')?.querySelector('img')).toBeNull();
+    expect(screen.getByTestId('ad-card-ad-1').querySelector('img')).toBeNull();
   });
 });

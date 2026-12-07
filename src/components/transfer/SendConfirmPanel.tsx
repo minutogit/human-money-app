@@ -30,6 +30,8 @@ interface SendConfirmPanelProps {
     isSpendBlocked?: boolean;
     showConfirm: boolean;
     confirmedSnapshot: ConfirmedTransferSnapshot | null;
+    defaultCurrency?: string;
+    defaultPrecision?: number;
     courtesyRedeemMeta?: {
         localInstanceId: string;
         expiredDays: number;
@@ -54,6 +56,8 @@ export function SendConfirmPanel({
     isSpendBlocked = false,
     showConfirm,
     confirmedSnapshot,
+    defaultCurrency,
+    defaultPrecision = 2,
     courtesyRedeemMeta,
     onPrepareTransfer,
     onConfirmExecute,
@@ -101,7 +105,14 @@ export function SendConfirmPanel({
                                 );
                             })
                         ) : (
-                            <span className="text-theme-light">{formatAmount('0', 2)}</span>
+                            <span className="inline-flex items-baseline gap-1 text-theme-light">
+                                {formatAmount('0', defaultPrecision)}
+                                {defaultCurrency && (
+                                    <span className="text-xs font-bold uppercase tracking-widest text-theme-light">
+                                        {defaultCurrency}
+                                    </span>
+                                )}
+                            </span>
                         )}
                     </div>
                 </div>

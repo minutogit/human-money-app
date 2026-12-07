@@ -505,7 +505,7 @@ export const AdEditorModal: React.FC<AdEditorModalProps> = ({
                         value={title}
                         onChange={(e) => setTitle(e.target.value)}
                         placeholder={kind === 'offer'
-                            ? t('marketplace.adTitlePlaceholderOffer', 'z. B. Frischer Honig aus eigenem Garten')
+                            ? t('marketplace.adTitlePlaceholderOffer', 'z. B. Brennholz, Fahrrad-Hilfe')
                             : kind === 'request'
                                 ? t('marketplace.adTitlePlaceholderRequest', 'z. B. Suche Leiter für Samstag')
                                 : t('marketplace.adTitlePlaceholderEvent', 'z. B. Minuto-Stammtisch im Café')}

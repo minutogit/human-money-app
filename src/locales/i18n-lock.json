@@ -4404,16 +4404,6 @@
       "it": "ai-translated"
     }
   },
-  "common.showMore": {
-    "source_text": "Show more",
-    "status": {
-      "de": "ai-translated",
-      "en": "ai-translated",
-      "es": "ai-translated",
-      "fr": "ai-translated",
-      "it": "ai-translated"
-    }
-  },
   "common.showQrCode": {
     "source_text": "Show QR Code",
     "status": {
@@ -12681,6 +12671,26 @@
     },
     "ai_hint": "Label or text in transaction history / activity log."
   },
+  "history.emptyDesc": {
+    "source_text": "Once you send or receive vouchers, your receipts will appear here.",
+    "status": {
+      "en": "ai-translated",
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
+  "history.emptyTitle": {
+    "source_text": "No payments yet",
+    "status": {
+      "en": "ai-translated",
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
   "history.eventActivated": {
     "source_text": "Voucher activated",
     "status": {
@@ -13136,7 +13146,7 @@
     "ai_hint": "Label or text in transaction history / activity log."
   },
   "history.searchPlaceholder": {
-    "source_text": "Search by contact, amount, currency, note, or ID...",
+    "source_text": "Contact, amount, or note...",
     "status": {
       "de": "ai-translated",
       "en": "ai-translated",
@@ -13822,7 +13832,7 @@
     }
   },
   "marketplace.adTitlePlaceholderOffer": {
-    "source_text": "e.g. Firewood available, Bicycle repair",
+    "source_text": "e.g. Firewood, bike repair",
     "status": {
       "de": "ai-translated",
       "en": "ai-translated",
@@ -14476,6 +14486,16 @@
     "status": {
       "de": "ai-translated",
       "en": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
+  "marketplace.emptyCardWithDraftsHint": {
+    "source_text": "Please enter a name first or publish your draft ad.",
+    "status": {
+      "en": "ai-translated",
+      "de": "ai-translated",
       "es": "ai-translated",
       "fr": "ai-translated",
       "it": "ai-translated"
@@ -15963,7 +15983,7 @@
     }
   },
   "marketplace.searchBoardPlaceholder": {
-    "source_text": "Search ads by title, text, or name...",
+    "source_text": "Search ads...",
     "status": {
       "de": "ai-translated",
       "en": "ai-translated",
@@ -16673,7 +16693,7 @@
     }
   },
   "messages.emptyDesc": {
-    "source_text": "You can message people from their ads, profile cards, or directly from the address book.",
+    "source_text": "You can message people from their ads, profile cards, or directly from Contacts & Trust.",
     "status": {
       "de": "ai-translated",
       "en": "ai-translated",
@@ -18098,7 +18118,7 @@
     }
   },
   "profile.geo.searchPlaceholder": {
-    "source_text": "City, postal code, or nearest town...",
+    "source_text": "City or postal code...",
     "status": {
       "de": "ai-translated",
       "en": "ai-translated",
@@ -23024,6 +23044,16 @@
       "it": "ai-translated"
     }
   },
+  "sidebar.navigationLabel": {
+    "source_text": "Navigation",
+    "status": {
+      "en": "ai-translated",
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
   "sidebar.openNavigation": {
     "source_text": "Open navigation",
     "status": {
@@ -24295,7 +24325,7 @@
     }
   },
   "transfer.importFile.dropZone": {
-    "source_text": "Drop Transfer File",
+    "source_text": "Select or drop transfer file",
     "status": {
       "de": "ai-translated",
       "en": "ai-translated",

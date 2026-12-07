@@ -507,7 +507,7 @@ export const GeoRegionEditor: React.FC<GeoRegionEditorProps> = ({
                                                     type="button"
                                                     data-testid={`geo-tier-${idx}-${presetKm}`}
                                                     onClick={() => handleChangeRadius(idx, presetKm)}
-                                                    className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer text-center ${
+                                                    className={`px-1.5 py-1.5 rounded-lg text-[10.5px] sm:text-[11px] font-semibold border transition-colors cursor-pointer text-center whitespace-nowrap ${
                                                         active
                                                             ? 'bg-theme-primary text-white border-theme-primary'
                                                             : 'bg-bg-app/60 text-theme-secondary border-theme-subtle hover:border-theme-primary/50'
@@ -657,7 +657,7 @@ export const GeoRegionEditor: React.FC<GeoRegionEditorProps> = ({
                                         type="button"
                                         data-testid={`geo-default-tier-${presetKm}`}
                                         onClick={() => setDefaultRadiusKm(presetKm)}
-                                        className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                                        className={`px-1.5 py-1.5 rounded-lg text-[10.5px] sm:text-[11px] font-semibold border transition-colors cursor-pointer text-center whitespace-nowrap ${
                                             defaultRadiusKm === presetKm
                                                 ? 'bg-theme-primary/15 text-theme-primary border-theme-primary/50'
                                                 : 'bg-bg-app/50 text-theme-light border-theme-subtle'
@@ -680,7 +680,7 @@ export const GeoRegionEditor: React.FC<GeoRegionEditorProps> = ({
                                         setOnlineCandidates([]);
                                         setLocalError(null);
                                     }}
-                                    placeholder={t('profile.geo.searchPlaceholder', 'Ort, PLZ oder nächste größere Stadt...')}
+                                    placeholder={t('profile.geo.searchPlaceholder', 'Ort oder PLZ eingeben...')}
                                     maxLength={100}
                                     data-testid="geo-place-search-input"
                                 />
@@ -691,7 +691,7 @@ export const GeoRegionEditor: React.FC<GeoRegionEditorProps> = ({
                                 variant="outline"
                                 disabled={isSearching || !searchQuery.trim()}
                                 onClick={() => void handleOnlineSearch()}
-                                className="max-w-full whitespace-normal text-left h-auto"
+                                className="max-w-full whitespace-normal w-full sm:w-auto justify-center text-center h-auto"
                                 data-testid="geo-online-search-btn"
                             >
                                 <Search size={12} className="mr-1 shrink-0 text-theme-primary" />
@@ -762,7 +762,7 @@ export const GeoRegionEditor: React.FC<GeoRegionEditorProps> = ({
                                 variant="outline"
                                 disabled={isSearching}
                                 onClick={() => void handleUseDeviceGps()}
-                                className="max-w-full whitespace-normal text-left h-auto"
+                                className="max-w-full whitespace-normal w-full sm:w-auto justify-center text-center h-auto"
                                 data-testid="geo-gps-btn"
                             >
                                 <Navigation size={12} className="mr-1 shrink-0 text-theme-primary" />
@@ -776,7 +776,7 @@ export const GeoRegionEditor: React.FC<GeoRegionEditorProps> = ({
                                     variant="outline"
                                     disabled={isSearching}
                                     onClick={() => void handleUseAddressShortcut()}
-                                    className="max-w-full whitespace-normal text-left h-auto"
+                                    className="max-w-full whitespace-normal w-full sm:w-auto justify-center text-center h-auto"
                                     data-testid="geo-from-address-btn"
                                 >
                                     <MapPin size={12} className="mr-1 shrink-0 text-theme-primary" />

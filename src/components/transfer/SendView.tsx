@@ -404,6 +404,12 @@ export function SendView({
                         isSpendBlocked={flow.isSpendBlocked}
                         showConfirm={state.showConfirm}
                         confirmedSnapshot={flow.confirmedSnapshot}
+                        defaultCurrency={flow.filteredVouchers[0]?.displayCurrency}
+                        defaultPrecision={
+                            flow.filteredVouchers[0]
+                                ? (flow.uuidToPrecisionMap.get(flow.filteredVouchers[0].voucherStandardUuid) ?? 2)
+                                : 2
+                        }
                         courtesyRedeemMeta={flow.courtesyRedeemMeta}
                         onPrepareTransfer={flow.handlePrepareTransfer}
                         onConfirmExecute={flow.executeTransfer}

@@ -707,7 +707,7 @@ export const MarketPersonView: React.FC<MarketPersonViewProps> = ({
                 </div>
 
                 {(currentPerson.activeAds || []).length > 0 ? (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         {(currentPerson.activeAds || []).map((ad) => {
                             const nowSecs = Math.floor(Date.now() / 1000);
                             const daysLeft =

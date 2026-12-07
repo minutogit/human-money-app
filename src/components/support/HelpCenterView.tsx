@@ -208,7 +208,7 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ initialTopic, on
                             <p className="text-xs font-bold text-theme-primary">
                                 {t('helpCenter.openSetupChecklistTitle', 'Einrichtungs-Checkliste öffnen')}
                             </p>
-                            <p className="text-[11px] text-theme-light truncate">
+                            <p className="text-[11px] text-theme-light line-clamp-2 leading-snug">
                                 {t(
                                     'helpCenter.openSetupChecklistDesc',
                                     'Prüfe auf einen Blick, ob Sicherung, Visitenkarte, Standort & Kontakte eingerichtet sind.',

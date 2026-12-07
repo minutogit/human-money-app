@@ -115,6 +115,7 @@ export const MyProfileCard: React.FC<MyProfileCardProps> = ({
               effectiveProfile.ads,
           )
         : false;
+    const hasDraftAds = Boolean(effectiveProfile?.ads?.some((a) => !a.published));
 
     const handlePublishToggle = async () => {
         if (!effectiveProfile) return;
@@ -262,10 +263,15 @@ export const MyProfileCard: React.FC<MyProfileCardProps> = ({
                         </div>
                         <p className="text-xs text-theme-light mt-0.5 leading-relaxed break-words">
                             {!cardHasContent
-                                ? t(
-                                      "marketplace.emptyCardHint",
-                                      "Bitte zuerst mindestens einen Namen, Ort, eine Fähigkeit oder ein Inserat eintragen."
-                                  )
+                                ? hasDraftAds
+                                    ? t(
+                                          "marketplace.emptyCardWithDraftsHint",
+                                          "Bitte zuerst einen Namen eintragen oder dein Entwurfs-Inserat veröffentlichen."
+                                      )
+                                    : t(
+                                          "marketplace.emptyCardHint",
+                                          "Bitte zuerst mindestens einen Namen, Ort, eine Fähigkeit oder ein Inserat eintragen."
+                                      )
                                 : subtitleParts.length > 0
                                   ? subtitleParts.join(" · ")
                                   : t("marketplace.noCardDetailsYet", "Noch keine Fähigkeiten oder Ort eingetragen")}
