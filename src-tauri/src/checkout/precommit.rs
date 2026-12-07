@@ -1,4 +1,4 @@
-use super::execute::resolve_manifest_upgrade_after_dispatch;
+use super::dispatch::resolve_manifest_upgrade_after_dispatch;
 use super::*;
 use std::collections::{HashMap, HashSet};
 
@@ -236,7 +236,7 @@ async fn dispatch_voucher_precommit_with_retry(
                 wave0,
                 &mut d,
                 || {
-                    super::execute::build_checkout_hop0_catchup(
+                    super::dispatch::build_checkout_hop0_catchup(
                         state,
                         session,
                         voucher,
@@ -332,7 +332,7 @@ async fn dispatch_voucher_precommit_with_retry(
                         wave0,
                         &mut dispatch2,
                         || {
-                            super::execute::build_checkout_hop0_catchup(
+                            super::dispatch::build_checkout_hop0_catchup(
                                 state,
                                 session,
                                 voucher,
@@ -391,7 +391,7 @@ async fn dispatch_voucher_precommit_with_retry(
                         wave0,
                         &mut dispatch2,
                         || {
-                            super::execute::build_checkout_hop0_catchup(
+                            super::dispatch::build_checkout_hop0_catchup(
                                 state,
                                 session,
                                 voucher,

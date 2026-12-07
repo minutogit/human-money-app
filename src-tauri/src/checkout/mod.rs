@@ -12,6 +12,7 @@ use rand::RngCore;
 
 use crate::models::FrontendError;
 
+mod dispatch;
 mod execute;
 mod precommit;
 mod trusted_keys;
@@ -19,7 +20,8 @@ mod trusted_keys;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use execute::{checkout_bundle, resolve_manifest_upgrade_after_dispatch};
+pub(crate) use dispatch::resolve_manifest_upgrade_after_dispatch;
+pub(crate) use execute::checkout_bundle;
 pub(crate) use precommit::{verify_bundle_l2_precommit, PrecommitL2Verification};
 pub(crate) use trusted_keys::summarize_bundle_redeem_and_retention;
 
