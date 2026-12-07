@@ -244,10 +244,17 @@ async fn collect_sync_probe_candidates(
     collected
 }
 
+type DownloadedBackupCandidate = (Vec<u8>, String, String, Option<ResolvedSyncTargetDto>);
+
+enum DownloadCandidateResult {
+    Ready(DownloadedBackupCandidate),
+    UnsupportedFutureFormat(String),
+}
+
 async fn download_backup_candidates(
     candidate_tasks: Vec<SyncCandidateTask>,
     master_seed: &[u8; 32],
-) -> Vec<(Vec<u8>, String, String, Option<ResolvedSyncTargetDto>)> {
+) -> (Vec<DownloadedBackupCandidate>, Vec<String>) {
     let fetch_client = crate::sync_client::create_sync_http_client();
     let mut set = tokio::task::JoinSet::new();
     for task in candidate_tasks {
@@ -266,23 +273,38 @@ async fn download_backup_candidates(
             )
             .await
             .ok();
-            let bytes_opt = match outcome_opt {
+            match outcome_opt {
                 Some(super::RemoteBackupFetchOutcome::Ready(container)) => {
-                    serde_json::to_vec(&container).ok()
+                    serde_json::to_vec(&container).ok().map(|bytes| {
+                        DownloadCandidateResult::Ready((
+                            bytes,
+                            task.kind,
+                            task.read_url,
+                            task.fallback_target,
+                        ))
+                    })
+                }
+                Some(super::RemoteBackupFetchOutcome::UnsupportedFutureFormat(msg)) => {
+                    Some(DownloadCandidateResult::UnsupportedFutureFormat(msg))
                 }
                 _ => None,
-            };
-            bytes_opt.map(|bytes| (bytes, task.kind, task.read_url, task.fallback_target))
+            }
         });
     }
 
     let mut downloaded = Vec::new();
+    let mut future_format_errors = Vec::new();
     while let Some(res) = set.join_next().await {
         if let Ok(Some(item)) = res {
-            downloaded.push(item);
+            match item {
+                DownloadCandidateResult::Ready(candidate) => downloaded.push(candidate),
+                DownloadCandidateResult::UnsupportedFutureFormat(msg) => {
+                    future_format_errors.push(msg);
+                }
+            }
         }
     }
-    downloaded
+    (downloaded, future_format_errors)
 }
 
 type StagedProbeCandidate = (
@@ -467,7 +489,8 @@ pub(crate) async fn probe_sync_backup_from_inputs(
     let collected = collect_sync_probe_candidates(parsed_inputs, &my_ed_sk, &master_seed).await;
     let mut resolved_sync_targets = collected.resolved_sync_targets;
     let errors = collected.errors;
-    let downloaded = download_backup_candidates(collected.candidate_tasks, &master_seed).await;
+    let (downloaded, future_format_errors) =
+        download_backup_candidates(collected.candidate_tasks, &master_seed).await;
 
     cleanup_stale_tmp_restore_files(tmp_restore_dir);
     fs::create_dir_all(tmp_restore_dir).map_err(|e| FrontendError::from(e.to_string()))?;
@@ -509,6 +532,10 @@ pub(crate) async fn probe_sync_backup_from_inputs(
             resolved_sync_targets,
             error: None,
         });
+    }
+
+    if !future_format_errors.is_empty() {
+        return Err(FrontendError::from(future_format_errors.join(" | ")));
     }
 
     if !resolved_sync_targets.is_empty() {

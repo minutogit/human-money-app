@@ -778,12 +778,19 @@ fn test_backup_slot_padding_rejections_and_limits() {
         "Invalid backup slot magic header",
     );
 
-    // Rejection: ct_len <= tag size (0 or 16)
+    // Rejection: ct_len <= tag size (0 or exact 16)
     let mut bad_zero_len = valid_padded.clone();
     bad_zero_len[8..12].copy_from_slice(&0u32.to_be_bytes());
     assert_slot_err(
         open_backup_slot_bytes(&bad_zero_len, &seed, "backup"),
         "Invalid inner backup payload length: 0 in slot size 65536",
+    );
+
+    let mut bad_tag_only_len = valid_padded.clone();
+    bad_tag_only_len[8..12].copy_from_slice(&16u32.to_be_bytes());
+    assert_slot_err(
+        open_backup_slot_bytes(&bad_tag_only_len, &seed, "backup"),
+        "Invalid inner backup payload length: 16 in slot size 65536",
     );
 
     // Rejection: ct_len exceeds slot length (36 + 65501 > 65536, plus huge)

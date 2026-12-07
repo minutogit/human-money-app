@@ -4494,3 +4494,134 @@ async fn k2_post_precommit_green_checkout_establishes_pool2_l2_finalized_hops() 
     );
     srv.handle.abort();
 }
+
+#[tokio::test]
+async fn k2_post_precommit_does_not_launder_transported_pool1_qc_without_live_check() {
+    let mut env = TwoPartyEnv::new("k2-post-no-qc-launder");
+    let adm_sk = SigningKey::from_bytes(&[171u8; 32]);
+    let lock_sk = SigningKey::from_bytes(&[172u8; 32]);
+    let retain_q = encode_quarter(2035, 4).unwrap();
+    let srv = spawn_first_write_server(lock_sk.clone(), retain_q).await;
+    trust_servers_in_bob_state(&env.state_bob, retain_q, &[(srv.port, &adm_sk, &lock_sk)]);
+
+    let nonce = [0x9Au8; 32];
+    let (manifest, anchor_id, tickets) = make_rev1_manifest_and_tickets(
+        &env.svc_alice,
+        &nonce,
+        retain_q,
+        1,
+        &[(&adm_sk, &lock_sk, srv.port, NominatedBy::Creator)],
+        vec![],
+    );
+    env.svc_alice
+        .register_l2_anchor_template_with_nonce(manifest, tickets, Some(&nonce), Some(env.pw))
+        .unwrap();
+
+    let (_alice_v, lid_alice) = env.issue_voucher("30", Some(anchor_id));
+    let raw_bundle = env.send_sources_to(&env.bob_id.clone(), &[(&lid_alice, "30")]);
+
+    // First run online precommit once to obtain a valid transported tip QC with its original nonce.
+    let (pool1_qcs, pool1_nonce) = match verify_bundle_l2_precommit(
+        &env.state_bob,
+        &env.bob_session,
+        &raw_bundle,
+        Some(env.pw),
+    )
+    .await
+    .expect("baseline PoST precommit must verify cleanly")
+    {
+        PrecommitL2Verification::CleanQuorum {
+            quorum_certificates,
+            green_checkouts,
+        } => {
+            assert_eq!(green_checkouts.len(), 1);
+            (
+                quorum_certificates,
+                green_checkouts[0].expected_recipient_nonce,
+            )
+        }
+        other => panic!("expected CleanQuorum baseline, got {other:?}"),
+    };
+    assert!(!pool1_qcs.is_empty());
+
+    // Re-seal the bundle embedding that transported Pool-1 tip QC.
+    let bundle_with_qc = {
+        let opened = env
+            .state_bob
+            .service
+            .lock()
+            .unwrap()
+            .with_wallet_and_identity(|_, id| {
+                human_money_core::services::bundle_processor::open_and_verify_bundle(
+                    id,
+                    &raw_bundle,
+                )
+                .unwrap()
+            })
+            .unwrap();
+        let flat_qcs: Vec<human_money_core::humoco_proto::QuorumCertificate> =
+            pool1_qcs.into_iter().flat_map(|(_, qcs)| qcs).collect();
+        let (bytes, _) = env
+            .svc_alice
+            .with_wallet_and_identity(|_, alice_ident| {
+                human_money_core::services::bundle_processor::create_and_encrypt_bundle_with_sync_locks(
+                    alice_ident,
+                    opened.vouchers,
+                    &env.bob_id,
+                    opened.notes,
+                    opened.forwarded_fingerprints,
+                    Vec::new(),
+                    opened.sender_profile_name,
+                    opened.causal_outputs,
+                    opened.anchor_manifests,
+                    opened.genesis_tickets,
+                    opened.root_mig_sigs,
+                    flat_qcs,
+                    opened.wot_sync_json,
+                    opened.contact_card_json,
+                )
+                .unwrap()
+            })
+            .unwrap();
+        bytes
+    };
+
+    // Positive check: while server is online, PoST precommit MUST perform a fresh live check
+    // with a fresh expected_recipient_nonce instead of reusing the transported Pool-1 nonce.
+    match verify_bundle_l2_precommit(
+        &env.state_bob,
+        &env.bob_session,
+        &bundle_with_qc,
+        Some(env.pw),
+    )
+    .await
+    .expect("online PoST precommit with embedded Pool-1 QC must verify cleanly")
+    {
+        PrecommitL2Verification::CleanQuorum {
+            green_checkouts, ..
+        } => {
+            assert_eq!(green_checkouts.len(), 1);
+            assert_ne!(
+                green_checkouts[0].expected_recipient_nonce, pool1_nonce,
+                "live PoST precommit must challenge with a fresh recipient nonce rather than copying the transported Pool-1 nonce"
+            );
+        }
+        other => panic!("expected online CleanQuorum, got {other:?}"),
+    }
+
+    // Security check: with the lock server offline, the transported Pool-1 QC MUST NOT be
+    // promoted into CleanQuorum / Pool-2 OwnedGreenCheckout without a live roundtrip.
+    srv.handle.abort();
+    let offline_res = verify_bundle_l2_precommit(
+        &env.state_bob,
+        &env.bob_session,
+        &bundle_with_qc,
+        Some(env.pw),
+    )
+    .await
+    .expect("offline PoST precommit should return RetryLater classification, not hard error");
+    assert!(
+        matches!(offline_res, PrecommitL2Verification::RetryLater { .. }),
+        "offline committee with transported Pool-1 QC must classify RetryLater, not CleanQuorum: {offline_res:?}"
+    );
+}

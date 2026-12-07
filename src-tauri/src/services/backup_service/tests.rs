@@ -982,6 +982,10 @@ async fn test_sync_backup_small_vs_large_base_and_delta_restore() {
             "merged backup container must be fetched cleanly, got {:?}",
             match other {
                 super::RemoteBackupFetchOutcome::Ready(_) => "Ready".to_string(),
+                super::RemoteBackupFetchOutcome::BaseReadyWithUnreadableDelta {
+                    delta_error,
+                    ..
+                } => delta_error,
                 super::RemoteBackupFetchOutcome::UnsupportedFutureFormat(m)
                 | super::RemoteBackupFetchOutcome::UnreadableLegacyOrCorrupt(m)
                 | super::RemoteBackupFetchOutcome::TransientFailure(m) => m,
@@ -5571,5 +5575,135 @@ async fn phase4b_m5b_future_format_hmbkp003_hard_stops_without_overwriting_base_
             .get(&h.base_slot_key)
             .unwrap(),
         &future_base
+    );
+}
+
+#[tokio::test]
+async fn stale_clone_with_corrupt_delta_still_aborts_on_newer_valid_base() {
+    use crate::test_support::create_test_state;
+
+    // Invariant: A valid newer remote `backup` base MUST still trigger RemoteIsNewer abort even
+    // when `backup_delta` fails AEAD/JSON verification — a corrupt delta must not discard `base`.
+    let password = "TestPassword123!";
+    let mut setup =
+        setup_advanced_mirror_with_v1_clone("sync_backup_corrupt_delta_base_guard", password).await;
+
+    let base_key = setup
+        .server_slots_after_a
+        .keys()
+        .find(|k| !k.ends_with("backup_delta"))
+        .expect("uploaded base backup slot")
+        .clone();
+    let delta_key = base_key
+        .strip_suffix("backup")
+        .map(|p| format!("{p}backup_delta"))
+        .expect("derive backup_delta slot key");
+    let valid_base_bytes = setup.server_slots_after_a[&base_key].clone();
+
+    let mut corrupt_delta = vec![0xDEu8; humoco_market::BACKUP_PAD_BLOCK_BYTES];
+    corrupt_delta[..8].copy_from_slice(b"HMBKP002");
+    {
+        let mut slots = setup.server.slots.lock().unwrap();
+        let mut etags = setup.server.etags.lock().unwrap();
+        etags.insert(
+            delta_key.clone(),
+            format!("\"{}\"", sha256_hex_bytes(&corrupt_delta)),
+        );
+        slots.insert(delta_key.clone(), corrupt_delta.clone());
+    }
+    setup.server_slots_after_a = setup.server.slots.lock().unwrap().clone();
+    setup.server_etags_after_a = setup.server.etags.lock().unwrap().clone();
+
+    let mut service_b_stale = AppService::new(&setup.wallet_b_dir).unwrap();
+    let profiles_stale = service_b_stale.list_profiles().unwrap();
+    service_b_stale
+        .login(
+            &profiles_stale[0].folder_name,
+            password,
+            false,
+            "device-drops-test".to_string(),
+        )
+        .unwrap();
+    let state_b_stale = create_test_state(service_b_stale);
+    {
+        let mut lc = state_b_stale
+            .get_or_load_internal_lifecycle_locked(Some(password))
+            .unwrap();
+        lc.backup_dirty = true;
+        let mut s = state_b_stale.service.lock().unwrap();
+        crate::state::save_store(
+            &mut s,
+            crate::state::STORE_INTERNAL_LIFECYCLE,
+            &lc,
+            Some(password),
+        )
+        .unwrap();
+        state_b_stale.set_cached_internal_lifecycle(Some(lc));
+    }
+
+    let res_b_stale = super::sync_backup_with_standards_impl(
+        Some(password.to_string()),
+        None,
+        HashMap::new(),
+        &state_b_stale,
+    )
+    .await
+    .unwrap();
+    assert_eq!(res_b_stale.uploaded_to, 0);
+    assert_eq!(
+        *setup.server.slots.lock().unwrap().get(&base_key).unwrap(),
+        valid_base_bytes,
+        "stale device must NOT overwrite newer valid backup base when backup_delta is corrupt"
+    );
+    assert_eq!(
+        *setup.server.slots.lock().unwrap().get(&delta_key).unwrap(),
+        corrupt_delta
+    );
+    let lc_stale = state_b_stale
+        .get_or_load_internal_lifecycle_locked(Some(password))
+        .unwrap();
+    assert!(lc_stale.pending_restore_l2_reconciliation);
+    assert_eq!(
+        lc_stale.wallet_sync_alert.as_ref().map(|a| a.kind.as_str()),
+        Some("stale_local_backup")
+    );
+}
+
+#[tokio::test]
+async fn probe_sync_backup_surfaces_unsupported_future_format_instead_of_not_found() {
+    let password = "TestPassword123!";
+    let h = setup_base_delta_mirror_harness("probe_future_format_err", password).await;
+
+    let mut future_base = vec![0x88u8; humoco_market::BACKUP_PAD_BLOCK_BYTES];
+    future_base[..8].copy_from_slice(b"HMBKP003");
+    {
+        let mut slots = h.server.slots.lock().unwrap();
+        let mut etags = h.server.etags.lock().unwrap();
+        etags.insert(
+            h.base_slot_key.clone(),
+            format!("\"{}\"", sha256_hex_bytes(&future_base)),
+        );
+        slots.insert(h.base_slot_key.clone(), future_base);
+    }
+
+    let tmp_restore = temp_test_dir("probe_future_format_err_tmp");
+    let write_url = h.server.base_url.clone();
+    let err = super::probe_sync_backup_impl(
+        vec![write_url],
+        crate::test_support::ALICE_PHRASE.to_string(),
+        None,
+        Some(crate::models::MnemonicLanguage::English),
+        &h.base_dir_path.join("other_dir"),
+        &tmp_restore.0,
+        &h.state,
+    )
+    .await
+    .expect_err(
+        "restore probe must surface UnsupportedFutureFormat instead of reporting not_found",
+    );
+    assert!(
+        err.message.contains("unsupported") && err.message.contains("v3"),
+        "unexpected restore probe error: {}",
+        err.message
     );
 }

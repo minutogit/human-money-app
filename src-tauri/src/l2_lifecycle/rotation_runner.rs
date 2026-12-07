@@ -927,14 +927,13 @@ async fn drive_imported_rotation_phase(
 
     // T-K4-4: Converge onto an already-committed state hash if threshold not yet met.
     if commit_sigs.len() < usize::from(manifest.threshold) && !conflict_hashes.is_empty() {
-        if let Some((target_hash, _)) = conflict_hashes
-            .into_iter()
-            .max_by(|(h1, c1), (h2, c2)| c1.cmp(c2).then_with(|| h2.cmp(h1)))
-        {
-            let mut combined =
-                fetch_fresh_committee_exports(client, lifecycle, &manifest, anchor_hex).await;
-            combined.extend(imported.import_snapshots.iter().cloned());
-            if let Some((conv_snaps, conv_qcs)) = select_convergent_snapshot_subset(
+        let mut candidates: Vec<([u8; 32], usize)> = conflict_hashes.into_iter().collect();
+        candidates.sort_by(|(h1, c1), (h2, c2)| c2.cmp(c1).then_with(|| h1.cmp(h2)));
+        let mut combined =
+            fetch_fresh_committee_exports(client, lifecycle, &manifest, anchor_hex).await;
+        combined.extend(imported.import_snapshots.iter().cloned());
+        for (target_hash, _) in candidates {
+            let Some((conv_snaps, conv_qcs)) = select_convergent_snapshot_subset(
                 &anchor_id,
                 &manifest,
                 &proposal,
@@ -942,38 +941,42 @@ async fn drive_imported_rotation_phase(
                 &imported.import_quorum_certificates,
                 DEFAULT_LOCK_POW_BASE_BITS,
                 target_hash,
-            ) {
-                if let Ok(conv_acks) = run_stateless_imports_for_hash(
+            ) else {
+                continue;
+            };
+            if let Ok(conv_acks) = run_stateless_imports_for_hash(
+                client,
+                lifecycle,
+                &anchor_id,
+                &manifest,
+                &proposal,
+                &conv_snaps,
+                &conv_qcs,
+                &target_hash,
+            )
+            .await
+            {
+                let (conv_sigs, _) = collect_commit_sigs_or_conflicts(
                     client,
                     lifecycle,
-                    &anchor_id,
                     &manifest,
+                    &anchor_id,
                     &proposal,
-                    &conv_snaps,
-                    &conv_qcs,
                     &target_hash,
+                    &conv_acks,
                 )
-                .await
+                .await;
+                if conv_sigs.len() >= usize::from(manifest.threshold)
+                    || conv_sigs.len() > commit_sigs.len()
                 {
-                    let (conv_sigs, _) = collect_commit_sigs_or_conflicts(
-                        client,
-                        lifecycle,
-                        &manifest,
-                        &anchor_id,
-                        &proposal,
-                        &target_hash,
-                        &conv_acks,
-                    )
-                    .await;
-                    if conv_sigs.len() >= usize::from(manifest.threshold)
-                        || conv_sigs.len() > commit_sigs.len()
-                    {
-                        imported.imported_state_hash = target_hash;
-                        imported.import_acks = conv_acks;
-                        imported.import_snapshots = conv_snaps;
-                        imported.import_quorum_certificates = conv_qcs;
-                        commit_sigs = conv_sigs;
-                    }
+                    imported.imported_state_hash = target_hash;
+                    imported.import_acks = conv_acks;
+                    imported.import_snapshots = conv_snaps;
+                    imported.import_quorum_certificates = conv_qcs;
+                    commit_sigs = conv_sigs;
+                }
+                if commit_sigs.len() >= usize::from(manifest.threshold) {
+                    break;
                 }
             }
         }

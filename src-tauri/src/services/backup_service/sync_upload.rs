@@ -253,30 +253,47 @@ pub(crate) fn run_auto_backup_sync_with_standards_impl(
     }
 }
 
-pub(crate) fn merge_backup_delta_into_base(
+struct DeltaMergeError {
+    message: String,
+    is_base_mismatch: bool,
+}
+
+fn merge_backup_delta_into_base_classified(
     base: &mut PortableBackupContainer,
     delta: &BackupDeltaContainer,
-) -> Result<(), String> {
+) -> Result<(), DeltaMergeError> {
     if base.container_format != BACKUP_CONTAINER_FORMAT_V1 {
-        return Err(format!(
-            "Unsupported base backup container format: {}",
-            base.container_format
-        ));
+        return Err(DeltaMergeError {
+            message: format!(
+                "Unsupported base backup container format: {}",
+                base.container_format
+            ),
+            is_base_mismatch: false,
+        });
     }
     if delta.container_format != BACKUP_DELTA_FORMAT_V1 {
-        return Err(format!(
-            "Unsupported backup delta container format: {}",
-            delta.container_format
-        ));
+        return Err(DeltaMergeError {
+            message: format!(
+                "Unsupported backup delta container format: {}",
+                delta.container_format
+            ),
+            is_base_mismatch: false,
+        });
     }
-    let base_manifest_bytes = human_money_core::hex::decode(&base.manifest_hex)
-        .map_err(|e| format!("Invalid base manifest hex: {}", e))?;
+    let base_manifest_bytes =
+        human_money_core::hex::decode(&base.manifest_hex).map_err(|e| DeltaMergeError {
+            message: format!("Invalid base manifest hex: {}", e),
+            is_base_mismatch: false,
+        })?;
     let actual_sha256 = sha256_hex(&base_manifest_bytes);
     if actual_sha256 != delta.base_manifest_sha256 {
-        return Err(format!(
-            "Backup delta base mismatch (expected {}, got {})",
-            delta.base_manifest_sha256, actual_sha256
-        ));
+        return Err(DeltaMergeError {
+            message: format!(
+                "Backup delta base mismatch (expected {}, got {})",
+                delta.base_manifest_sha256, actual_sha256
+            ),
+            is_base_mismatch: true,
+        });
     }
 
     base.manifest_hex = delta.manifest_hex.clone();
@@ -291,8 +308,21 @@ pub(crate) fn merge_backup_delta_into_base(
     Ok(())
 }
 
+#[cfg(test)]
+pub(crate) fn merge_backup_delta_into_base(
+    base: &mut PortableBackupContainer,
+    delta: &BackupDeltaContainer,
+) -> Result<(), String> {
+    merge_backup_delta_into_base_classified(base, delta).map_err(|e| e.message)
+}
+
 pub(crate) enum RemoteBackupFetchOutcome {
     Ready(PortableBackupContainer),
+    BaseReadyWithUnreadableDelta {
+        base: PortableBackupContainer,
+        delta_error: String,
+        is_base_mismatch: bool,
+    },
     UnsupportedFutureFormat(String),
     UnreadableLegacyOrCorrupt(String),
     TransientFailure(String),
@@ -409,22 +439,41 @@ async fn fetch_backup_pair_once(
             "backup_delta",
         ) {
             Ok(bytes) => bytes,
-            Err(e) => return classify_slot_open_error(e, "backup_delta slot"),
+            Err(e @ humoco_market::MarketError::UnsupportedFutureFormat { .. }) => {
+                return classify_slot_open_error(e, "backup_delta slot");
+            }
+            Err(e) => {
+                return RemoteBackupFetchOutcome::BaseReadyWithUnreadableDelta {
+                    base: base_container,
+                    delta_error: format!("Failed to open backup_delta slot: {}", e),
+                    is_base_mismatch: false,
+                };
+            }
         };
         let delta_container: BackupDeltaContainer = match serde_json::from_slice(&unpadded_delta) {
             Ok(d) => d,
             Err(e) => {
-                return RemoteBackupFetchOutcome::UnreadableLegacyOrCorrupt(format!(
-                    "Unreadable backup_delta container on {}: {}",
-                    read_url, e
-                ));
+                return RemoteBackupFetchOutcome::BaseReadyWithUnreadableDelta {
+                    base: base_container,
+                    delta_error: format!(
+                        "Unreadable backup_delta container on {}: {}",
+                        read_url, e
+                    ),
+                    is_base_mismatch: false,
+                };
             }
         };
-        if let Err(e) = merge_backup_delta_into_base(&mut base_container, &delta_container) {
-            return RemoteBackupFetchOutcome::UnreadableLegacyOrCorrupt(format!(
-                "Failed to merge backup_delta on {}: {}",
-                read_url, e
-            ));
+        if let Err(e) =
+            merge_backup_delta_into_base_classified(&mut base_container, &delta_container)
+        {
+            return RemoteBackupFetchOutcome::BaseReadyWithUnreadableDelta {
+                base: base_container,
+                delta_error: format!(
+                    "Failed to merge backup_delta on {}: {}",
+                    read_url, e.message
+                ),
+                is_base_mismatch: e.is_base_mismatch,
+            };
         }
     }
 
@@ -440,34 +489,31 @@ pub(crate) async fn fetch_and_merge_backup_slot_strict(
 ) -> RemoteBackupFetchOutcome {
     let first =
         fetch_backup_pair_once(client, read_url, pubkey_hex, master_seed, expected_etags).await;
-    if let RemoteBackupFetchOutcome::UnreadableLegacyOrCorrupt(ref msg) = first {
-        if msg.contains("Backup delta base mismatch") {
-            let second =
-                fetch_backup_pair_once(client, read_url, pubkey_hex, master_seed, expected_etags)
-                    .await;
-            if let RemoteBackupFetchOutcome::UnreadableLegacyOrCorrupt(ref msg2) = second {
-                if expected_etags.is_none() && msg2.contains("Backup delta base mismatch") {
-                    if let Ok(crate::sync_client::SlotFetchResult::Modified { bytes, .. }) =
-                        crate::sync_client::get_slot(client, read_url, pubkey_hex, "backup", None)
-                            .await
-                    {
-                        if let Ok(unpadded) =
-                            humoco_market::open_backup_slot_bytes(&bytes, master_seed, "backup")
-                        {
-                            if let Ok(base_only) = parse_portable_backup_container(&unpadded) {
-                                log::warn!(
-                                    "Ignoring orphaned backup_delta from {} during restore probe: {}",
-                                    read_url,
-                                    msg2
-                                );
-                                return RemoteBackupFetchOutcome::Ready(base_only);
-                            }
-                        }
-                    }
-                }
-            }
-            return second;
+    if matches!(
+        first,
+        RemoteBackupFetchOutcome::BaseReadyWithUnreadableDelta {
+            is_base_mismatch: true,
+            ..
         }
+    ) {
+        let second =
+            fetch_backup_pair_once(client, read_url, pubkey_hex, master_seed, expected_etags).await;
+        if expected_etags.is_none() {
+            if let RemoteBackupFetchOutcome::BaseReadyWithUnreadableDelta {
+                base,
+                delta_error,
+                is_base_mismatch: true,
+            } = second
+            {
+                log::warn!(
+                    "Ignoring orphaned backup_delta from {} during restore probe: {}",
+                    read_url,
+                    delta_error
+                );
+                return RemoteBackupFetchOutcome::Ready(base);
+            }
+        }
+        return second;
     }
     first
 }
@@ -843,6 +889,21 @@ async fn inspect_remote_mirrors_for_anomalies(
             .await
             {
                 RemoteBackupFetchOutcome::Ready(c) => c,
+                RemoteBackupFetchOutcome::BaseReadyWithUnreadableDelta {
+                    base,
+                    delta_error,
+                    ..
+                } => {
+                    // Corrupt/mismatched delta triggers a fresh CAS base upload, while STILL
+                    // running full seal inspection against the valid base container below.
+                    log::warn!(
+                        "Ignoring unreadable/orphaned backup_delta on {} and scheduling fresh CAS base upload: {}",
+                        target.desc.write_url,
+                        delta_error
+                    );
+                    force_base_urls.insert(target.norm_write_url.clone());
+                    base
+                }
                 RemoteBackupFetchOutcome::UnsupportedFutureFormat(msg) => {
                     skip_urls.insert(target.norm_write_url.clone());
                     errors.push(format!(

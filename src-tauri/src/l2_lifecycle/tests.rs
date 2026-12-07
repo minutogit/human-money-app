@@ -5329,3 +5329,315 @@ async fn t_k4_4_post_lock_commit_sign_parses_409_conflict_and_finalize_sends_sna
         0
     );
 }
+
+#[allow(clippy::too_many_arguments)]
+fn spawn_sign_commit_tie_mock_server(
+    listener: tokio::net::TcpListener,
+    stop: Arc<AtomicBool>,
+    anchor_id: [u8; 32],
+    anchor_hex: String,
+    manifest: AnchorManifest,
+    prop: MigrationProposal,
+    prop_hash: [u8; 32],
+    now0: u64,
+    h_honest: [u8; 32],
+    h_divergent: [u8; 32],
+    h_byzantine: [u8; 32],
+    s1_sk: SigningKey,
+    s2_sk: SigningKey,
+    s3_sk: SigningKey,
+    s4_sk: SigningKey,
+    exp_s1: SnapshotExport,
+    exp_s2: SnapshotExport,
+    exp_s3: SnapshotExport,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let sign_commit_resp = |sk: &SigningKey, ish: [u8; 32]| {
+            let dig = MigrationCert::commit_digest(&anchor_id, &prop_hash, 2, &ish);
+            serde_json::json!({
+                "status": "signed",
+                "committee_signature": CommitteeSignature {
+                    lock_pub: sk.verifying_key().to_bytes(),
+                    committed_at: now0,
+                    sig: sk.sign(&dig).to_bytes(),
+                }
+            })
+        };
+        while !stop.load(Ordering::Relaxed) {
+            let Ok(Ok((mut stream, _))) =
+                tokio::time::timeout(std::time::Duration::from_millis(50), listener.accept()).await
+            else {
+                continue;
+            };
+            let mut buf = vec![0u8; 32768];
+            let n = stream.read(&mut buf).await.unwrap_or(0);
+            if n == 0 {
+                continue;
+            }
+            let raw = String::from_utf8_lossy(&buf[..n]);
+            let req_line = raw.lines().next().unwrap_or("");
+            let path = req_line.split_whitespace().nth(1).unwrap_or("");
+            let body_str = raw.split("\r\n\r\n").nth(1).unwrap_or("");
+            let srv_tag = if path.starts_with("/s1/") {
+                1
+            } else if path.starts_with("/s2/") {
+                2
+            } else if path.starts_with("/s3/") {
+                3
+            } else {
+                4
+            };
+            let (status, json_val) = if path.contains("lock_selftest") {
+                let sk = match srv_tag {
+                    1 => &s1_sk,
+                    2 => &s2_sk,
+                    3 => &s3_sk,
+                    _ => &s4_sk,
+                };
+                (
+                    "200 OK",
+                    serde_json::json!({ "lock_pub": hex::encode(sk.verifying_key().to_bytes()), "all_passed": true }),
+                )
+            } else if path.contains("lock_freeze") {
+                let (sk, exp) = match srv_tag {
+                    1 => (&s1_sk, &exp_s1),
+                    2 => (&s2_sk, &exp_s2),
+                    _ => (&s3_sk, &exp_s3),
+                };
+                (
+                    "200 OK",
+                    serde_json::json!({
+                        "anchor_id": anchor_hex,
+                        "lock_pub": hex::encode(sk.verifying_key().to_bytes()),
+                        "snapshot_export": exp,
+                    }),
+                )
+            } else if path.contains("lock_import") {
+                let v: serde_json::Value = serde_json::from_str(body_str).unwrap();
+                let sn: Vec<SnapshotExport> =
+                    serde_json::from_value(v["snapshots"].clone()).unwrap();
+                let res = resolve_import_union(&anchor_id, &manifest, &prop, &sn, &[], 0).unwrap();
+                let sk = match srv_tag {
+                    1 => &s1_sk,
+                    2 => &s2_sk,
+                    3 => &s3_sk,
+                    _ => &s4_sk,
+                };
+                let ack = make_signed_import_ack(
+                    anchor_id,
+                    prop_hash,
+                    2,
+                    res.imported_state_hash,
+                    manifest.retain_until_quarter,
+                    now0,
+                    sk,
+                );
+                ("200 OK", serde_json::json!({ "import_ack": ack }))
+            } else if path.contains("lock_commit") {
+                let v: serde_json::Value = serde_json::from_str(body_str).unwrap();
+                if v["action"] == "sign_commit" {
+                    let req_ish =
+                        human_money_core::hex::decode(v["imported_state_hash"].as_str().unwrap())
+                            .unwrap();
+                    if req_ish.as_slice() == h_divergent {
+                        match srv_tag {
+                            1 => (
+                                "409 Conflict",
+                                serde_json::json!({
+                                    "error": "commit_state_hash_conflict",
+                                    "committed_state_hash": hex::encode(h_honest),
+                                }),
+                            ),
+                            2 => (
+                                "409 Conflict",
+                                serde_json::json!({
+                                    "error": "commit_state_hash_conflict",
+                                    "committed_state_hash": hex::encode(h_byzantine),
+                                }),
+                            ),
+                            _ => ("503 Service Unavailable", serde_json::json!({})),
+                        }
+                    } else if req_ish.as_slice() == h_honest {
+                        match srv_tag {
+                            1 => ("200 OK", sign_commit_resp(&s1_sk, h_honest)),
+                            3 => ("200 OK", sign_commit_resp(&s3_sk, h_honest)),
+                            _ => (
+                                "409 Conflict",
+                                serde_json::json!({
+                                    "error": "commit_state_hash_conflict",
+                                    "committed_state_hash": hex::encode(h_byzantine),
+                                }),
+                            ),
+                        }
+                    } else {
+                        ("400 Bad Request", serde_json::json!({}))
+                    }
+                } else {
+                    ("200 OK", serde_json::json!({ "status": "finalized" }))
+                }
+            } else {
+                ("404 Not Found", serde_json::json!({}))
+            };
+            let body_out = json_val.to_string();
+            let http = format!(
+                "HTTP/1.1 {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                status,
+                body_out.len(),
+                body_out
+            );
+            let _ = stream.write_all(http.as_bytes()).await;
+        }
+    })
+}
+
+#[tokio::test]
+async fn sign_commit_tie_skips_unreproducible_byzantine_hash_and_converges_on_honest_hash() {
+    let dir = TempDirGuard::new("sign_commit_byzantine_tie");
+    let pw = "test-pw-tie-1";
+    let (mut svc, _) =
+        test_utils::setup_service_with_profile(&dir.path_buf(), &ACTORS.alice, "Alice", pw);
+    svc.unlock_session(pw, 600).unwrap();
+    let creator_mig_sk = SigningKey::from_bytes(&[145u8; 32]);
+    let s1_sk = SigningKey::from_bytes(&[141u8; 32]);
+    let s2_sk = SigningKey::from_bytes(&[142u8; 32]);
+    let s3_sk = SigningKey::from_bytes(&[143u8; 32]);
+    let s4_sk = SigningKey::from_bytes(&[144u8; 32]);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base_url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    let retain_q = encode_quarter(2035, 4).unwrap();
+    let manifest = AnchorManifest {
+        revision: 1,
+        threshold: 2,
+        servers: vec![
+            make_server_entry(&s1_sk, &format!("{base_url}/s1"), NominatedBy::Creator),
+            make_server_entry(&s2_sk, &format!("{base_url}/s2"), NominatedBy::Creator),
+            make_server_entry(&s3_sk, &format!("{base_url}/s3"), NominatedBy::Creator),
+        ],
+        successors: vec![make_server_entry(
+            &s4_sk,
+            &format!("{base_url}/s4"),
+            NominatedBy::Creator,
+        )],
+        authority: AnchorAuthority {
+            creator_mig_pub: creator_mig_sk.verifying_key().to_bytes(),
+            cosigner_mig_pubs: vec![],
+        },
+        migration_chain: vec![],
+        issued_at_ms: 1_760_000_000_000,
+        retain_until_quarter: retain_q,
+    };
+    let anchor_id = manifest.rev1_anchor_id().unwrap();
+    let anchor_hex = hex::encode(anchor_id);
+    let now0 = 1_760_400_000u64;
+    let prop = l2_rotation::build_holder_standby_proposal(
+        anchor_id,
+        &manifest,
+        &[s3_sk.verifying_key().to_bytes()],
+        now0,
+    )
+    .unwrap();
+    let prop_hash = prop.core_digest().unwrap();
+    let owner_sk = SigningKey::from_bytes(&[0x78u8; 32]);
+    let exp_s1 = make_freeze_export(anchor_id, &s1_sk, retain_q, prop_hash, now0);
+    let exp_s2 = make_freeze_export(anchor_id, &s2_sk, retain_q, prop_hash, now0);
+    let exp_s3 = make_freeze_export_with_root(
+        anchor_id,
+        &s3_sk,
+        retain_q,
+        prop_hash,
+        now0,
+        &owner_sk,
+        &creator_mig_sk,
+    );
+    let h_honest = resolve_import_union(
+        &anchor_id,
+        &manifest,
+        &prop,
+        &[exp_s1.clone(), exp_s2.clone()],
+        &[],
+        0,
+    )
+    .unwrap()
+    .imported_state_hash;
+    let h_divergent = resolve_import_union(
+        &anchor_id,
+        &manifest,
+        &prop,
+        &[exp_s1.clone(), exp_s2.clone(), exp_s3.clone()],
+        &[],
+        0,
+    )
+    .unwrap()
+    .imported_state_hash;
+    assert_ne!(h_honest, h_divergent);
+    let h_byzantine = [0u8; 32];
+    assert!(h_byzantine < h_honest);
+
+    let tickets = make_genesis_tickets(anchor_id, retain_q, now0, &[&s1_sk, &s2_sk, &s3_sk]);
+    svc.register_l2_anchor_template(manifest.clone(), tickets, Some(pw))
+        .unwrap();
+
+    let ack_s1 =
+        make_signed_import_ack(anchor_id, prop_hash, 2, h_divergent, retain_q, now0, &s1_sk);
+    let ack_s2 =
+        make_signed_import_ack(anchor_id, prop_hash, 2, h_divergent, retain_q, now0, &s2_sk);
+    let ack_s4 =
+        make_signed_import_ack(anchor_id, prop_hash, 2, h_divergent, retain_q, now0, &s4_sk);
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let server = spawn_sign_commit_tie_mock_server(
+        listener,
+        Arc::clone(&stop),
+        anchor_id,
+        anchor_hex.clone(),
+        manifest,
+        prop.clone(),
+        prop_hash,
+        now0,
+        h_honest,
+        h_divergent,
+        h_byzantine,
+        s1_sk,
+        s2_sk,
+        s3_sk,
+        s4_sk,
+        exp_s1.clone(),
+        exp_s2.clone(),
+        exp_s3.clone(),
+    );
+
+    let state = AppState::new(svc);
+    let session = {
+        let mut s = state.service.lock().unwrap();
+        let mut lc = StoredL2LifecycleState::default();
+        let mut health = StoredAnchorHealth::new(anchor_hex.clone());
+        health.active_rotation = Some(StoredRotationPhase::Imported {
+            proposal: prop,
+            imported_state_hash_hex: hex::encode(h_divergent),
+            import_acks: vec![ack_s1, ack_s2, ack_s4],
+            import_snapshots: vec![exp_s1, exp_s2, exp_s3],
+            import_quorum_certificates: Vec::new(),
+        });
+        lc.anchors.insert(anchor_hex.clone(), health);
+        save_lifecycle_state(&mut s, &lc, Some(pw)).unwrap();
+        state.session_token_for_service(&s).unwrap()
+    };
+
+    let client = sync_client::create_sync_probe_client();
+    let status = run_lifecycle_tick_with_now(&state, &session, &client, now0 + 5, true, Some(pw))
+        .await
+        .unwrap();
+    stop.store(true, Ordering::Relaxed);
+    server.await.unwrap();
+
+    let anchor_dto = status
+        .anchors
+        .iter()
+        .find(|a| a.anchor_id == anchor_hex)
+        .expect("anchor dto");
+    assert_eq!(
+        anchor_dto.revision, 2,
+        "convergence loop must skip unreproducible Byzantine tie [0x00; 32] and finalize rev 2 on h_honest"
+    );
+    assert!(anchor_dto.active_rotation_phase.is_none());
+}

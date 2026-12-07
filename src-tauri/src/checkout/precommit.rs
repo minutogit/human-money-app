@@ -128,7 +128,8 @@ fn collect_prefix_qcs_and_build_precommit_batch(
                 manifest,
                 &sidecars.quorum_certificates,
             )
-            .map_err(FrontendError::from)?;
+            .map_err(FrontendError::from)?
+            .min(voucher.transactions.len().saturating_sub(1));
             let mut voucher_qcs = Vec::new();
             for tx in &voucher.transactions[..first_unconfirmed] {
                 if let Ok(child) =
@@ -147,7 +148,7 @@ fn collect_prefix_qcs_and_build_precommit_batch(
         },
     )?;
 
-    if first_unconfirmed >= voucher.transactions.len() {
+    if voucher.transactions.is_empty() {
         return Ok((voucher_qcs, Vec::new(), Vec::new(), [0u8; 32]));
     }
 
@@ -933,7 +934,7 @@ pub(crate) async fn verify_bundle_l2_precommit(
         match voucher_state {
             VoucherPrecommitState::CleanQuorum => {
                 if !init_t_id.is_empty() && !tip_t_id.is_empty() {
-                    let target_info = if let Some(target_entry) = entries.last() {
+                    let target_info = entries.last().and_then(|target_entry| {
                         target_entry.entry_hash().ok().map(|eh| {
                             (
                                 target_entry.slot,
@@ -943,37 +944,7 @@ pub(crate) async fn verify_bundle_l2_precommit(
                                 voucher_receipts,
                             )
                         })
-                    } else if let Some(last_tx) = voucher.transactions.last() {
-                        l2_gateway::derive_challenge_tag_bytes(last_tx)
-                            .ok()
-                            .zip(
-                                human_money_core::crypto::decode_bs58_fixed::<32>(
-                                    &last_tx.t_id,
-                                    "tip",
-                                )
-                                .ok(),
-                            )
-                            .and_then(|(ds, child)| {
-                                let slot =
-                                    human_money_core::humoco_proto::derive_slot(&anchor_id, &ds);
-                                voucher_qcs
-                                    .iter()
-                                    .rfind(|qc| qc.slot == slot && qc.child_lock == child)
-                                    .and_then(|qc| {
-                                        qc.receipts.first().map(|r| {
-                                            (
-                                                slot,
-                                                child,
-                                                r.entry_hash,
-                                                r.recipient_nonce,
-                                                qc.receipts.clone(),
-                                            )
-                                        })
-                                    })
-                            })
-                    } else {
-                        None
-                    };
+                    });
                     if let Some((slot, child, eh, nonce, receipts_for_green)) = target_info {
                         let trusted_guarantor_ids =
                             super::trusted_keys::resolve_trusted_guarantor_ids(
