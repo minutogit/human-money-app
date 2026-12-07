@@ -1103,7 +1103,7 @@ async fn poll_post_target_tier(
                                     bytes,
                                     etag: slot_etag,
                                 }) => {
-                                    let effective_etag = slot_etag.or(entry_etag_norm);
+                                    let effective_etag = entry_etag_norm.or(slot_etag);
                                     outcome
                                         .candidate_slot_etags
                                         .insert(slot_key, (norm_read.clone(), effective_etag));

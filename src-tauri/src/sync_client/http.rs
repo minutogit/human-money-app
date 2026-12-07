@@ -31,6 +31,11 @@ pub(crate) fn normalize_etag_token(raw: &str) -> Option<String> {
     Some(s.to_string())
 }
 
+pub fn slot_content_etag(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    hex::encode(sha2::Sha256::digest(bytes))
+}
+
 pub fn extract_etag(headers: &reqwest::header::HeaderMap) -> Option<String> {
     headers
         .get(reqwest::header::ETAG)
@@ -323,7 +328,7 @@ pub(super) async fn handle_put_slot_response(
                 .and_then(|v| v.get("companion_cleared").and_then(|b| b.as_bool()))
                 .unwrap_or(false);
             Ok(PutSlotOutcome::Saved {
-                etag: header_etag.or(body_etag),
+                etag: body_etag.or(header_etag),
                 slot_ack,
                 companion_cleared,
             })

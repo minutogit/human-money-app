@@ -726,33 +726,44 @@ async fn upload_single_post_target(
     )
     .await
     {
-        Ok(PutSlotOutcome::Saved { etag, .. }) => Ok((
-            etag,
+        Ok(PutSlotOutcome::Saved { .. }) => Ok((
+            Some(sync_client::slot_content_etag(&packed.blob)),
             packed.included_tags,
             packed.deferred_tags,
             packed.oversized_tags,
         )),
-        Ok(PutSlotOutcome::PreconditionFailed { current_etag }) => {
+        Ok(PutSlotOutcome::PreconditionFailed { .. }) => {
             // Multi-device conflict: fetch remote slot, priority-merge local additions, and retry once.
-            let (remote_bytes, fetched_etag) =
-                match sync_client::get_slot(client, &sync_desc.read_url, &id, "post", None).await {
-                    Ok(sync_client::SlotFetchResult::Modified { bytes, etag }) => {
-                        (Some(bytes), etag)
-                    }
-                    Ok(
-                        sync_client::SlotFetchResult::NotFound
-                        | sync_client::SlotFetchResult::NotModified,
-                    ) => (None, None),
-                    Err(e) => {
-                        return Err(PostUploadTargetError {
-                            message: format!(
-                                "Failed to fetch remote slot for 412 merge from {}: {}",
-                                sync_desc.read_url, e
-                            ),
-                            sync_error: Some(e),
-                        });
-                    }
-                };
+            let (remote_bytes, retry_if_match_val) = match sync_client::get_slot(
+                client,
+                &sync_desc.read_url,
+                &id,
+                "post",
+                None,
+            )
+            .await
+            {
+                Ok(sync_client::SlotFetchResult::Modified { bytes, .. }) => {
+                    let content_etag = sync_client::slot_content_etag(&bytes);
+                    (Some(bytes), content_etag)
+                }
+                Ok(sync_client::SlotFetchResult::NotFound) => (None, "none".to_string()),
+                Ok(sync_client::SlotFetchResult::NotModified) => {
+                    return Err(PostUploadTargetError::from(format!(
+                            "Unexpected 304 Not Modified fetching remote post slot for 412 merge from {}",
+                            sync_desc.read_url
+                        )));
+                }
+                Err(e) => {
+                    return Err(PostUploadTargetError {
+                        message: format!(
+                            "Failed to fetch remote slot for 412 merge from {}: {}",
+                            sync_desc.read_url, e
+                        ),
+                        sync_error: Some(e),
+                    });
+                }
+            };
 
             let merged = merge_and_pack_post_slot(
                 &id_ctx.master_seed,
@@ -768,7 +779,6 @@ async fn upload_single_post_target(
             let retry_nonce = sync_client::generate_sync_nonce();
             let retry_signed =
                 signer.sign_request("PUT", "post", now_secs, &retry_nonce, &merged.blob)?;
-            let retry_if_match = fetched_etag.as_deref().or(current_etag.as_deref());
 
             match sync_client::put_slot(
                 client,
@@ -776,12 +786,12 @@ async fn upload_single_post_target(
                 &retry_signed,
                 "post",
                 &merged.blob,
-                retry_if_match,
+                Some(retry_if_match_val.as_str()),
             )
             .await
             {
-                Ok(PutSlotOutcome::Saved { etag, .. }) => Ok((
-                    etag,
+                Ok(PutSlotOutcome::Saved { .. }) => Ok((
+                    Some(sync_client::slot_content_etag(&merged.blob)),
                     merged.included_tags,
                     merged.deferred_tags,
                     merged.oversized_tags,

@@ -3057,3 +3057,59 @@ async fn test_put_slot_with_companion_sends_header_and_parses_companion_cleared(
         Some("none")
     );
 }
+
+#[tokio::test]
+async fn test_put_slot_prefers_json_body_etag_over_mod_deflate_header_etag() {
+    use tokio::io::AsyncWriteExt;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let clean_sha = "ab".repeat(32);
+    let body = serde_json::json!({
+        "status": "ok",
+        "channel": "wot",
+        "bytes": 3,
+        "etag": clean_sha,
+    })
+    .to_string();
+    let raw_resp = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nETag: W/\"{}-gzip\"\r\nContent-Length: {}\r\n\r\n{}",
+        clean_sha,
+        body.len(),
+        body
+    );
+
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let req = read_request_non_empty(&mut stream).await;
+        assert!(
+            req.starts_with("PUT /sync.php "),
+            "unexpected PUT request line: {}",
+            req.lines().next().unwrap_or("")
+        );
+        stream.write_all(raw_resp.as_bytes()).await.unwrap();
+    });
+
+    let client = create_sync_http_client();
+    let write_url = format!("http://127.0.0.1:{}/sync.php", addr.port());
+    let signed = SignedDropHeaders {
+        pubkey_hex: "11".repeat(32),
+        timestamp: 1_700_000_000,
+        nonce_hex: "22".repeat(16),
+        signature_hex: "33".repeat(64),
+    };
+
+    let outcome = put_slot(&client, &write_url, &signed, "wot", b"abc", Some("none"))
+        .await
+        .unwrap();
+    assert_eq!(
+        outcome,
+        PutSlotOutcome::Saved {
+            etag: Some(clean_sha),
+            slot_ack: None,
+            companion_cleared: false,
+        }
+    );
+
+    server.await.unwrap();
+}

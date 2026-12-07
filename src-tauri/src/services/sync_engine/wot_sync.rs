@@ -20,6 +20,7 @@ use crate::sync_client::{self, PutSlotOutcome};
 
 use super::channel_reader::{
     channel_max_bytes_key, collect_upload_targets_for_channel, ensure_cached_channel_max_bytes,
+    own_wot_etag_key,
 };
 
 pub(crate) const WOT_SELF_SYNC_KIND: &str = "hmc_wot_self_sync_v1";
@@ -593,8 +594,10 @@ async fn pull_and_merge_wot_self_on_412(
     else {
         return false;
     };
+    let own_wot_key = own_wot_etag_key(&drop_desc.read_url, &slot_pk);
     match sync_client::get_slot(ctx.client, &drop_desc.read_url, &slot_pk, "wot", None).await {
         Ok(sync_client::SlotFetchResult::Modified { bytes, etag }) => {
+            let content_etag = sync_client::slot_content_etag(&bytes);
             let my_x_sk = human_money_core::crypto::ed25519_sk_to_x25519_sk(&ctx.id_ctx.my_ed_sk);
             let payloads = match humoco_market::open_all_multi_class_slot_blobs(&bytes, &my_x_sk) {
                 Ok(p) => p,
@@ -617,10 +620,13 @@ async fn pull_and_merge_wot_self_on_412(
                         drop_desc.write_url,
                         e
                     );
+                    ctx.sync_state
+                        .wot_slot_etags_by_write_url
+                        .insert(norm_write_url.to_string(), content_etag);
                     if let Some(et) = etag {
-                        ctx.sync_state
-                            .wot_slot_etags_by_write_url
-                            .insert(norm_write_url.to_string(), et);
+                        ctx.sync_state.slot_etags.insert(own_wot_key, et);
+                    } else {
+                        ctx.sync_state.slot_etags.remove(&own_wot_key);
                     }
                     return true;
                 }
@@ -657,14 +663,13 @@ async fn pull_and_merge_wot_self_on_412(
                     WotSelfDecodeOutcome::NotSelfSnapshot => {}
                 }
             }
+            ctx.sync_state
+                .wot_slot_etags_by_write_url
+                .insert(norm_write_url.to_string(), content_etag);
             if let Some(et) = etag {
-                ctx.sync_state
-                    .wot_slot_etags_by_write_url
-                    .insert(norm_write_url.to_string(), et);
+                ctx.sync_state.slot_etags.insert(own_wot_key, et);
             } else {
-                ctx.sync_state
-                    .wot_slot_etags_by_write_url
-                    .remove(norm_write_url);
+                ctx.sync_state.slot_etags.remove(&own_wot_key);
             }
             if merged_any && reg.own_list_dirty {
                 let _ = ctx.state.with_session(ctx.session, |service| {
@@ -679,6 +684,7 @@ async fn pull_and_merge_wot_self_on_412(
             ctx.sync_state
                 .wot_slot_etags_by_write_url
                 .remove(norm_write_url);
+            ctx.sync_state.slot_etags.remove(&own_wot_key);
             true
         }
         Ok(sync_client::SlotFetchResult::NotModified) => false,
@@ -870,7 +876,7 @@ async fn upload_wot_subpackages_to_target(
                                 )
                                 .await
                                 {
-                                    Ok(PutSlotOutcome::Saved { etag, .. }) => {
+                                    Ok(PutSlotOutcome::Saved { .. }) => {
                                         ctx.state.update_sync_quota_exceeded(
                                             &drop_desc.write_url,
                                             "wot",
@@ -878,10 +884,15 @@ async fn upload_wot_subpackages_to_target(
                                         );
                                         *ctx.uploaded_to += 1;
                                         ctx.sync_state.last_upload_at = Some(ctx.now_secs);
-                                        if let Some(et) = etag {
-                                            ctx.sync_state
-                                                .wot_slot_etags_by_write_url
-                                                .insert(norm_write_url.clone(), et);
+                                        ctx.sync_state.wot_slot_etags_by_write_url.insert(
+                                            norm_write_url.clone(),
+                                            sync_client::slot_content_etag(&blob),
+                                        );
+                                        if let Ok(slot_pk) = signer.derive_slot_pubkey() {
+                                            ctx.sync_state.slot_etags.remove(&own_wot_etag_key(
+                                                &drop_desc.read_url,
+                                                &slot_pk,
+                                            ));
                                         }
                                         ctx.committed_receipts.push(receipt.clone());
                                         reg.commit_drop_sync_receipt(receipt, ctx.now_secs);
@@ -1156,15 +1167,19 @@ async fn upload_wot_self_or_tombstones(
             )
             .await
             {
-                Ok(PutSlotOutcome::Saved { etag, .. }) => {
+                Ok(PutSlotOutcome::Saved { .. }) => {
                     ctx.state
                         .update_sync_quota_exceeded(&drop_desc.write_url, "wot", false);
                     *ctx.uploaded_to += 1;
                     ctx.sync_state.last_upload_at = Some(ctx.now_secs);
-                    if let Some(et) = etag {
+                    ctx.sync_state.wot_slot_etags_by_write_url.insert(
+                        norm_write_url.clone(),
+                        sync_client::slot_content_etag(&blob),
+                    );
+                    if let Ok(slot_pk) = signer.derive_slot_pubkey() {
                         ctx.sync_state
-                            .wot_slot_etags_by_write_url
-                            .insert(norm_write_url.clone(), et);
+                            .slot_etags
+                            .remove(&own_wot_etag_key(&drop_desc.read_url, &slot_pk));
                     }
                     if reg.drop_sent_log.remove(&drop_desc.write_url).is_some() {
                         ctx.cleared_drop_urls.push(drop_desc.write_url.clone());
@@ -1290,6 +1305,11 @@ async fn delete_unshared_wot_slots(
                         ctx.sync_state
                             .wot_slot_etags_by_write_url
                             .remove(&norm_write_url);
+                        if let Ok(slot_pk) = signer.derive_slot_pubkey() {
+                            ctx.sync_state
+                                .slot_etags
+                                .remove(&own_wot_etag_key(&drop_desc.read_url, &slot_pk));
+                        }
                     }
                     Err(e) => {
                         ctx.errors.record_sync_error(
@@ -1855,6 +1875,8 @@ mod tests {
         put_calls: usize,
         delete_calls: usize,
         force_next_put_412: bool,
+        enforce_if_match: bool,
+        static_get_opaque_etag: bool,
     }
 
     async fn read_http_req(stream: &mut tokio::net::TcpStream) -> Option<(String, Vec<u8>)> {
@@ -1957,20 +1979,59 @@ mod tests {
                                 return;
                             }
                             if first_line.starts_with("PUT ") {
-                                let (status, extra) = {
+                                let if_match_val = head.lines().find_map(|l| {
+                                    let (k, v) = l.split_once(':')?;
+                                    if k.trim().eq_ignore_ascii_case("if-match") {
+                                        Some(v.trim().trim_matches('"').to_string())
+                                    } else {
+                                        None
+                                    }
+                                });
+                                let (status, extra, resp_body) = {
                                     let mut guard = st.lock().unwrap();
                                     guard.put_calls += 1;
-                                    if guard.force_next_put_412 {
-                                        guard.force_next_put_412 = false;
-                                        ("412 Precondition Failed", String::new())
+                                    let current_sha = guard
+                                        .wot_blob
+                                        .as_deref()
+                                        .map(sync_client::slot_content_etag);
+                                    let cas_failed = if guard.enforce_if_match {
+                                        match (if_match_val.as_deref(), current_sha.as_deref()) {
+                                            (Some("none") | Some(""), Some(_)) => true,
+                                            (Some("none") | Some(""), None) => false,
+                                            (Some(im), Some(cur)) => im != cur,
+                                            (Some(_), None) => true,
+                                            (None, _) => false,
+                                        }
                                     } else {
-                                        let next_tag = format!("\"wot-etag-{}\"", guard.put_calls);
+                                        false
+                                    };
+                                    if guard.force_next_put_412 || cas_failed {
+                                        guard.force_next_put_412 = false;
+                                        let hdr = current_sha
+                                            .as_deref()
+                                            .map(|s| format!("ETag: \"{s}\"\r\n"))
+                                            .unwrap_or_else(|| "ETag: \"\"\r\n".to_string());
+                                        ("412 Precondition Failed", hdr, b"{}".to_vec())
+                                    } else {
+                                        let next_sha = sync_client::slot_content_etag(&body);
+                                        let next_tag = if guard.enforce_if_match {
+                                            format!("\"{next_sha}\"")
+                                        } else {
+                                            format!("\"wot-etag-{}\"", guard.put_calls)
+                                        };
                                         guard.wot_blob = Some(body);
                                         guard.etag = Some(next_tag.clone());
-                                        ("200 OK", format!("ETag: {next_tag}\r\n"))
+                                        let json_body = serde_json::json!({
+                                            "status": "ok",
+                                            "channel": "wot",
+                                            "etag": next_sha,
+                                        })
+                                        .to_string()
+                                        .into_bytes();
+                                        ("200 OK", format!("ETag: {next_tag}\r\n"), json_body)
                                     }
                                 };
-                                write_http_bytes(&mut stream, status, &extra, "application/json", b"{}").await;
+                                write_http_bytes(&mut stream, status, &extra, "application/json", &resp_body).await;
                                 return;
                             }
                             if first_line.starts_with("DELETE ") {
@@ -1984,12 +2045,22 @@ mod tests {
                                 return;
                             }
                             if first_line.starts_with("GET ") {
-                                let (blob_opt, etag_opt) = {
+                                let (blob_opt, etag_opt, opaque_get) = {
                                     let guard = st.lock().unwrap();
-                                    (guard.wot_blob.clone(), guard.etag.clone())
+                                    (
+                                        guard.wot_blob.clone(),
+                                        guard.etag.clone(),
+                                        guard.static_get_opaque_etag,
+                                    )
                                 };
                                 if let Some(blob) = blob_opt {
-                                    let extra = etag_opt
+                                    let effective_etag = if opaque_get {
+                                        let sha = sync_client::slot_content_etag(&blob);
+                                        Some(format!("\"{:x}-apache-{}\"", blob.len(), &sha[..12]))
+                                    } else {
+                                        etag_opt
+                                    };
+                                    let extra = effective_etag
                                         .map(|e| format!("ETag: {e}\r\n"))
                                         .unwrap_or_default();
                                     write_http_bytes(&mut stream, "200 OK", &extra, "application/octet-stream", &blob).await;
@@ -2207,9 +2278,8 @@ mod tests {
         let srv_state = Arc::new(Mutex::new(MockWotServerState {
             wot_blob: Some(remote_blob),
             etag: Some("\"etag-initial\"".to_string()),
-            put_calls: 0,
-            delete_calls: 0,
             force_next_put_412: true,
+            ..Default::default()
         }));
         let drop_pub = hex::encode([0x33u8; 32]);
         let (write_url, read_url, shutdown_tx, srv_task) =
@@ -2403,9 +2473,8 @@ mod tests {
         let srv_state = Arc::new(Mutex::new(MockWotServerState {
             wot_blob: Some(legacy_blob),
             etag: Some("\"etag-legacy-1\"".to_string()),
-            put_calls: 0,
-            delete_calls: 0,
             force_next_put_412: true,
+            ..Default::default()
         }));
         let drop_pub = hex::encode(
             SigningKey::from_bytes(&[0x34u8; 32])
@@ -2525,9 +2594,8 @@ mod tests {
         let srv_state = Arc::new(Mutex::new(MockWotServerState {
             wot_blob: Some(future_blob.clone()),
             etag: Some("\"etag-v2\"".to_string()),
-            put_calls: 0,
-            delete_calls: 0,
             force_next_put_412: true,
+            ..Default::default()
         }));
         let drop_pub = hex::encode([0x35u8; 32]);
         let (write_url, read_url, shutdown_tx, srv_task) =
@@ -2593,6 +2661,370 @@ mod tests {
             assert_eq!(guard.wot_blob.as_ref(), Some(&future_blob));
         }
 
+        shutdown_tx.send(()).unwrap();
+        srv_task.await.unwrap();
+    }
+
+    fn setup_wot_test_wallet(
+        name: &str,
+        dir_prefix: &str,
+        pw: &str,
+        bob: &str,
+    ) -> (TempDirGuard, AppState, SessionToken, SyncIdentityContext) {
+        let dir_guard = TempDirGuard(crate::test_support::temp_test_dir(dir_prefix));
+        let svc = crate::test_support::setup_test_app(
+            &dir_guard.0,
+            name,
+            crate::test_support::ALICE_PHRASE,
+            pw,
+        );
+        let state = crate::test_support::create_test_state(svc);
+        let auth = state
+            .authorize_session(crate::state::RequiredAccess::Unlocked, Some(pw))
+            .unwrap();
+        let id_ctx = {
+            let mut s = state.lock_service().unwrap();
+            let id_ctx = SyncIdentityContext::from_service(&s, Some(pw)).unwrap();
+            let mut reg = make_test_reg(&id_ctx.my_did);
+            reg.own_contacts.insert(
+                bob.to_string(),
+                humoco_wot::OwnTrustEntry {
+                    level: 2,
+                    desired_hops: 2,
+                    updated_at: 100,
+                },
+            );
+            state.save_wot_register(&mut s, &reg, Some(pw)).unwrap();
+            id_ctx
+        };
+        (dir_guard, state, auth.token, id_ctx)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn run_wot_upload_for_test(
+        client: &reqwest::Client,
+        state: &AppState,
+        token: &SessionToken,
+        security_policy: &SecurityPolicy,
+        id_ctx: &SyncIdentityContext,
+        force_upload: bool,
+        now_ts: u64,
+        pw: &str,
+        sync_state: &mut StoredSyncState,
+    ) -> (usize, Vec<String>) {
+        let ui_prefs = UiPreferences {
+            wot_share_via_sync: false,
+            ..Default::default()
+        };
+        let mut uploaded_to = 0usize;
+        let mut err_tracker = super::super::SyncErrorTracker::default();
+        sync_wot_upload_channel(
+            client,
+            state,
+            token,
+            &ui_prefs,
+            security_policy,
+            None,
+            id_ctx,
+            Some(force_upload),
+            now_ts,
+            Some(pw),
+            sync_state,
+            &mut uploaded_to,
+            &mut err_tracker,
+        )
+        .await;
+        (uploaded_to, err_tracker.errors)
+    }
+
+    #[tokio::test]
+    async fn wot_php_shared_hosting_upload_poll_reupload_succeeds_without_412() {
+        let pw = "StrongPassword123!";
+        let bob = make_test_did(2);
+        let (_dir_guard, state, token, id_ctx) =
+            setup_wot_test_wallet("Alice", "wot_php_shared_etag", pw, &bob);
+
+        let admin_pub = crate::test_support::test_ed25519_pub_hex(0x44);
+        let server =
+            crate::test_support::MockSyncServer::start("d-php-wot".to_string(), admin_pub.clone())
+                .await;
+        server
+            .static_get_opaque_etags
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+
+        let write_url = format!("{}/sync.php", server.base_url);
+        let read_url = format!("{}/{}", server.base_url, server.data_dir);
+        let norm_write = normalize_sync_url(&write_url);
+        let drop_desc = humoco_market::DropDescriptor {
+            write_url: write_url.clone(),
+            read_url: read_url.clone(),
+            slot_id: None,
+            drop_pub: admin_pub.clone(),
+        };
+        let slot_pk = DropChannelSigner::from_identity(&id_ctx, &drop_desc)
+            .derive_slot_pubkey()
+            .unwrap();
+        server.members.lock().unwrap().push(slot_pk.clone());
+
+        let ui_prefs = UiPreferences {
+            wot_share_via_sync: false,
+            ..Default::default()
+        };
+        let security_policy = SecurityPolicy {
+            market_selected_syncs: vec![FrontendSyncDescriptor {
+                write_url,
+                read_url: read_url.clone(),
+                slot_id: None,
+                drop_pub: admin_pub,
+                status: "active".to_string(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        let client = sync_client::create_sync_http_client();
+        let mut sync_state = StoredSyncState::default();
+        let now_ts = sync_client::current_unix_timestamp();
+
+        let (uploaded1, errs1) = run_wot_upload_for_test(
+            &client,
+            &state,
+            &token,
+            &security_policy,
+            &id_ctx,
+            false,
+            now_ts,
+            pw,
+            &mut sync_state,
+        )
+        .await;
+        assert!(errs1.is_empty(), "upload1: {:?}", errs1);
+        assert_eq!(uploaded1, 1);
+
+        let slot_bytes = server
+            .slots
+            .lock()
+            .unwrap()
+            .get(&format!("{}.wot", slot_pk))
+            .cloned()
+            .expect("wot slot uploaded");
+        let expected_sha = sync_client::slot_content_etag(&slot_bytes);
+        assert_eq!(
+            sync_state
+                .wot_slot_etags_by_write_url
+                .get(&norm_write)
+                .map(String::as_str),
+            Some(expected_sha.as_str())
+        );
+
+        let mut poll_errors = super::super::SyncErrorTracker::default();
+        let poll1 = super::super::channel_reader::poll_sync_channels(
+            &client,
+            &state,
+            &token,
+            &ui_prefs,
+            &security_policy,
+            None,
+            &id_ctx,
+            now_ts,
+            Some(pw),
+            &mut sync_state,
+            &mut poll_errors,
+        )
+        .await;
+        assert!(
+            poll_errors.errors.is_empty(),
+            "poll1: {:?}",
+            poll_errors.errors
+        );
+        assert_eq!(poll1.decoded_wot_self_snapshots.len(), 1);
+        assert_eq!(
+            sync_state
+                .wot_slot_etags_by_write_url
+                .get(&norm_write)
+                .map(String::as_str),
+            Some(expected_sha.as_str())
+        );
+        let cached_read_etag = sync_state
+            .slot_etags
+            .get(&own_wot_etag_key(&read_url, &slot_pk))
+            .expect("own_wot read ETag must be cached");
+        assert!(cached_read_etag.contains("-apache-"));
+
+        let poll2 = super::super::channel_reader::poll_sync_channels(
+            &client,
+            &state,
+            &token,
+            &ui_prefs,
+            &security_policy,
+            None,
+            &id_ctx,
+            now_ts,
+            Some(pw),
+            &mut sync_state,
+            &mut poll_errors,
+        )
+        .await;
+        assert!(poll2.decoded_wot_self_snapshots.is_empty());
+
+        let reqs_before = *server.request_count.lock().unwrap();
+        let (uploaded2, errs2) = run_wot_upload_for_test(
+            &client,
+            &state,
+            &token,
+            &security_policy,
+            &id_ctx,
+            true,
+            now_ts + 1,
+            pw,
+            &mut sync_state,
+        )
+        .await;
+        assert!(errs2.is_empty(), "re-upload: {:?}", errs2);
+        assert_eq!(uploaded2, 1);
+        assert_eq!(*server.request_count.lock().unwrap() - reqs_before, 1);
+    }
+
+    #[tokio::test]
+    async fn wot_self_heals_poisoned_apache_etag_via_412_merge_retry() {
+        let dir_guard = TempDirGuard(crate::test_support::temp_test_dir("wot_self_heal_412"));
+        let pw = "StrongPassword123!";
+        let svc = crate::test_support::setup_test_app(
+            &dir_guard.0,
+            "Alice",
+            crate::test_support::ALICE_PHRASE,
+            pw,
+        );
+        let state = crate::test_support::create_test_state(svc);
+        let auth = state
+            .authorize_session(crate::state::RequiredAccess::Unlocked, Some(pw))
+            .unwrap();
+        let id_ctx = {
+            let s = state.lock_service().unwrap();
+            SyncIdentityContext::from_service(&s, Some(pw)).unwrap()
+        };
+        let alice_vk = id_ctx.my_ed_sk.verifying_key();
+        let bob = make_test_did(2);
+        let carol = make_test_did(3);
+
+        let sibling_snap = WotSelfSyncSnapshot {
+            own_contacts: BTreeMap::from([(
+                bob.clone(),
+                humoco_wot::OwnTrustEntry {
+                    level: 2,
+                    desired_hops: 2,
+                    updated_at: 200,
+                },
+            )]),
+            tombstones: BTreeMap::new(),
+            own_list_max_hops: 2,
+            max_hops_updated_at: 0,
+        };
+        let now_ts = sync_client::current_unix_timestamp();
+        let (sibling_bytes, _) = encode_signed_wot_self_snapshot(
+            &sibling_snap,
+            &id_ctx.my_did,
+            &id_ctx.my_ed_sk,
+            now_ts,
+        )
+        .unwrap();
+        let remote_blob = humoco_market::seal_multi_class_slot_blob(
+            &[(sibling_bytes.as_slice(), &[alice_vk])],
+            262_144,
+        )
+        .unwrap();
+
+        let srv_state = Arc::new(Mutex::new(MockWotServerState {
+            wot_blob: Some(remote_blob),
+            etag: None,
+            put_calls: 0,
+            delete_calls: 0,
+            force_next_put_412: false,
+            enforce_if_match: true,
+            static_get_opaque_etag: true,
+        }));
+        let drop_pub = hex::encode([0x35u8; 32]);
+        let (write_url, read_url, shutdown_tx, srv_task) =
+            spawn_wot_slot_mock_server(Arc::clone(&srv_state), drop_pub.clone()).await;
+
+        let ui_prefs = UiPreferences {
+            wot_share_via_sync: false,
+            ..Default::default()
+        };
+        let security_policy = SecurityPolicy {
+            market_selected_syncs: vec![FrontendSyncDescriptor {
+                write_url: write_url.clone(),
+                read_url: read_url.clone(),
+                slot_id: None,
+                drop_pub,
+                status: "active".to_string(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        {
+            let mut s = state.lock_service().unwrap();
+            let mut reg = make_test_reg(&id_ctx.my_did);
+            reg.own_contacts.insert(
+                carol.clone(),
+                humoco_wot::OwnTrustEntry {
+                    level: 3,
+                    desired_hops: 2,
+                    updated_at: 300,
+                },
+            );
+            state.save_wot_register(&mut s, &reg, Some(pw)).unwrap();
+        }
+
+        // Pre-poison cache with an Apache opaque ETag from an older client version
+        let mut sync_state = StoredSyncState::default();
+        let norm_write = normalize_sync_url(&write_url);
+        sync_state
+            .wot_slot_etags_by_write_url
+            .insert(norm_write.clone(), "8b4-628bc901f234".to_string());
+
+        let mut uploaded_to: usize = 0;
+        let mut err_tracker = super::super::SyncErrorTracker::default();
+        let client = sync_client::create_sync_http_client();
+        sync_wot_upload_channel(
+            &client,
+            &state,
+            &auth.token,
+            &ui_prefs,
+            &security_policy,
+            None,
+            &id_ctx,
+            Some(false),
+            now_ts,
+            Some(pw),
+            &mut sync_state,
+            &mut uploaded_to,
+            &mut err_tracker,
+        )
+        .await;
+
+        assert!(
+            err_tracker.errors.is_empty(),
+            "self-healing 412 retry must succeed: {:?}",
+            err_tracker.errors
+        );
+        assert_eq!(uploaded_to, 1);
+
+        {
+            let guard = srv_state.lock().unwrap();
+            assert_eq!(
+                guard.put_calls, 2,
+                "must fail once with 412 then heal on retry #1"
+            );
+            let final_sha = sync_client::slot_content_etag(guard.wot_blob.as_ref().unwrap());
+            assert_eq!(
+                sync_state
+                    .wot_slot_etags_by_write_url
+                    .get(&norm_write)
+                    .map(String::as_str),
+                Some(final_sha.as_str())
+            );
+        }
         shutdown_tx.send(()).unwrap();
         srv_task.await.unwrap();
     }

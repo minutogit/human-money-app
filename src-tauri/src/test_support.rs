@@ -91,6 +91,7 @@ pub(crate) struct MockSyncServer {
     pub fail_head_channels: Arc<Mutex<HashMap<String, u16>>>,
     pub fail_get_channels: Arc<Mutex<HashMap<String, u16>>>,
     pub fail_put_channels: Arc<Mutex<HashMap<String, u16>>>,
+    pub static_get_opaque_etags: Arc<std::sync::atomic::AtomicBool>,
     pub _shutdown_tx: Option<tokio::sync::oneshot::Sender<()>>,
 }
 
@@ -214,6 +215,7 @@ impl MockSyncServer {
         let fail_head_channels = Arc::new(Mutex::new(HashMap::<String, u16>::new()));
         let fail_get_channels = Arc::new(Mutex::new(HashMap::<String, u16>::new()));
         let fail_put_channels = Arc::new(Mutex::new(HashMap::<String, u16>::new()));
+        let static_get_opaque_etags = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (shutdown_tx, mut shutdown_rx) = tokio::sync::oneshot::channel::<()>();
 
         let s_data_dir = data_dir.clone();
@@ -236,6 +238,7 @@ impl MockSyncServer {
         let s_fail_head_channels = Arc::clone(&fail_head_channels);
         let s_fail_get_channels = Arc::clone(&fail_get_channels);
         let s_fail_put_channels = Arc::clone(&fail_put_channels);
+        let s_static_get_opaque_etags = Arc::clone(&static_get_opaque_etags);
 
         tokio::spawn(async move {
             loop {
@@ -264,6 +267,7 @@ impl MockSyncServer {
                         let fail_head_channels = Arc::clone(&s_fail_head_channels);
                         let fail_get_channels = Arc::clone(&s_fail_get_channels);
                         let fail_put_channels = Arc::clone(&s_fail_put_channels);
+                        let static_get_opaque_etags = Arc::clone(&s_static_get_opaque_etags);
 
                         tokio::spawn(async move {
                             use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -805,12 +809,17 @@ impl MockSyncServer {
                                 } else {
                                 let s_map = slots.lock().unwrap();
                                 if let Some(data) = s_map.get(slot_key) {
-                                    let cur_etag = etags
-                                        .lock()
-                                        .unwrap()
-                                        .get(slot_key)
-                                        .cloned()
-                                        .unwrap_or_else(|| format!("\"{}\"", hex::encode(sha2::Sha256::digest(data))));
+                                    let cur_etag = if static_get_opaque_etags.load(std::sync::atomic::Ordering::SeqCst) {
+                                        let h = hex::encode(sha2::Sha256::digest(data));
+                                        format!("\"{:x}-apache-{}\"", data.len(), &h[..12])
+                                    } else {
+                                        etags
+                                            .lock()
+                                            .unwrap()
+                                            .get(slot_key)
+                                            .cloned()
+                                            .unwrap_or_else(|| format!("\"{}\"", hex::encode(sha2::Sha256::digest(data))))
+                                    };
                                     let clean_etag = strip_etag_quotes(&cur_etag);
                                     let not_modified = headers
                                         .get("if-none-match")
@@ -871,6 +880,7 @@ impl MockSyncServer {
             fail_head_channels,
             fail_get_channels,
             fail_put_channels,
+            static_get_opaque_etags,
             _shutdown_tx: Some(shutdown_tx),
         }
     }

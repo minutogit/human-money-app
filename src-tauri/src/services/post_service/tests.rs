@@ -811,16 +811,13 @@ async fn test_multi_device_if_match_412_merge() {
     let dummy_slot =
         humoco_market::encode_post_slot(&master_seed, &[], DROP_POST_MAX_BYTES).unwrap();
     let slot_key = format!("{}.post", alice_drop.access_pubkey);
+    let remote_etag = format!("\"{}\"", crate::sync_client::slot_content_etag(&dummy_slot));
     server_a
         .slots
         .lock()
         .unwrap()
         .insert(slot_key.clone(), dummy_slot);
-    server_a
-        .etags
-        .lock()
-        .unwrap()
-        .insert(slot_key, "\"etag_device_2\"".to_string());
+    server_a.etags.lock().unwrap().insert(slot_key, remote_etag);
 
     let mut post_state = load_post_state(&alice_state, Some(password)).unwrap();
     {
@@ -2315,6 +2312,10 @@ async fn k5_flush_post_slots_412_removes_pruned_outbox_tags_with_fresh_etag() {
         humoco_market::encode_post_slot(&master_seed, &[pruned_box, kept_box], DROP_POST_MAX_BYTES)
             .unwrap();
     let slot_key = format!("{}.post", alice_drop.access_pubkey);
+    let remote_etag = format!(
+        "\"{}\"",
+        crate::sync_client::slot_content_etag(&remote_slot)
+    );
     server
         .slots
         .lock()
@@ -2324,7 +2325,7 @@ async fn k5_flush_post_slots_412_removes_pruned_outbox_tags_with_fresh_etag() {
         .etags
         .lock()
         .unwrap()
-        .insert(slot_key.clone(), "\"etag-remote-2\"".to_string());
+        .insert(slot_key.clone(), remote_etag);
 
     let mut ps = load_post_state(&alice_state, Some(pw)).unwrap();
     ps.pruned_outbox_tag16s.insert(hex::encode(pruned_tag));
@@ -6073,4 +6074,338 @@ async fn test_multi_thread_post_notices_reconcile_per_thread_and_on_reply() {
             .unwrap()
             .read
     );
+}
+
+#[tokio::test]
+async fn post_412_merge_succeeds_against_php_shared_hosting_opaque_get_etag() {
+    let dir_guard = TempDirGuard(temp_test_dir("post_412_php_opaque_etag"));
+    let password = "TestPassword123!";
+    let alice_state = create_test_state(setup_test_app(
+        &dir_guard.0.join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    ));
+    let server_a = MockSyncServer::start("d-alice".to_string(), ADMIN_A.to_string()).await;
+    server_a
+        .static_get_opaque_etags
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let (server_a_url, alice_drop) =
+        setup_test_sync(&server_a, DROP_PUB_A, password, &alice_state).await;
+
+    let master_seed = alice_state
+        .service
+        .lock()
+        .unwrap()
+        .with_wallet_and_identity(|_, id| id.signing_key.to_bytes())
+        .unwrap();
+    let dummy_slot =
+        humoco_market::encode_post_slot(&master_seed, &[], DROP_POST_MAX_BYTES).unwrap();
+    let slot_key = format!("{}.post", alice_drop.access_pubkey);
+    let remote_etag = format!("\"{}\"", crate::sync_client::slot_content_etag(&dummy_slot));
+    server_a
+        .slots
+        .lock()
+        .unwrap()
+        .insert(slot_key.clone(), dummy_slot);
+    server_a.etags.lock().unwrap().insert(slot_key, remote_etag);
+
+    let mut post_state = load_post_state(&alice_state, Some(password)).unwrap();
+    {
+        let mut s = alice_state.service.lock().unwrap();
+        let mut poll = super::load_post_poll_cache_with_service(&mut s, Some(password)).unwrap();
+        poll.slot_etags_by_write_url
+            .insert(server_a_url, "\"etag_stale\"".to_string());
+        super::save_post_poll_cache_with_service(&alice_state, &mut s, &poll, Some(password))
+            .unwrap();
+    }
+
+    let session = alice_state.begin_session_op().unwrap();
+    let outcome = flush_post_slots_impl(
+        &alice_state,
+        &session,
+        &mut post_state,
+        None,
+        &[],
+        Some(password),
+    )
+    .await;
+    assert_eq!(
+        outcome.deposited_to, 1,
+        "412 merge against PHP opaque GET ETag must succeed: {:?}",
+        outcome.errors
+    );
+    assert!(outcome.errors.is_empty());
+}
+
+#[tokio::test]
+async fn post_412_merge_uses_if_match_none_when_remote_slot_disappeared() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let dir_guard = TempDirGuard(temp_test_dir("post_412_disappeared_none"));
+    let password = "TestPassword123!";
+    let alice_state = create_test_state(setup_test_app(
+        &dir_guard.0.join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    ));
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let seen_if_matches: std::sync::Arc<std::sync::Mutex<Vec<Option<String>>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen_clone = std::sync::Arc::clone(&seen_if_matches);
+    let put_count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let put_count_clone = std::sync::Arc::clone(&put_count);
+    let drop_pub = crate::test_support::test_ed25519_pub_hex(0x71);
+    let drop_pub_srv = drop_pub.clone();
+
+    let srv = tokio::spawn(async move {
+        let write_url = format!("http://127.0.0.1:{}/sync.php", port);
+        let read_url = format!("http://127.0.0.1:{}/d", port);
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let seen = std::sync::Arc::clone(&seen_clone);
+            let pcnt = std::sync::Arc::clone(&put_count_clone);
+            let (dp, wu, ru) = (drop_pub_srv.clone(), write_url.clone(), read_url.clone());
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 262_144];
+                let Ok(mut n) = stream.read(&mut buf).await else {
+                    return;
+                };
+                while !buf[..n].windows(4).any(|w| w == b"\r\n\r\n") {
+                    let Ok(m) = stream.read(&mut buf[n..]).await else {
+                        return;
+                    };
+                    if m == 0 {
+                        break;
+                    }
+                    n += m;
+                }
+                let head_end = buf[..n].windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+                let head = String::from_utf8_lossy(&buf[..head_end]).into_owned();
+                let first = head.lines().next().unwrap_or("");
+                let resp: Vec<u8> = if first.starts_with("GET ") && first.contains("?info") {
+                    let body = serde_json::json!({
+                        "drop_pub": dp, "write_url": wu, "read_url": ru,
+                        "max_user_bytes": 1_048_576, "slot_caps": { "post": 65536 }
+                    })
+                    .to_string();
+                    format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}", body.len(), body).into_bytes()
+                } else if first.starts_with("HEAD ") {
+                    b"HTTP/1.1 200 OK\r\nX-Drop-Authorized: true\r\nX-Drop-Channels: post\r\nX-Channel-Max-Bytes: 65536\r\nContent-Length: 0\r\n\r\n".to_vec()
+                } else if first.starts_with("PUT ") {
+                    let im = head.lines().find_map(|l| {
+                        let (k, v) = l.split_once(':')?;
+                        k.trim()
+                            .eq_ignore_ascii_case("if-match")
+                            .then(|| v.trim().to_string())
+                    });
+                    seen.lock().unwrap().push(im);
+                    if pcnt.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                        b"HTTP/1.1 412 Precondition Failed\r\nETag: \"deadbeef\"\r\nContent-Length: 0\r\n\r\n".to_vec()
+                    } else {
+                        b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 15\r\n\r\n{\"status\":\"ok\"}".to_vec()
+                    }
+                } else {
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_vec()
+                };
+                stream.write_all(&resp).await.expect("mock write ok");
+            });
+        }
+    });
+
+    let write_url = format!("http://127.0.0.1:{}/sync.php", port);
+    let read_url = format!("http://127.0.0.1:{}/d", port);
+    let saved = save_public_sync_impl(
+        write_url.clone(),
+        read_url,
+        drop_pub,
+        None,
+        true,
+        Some(password.to_string()),
+        &alice_state,
+    )
+    .await
+    .unwrap();
+    assert!(saved.authorized_channels.contains(&"post".to_string()));
+
+    {
+        let mut s = alice_state.service.lock().unwrap();
+        let mut poll = super::load_post_poll_cache_with_service(&mut s, Some(password)).unwrap();
+        poll.slot_etags_by_write_url
+            .insert(write_url, "\"stale-tag\"".to_string());
+        super::save_post_poll_cache_with_service(&alice_state, &mut s, &poll, Some(password))
+            .unwrap();
+    }
+
+    let mut post_state = load_post_state(&alice_state, Some(password)).unwrap();
+    let session = alice_state.begin_session_op().unwrap();
+    let outcome = flush_post_slots_impl(
+        &alice_state,
+        &session,
+        &mut post_state,
+        None,
+        &[],
+        Some(password),
+    )
+    .await;
+    assert_eq!(outcome.deposited_to, 1, "errors: {:?}", outcome.errors);
+    assert!(outcome.errors.is_empty());
+    let recorded = seen_if_matches.lock().unwrap();
+    assert_eq!(recorded.len(), 2);
+    assert_eq!(recorded[1].as_deref(), Some("none"));
+    srv.abort();
+}
+
+#[tokio::test]
+async fn inbox_fast_skip_prefers_entry_etag_over_opaque_static_get_etag() {
+    use std::sync::atomic::Ordering;
+    use tokio::io::AsyncWriteExt;
+
+    let dir_guard = TempDirGuard(temp_test_dir("inbox_opaque_get_fast_skip"));
+    let password = "TestPassword123!";
+    let bob_state = create_test_state(setup_test_app(
+        &dir_guard.0.join("bob"),
+        "Bob",
+        BOB_PHRASE,
+        password,
+    ));
+    let charlie_state = create_test_state(setup_test_app(
+        &dir_guard.0.join("charlie"),
+        "Charlie",
+        crate::test_support::CHARLIE_PHRASE,
+        password,
+    ));
+    let bob_did = wallet_user_id(&bob_state);
+    let charlie_did = wallet_user_id(&charlie_state);
+    let drop_pk = crate::test_support::test_ed25519_pub_hex(0x73);
+    let (slot_id, hs_bytes) = build_charlie_handshake_slot(
+        &charlie_state,
+        &charlie_did,
+        &bob_state,
+        &bob_did,
+        password,
+        &drop_pk,
+    );
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let base_url = format!("http://127.0.0.1:{}", port);
+    let index_etag = std::sync::Arc::new(std::sync::Mutex::new("idx-1".to_string()));
+    let slot_get_count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (ie, sgc, sb, sid) = (
+        index_etag.clone(),
+        slot_get_count.clone(),
+        hs_bytes,
+        slot_id.clone(),
+    );
+    let srv_handle = tokio::spawn(async move {
+        let slot_path = format!("/d/{}.post.bin", sid);
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let (ie, sgc, sb, sp, sid) = (
+                ie.clone(),
+                sgc.clone(),
+                sb.clone(),
+                slot_path.clone(),
+                sid.clone(),
+            );
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 8192];
+                let Ok(n) = tokio::io::AsyncReadExt::read(&mut stream, &mut buf).await else {
+                    return;
+                };
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or("");
+                let resp = if path == "/d/index.json" {
+                    let idx = ie.lock().unwrap().clone();
+                    let body = serde_json::json!([{
+                        "id": sid, "prefix": serde_json::Value::Null, "channel": "post",
+                        "mtime": 1_700_000_000u64, "size": sb.len(),
+                        "etag": crate::sync_client::slot_content_etag(&sb),
+                    }])
+                    .to_string();
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nETag: \"{}\"\r\nContent-Length: {}\r\n\r\n{}",
+                        idx, body.len(), body
+                    )
+                    .into_bytes()
+                } else if path == sp {
+                    sgc.fetch_add(1, Ordering::SeqCst);
+                    let mut hdr = format!(
+                        "HTTP/1.1 200 OK\r\nETag: \"8b4-apache-deadbeef\"\r\nContent-Length: {}\r\n\r\n",
+                        sb.len()
+                    )
+                    .into_bytes();
+                    hdr.extend_from_slice(&sb);
+                    hdr
+                } else if path == "/sync.php" {
+                    let body = "{\"ok\":true}";
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                        body.len(),
+                        body
+                    )
+                    .into_bytes()
+                } else {
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_vec()
+                };
+                stream.write_all(&resp).await.expect("mock write ok");
+            });
+        }
+    });
+
+    let desc = FrontendSyncDescriptor {
+        write_url: format!("{}/sync.php", base_url),
+        read_url: format!("{}/d", base_url),
+        drop_pub: drop_pk,
+        status: "active".to_string(),
+        ..Default::default()
+    };
+    save_test_contact(
+        &bob_state,
+        &charlie_did,
+        "Charlie",
+        None,
+        vec![desc],
+        password,
+    );
+
+    let r1 = super::sync_post_channels_with_options_impl(
+        None,
+        Some(true),
+        None,
+        false,
+        Some(password.to_string()),
+        &bob_state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(r1.new_wot_handshakes, 1);
+    assert_eq!(slot_get_count.load(Ordering::SeqCst), 1);
+
+    *index_etag.lock().unwrap() = "idx-2".to_string();
+    let r2 = super::sync_post_channels_with_options_impl(
+        None,
+        Some(true),
+        None,
+        false,
+        Some(password.to_string()),
+        &bob_state,
+    )
+    .await
+    .unwrap();
+    assert!(r2.errors.is_empty(), "poll2: {:?}", r2.errors);
+    assert_eq!(
+        slot_get_count.load(Ordering::SeqCst),
+        1,
+        "entry.etag must take precedence over Apache GET ETag so Poll 2 skips slot GET"
+    );
+    srv_handle.abort();
 }

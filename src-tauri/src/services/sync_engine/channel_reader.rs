@@ -583,6 +583,10 @@ pub(crate) fn direct_wot_etag_key(read_url: &str, base_slot_pk: &str) -> String 
     )
 }
 
+pub(crate) fn own_wot_etag_key(read_url: &str, slot_pk: &str) -> String {
+    format!("own_wot:{}:{}", normalize_sync_url(read_url), slot_pk)
+}
+
 pub(crate) fn index_card_etag_key(read_url: &str, entry_id: &str, channel: &str) -> String {
     format!(
         "index_card:{}:{}:{}",
@@ -786,15 +790,17 @@ pub(crate) async fn poll_sync_channels(
         if state.is_origin_cooling_down(&read_url, std::time::Instant::now()) {
             continue;
         }
+        let own_wot_key = own_wot_etag_key(&read_url, &own_stealth_pk);
         let wot_cached_etag = decode_ctx
             .sync_state
-            .wot_slot_etags_by_write_url
-            .get(&norm_write_url)
+            .slot_etags
+            .get(&own_wot_key)
             .map(|s| s.as_str());
         match sync_client::get_slot(client, &read_url, &own_stealth_pk, "wot", wot_cached_etag)
             .await
         {
             Ok(SlotFetchResult::Modified { bytes: blob, etag }) => {
+                let content_etag = sync_client::slot_content_etag(&blob);
                 match humoco_market::open_all_multi_class_slot_blobs(&blob, decode_ctx.my_x25519_sk)
                 {
                     Ok(payloads) => {
@@ -829,11 +835,14 @@ pub(crate) async fn poll_sync_channels(
                             }
                         }
                         if !blocked_future {
+                            decode_ctx
+                                .sync_state
+                                .wot_slot_etags_by_write_url
+                                .insert(norm_write_url, content_etag);
                             if let Some(et) = etag {
-                                decode_ctx
-                                    .sync_state
-                                    .wot_slot_etags_by_write_url
-                                    .insert(norm_write_url, et);
+                                decode_ctx.sync_state.slot_etags.insert(own_wot_key, et);
+                            } else {
+                                decode_ctx.sync_state.slot_etags.remove(&own_wot_key);
                             }
                         }
                     }
@@ -853,17 +862,21 @@ pub(crate) async fn poll_sync_channels(
                             read_url,
                             e
                         );
+                        decode_ctx
+                            .sync_state
+                            .wot_slot_etags_by_write_url
+                            .insert(norm_write_url, content_etag);
                         if let Some(et) = etag {
-                            decode_ctx
-                                .sync_state
-                                .wot_slot_etags_by_write_url
-                                .insert(norm_write_url, et);
+                            decode_ctx.sync_state.slot_etags.insert(own_wot_key, et);
+                        } else {
+                            decode_ctx.sync_state.slot_etags.remove(&own_wot_key);
                         }
                     }
                 }
             }
             Ok(SlotFetchResult::NotModified) => {}
             Ok(SlotFetchResult::NotFound) => {
+                decode_ctx.sync_state.slot_etags.remove(&own_wot_key);
                 decode_ctx
                     .sync_state
                     .wot_slot_etags_by_write_url
@@ -1144,15 +1157,16 @@ pub(crate) async fn poll_sync_channels(
                         .slot_etags
                         .get(&etag_key)
                         .map(|s| s.as_str());
-                    if let (Some(e_tag), Some(c_tag)) = (
-                        entry
-                            .etag
-                            .as_deref()
-                            .map(|s| s.trim().trim_matches('"'))
-                            .filter(|s| !s.is_empty()),
-                        cached_slot_etag,
-                    ) {
-                        if e_tag == c_tag.trim().trim_matches('"') {
+                    let entry_etag_norm = entry
+                        .etag
+                        .as_deref()
+                        .and_then(sync_client::normalize_etag_token);
+                    let cached_etag_norm =
+                        cached_slot_etag.and_then(sync_client::normalize_etag_token);
+                    if let (Some(e_tag), Some(c_tag)) =
+                        (entry_etag_norm.as_deref(), cached_etag_norm.as_deref())
+                    {
+                        if e_tag == c_tag {
                             continue;
                         }
                     }
@@ -1167,7 +1181,7 @@ pub(crate) async fn poll_sync_channels(
                     .await
                     {
                         Ok(SlotFetchResult::Modified { bytes: blob, etag }) => {
-                            if let Some(et) = etag.or_else(|| entry.etag.clone()) {
+                            if let Some(et) = entry_etag_norm.or(etag) {
                                 decode_ctx.sync_state.slot_etags.insert(etag_key, et);
                             }
                             if entry.channel == "card" || entry.channel == "card_delta" {
@@ -1190,7 +1204,7 @@ pub(crate) async fn poll_sync_channels(
                         }
                         Ok(SlotFetchResult::NotModified) => {
                             if cached_slot_etag.is_none() {
-                                if let Some(et) = entry.etag.clone() {
+                                if let Some(et) = entry_etag_norm {
                                     decode_ctx.sync_state.slot_etags.insert(etag_key, et);
                                 }
                             }
@@ -2498,6 +2512,7 @@ mod tests {
         let direct_full = direct_card_full_etag_key(url1, "pk1");
         let direct_delta = direct_card_delta_etag_key(url1, "pk1");
         let direct_wot = direct_wot_etag_key(url1, "hash1");
+        let own_wot = own_wot_etag_key(url1, "own-pk");
 
         for key in [
             &keep_card,
@@ -2508,6 +2523,7 @@ mod tests {
             &direct_full,
             &direct_delta,
             &direct_wot,
+            &own_wot,
         ] {
             etags.insert(key.clone(), "etag-val".to_string());
         }
@@ -2538,7 +2554,7 @@ mod tests {
 
         prune_index_slot_etags(&mut etags, url1, &entries);
 
-        assert_eq!(etags.len(), 6);
+        assert_eq!(etags.len(), 7);
         assert!(etags.contains_key(&keep_card));
         assert!(!etags.contains_key(&stale_card));
         assert!(etags.contains_key(&keep_wot));
@@ -2547,6 +2563,7 @@ mod tests {
         assert!(etags.contains_key(&direct_full));
         assert!(etags.contains_key(&direct_delta));
         assert!(etags.contains_key(&direct_wot));
+        assert!(etags.contains_key(&own_wot));
     }
 
     #[tokio::test]
@@ -2759,6 +2776,12 @@ mod tests {
             "se2".into(),
         );
         sync_state
+            .slot_etags
+            .insert(own_wot_etag_key(target_read, "own-pk"), "ow1".into());
+        sync_state
+            .slot_etags
+            .insert(own_wot_etag_key(sibling_read, "own-pk"), "ow2".into());
+        sync_state
             .channel_max_bytes_by_write_url
             .insert(channel_max_bytes_key(target_write, "card"), 1024);
         sync_state
@@ -2814,12 +2837,18 @@ mod tests {
         assert!(sync_state
             .etags_by_read_url
             .contains_key(&index_etag_key(sibling_read)));
-        assert_eq!(sync_state.slot_etags.len(), 1);
+        assert_eq!(sync_state.slot_etags.len(), 2);
         assert!(sync_state.slot_etags.contains_key(&index_card_etag_key(
             sibling_read,
             "s1",
             "card"
         )));
+        assert!(sync_state
+            .slot_etags
+            .contains_key(&own_wot_etag_key(sibling_read, "own-pk")));
+        assert!(!sync_state
+            .slot_etags
+            .contains_key(&own_wot_etag_key(target_read, "own-pk")));
         assert_eq!(sync_state.last_modified_by_read_url.len(), 1);
         assert!(sync_state
             .last_modified_by_read_url
@@ -4054,5 +4083,163 @@ mod tests {
         assert!(outcome.decoded_wot_self_snapshots.is_empty());
         assert!(outcome.decoded_wot_packages.is_empty());
         assert!(errors.errors.is_empty());
+    }
+
+    #[tokio::test]
+    async fn channel_reader_index_fast_skip_prefers_entry_etag_over_opaque_static_get_etag() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::{Arc, Mutex};
+        use tokio::io::AsyncWriteExt;
+
+        let dir_guard = TempDirGuard(crate::test_support::temp_test_dir("cr_idx_fast_skip"));
+        let pw = "StrongPassword123!";
+        let svc = crate::test_support::setup_test_app(
+            &dir_guard.0,
+            "Alice",
+            crate::test_support::ALICE_PHRASE,
+            pw,
+        );
+        let state = crate::test_support::create_test_state(svc);
+        let auth = state
+            .authorize_session(crate::state::RequiredAccess::Unlocked, Some(pw))
+            .unwrap();
+        let id_ctx = {
+            let s = state.lock_service().unwrap();
+            SyncIdentityContext::from_service(&s, Some(pw)).unwrap()
+        };
+
+        let slot_id = crate::test_support::test_ed25519_pub_hex(0x61);
+        let slot_blob = b"opaque-placeholder-card-blob".to_vec();
+        let entry_sha = sync_client::slot_content_etag(&slot_blob);
+        let index_etag = Arc::new(Mutex::new("idx-v1".to_string()));
+        let slot_get_count = Arc::new(AtomicUsize::new(0));
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (ie, sgc, sb, sid, esha) = (
+            Arc::clone(&index_etag),
+            Arc::clone(&slot_get_count),
+            slot_blob,
+            slot_id.clone(),
+            entry_sha.clone(),
+        );
+        let srv_handle = tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let (ie, sgc, sb, sid, esha) = (
+                    Arc::clone(&ie),
+                    Arc::clone(&sgc),
+                    sb.clone(),
+                    sid.clone(),
+                    esha.clone(),
+                );
+                tokio::spawn(async move {
+                    let Some(req) = read_http_request_head(&mut stream).await else {
+                        return;
+                    };
+                    let path = req
+                        .lines()
+                        .next()
+                        .unwrap_or("")
+                        .split_whitespace()
+                        .nth(1)
+                        .unwrap_or("");
+                    let resp = if path == "/d/index.json" {
+                        let idx = ie.lock().unwrap().clone();
+                        let body = serde_json::json!([{
+                            "id": sid,
+                            "prefix": serde_json::Value::Null,
+                            "channel": "card",
+                            "mtime": 1_700_000_000u64,
+                            "size": sb.len(),
+                            "etag": esha,
+                        }])
+                        .to_string();
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nETag: \"{}\"\r\nContent-Length: {}\r\n\r\n{}",
+                            idx, body.len(), body
+                        )
+                        .into_bytes()
+                    } else if path == format!("/d/{}.card.bin", sid) {
+                        sgc.fetch_add(1, Ordering::SeqCst);
+                        let mut hdr = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nETag: \"1c-apache-deadbeef\"\r\nContent-Length: {}\r\n\r\n",
+                            sb.len()
+                        )
+                        .into_bytes();
+                        hdr.extend_from_slice(&sb);
+                        hdr
+                    } else {
+                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_vec()
+                    };
+                    stream.write_all(&resp).await.expect("mock write ok");
+                });
+            }
+        });
+
+        let write_url = format!("http://127.0.0.1:{}/sync.php", port);
+        let read_url = format!("http://127.0.0.1:{}/d", port);
+        let ui_prefs = UiPreferences::default();
+        let security_policy = SecurityPolicy {
+            market_selected_syncs: vec![FrontendSyncDescriptor {
+                write_url,
+                read_url: read_url.clone(),
+                slot_id: None,
+                drop_pub: crate::test_support::test_ed25519_pub_hex(0x62),
+                status: "active".to_string(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        let client = sync_client::create_sync_http_client();
+        let mut sync_state = StoredSyncState::default();
+        let mut errors = super::super::SyncErrorTracker::default();
+        let poll1 = poll_sync_channels(
+            &client,
+            &state,
+            &auth.token,
+            &ui_prefs,
+            &security_policy,
+            None,
+            &id_ctx,
+            1_700_000_010,
+            Some(pw),
+            &mut sync_state,
+            &mut errors,
+        )
+        .await;
+        assert_eq!(poll1.polled_syncs, 1);
+        assert_eq!(slot_get_count.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            sync_state
+                .slot_etags
+                .get(&index_card_etag_key(&read_url, &slot_id, "card"))
+                .map(String::as_str),
+            Some(entry_sha.as_str())
+        );
+
+        // Index ETag rotates while slot entry.etag stays identical -> fast-skip with 0 extra slot GETs
+        *index_etag.lock().unwrap() = "idx-v2".to_string();
+        let poll2 = poll_sync_channels(
+            &client,
+            &state,
+            &auth.token,
+            &ui_prefs,
+            &security_policy,
+            None,
+            &id_ctx,
+            1_700_000_020,
+            Some(pw),
+            &mut sync_state,
+            &mut errors,
+        )
+        .await;
+        assert_eq!(poll2.polled_syncs, 1);
+        assert_eq!(
+            slot_get_count.load(Ordering::SeqCst),
+            1,
+            "unchanged entry.etag must skip static GET even when server emits opaque Apache ETag"
+        );
+        srv_handle.abort();
     }
 }
