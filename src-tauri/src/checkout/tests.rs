@@ -1016,7 +1016,7 @@ async fn checkout_bundle_untrusted_committee_yields_yellow_then_trusted_confirms
 }
 
 #[tokio::test]
-async fn checkout_bundle_multi_voucher_requires_manual_approval() {
+async fn k2_checkout_bundle_multi_voucher_anchored_completes_green() {
     let mut env = TwoPartyEnv::new("app-chk-multi");
     let sk1 = SigningKey::from_bytes(&[33u8; 32]);
     let sk2 = SigningKey::from_bytes(&[34u8; 32]);
@@ -1038,7 +1038,14 @@ async fn checkout_bundle_multi_voucher_requires_manual_approval() {
     );
     let (_, lid1) = env.issue_voucher("50", Some(anchor_id));
     let (_, lid2) = env.issue_voucher("40", Some(anchor_id));
-    let multi_bytes = env.send_sources_to(&env.bob_id.clone(), &[(&lid1, "10"), (&lid2, "10")]);
+    let bob_id = env.bob_id.clone();
+    let multi_bytes = env.send_sources_to(&bob_id, &[(&lid1, "10"), (&lid2, "10")]);
+
+    trust_servers_in_bob_state(
+        &env.state_bob,
+        retain_q,
+        &[(srv1.port, &sk1, &sk1), (srv2.port, &sk2, &sk2)],
+    );
 
     let multi_res = checkout_bundle(
         &env.state_bob,
@@ -1051,19 +1058,119 @@ async fn checkout_bundle_multi_voucher_requires_manual_approval() {
     )
     .await
     .unwrap();
-    assert!(!multi_res.newly_committed);
+    assert!(multi_res.newly_committed);
     assert!(!multi_res.is_replay);
-    assert_eq!(
-        multi_res.verdict.outcome,
-        "Yellow:MultiVoucherManualApproval"
+    assert_eq!(multi_res.verdict.outcome, "Confirmed");
+    assert!(multi_res.verdict.can_release_goods_automatically);
+    let bob_count = env
+        .state_bob
+        .lock_service()
+        .unwrap()
+        .with_wallet(|w| {
+            w.voucher_store
+                .vouchers
+                .values()
+                .filter(|v| v.status == VoucherStatus::Active)
+                .count()
+        })
+        .unwrap();
+    assert_eq!(bob_count, 2);
+}
+
+#[tokio::test]
+async fn k2_checkout_bundle_mixed_offline_and_anchored_requires_manual_approval() {
+    let mut env = TwoPartyEnv::new("app-chk-mixed");
+    let sk1 = SigningKey::from_bytes(&[35u8; 32]);
+    let retain_q = encode_quarter(2035, 4).unwrap();
+    let srv1 = spawn_first_write_server(sk1.clone(), retain_q).await;
+
+    let anchor_id = env.register_rev1_anchor(
+        &[46u8; 32],
+        retain_q,
+        1,
+        &[(&sk1, &sk1, srv1.port, NominatedBy::Creator)],
+        vec![],
     );
-    assert!(multi_res.verdict.requires_merchant_approval);
-    let warning = multi_res
+    let (_, lid_anchored) = env.issue_voucher("50", Some(anchor_id));
+    let (_, lid_offline) = env.issue_voucher("40", None);
+    let bob_id = env.bob_id.clone();
+    let mixed_bytes = env.send_sources_to(&bob_id, &[(&lid_anchored, "10"), (&lid_offline, "10")]);
+
+    let res = checkout_bundle(
+        &env.state_bob,
+        &env.bob_session,
+        "pos-mixed",
+        &mixed_bytes,
+        &env.standards,
+        false,
+        Some(env.pw),
+    )
+    .await
+    .unwrap();
+    assert!(!res.newly_committed);
+    assert_eq!(res.verdict.outcome, "Yellow:MultiVoucherManualApproval");
+    assert!(res.verdict.requires_merchant_approval);
+    assert!(res
         .verdict
         .merchant_warning
         .as_deref()
-        .expect("MultiVoucherManualApproval must include merchant_warning");
-    assert!(!warning.trim().is_empty());
+        .is_some_and(|w| !w.trim().is_empty()));
+}
+
+#[tokio::test]
+async fn k2_checkout_bundle_multi_voucher_rolls_back_all_when_second_anchor_unreachable() {
+    let mut env = TwoPartyEnv::new("app-chk-multi-rb");
+    let sk1 = SigningKey::from_bytes(&[36u8; 32]);
+    let sk2 = SigningKey::from_bytes(&[37u8; 32]);
+    let retain_q = encode_quarter(2035, 4).unwrap();
+    let srv1 = spawn_first_write_server(sk1.clone(), retain_q).await;
+    let l_dead = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let dead_port = l_dead.local_addr().unwrap().port();
+    drop(l_dead);
+
+    let anchor_ok = env.register_rev1_anchor(
+        &[47u8; 32],
+        retain_q,
+        1,
+        &[(&sk1, &sk1, srv1.port, NominatedBy::Creator)],
+        vec![],
+    );
+    let anchor_down = env.register_rev1_anchor(
+        &[48u8; 32],
+        retain_q,
+        1,
+        &[(&sk2, &sk2, dead_port, NominatedBy::Creator)],
+        vec![],
+    );
+    let (_, lid1) = env.issue_voucher("50", Some(anchor_ok));
+    let (_, lid2) = env.issue_voucher("40", Some(anchor_down));
+    let bob_id = env.bob_id.clone();
+    let multi_bytes = env.send_sources_to(&bob_id, &[(&lid1, "10"), (&lid2, "10")]);
+
+    let res = checkout_bundle(
+        &env.state_bob,
+        &env.bob_session,
+        "pos-multi-rb",
+        &multi_bytes,
+        &env.standards,
+        false,
+        Some(env.pw),
+    )
+    .await
+    .unwrap();
+    assert!(!res.newly_committed);
+    assert!(
+        res.verdict.outcome.starts_with("Yellow:"),
+        "expected Yellow when second anchor unreachable, got {}",
+        res.verdict.outcome
+    );
+    let bob_count = env
+        .state_bob
+        .lock_service()
+        .unwrap()
+        .with_wallet(|w| w.voucher_store.vouchers.len())
+        .unwrap();
+    assert_eq!(bob_count, 0);
 }
 
 #[tokio::test]
@@ -1479,6 +1586,7 @@ async fn test_s04_f2_already_in_history_replay_never_fabricates_confirmed() {
         for inst in wallet.voucher_store.vouchers.values_mut() {
             inst.status = VoucherStatus::Quarantined {
                 reason: "Upstream conflict".into(),
+                conflict_tx_id: None,
             };
         }
     }

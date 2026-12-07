@@ -971,6 +971,7 @@ mod tests {
             (
                 VoucherStatus::Quarantined {
                     reason: "fork".into(),
+                    conflict_tx_id: None,
                 },
                 "quarantined",
             ),

@@ -2965,6 +2965,7 @@ mod offline_and_degraded_transfer_tests {
             &bob_lid,
             human_money_core::VoucherStatus::Quarantined {
                 reason: "PLAN-05 quarantine test".into(),
+                conflict_tx_id: None,
             },
         );
         let q_payload = build_receive_success_payload_from_result(

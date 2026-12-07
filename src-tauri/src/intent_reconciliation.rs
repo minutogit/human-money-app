@@ -182,6 +182,7 @@ pub(crate) fn verify_and_filter_intent_dispatch(
             || r.recipient_nonce != *active_nonce
             || (r.kind == LockReceiptKind::FirstWrite && r.write_seq == 0)
             || r.retain_until_quarter != current_intent.manifest.retain_until_quarter
+            || r.manifest_revision != current_intent.manifest.revision
             || !r.verify_signature()
         {
             continue;
@@ -3124,5 +3125,94 @@ mod tests {
             s2_stored,
             "S3-9: fetched cosigner GenesisTicket must be persisted in wallet"
         );
+    }
+
+    #[test]
+    fn h2_verify_and_filter_drops_stale_revision_receipts_preserving_active_ones() {
+        let sk1 = SigningKey::from_bytes(&[81u8; 32]);
+        let retain_q = encode_quarter(2035, 4).unwrap();
+        let lp1 = sk1.verifying_key().to_bytes();
+        let srv1 = crate::sync_client::signed_server_entry_for_test(
+            "http://127.0.0.1:9001/sync.php",
+            "http://127.0.0.1:9001/d",
+            &sk1,
+            lp1,
+            NominatedBy::Creator,
+        );
+        let manifest_rev2 = AnchorManifest {
+            revision: 2,
+            threshold: 1,
+            servers: vec![srv1],
+            successors: vec![],
+            authority: AnchorAuthority {
+                creator_mig_pub: [7u8; 32],
+                cosigner_mig_pubs: vec![],
+            },
+            migration_chain: vec![],
+            issued_at_ms: 1_760_050_000_000,
+            retain_until_quarter: retain_q,
+        };
+        let aid = [9u8; 32];
+        let slot = [11u8; 32];
+        let entry = human_money_core::models::layer2_api::LockEntry {
+            slot,
+            parent_slot: [0u8; 32],
+            output_branch: 0,
+            depth: 0,
+            child_lock: [12u8; 32],
+            sender_pubkey: [13u8; 32],
+            receiver_pubkey_hash: [14u8; 32],
+            change_pubkey_hash: None,
+            causal_sig: [15u8; 64],
+            root_mig_sig: Some([16u8; 64]),
+            encrypted_payload: [0u8; 361],
+            pow_nonce: 0,
+        };
+        let entry_hash = entry.entry_hash().unwrap();
+        let intent = L2SendIntent {
+            local_instance_id: "h2-intent".into(),
+            anchor_id: aid,
+            entries: vec![entry.clone()],
+            manifest: manifest_rev2,
+            genesis_tickets: vec![],
+            transaction_bytes: vec![],
+            created_at_ms: 0,
+            root_valid_until_ms: 100_000,
+            collected_receipts: vec![],
+            created_change_local_id: None,
+            terminal_resolution: None,
+        };
+        let nonce = [22u8; 32];
+        let mut stale = human_money_core::models::layer2_api::LockReceipt {
+            kind: LockReceiptKind::FirstWrite,
+            lock_pub: lp1,
+            bucket: human_money_core::humoco_proto::derive_bucket(&aid, &lp1),
+            slot,
+            child_lock: entry.child_lock,
+            entry_hash,
+            retain_until_quarter: retain_q,
+            manifest_revision: 1,
+            write_seq: 1,
+            bucket_head: [1u8; 32],
+            recipient_nonce: nonce,
+            sig: [0u8; 64],
+        };
+        stale.sig = sk1.sign(&stale.digest()).to_bytes();
+        let mut active = stale.clone();
+        active.manifest_revision = 2;
+        active.sig = sk1.sign(&active.digest()).to_bytes();
+
+        let (filtered, competing) = verify_and_filter_intent_dispatch(
+            &aid,
+            &intent,
+            &nonce,
+            None,
+            &[],
+            &[stale, active.clone()],
+            &humoco_wot::ServerOffenderList::default(),
+        )
+        .expect("dispatch verification must succeed");
+        assert!(competing.is_empty());
+        assert_eq!(filtered, vec![active]);
     }
 }

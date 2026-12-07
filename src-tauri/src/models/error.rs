@@ -907,6 +907,7 @@ mod tests {
             FrontendError::from(AppFacadeError::VoucherNotActive(
                 VoucherStatus::Quarantined {
                     reason: "fork".into(),
+                    conflict_tx_id: None,
                 }
             ))
             .code,

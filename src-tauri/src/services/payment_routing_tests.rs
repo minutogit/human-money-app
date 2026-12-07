@@ -782,6 +782,7 @@ fn creator_balances_and_post_expiry_details_report_accurate_values() {
             ch_exp_keep,
             VoucherStatus::Quarantined {
                 reason: "test".into(),
+                conflict_tx_id: None,
             },
         );
     }
@@ -1239,6 +1240,7 @@ fn balance_service_can_courtesy_redeem_respects_180d_boundary_role_and_status() 
             ),
             VoucherStatus::Quarantined {
                 reason: "test".into(),
+                conflict_tx_id: None,
             },
         );
         w.add_voucher_instance(
