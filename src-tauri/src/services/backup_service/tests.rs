@@ -963,10 +963,32 @@ async fn test_sync_backup_small_vs_large_base_and_delta_restore() {
         .contains_key(&h.delta_slot_key));
 
     let fetch_client = crate::sync_client::create_sync_http_client();
-    let merged_bytes =
-        super::fetch_and_merge_backup_slot(&fetch_client, &h.read_url, &h.stealth_pk)
-            .await
-            .expect("merged backup container must be fetched");
+    let master_seed = {
+        let s = h.state.service.lock().unwrap();
+        s.with_wallet_and_identity(|_w, id| id.signing_key.to_bytes())
+            .unwrap()
+    };
+    let merged_container = match super::fetch_and_merge_backup_slot_strict(
+        &fetch_client,
+        &h.read_url,
+        &h.stealth_pk,
+        &master_seed,
+        None,
+    )
+    .await
+    {
+        super::RemoteBackupFetchOutcome::Ready(c) => c,
+        other => panic!(
+            "merged backup container must be fetched cleanly, got {:?}",
+            match other {
+                super::RemoteBackupFetchOutcome::Ready(_) => "Ready".to_string(),
+                super::RemoteBackupFetchOutcome::UnsupportedFutureFormat(m)
+                | super::RemoteBackupFetchOutcome::UnreadableLegacyOrCorrupt(m)
+                | super::RemoteBackupFetchOutcome::TransientFailure(m) => m,
+            }
+        ),
+    };
+    let merged_bytes = serde_json::to_vec(&merged_container).unwrap();
     let staged_file = h.base_dir_path.join("merged_sync_restore.hmcbackup");
     crate::services::fs_helpers::write_file_atomic(&staged_file, &merged_bytes).unwrap();
 
@@ -4586,4 +4608,968 @@ async fn r3_2_cloud_backup_partial_mirror_upload_pins_seal_hash_across_270_mutat
     let s = state.service.lock().unwrap();
     assert_eq!(s.get_seal_sync_status().unwrap(), SyncStatus::Synced);
     let _ = server;
+}
+
+fn sha256_hex_bytes(data: &[u8]) -> String {
+    use sha2::Digest;
+    hex::encode(sha2::Sha256::digest(data))
+}
+
+#[tokio::test]
+async fn phase4b_h5_delta_exceeding_channel_limit_triggers_base_rollover_and_heterogeneous_mirrors()
+{
+    use rand::{rngs::OsRng, RngCore};
+
+    let password = "TestPassword123!";
+    let h = setup_base_delta_mirror_harness("phase4b_h5_hetero", password).await;
+
+    let (_admin_sk2, admin_vk2, _) = humoco_market::derive_drop_admin_keypair(&[0x43u8; 32], 0);
+    let drop_pub2 = hex::encode(admin_vk2.to_bytes());
+    let server2 =
+        crate::test_support::MockSyncServer::start("alice_bkp2".to_string(), drop_pub2.clone())
+            .await;
+    let stealth_pk2 = {
+        let s = h.state.service.lock().unwrap();
+        let my_ed_sk = s
+            .with_wallet_and_identity(|_w, id| id.signing_key.clone())
+            .unwrap();
+        humoco_market::derive_member_stealth_pubkey(&my_ed_sk, &drop_pub2).unwrap()
+    };
+    server2.members.lock().unwrap().push(stealth_pk2.clone());
+
+    // Heterogeneous mirror limits:
+    // Mirror 1 (h.server): 2 MiB backup, tight 64 KiB backup_delta
+    // Mirror 2 (server2): 2 MiB backup, 512 KiB backup_delta
+    h.server
+        .channel_max_bytes
+        .lock()
+        .unwrap()
+        .insert("backup".to_string(), 2 * 1024 * 1024);
+    h.server
+        .channel_max_bytes
+        .lock()
+        .unwrap()
+        .insert("backup_delta".to_string(), 65_536);
+    server2
+        .channel_max_bytes
+        .lock()
+        .unwrap()
+        .insert("backup".to_string(), 2 * 1024 * 1024);
+    server2
+        .channel_max_bytes
+        .lock()
+        .unwrap()
+        .insert("backup_delta".to_string(), 512 * 1024);
+
+    {
+        let mut s = h.state.service.lock().unwrap();
+        let mut big_base = vec![0u8; 300 * 1024];
+        OsRng.fill_bytes(&mut big_base);
+        s.save_blob(
+            crate::state::StorageTier::Sealed,
+            "h5_big_base",
+            &big_base,
+            Some(password),
+        )
+        .unwrap();
+        h.state
+            .mutate_security_policy(&mut s, Some(password), |p| {
+                p.market_selected_syncs
+                    .push(crate::models::FrontendSyncDescriptor {
+                        write_url: format!("{}/sync.php", server2.base_url),
+                        read_url: format!("{}/alice_bkp2", server2.base_url),
+                        drop_pub: drop_pub2,
+                        ..Default::default()
+                    });
+            })
+            .unwrap();
+    }
+
+    let r1 = super::sync_backup_with_standards_impl(
+        Some(password.to_string()),
+        None,
+        HashMap::new(),
+        &h.state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(r1.uploaded_to, 2, "errors: {:?}", r1.errors);
+    assert!(r1.errors.is_empty());
+
+    // 80 KiB incompressible mutation -> delta is 131,072B (> 65,536B on server1, <= 512 KiB on server2)
+    {
+        let mut s = h.state.service.lock().unwrap();
+        let mut mut_blob = vec![0u8; 80 * 1024];
+        OsRng.fill_bytes(&mut mut_blob);
+        s.save_blob(
+            crate::state::StorageTier::Sealed,
+            "h5_big_delta",
+            &mut_blob,
+            Some(password),
+        )
+        .unwrap();
+    }
+
+    let r2 = super::sync_backup_with_standards_impl(
+        Some(password.to_string()),
+        None,
+        HashMap::new(),
+        &h.state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(r2.uploaded_to, 2, "errors: {:?}", r2.errors);
+    assert!(r2.errors.is_empty());
+
+    // Both mirrors converge cleanly onto the new base without hitting HTTP 413 on Mirror 1's tight backup_delta limit
+    assert!(!h
+        .server
+        .slots
+        .lock()
+        .unwrap()
+        .contains_key(&h.delta_slot_key));
+    let delta2_key = format!("{}.backup_delta", stealth_pk2);
+    assert!(!server2.slots.lock().unwrap().contains_key(&delta2_key));
+    let base2_key = format!("{}.backup", stealth_pk2);
+    assert!(h
+        .server
+        .slots
+        .lock()
+        .unwrap()
+        .contains_key(&h.base_slot_key));
+    assert!(server2.slots.lock().unwrap().contains_key(&base2_key));
+}
+
+#[tokio::test]
+async fn phase4b_h5_507_on_backup_delta_tags_backup_delta_channel() {
+    use rand::{rngs::OsRng, RngCore};
+
+    let password = "TestPassword123!";
+    let h = setup_base_delta_mirror_harness("phase4b_h5_507_delta", password).await;
+    h.server
+        .channel_max_bytes
+        .lock()
+        .unwrap()
+        .insert("backup".to_string(), 2 * 1024 * 1024);
+    h.server
+        .channel_max_bytes
+        .lock()
+        .unwrap()
+        .insert("backup_delta".to_string(), 512 * 1024);
+
+    let write_url = {
+        let mut s = h.state.service.lock().unwrap();
+        h.state
+            .initialize_profile_session(&mut s, password)
+            .unwrap();
+        let mut big = vec![0u8; 160 * 1024];
+        OsRng.fill_bytes(&mut big);
+        s.save_blob(
+            crate::state::StorageTier::Sealed,
+            "h5_507_base",
+            &big,
+            Some(password),
+        )
+        .unwrap();
+        h.state
+            .load_security_policy(&mut s, Some(password))
+            .unwrap()
+            .market_selected_syncs[0]
+            .write_url
+            .clone()
+    };
+    let canon_url =
+        crate::services::sync_engine::card_sync::canonical_own_sync_probe_key(&write_url);
+    let r1 = super::sync_backup_with_standards_impl(
+        Some(password.to_string()),
+        None,
+        HashMap::new(),
+        &h.state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(r1.uploaded_to, 1, "errors: {:?}", r1.errors);
+
+    {
+        let mut s = h.state.service.lock().unwrap();
+        s.save_blob(
+            crate::state::StorageTier::Sealed,
+            "h5_507_small",
+            b"delta-tick",
+            Some(password),
+        )
+        .unwrap();
+    }
+    h.server
+        .fail_put_channels
+        .lock()
+        .unwrap()
+        .insert("backup_delta".to_string(), 507);
+
+    let r2 = super::sync_backup_with_standards_impl(
+        Some(password.to_string()),
+        None,
+        HashMap::new(),
+        &h.state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(r2.uploaded_to, 0);
+    assert!(r2.errors.iter().any(|e| e.contains("507")));
+
+    assert!(h.state.quota_exceeded_sync_urls().contains(&canon_url));
+
+    // Clearing "backup" must NOT clear the "backup_delta" 507 flag
+    h.state
+        .update_sync_quota_exceeded(&write_url, "backup", false);
+    assert!(h.state.quota_exceeded_sync_urls().contains(&canon_url));
+
+    // Clearing "backup_delta" clears the warning
+    h.state
+        .update_sync_quota_exceeded(&write_url, "backup_delta", false);
+    assert!(!h.state.quota_exceeded_sync_urls().contains(&canon_url));
+}
+
+#[tokio::test]
+async fn phase4b_h6_head_backup_delta_500_fails_closed_without_overwrite() {
+    let password = "TestPassword123!";
+    let h = setup_base_delta_mirror_harness("phase4b_h6_head_delta_500", password).await;
+
+    let r1 = super::sync_backup_with_standards_impl(
+        Some(password.to_string()),
+        None,
+        HashMap::new(),
+        &h.state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(r1.uploaded_to, 1, "errors: {:?}", r1.errors);
+    let orig_base = h
+        .server
+        .slots
+        .lock()
+        .unwrap()
+        .get(&h.base_slot_key)
+        .unwrap()
+        .clone();
+
+    {
+        let mut s = h.state.service.lock().unwrap();
+        s.save_blob(
+            crate::state::StorageTier::Sealed,
+            "h6_head_mut",
+            b"v2",
+            Some(password),
+        )
+        .unwrap();
+    }
+    h.server
+        .fail_head_channels
+        .lock()
+        .unwrap()
+        .insert("backup_delta".to_string(), 500);
+
+    let r2 = super::sync_backup_with_standards_impl(
+        Some(password.to_string()),
+        None,
+        HashMap::new(),
+        &h.state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(r2.uploaded_to, 0);
+    assert!(r2
+        .errors
+        .iter()
+        .any(|e| e.contains("Backup delta capability probe failed") && e.contains("500")));
+    assert_eq!(
+        h.server
+            .slots
+            .lock()
+            .unwrap()
+            .get(&h.base_slot_key)
+            .unwrap(),
+        &orig_base
+    );
+}
+
+#[tokio::test]
+async fn phase4b_h6_get_backup_delta_500_fails_closed_during_inspection() {
+    use rand::{rngs::OsRng, RngCore};
+
+    let password = "TestPassword123!";
+    let h = setup_base_delta_mirror_harness("phase4b_h6_get_delta_500", password).await;
+    h.server
+        .channel_max_bytes
+        .lock()
+        .unwrap()
+        .insert("backup".to_string(), 2 * 1024 * 1024);
+    h.server
+        .channel_max_bytes
+        .lock()
+        .unwrap()
+        .insert("backup_delta".to_string(), 512 * 1024);
+
+    {
+        let mut s = h.state.service.lock().unwrap();
+        let mut big = vec![0u8; 160 * 1024];
+        OsRng.fill_bytes(&mut big);
+        s.save_blob(
+            crate::state::StorageTier::Sealed,
+            "h6_get_base",
+            &big,
+            Some(password),
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        super::sync_backup_with_standards_impl(
+            Some(password.to_string()),
+            None,
+            HashMap::new(),
+            &h.state,
+        )
+        .await
+        .unwrap()
+        .uploaded_to,
+        1
+    );
+    {
+        let mut s = h.state.service.lock().unwrap();
+        s.save_blob(
+            crate::state::StorageTier::Sealed,
+            "h6_get_d",
+            b"delta-1",
+            Some(password),
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        super::sync_backup_with_standards_impl(
+            Some(password.to_string()),
+            None,
+            HashMap::new(),
+            &h.state,
+        )
+        .await
+        .unwrap()
+        .uploaded_to,
+        1
+    );
+    let orig_base = h
+        .server
+        .slots
+        .lock()
+        .unwrap()
+        .get(&h.base_slot_key)
+        .unwrap()
+        .clone();
+
+    // Force remote inspection by clearing cached backup sync state
+    {
+        let mut s = h.state.service.lock().unwrap();
+        crate::state::save_store(
+            &mut s,
+            crate::state::STORE_BACKUP_SYNC_STATE,
+            &crate::state::StoredBackupSyncState::default(),
+            Some(password),
+        )
+        .unwrap();
+    }
+    h.server
+        .fail_get_channels
+        .lock()
+        .unwrap()
+        .insert("backup_delta".to_string(), 500);
+
+    let res = super::sync_backup_with_standards_impl(
+        Some(password.to_string()),
+        None,
+        HashMap::new(),
+        &h.state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(res.uploaded_to, 0);
+    assert!(res
+        .errors
+        .iter()
+        .any(|e| e.contains("Inspection skipped") && e.contains("500")));
+    assert_eq!(
+        h.server
+            .slots
+            .lock()
+            .unwrap()
+            .get(&h.base_slot_key)
+            .unwrap(),
+        &orig_base
+    );
+}
+
+#[tokio::test]
+async fn phase4b_h6_companion_412_base_rollover_aborts_on_concurrent_delta() {
+    let password = "TestPassword123!";
+    let h = setup_base_delta_mirror_harness("phase4b_h6_race_base", password).await;
+    assert_eq!(
+        super::sync_backup_with_standards_impl(
+            Some(password.to_string()),
+            None,
+            HashMap::new(),
+            &h.state,
+        )
+        .await
+        .unwrap()
+        .uploaded_to,
+        1
+    );
+    let orig_base = h
+        .server
+        .slots
+        .lock()
+        .unwrap()
+        .get(&h.base_slot_key)
+        .unwrap()
+        .clone();
+
+    {
+        let mut s = h.state.service.lock().unwrap();
+        s.save_blob(
+            crate::state::StorageTier::Sealed,
+            "race_base_mut",
+            b"v2",
+            Some(password),
+        )
+        .unwrap();
+    }
+
+    let (hit_rx, release_tx) = h.server.arm_method_pause_gate(Some("PUT"), "/sync.php");
+    let state_arc = std::sync::Arc::new(h.state);
+    let state_bg = std::sync::Arc::clone(&state_arc);
+    let task = tokio::spawn(async move {
+        super::sync_backup_with_standards_impl(
+            Some(password.to_string()),
+            None,
+            HashMap::new(),
+            &state_bg,
+        )
+        .await
+    });
+
+    hit_rx.await.unwrap();
+    // Concurrent delta appears after client ran HEAD + inspection
+    let concurrent_delta = b"concurrent-delta-payload".to_vec();
+    let cd_etag = format!("\"{}\"", sha256_hex_bytes(&concurrent_delta));
+    h.server
+        .slots
+        .lock()
+        .unwrap()
+        .insert(h.delta_slot_key.clone(), concurrent_delta.clone());
+    h.server
+        .etags
+        .lock()
+        .unwrap()
+        .insert(h.delta_slot_key.clone(), cd_etag);
+    release_tx.send(true).unwrap();
+
+    let res = task.await.unwrap().unwrap();
+    assert_eq!(res.uploaded_to, 0);
+    assert!(res.errors.iter().any(|e| e.contains("412")));
+    assert_eq!(
+        h.server
+            .slots
+            .lock()
+            .unwrap()
+            .get(&h.base_slot_key)
+            .unwrap(),
+        &orig_base
+    );
+    assert_eq!(
+        h.server
+            .slots
+            .lock()
+            .unwrap()
+            .get(&h.delta_slot_key)
+            .unwrap(),
+        &concurrent_delta
+    );
+}
+
+#[tokio::test]
+async fn phase4b_h6_companion_412_delta_upload_aborts_on_concurrent_base() {
+    use rand::{rngs::OsRng, RngCore};
+
+    let password = "TestPassword123!";
+    let h = setup_base_delta_mirror_harness("phase4b_h6_race_delta", password).await;
+    h.server
+        .channel_max_bytes
+        .lock()
+        .unwrap()
+        .insert("backup".to_string(), 2 * 1024 * 1024);
+    h.server
+        .channel_max_bytes
+        .lock()
+        .unwrap()
+        .insert("backup_delta".to_string(), 512 * 1024);
+
+    {
+        let mut s = h.state.service.lock().unwrap();
+        let mut big = vec![0u8; 160 * 1024];
+        OsRng.fill_bytes(&mut big);
+        s.save_blob(
+            crate::state::StorageTier::Sealed,
+            "race_d_base",
+            &big,
+            Some(password),
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        super::sync_backup_with_standards_impl(
+            Some(password.to_string()),
+            None,
+            HashMap::new(),
+            &h.state,
+        )
+        .await
+        .unwrap()
+        .uploaded_to,
+        1
+    );
+    {
+        let mut s = h.state.service.lock().unwrap();
+        s.save_blob(
+            crate::state::StorageTier::Sealed,
+            "race_d_tick",
+            b"v2",
+            Some(password),
+        )
+        .unwrap();
+    }
+
+    let (hit_rx, release_tx) = h.server.arm_method_pause_gate(Some("PUT"), "/sync.php");
+    let state_arc = std::sync::Arc::new(h.state);
+    let state_bg = std::sync::Arc::clone(&state_arc);
+    let task = tokio::spawn(async move {
+        super::sync_backup_with_standards_impl(
+            Some(password.to_string()),
+            None,
+            HashMap::new(),
+            &state_bg,
+        )
+        .await
+    });
+
+    hit_rx.await.unwrap();
+    let concurrent_base = b"concurrent-new-base-from-other-device".to_vec();
+    let cb_etag = format!("\"{}\"", sha256_hex_bytes(&concurrent_base));
+    h.server
+        .slots
+        .lock()
+        .unwrap()
+        .insert(h.base_slot_key.clone(), concurrent_base.clone());
+    h.server
+        .etags
+        .lock()
+        .unwrap()
+        .insert(h.base_slot_key.clone(), cb_etag);
+    release_tx.send(true).unwrap();
+
+    let res = task.await.unwrap().unwrap();
+    assert_eq!(res.uploaded_to, 0);
+    assert!(res.errors.iter().any(|e| e.contains("412")));
+    assert_eq!(
+        h.server
+            .slots
+            .lock()
+            .unwrap()
+            .get(&h.base_slot_key)
+            .unwrap(),
+        &concurrent_base
+    );
+    assert!(!h
+        .server
+        .slots
+        .lock()
+        .unwrap()
+        .contains_key(&h.delta_slot_key));
+}
+
+#[tokio::test]
+async fn phase4b_m1_seal_pinned_in_seal_enc_before_put_completes_and_survives_270_mutations() {
+    let password = "TestPassword123!";
+    let h = setup_base_delta_mirror_harness("phase4b_m1_pre_pin", password).await;
+
+    let (expected_seal_hash, wallet_profile_dir) = {
+        let mut s = h.state.service.lock().unwrap();
+        s.unlock_session(password, 3600).unwrap();
+        s.save_blob(
+            crate::state::StorageTier::Sealed,
+            "m1_init",
+            b"seed",
+            Some(password),
+        )
+        .unwrap();
+        let hash = s
+            .get_current_seal()
+            .unwrap()
+            .unwrap()
+            .compute_hash()
+            .unwrap();
+        let folder = s.list_profiles().unwrap()[0].folder_name.clone();
+        (hash, h.base_dir_path.join("wallet").join(folder))
+    };
+
+    let (hit_rx, release_tx) = h.server.arm_method_pause_gate(Some("PUT"), "/sync.php");
+    let state_arc = std::sync::Arc::new(h.state);
+    let state_bg = std::sync::Arc::clone(&state_arc);
+    let task = tokio::spawn(async move {
+        super::sync_backup_with_standards_impl(
+            Some(password.to_string()),
+            None,
+            HashMap::new(),
+            &state_bg,
+        )
+        .await
+    });
+
+    // While HTTP PUT is paused on the wire, seal.enc MUST ALREADY have the uploaded seal pinned!
+    hit_rx.await.unwrap();
+    let storage = human_money_core::storage::FileStorage::new(&wallet_profile_dir);
+    let seal_record = storage
+        .load_seal(&human_money_core::storage::AuthMethod::Password(password))
+        .unwrap()
+        .unwrap();
+    let cur_seal_hash = seal_record.seal.compute_hash().unwrap();
+    let pinned_before_put = seal_record.pinned_backup_hashes;
+    assert!(
+        pinned_before_put.contains(&cur_seal_hash),
+        "M1: seal.enc must be pinned BEFORE PUT response returns (expected_before_sync={}, cur_seal={}, pinned={:?})",
+        expected_seal_hash,
+        cur_seal_hash,
+        pinned_before_put
+    );
+    release_tx.send(true).unwrap();
+
+    let res = task.await.unwrap().unwrap();
+    assert_eq!(res.uploaded_to, 1, "errors: {:?}", res.errors);
+
+    // Perform 270 offline mutations (> 256 ring capacity) and confirm re-sync stays Synced
+    {
+        let mut s = state_arc.service.lock().unwrap();
+        for i in 1..=270u32 {
+            s.save_blob(
+                crate::state::StorageTier::Sealed,
+                "m1_tick",
+                &i.to_le_bytes(),
+                Some(password),
+            )
+            .unwrap();
+        }
+    }
+    let res2 = super::sync_backup_with_standards_impl(
+        Some(password.to_string()),
+        None,
+        HashMap::new(),
+        &state_arc,
+    )
+    .await
+    .unwrap();
+    assert_eq!(res2.uploaded_to, 1, "errors: {:?}", res2.errors);
+    assert!(res2.errors.is_empty());
+    let s = state_arc.service.lock().unwrap();
+    assert_eq!(
+        s.get_seal_sync_status().unwrap(),
+        human_money_core::models::seal::SyncStatus::Synced
+    );
+}
+
+#[tokio::test]
+async fn phase4b_m5b_encrypted_slots_hide_custom_standards_and_decrypt_on_probe() {
+    use rand::{rngs::OsRng, RngCore};
+
+    let password = "TestPassword123!";
+    let h = setup_base_delta_mirror_harness("phase4b_m5b_confidential", password).await;
+    h.server
+        .channel_max_bytes
+        .lock()
+        .unwrap()
+        .insert("backup".to_string(), 2 * 1024 * 1024);
+    h.server
+        .channel_max_bytes
+        .lock()
+        .unwrap()
+        .insert("backup_delta".to_string(), 512 * 1024);
+
+    let mut custom_standards = HashMap::new();
+    custom_standards.insert(
+        "secret_region".to_string(),
+        "CONFIDENTIAL-RULE-42".to_string(),
+    );
+
+    {
+        let mut s = h.state.service.lock().unwrap();
+        let mut big = vec![0u8; 160 * 1024];
+        OsRng.fill_bytes(&mut big);
+        s.save_blob(
+            crate::state::StorageTier::Sealed,
+            "m5b_big",
+            &big,
+            Some(password),
+        )
+        .unwrap();
+    }
+    let write_url = {
+        let mut s = h.state.service.lock().unwrap();
+        h.state
+            .load_security_policy(&mut s, Some(password))
+            .unwrap()
+            .market_selected_syncs[0]
+            .write_url
+            .clone()
+    };
+
+    assert_eq!(
+        super::sync_backup_with_standards_impl(
+            Some(password.to_string()),
+            None,
+            custom_standards.clone(),
+            &h.state,
+        )
+        .await
+        .unwrap()
+        .uploaded_to,
+        1
+    );
+    {
+        let mut s = h.state.service.lock().unwrap();
+        s.save_blob(
+            crate::state::StorageTier::Sealed,
+            "m5b_d",
+            b"tick",
+            Some(password),
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        super::sync_backup_with_standards_impl(
+            Some(password.to_string()),
+            None,
+            custom_standards,
+            &h.state,
+        )
+        .await
+        .unwrap()
+        .uploaded_to,
+        1
+    );
+
+    {
+        let slots = h.server.slots.lock().unwrap();
+        for key in [&h.base_slot_key, &h.delta_slot_key] {
+            let raw = slots.get(key).unwrap();
+            assert!(!raw
+                .windows(b"custom_standards".len())
+                .any(|w| w == b"custom_standards"));
+            assert!(!raw
+                .windows(b"CONFIDENTIAL-RULE-42".len())
+                .any(|w| w == b"CONFIDENTIAL-RULE-42"));
+        }
+    }
+
+    let tmp_restore = temp_test_dir("phase4b_m5b_probe_restore");
+    let probe_res = super::probe_sync_backup_impl(
+        vec![write_url],
+        crate::test_support::ALICE_PHRASE.to_string(),
+        None,
+        Some(crate::models::MnemonicLanguage::English),
+        &h.base_dir_path.join("other_dir"),
+        &tmp_restore.0,
+        &h.state,
+    )
+    .await
+    .unwrap();
+    let staged_path = probe_res
+        .staged_path
+        .expect("encrypted slots must probe/decrypt cleanly");
+    assert_eq!(probe_res.inspection.unwrap().custom_standard_count, 1);
+    assert!(std::path::Path::new(&staged_path).exists());
+}
+
+#[tokio::test]
+async fn phase4b_m5b_legacy_unencrypted_own_backup_and_delta_upgrade_cleanly() {
+    let password = "TestPassword123!";
+    let h = setup_base_delta_mirror_harness("phase4b_m5b_legacy_upgrade", password).await;
+
+    let write_url = {
+        let mut s = h.state.service.lock().unwrap();
+        h.state
+            .load_security_policy(&mut s, Some(password))
+            .unwrap()
+            .market_selected_syncs[0]
+            .write_url
+            .clone()
+    };
+
+    // Build legacy/unreadable HMBKP002 base & delta blobs containing bogus custom_standards
+    let make_legacy_hmbkp002 = |payload_bytes: &[u8]| -> Vec<u8> {
+        let mut blob = vec![0xAAu8; humoco_market::BACKUP_PAD_BLOCK_BYTES];
+        blob[..8].copy_from_slice(humoco_market::BACKUP_SLOT_MAGIC);
+        blob[8..12].copy_from_slice(&(payload_bytes.len() as u32).to_be_bytes());
+        blob[12..12 + payload_bytes.len()].copy_from_slice(payload_bytes);
+        blob
+    };
+    let legacy_base = make_legacy_hmbkp002(
+        br#"{"container_format":"humoco-app-backup-v1","created_at":"2026-01-01T00:00:00Z","manifest_hex":"00","blobs_hex":{},"custom_standards":{"attacker_injected":"bad"}}"#,
+    );
+    let legacy_delta = make_legacy_hmbkp002(
+        br#"{"container_format":"humoco-app-backup-delta-v1","created_at":"2026-01-01T00:00:00Z","base_manifest_sha256":"00","manifest_hex":"00","put_blobs_hex":{},"delete_blobs":[],"custom_standards":{"attacker_delta":"bad"}}"#,
+    );
+    {
+        let mut slots = h.server.slots.lock().unwrap();
+        let mut etags = h.server.etags.lock().unwrap();
+        etags.insert(
+            h.base_slot_key.clone(),
+            format!("\"{}\"", sha256_hex_bytes(&legacy_base)),
+        );
+        slots.insert(h.base_slot_key.clone(), legacy_base);
+        etags.insert(
+            h.delta_slot_key.clone(),
+            format!("\"{}\"", sha256_hex_bytes(&legacy_delta)),
+        );
+        slots.insert(h.delta_slot_key.clone(), legacy_delta);
+    }
+
+    // Must overwrite cleanly via CAS without deadlocking and without merging legacy custom_standards
+    let res = super::sync_backup_with_standards_impl(
+        Some(password.to_string()),
+        None,
+        HashMap::new(),
+        &h.state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(res.uploaded_to, 1, "errors: {:?}", res.errors);
+    assert!(res.errors.is_empty());
+    assert!(!h
+        .server
+        .slots
+        .lock()
+        .unwrap()
+        .contains_key(&h.delta_slot_key));
+
+    let tmp_restore = temp_test_dir("phase4b_m5b_legacy_probe");
+    let probe_res = super::probe_sync_backup_impl(
+        vec![write_url],
+        crate::test_support::ALICE_PHRASE.to_string(),
+        None,
+        Some(crate::models::MnemonicLanguage::English),
+        &h.base_dir_path.join("other_dir"),
+        &tmp_restore.0,
+        &h.state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(probe_res.inspection.unwrap().custom_standard_count, 0);
+}
+
+#[tokio::test]
+async fn phase4b_m5b_future_format_hmbkp003_hard_stops_without_overwriting_base_or_delta() {
+    let password = "TestPassword123!";
+    let h = setup_base_delta_mirror_harness("phase4b_m5b_future_stop", password).await;
+
+    // Seed base legitimately first
+    assert_eq!(
+        super::sync_backup_with_standards_impl(
+            Some(password.to_string()),
+            None,
+            HashMap::new(),
+            &h.state,
+        )
+        .await
+        .unwrap()
+        .uploaded_to,
+        1
+    );
+
+    // Case 1: Future HMBKP003 in backup_delta must hard-stop without touching server
+    let mut future_delta = vec![0x77u8; humoco_market::BACKUP_PAD_BLOCK_BYTES];
+    future_delta[..8].copy_from_slice(b"HMBKP003");
+    {
+        let mut s = h.state.service.lock().unwrap();
+        crate::state::save_store(
+            &mut s,
+            crate::state::STORE_BACKUP_SYNC_STATE,
+            &crate::state::StoredBackupSyncState::default(),
+            Some(password),
+        )
+        .unwrap();
+    }
+    {
+        let mut slots = h.server.slots.lock().unwrap();
+        let mut etags = h.server.etags.lock().unwrap();
+        etags.insert(
+            h.delta_slot_key.clone(),
+            format!("\"{}\"", sha256_hex_bytes(&future_delta)),
+        );
+        slots.insert(h.delta_slot_key.clone(), future_delta.clone());
+    }
+    let res_delta = super::sync_backup_with_standards_impl(
+        Some(password.to_string()),
+        None,
+        HashMap::new(),
+        &h.state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(res_delta.uploaded_to, 0);
+    assert!(res_delta
+        .errors
+        .iter()
+        .any(|e| e.contains("unsupported") && e.contains("v3")));
+    assert_eq!(
+        h.server
+            .slots
+            .lock()
+            .unwrap()
+            .get(&h.delta_slot_key)
+            .unwrap(),
+        &future_delta
+    );
+
+    // Case 2: Future HMBKP003 directly in backup base slot must also hard-stop
+    let mut future_base = vec![0x88u8; humoco_market::BACKUP_PAD_BLOCK_BYTES];
+    future_base[..8].copy_from_slice(b"HMBKP003");
+    {
+        let mut slots = h.server.slots.lock().unwrap();
+        let mut etags = h.server.etags.lock().unwrap();
+        slots.remove(&h.delta_slot_key);
+        etags.remove(&h.delta_slot_key);
+        etags.insert(
+            h.base_slot_key.clone(),
+            format!("\"{}\"", sha256_hex_bytes(&future_base)),
+        );
+        slots.insert(h.base_slot_key.clone(), future_base.clone());
+    }
+    let res_base = super::sync_backup_with_standards_impl(
+        Some(password.to_string()),
+        None,
+        HashMap::new(),
+        &h.state,
+    )
+    .await
+    .unwrap();
+    assert_eq!(res_base.uploaded_to, 0);
+    assert!(res_base
+        .errors
+        .iter()
+        .any(|e| e.contains("unsupported") && e.contains("v3")));
+    assert_eq!(
+        h.server
+            .slots
+            .lock()
+            .unwrap()
+            .get(&h.base_slot_key)
+            .unwrap(),
+        &future_base
+    );
 }

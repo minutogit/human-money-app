@@ -7,6 +7,12 @@ last_updated: "2026-12-07"
 blocks: []
 blocked_by: []
 priority_tasks:
+  - id: "APP-086"
+    title: "Phase 4B Cloud Backup Slot AEAD Confidentiality (`M5b`), Atomic Companion CAS Rollover (`H6`), Per-Channel Base/Delta Limits (`H5`), and Pre-PUT Seal Pinning (`M1`)"
+    status: "completed"
+    priority: "critical"
+    depends_on: ["APP-085", "SYNC-017"]
+    description: "Completed Phase 4B cloud backup hardening in `crates/humoco-market` and `src-tauri`: 1) (`M5b` + `H5`) Replaced unencrypted `pad_backup_slot_bytes`/`unpad_backup_slot_bytes` with authenticated `seal_backup_slot_bytes`/`open_backup_slot_bytes` (HKDF-SHA256 + XChaCha20-Poly1305 binding `HMBKP002`, channel, ciphertext len, padded len) and added `DROP_BACKUP_DELTA_MAX_BYTES = 512 KiB`, keeping `HMBKP003+` -> `MarketError::UnsupportedFutureFormat`; 2) (`H6`) Added `put_slot_with_companion` + `companion_cleared` in `sync_client`, wired `X-If-Companion-Match` across `backup` rollover & `backup_delta` uploads (removing separate non-atomic `DELETE backup_delta`), and failed closed on `HEAD backup_delta` / `GET backup_delta` errors with SHA-256 ETag pinning; 3) (`H5`) Enforced independent `effective_base_max_bytes` / `effective_delta_max_bytes` limits, heterogeneous mirror convergence, and exact `upload_channel` quota-exceeded tagging; 4) (`M1`) Pinned `seal.enc` via `pin_current_seal_for_backup` before creating/uploading payloads; 5) (`Fail-Closed != Deadlock`) Handled legacy unencrypted/corrupt own `backup`/`backup_delta` slots by forcing clean CAS base overwrite without merging, while hard-stopping on `HMBKP003+` and transient HTTP errors. Verified with `cargo fmt --check`, `cargo clippy --all-targets --offline -- -D warnings`, targeted `nextest` (`humoco-market`, `backup_service`, `sync_client`, `recovery_service`, `sync_zip`), `scan_test_slop.py --diff HEAD`, `cargo mutants` on `open_backup_slot_bytes` (`16/17` caught), Revert-Red on `sync_upload.rs`, full `./run-tests.sh --quiet`, and `npm run build`."
   - id: "APP-085"
     title: "Phase 3B Systemic Hardening: Authenticated WoT Self-Sync (`K1`), Signer/Channel Unification (`H7+M5a`), PoST Trust-Tiering (`H8`, `M4a/b`), and ADR-09 Fork Wiring (`M5c`)"
     status: "completed"

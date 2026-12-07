@@ -63,6 +63,7 @@ pub(crate) fn create_test_state(service: AppService) -> AppState {
 
 #[allow(dead_code)]
 pub(crate) struct HttpPauseGate {
+    pub method_filter: Option<String>,
     pub path_substr: String,
     pub hit_tx: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     pub release_rx: tokio::sync::watch::Receiver<bool>,
@@ -87,6 +88,9 @@ pub(crate) struct MockSyncServer {
     pub put_members_count: Arc<Mutex<usize>>,
     pub admin_config: Arc<Mutex<(u64, usize, u64)>>,
     pub pause_gate: Arc<Mutex<Option<Arc<HttpPauseGate>>>>,
+    pub fail_head_channels: Arc<Mutex<HashMap<String, u16>>>,
+    pub fail_get_channels: Arc<Mutex<HashMap<String, u16>>>,
+    pub fail_put_channels: Arc<Mutex<HashMap<String, u16>>>,
     pub _shutdown_tx: Option<tokio::sync::oneshot::Sender<()>>,
 }
 
@@ -162,9 +166,22 @@ impl MockSyncServer {
         tokio::sync::oneshot::Receiver<()>,
         tokio::sync::watch::Sender<bool>,
     ) {
+        self.arm_method_pause_gate(None, path_substr)
+    }
+
+    #[allow(dead_code)]
+    pub fn arm_method_pause_gate(
+        &self,
+        method_filter: Option<&str>,
+        path_substr: &str,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        tokio::sync::watch::Sender<bool>,
+    ) {
         let (hit_tx, hit_rx) = tokio::sync::oneshot::channel();
         let (release_tx, release_rx) = tokio::sync::watch::channel(false);
         *self.pause_gate.lock().unwrap() = Some(Arc::new(HttpPauseGate {
+            method_filter: method_filter.map(str::to_string),
             path_substr: path_substr.to_string(),
             hit_tx: Mutex::new(Some(hit_tx)),
             release_rx,
@@ -194,6 +211,9 @@ impl MockSyncServer {
         let put_members_count = Arc::new(Mutex::new(0));
         let admin_config = Arc::new(Mutex::new((2048u64, 300usize, 25u64)));
         let pause_gate: Arc<Mutex<Option<Arc<HttpPauseGate>>>> = Arc::new(Mutex::new(None));
+        let fail_head_channels = Arc::new(Mutex::new(HashMap::<String, u16>::new()));
+        let fail_get_channels = Arc::new(Mutex::new(HashMap::<String, u16>::new()));
+        let fail_put_channels = Arc::new(Mutex::new(HashMap::<String, u16>::new()));
         let (shutdown_tx, mut shutdown_rx) = tokio::sync::oneshot::channel::<()>();
 
         let s_data_dir = data_dir.clone();
@@ -213,6 +233,9 @@ impl MockSyncServer {
         let s_put_members = Arc::clone(&put_members_count);
         let s_admin_config = Arc::clone(&admin_config);
         let s_pause_gate = Arc::clone(&pause_gate);
+        let s_fail_head_channels = Arc::clone(&fail_head_channels);
+        let s_fail_get_channels = Arc::clone(&fail_get_channels);
+        let s_fail_put_channels = Arc::clone(&fail_put_channels);
 
         tokio::spawn(async move {
             loop {
@@ -238,6 +261,9 @@ impl MockSyncServer {
                         let put_members = Arc::clone(&s_put_members);
                         let admin_config = Arc::clone(&s_admin_config);
                         let pause_gate = Arc::clone(&s_pause_gate);
+                        let fail_head_channels = Arc::clone(&s_fail_head_channels);
+                        let fail_get_channels = Arc::clone(&s_fail_get_channels);
+                        let fail_put_channels = Arc::clone(&s_fail_put_channels);
 
                         tokio::spawn(async move {
                             use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -274,10 +300,12 @@ impl MockSyncServer {
 
                             let matched_gate = {
                                 let mut guard = pause_gate.lock().unwrap();
-                                if guard
-                                    .as_ref()
-                                    .is_some_and(|g| path.contains(&g.path_substr))
-                                {
+                                if guard.as_ref().is_some_and(|g| {
+                                    path.contains(&g.path_substr)
+                                        && g.method_filter
+                                            .as_deref()
+                                            .is_none_or(|m| method.eq_ignore_ascii_case(m))
+                                }) {
                                     guard.take()
                                 } else {
                                     None
@@ -348,6 +376,10 @@ impl MockSyncServer {
                                 *head_count.lock().unwrap() += 1;
                                 let req_pub = headers.get("x-drop-pubkey").cloned().unwrap_or_default();
                                 let ch = headers.get("x-channel").cloned().unwrap_or_else(|| "card".to_string());
+                                if let Some(err_status) = fail_head_channels.lock().unwrap().get(&ch).copied() {
+                                    format!("HTTP/1.1 {} Error\r\nContent-Length: 0\r\n\r\n", err_status)
+                                        .into_bytes()
+                                } else {
                                 let ch_max_bytes = channel_max_bytes
                                     .lock()
                                     .unwrap()
@@ -355,12 +387,17 @@ impl MockSyncServer {
                                     .copied()
                                     .unwrap_or(524_288);
                                 let key = format!("{}.{}", req_pub, ch);
-                                let auth_chs = {
+                                let (is_auth, auth_chs) = {
                                     let cm = channel_members.lock().unwrap();
                                     let m = members.lock().unwrap();
-                                    authorized_channels_for_pubkey(&cm, &m, &req_pub)
+                                    let chs = authorized_channels_for_pubkey(&cm, &m, &req_pub);
+                                    let allowed = if headers.contains_key("x-channel") {
+                                        is_pubkey_authorized_for_channel(&cm, &m, &req_pub, &ch)
+                                    } else {
+                                        !chs.is_empty()
+                                    };
+                                    (allowed, chs)
                                 };
-                                let is_auth = !auth_chs.is_empty();
                                 let occupied = slots.lock().unwrap().contains_key(&key);
                                 let etag_hdr = if is_auth && occupied {
                                     etags
@@ -387,6 +424,7 @@ impl MockSyncServer {
                                     if occupied { "true" } else { "false" },
                                     etag_hdr
                                 ).into_bytes()
+                                }
                             } else if method == "PUT" && path.starts_with("/sync.php") && path.contains("members") {
                                 *put_members.lock().unwrap() += 1;
                                 #[derive(serde::Deserialize)]
@@ -511,6 +549,10 @@ impl MockSyncServer {
                                 let pubkey = headers.get("x-drop-pubkey").cloned().unwrap_or_default();
                                 let channel = headers.get("x-channel").cloned().unwrap_or_else(|| "card".to_string());
                                 let media_id_opt = headers.get("x-media-id").map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+                                if let Some(err_status) = fail_put_channels.lock().unwrap().get(&channel).copied() {
+                                    format!("HTTP/1.1 {} Error\r\nContent-Length: 0\r\n\r\n", err_status)
+                                        .into_bytes()
+                                } else {
                                 let is_member = {
                                     let cm = channel_members.lock().unwrap();
                                     let m = members.lock().unwrap();
@@ -548,11 +590,61 @@ impl MockSyncServer {
                                     } else {
                                         false
                                     };
-                                    if precondition_failed {
+                                    let companion_hdr = headers.get("x-if-companion-match").cloned();
+                                    let companion_pair: Option<(&'static str, bool)> = match channel.as_str() {
+                                        "backup" => Some(("backup_delta", true)),
+                                        "backup_delta" => Some(("backup", false)),
+                                        _ => None,
+                                    };
+                                    let mut companion_bad_req = false;
+                                    let mut companion_precond_err: Option<String> = None;
+                                    let mut companion_delete_key: Option<String> = None;
+                                    if let Some(ref raw_cm) = companion_hdr {
+                                        if let Some((comp_ch, del_on_commit)) = companion_pair {
+                                            let trimmed = raw_cm.trim();
+                                            let inner = if trimmed.starts_with('"') && trimmed.ends_with('"') && trimmed.len() >= 2 {
+                                                &trimmed[1..trimmed.len() - 1]
+                                            } else {
+                                                trimmed
+                                            };
+                                            let valid_token = inner == "none"
+                                                || (inner.len() == 64 && inner.bytes().all(|b| b.is_ascii_hexdigit()));
+                                            if !valid_token || trimmed.starts_with("W/") || trimmed.starts_with("w/") {
+                                                companion_bad_req = true;
+                                            } else {
+                                                let comp_key = format!("{}.{}", pubkey, comp_ch);
+                                                let comp_exists = slots.lock().unwrap().contains_key(&comp_key);
+                                                let comp_etag = etags.lock().unwrap().get(&comp_key).cloned();
+                                                let comp_mismatch = if inner == "none" {
+                                                    comp_exists
+                                                } else {
+                                                    match comp_etag.as_deref() {
+                                                        Some(cur) => strip_etag_quotes(cur) != inner.to_ascii_lowercase(),
+                                                        None => true,
+                                                    }
+                                                };
+                                                if comp_mismatch {
+                                                    companion_precond_err = Some(comp_etag.unwrap_or_else(|| "\"\"".to_string()));
+                                                } else if del_on_commit {
+                                                    companion_delete_key = Some(comp_key);
+                                                }
+                                            }
+                                        } else {
+                                            companion_bad_req = true;
+                                        }
+                                    }
+                                    if companion_bad_req {
+                                        b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n".to_vec()
+                                    } else if precondition_failed {
                                         let hdr_etag = cur_etag_opt.unwrap_or_else(|| "\"\"".to_string());
                                         format!(
                                             "HTTP/1.1 412 Precondition Failed\r\nETag: {}\r\nContent-Length: 0\r\n\r\n",
                                             hdr_etag
+                                        ).into_bytes()
+                                    } else if let Some(comp_hdr_etag) = companion_precond_err {
+                                        format!(
+                                            "HTTP/1.1 412 Precondition Failed\r\nX-Companion-ETag: {}\r\nContent-Length: 0\r\n\r\n",
+                                            comp_hdr_etag
                                         ).into_bytes()
                                     } else {
                                         let new_len = body.len();
@@ -563,6 +655,13 @@ impl MockSyncServer {
                                             media_owners.lock().unwrap().insert(key.clone(), pubkey.clone());
                                         }
                                         etags.lock().unwrap().insert(key, new_etag.clone());
+                                        let companion_cleared = if let Some(comp_key) = companion_delete_key {
+                                            let existed = slots.lock().unwrap().remove(&comp_key).is_some();
+                                            etags.lock().unwrap().remove(&comp_key);
+                                            existed
+                                        } else {
+                                            false
+                                        };
                                         if channel == "media" {
                                             format!(
                                                 "HTTP/1.1 200 OK\r\nETag: {}\r\nContent-Length: 0\r\n\r\n",
@@ -580,6 +679,7 @@ impl MockSyncServer {
                                                 "channel": channel,
                                                 "bytes": new_len,
                                                 "etag": etag_hex,
+                                                "companion_cleared": companion_cleared,
                                                 "slot_ack": {
                                                     "lock_pub": lock_pub_hex,
                                                     "pubkey": pubkey,
@@ -599,6 +699,7 @@ impl MockSyncServer {
                                     }
                                 } else {
                                     b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n".to_vec()
+                                }
                                 }
                             } else if method == "DELETE" && path.starts_with("/sync.php") {
                                 let pubkey = headers.get("x-drop-pubkey").cloned().unwrap_or_default();
@@ -695,6 +796,13 @@ impl MockSyncServer {
                             } else if method == "GET" && path.ends_with(".bin") {
                                 let fname = path.rsplit('/').next().unwrap_or("");
                                 let slot_key = fname.strip_suffix(".bin").unwrap_or(fname);
+                                let injected_get_err = slot_key
+                                    .split_once('.')
+                                    .and_then(|(_, ch)| fail_get_channels.lock().unwrap().get(ch).copied());
+                                if let Some(err_status) = injected_get_err {
+                                    format!("HTTP/1.1 {} Error\r\nContent-Length: 0\r\n\r\n", err_status)
+                                        .into_bytes()
+                                } else {
                                 let s_map = slots.lock().unwrap();
                                 if let Some(data) = s_map.get(slot_key) {
                                     let cur_etag = etags
@@ -702,7 +810,7 @@ impl MockSyncServer {
                                         .unwrap()
                                         .get(slot_key)
                                         .cloned()
-                                        .unwrap_or_else(|| format!("\"{}\"", hex::encode(&sha2::Sha256::digest(data)[..16])));
+                                        .unwrap_or_else(|| format!("\"{}\"", hex::encode(sha2::Sha256::digest(data))));
                                     let clean_etag = strip_etag_quotes(&cur_etag);
                                     let not_modified = headers
                                         .get("if-none-match")
@@ -719,6 +827,7 @@ impl MockSyncServer {
                                     }
                                 } else {
                                     b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_vec()
+                                }
                                 }
                             } else {
                                 b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_vec()
@@ -759,6 +868,9 @@ impl MockSyncServer {
             put_members_count,
             admin_config,
             pause_gate,
+            fail_head_channels,
+            fail_get_channels,
+            fail_put_channels,
             _shutdown_tx: Some(shutdown_tx),
         }
     }

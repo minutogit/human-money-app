@@ -105,6 +105,27 @@ pub async fn put_slot(
     blob_bytes: &[u8],
     if_match: Option<&str>,
 ) -> Result<PutSlotOutcome, SyncClientError> {
+    put_slot_with_companion(
+        client,
+        write_url,
+        signed_headers,
+        channel,
+        blob_bytes,
+        if_match,
+        None,
+    )
+    .await
+}
+
+pub async fn put_slot_with_companion(
+    client: &reqwest::Client,
+    write_url: &str,
+    signed_headers: &SignedDropHeaders,
+    channel: &str,
+    blob_bytes: &[u8],
+    if_match: Option<&str>,
+    if_companion_match: Option<&str>,
+) -> Result<PutSlotOutcome, SyncClientError> {
     let clean_url = validated_sync_url(write_url)?;
     if !is_valid_sync_channel(channel) {
         return Err(SyncClientError::LocalValidation(format!(
@@ -124,6 +145,17 @@ pub async fn put_slot(
                 SyncClientError::LocalValidation("Invalid If-Match ETag".to_string())
             })?;
             req = req.header("If-Match", format!("\"{}\"", clean));
+        }
+    }
+
+    if let Some(icm) = if_companion_match {
+        if icm == "none" {
+            req = req.header("X-If-Companion-Match", "none");
+        } else {
+            let clean = normalize_etag_token(icm).ok_or_else(|| {
+                SyncClientError::LocalValidation("Invalid X-If-Companion-Match ETag".to_string())
+            })?;
+            req = req.header("X-If-Companion-Match", format!("\"{}\"", clean));
         }
     }
 

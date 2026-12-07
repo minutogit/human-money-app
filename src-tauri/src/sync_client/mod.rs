@@ -39,7 +39,8 @@ pub use slots::{
     delete_account, delete_media_blob, delete_slot, fetch_admin_status,
     fetch_bounded_json_list_bytes, fetch_sync_info, fetch_text_bounded, get_media_blob, get_slot,
     get_slot_bounded, head_slot_capability, list_index, push_members, put_admin_config,
-    put_media_blob, put_slot, request_pow_challenge, submit_pow_registration,
+    put_media_blob, put_slot, put_slot_with_companion, request_pow_challenge,
+    submit_pow_registration,
 };
 pub use ssrf::{
     create_sync_http_client, create_sync_probe_client, sync_origin_key, validate_sync_read_url,

@@ -318,9 +318,14 @@ pub(super) async fn handle_put_slot_response(
                 .as_ref()
                 .and_then(|v| v.get("slot_ack"))
                 .and_then(|ack| serde_json::from_value::<SlotAckReceipt>(ack.clone()).ok());
+            let companion_cleared = parsed_json
+                .as_ref()
+                .and_then(|v| v.get("companion_cleared").and_then(|b| b.as_bool()))
+                .unwrap_or(false);
             Ok(PutSlotOutcome::Saved {
                 etag: header_etag.or(body_etag),
                 slot_ack,
+                companion_cleared,
             })
         }
         412 => Ok(PutSlotOutcome::PreconditionFailed {

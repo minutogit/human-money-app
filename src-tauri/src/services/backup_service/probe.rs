@@ -246,19 +246,32 @@ async fn collect_sync_probe_candidates(
 
 async fn download_backup_candidates(
     candidate_tasks: Vec<SyncCandidateTask>,
+    master_seed: &[u8; 32],
 ) -> Vec<(Vec<u8>, String, String, Option<ResolvedSyncTargetDto>)> {
     let fetch_client = crate::sync_client::create_sync_http_client();
     let mut set = tokio::task::JoinSet::new();
     for task in candidate_tasks {
         let cl = fetch_client.clone();
+        let seed = *master_seed;
         set.spawn(async move {
-            let bytes_opt = tokio::time::timeout(
+            let outcome_opt = tokio::time::timeout(
                 std::time::Duration::from_millis(5000),
-                fetch_and_merge_backup_slot(&cl, &task.read_url, &task.pubkey_hex),
+                super::fetch_and_merge_backup_slot_strict(
+                    &cl,
+                    &task.read_url,
+                    &task.pubkey_hex,
+                    &seed,
+                    None,
+                ),
             )
             .await
-            .ok()
-            .flatten();
+            .ok();
+            let bytes_opt = match outcome_opt {
+                Some(super::RemoteBackupFetchOutcome::Ready(container)) => {
+                    serde_json::to_vec(&container).ok()
+                }
+                _ => None,
+            };
             bytes_opt.map(|bytes| (bytes, task.kind, task.read_url, task.fallback_target))
         });
     }
@@ -454,7 +467,7 @@ pub(crate) async fn probe_sync_backup_from_inputs(
     let collected = collect_sync_probe_candidates(parsed_inputs, &my_ed_sk, &master_seed).await;
     let mut resolved_sync_targets = collected.resolved_sync_targets;
     let errors = collected.errors;
-    let downloaded = download_backup_candidates(collected.candidate_tasks).await;
+    let downloaded = download_backup_candidates(collected.candidate_tasks, &master_seed).await;
 
     cleanup_stale_tmp_restore_files(tmp_restore_dir);
     fs::create_dir_all(tmp_restore_dir).map_err(|e| FrontendError::from(e.to_string()))?;

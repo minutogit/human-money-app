@@ -14,9 +14,9 @@ use humoco_market::sd_card::{
     CardPayload, SD_CARD_ALG, SD_CARD_TYP,
 };
 use humoco_market::{
-    decode_post_slot, encode_post_slot, open_multi_class_slot_blob, open_slot_payload, render_wire,
-    seal_slot_payload, unpad_backup_slot_bytes, validate_sd_card, verify_sd_card, Ad, AdKind,
-    CardItem, DropDescriptor, MarketError, PostBoxEntry, WireFilter, CARD_SD_PADDED_LEN,
+    decode_post_slot, encode_post_slot, open_backup_slot_bytes, open_multi_class_slot_blob,
+    open_slot_payload, render_wire, seal_slot_payload, validate_sd_card, verify_sd_card, Ad,
+    AdKind, CardItem, DropDescriptor, MarketError, PostBoxEntry, WireFilter, CARD_SD_PADDED_LEN,
     POST_SLOT_MAGIC,
 };
 use serde_json::json;
@@ -176,7 +176,7 @@ fn reject_future_versions_and_magics_with_unsupported_future_format() {
     let mut future_backup = vec![0u8; 65536];
     future_backup[..8].copy_from_slice(b"HMBKP003");
     assert_eq!(
-        unpad_backup_slot_bytes(&future_backup).unwrap_err(),
+        open_backup_slot_bytes(&future_backup, &[0x11u8; 32], "backup").unwrap_err(),
         MarketError::UnsupportedFutureFormat {
             component: "BackupSlot".to_string(),
             found: 3,

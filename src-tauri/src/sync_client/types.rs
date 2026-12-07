@@ -520,6 +520,7 @@ pub enum PutSlotOutcome {
     Saved {
         etag: Option<String>,
         slot_ack: Option<SlotAckReceipt>,
+        companion_cleared: bool,
     },
     PreconditionFailed {
         current_etag: Option<String>,

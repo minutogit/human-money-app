@@ -1,12 +1,13 @@
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use human_money_core::crypto::{create_user_id, ed25519_sk_to_x25519_sk};
 use humoco_market::{
-    accept_envelope_with_writer, build_card_bundle, open_multi_class_slot_blob, open_slot_blob,
-    open_slot_payload, pad_backup_slot_bytes, seal_multi_class_slot_blob, seal_slot_blob,
-    seal_slot_payload, sign_card_bundle, sign_sd_card, unpad_backup_slot_bytes, AcceptOutcome,
-    CardEnvelope, CardItem, CardPayload, CardPayloadInput, CardStore, MarketError, SdCard, Skill,
-    StoredCard, BACKUP_PAD_BLOCK_BYTES, BACKUP_SLOT_MAGIC, CARD_SD_PADDED_LEN,
-    DROP_BACKUP_MAX_BYTES, MAX_DECOMPRESSED_SLOT_BYTES, SLOT_MAGIC, SLOT_MULTI_MAGIC,
+    accept_envelope_with_writer, build_card_bundle, open_backup_slot_bytes,
+    open_multi_class_slot_blob, open_slot_blob, open_slot_payload, seal_backup_slot_bytes,
+    seal_multi_class_slot_blob, seal_slot_blob, seal_slot_payload, sign_card_bundle, sign_sd_card,
+    AcceptOutcome, CardEnvelope, CardItem, CardPayload, CardPayloadInput, CardStore, MarketError,
+    SdCard, Skill, StoredCard, BACKUP_PAD_BLOCK_BYTES, BACKUP_SLOT_MAGIC, CARD_SD_PADDED_LEN,
+    DROP_BACKUP_DELTA_MAX_BYTES, DROP_BACKUP_MAX_BYTES, MAX_DECOMPRESSED_SLOT_BYTES, SLOT_MAGIC,
+    SLOT_MULTI_MAGIC,
 };
 use proptest::prelude::*;
 
@@ -665,18 +666,21 @@ proptest! {
 
     #[test]
     fn proptest_backup_slot_padding_roundtrip(bytes in prop::collection::vec(any::<u8>(), 1..70_000)) {
-        let padded = pad_backup_slot_bytes(&bytes, DROP_BACKUP_MAX_BYTES).unwrap();
+        let seed = [0x33u8; 32];
+        let padded = seal_backup_slot_bytes(&bytes, DROP_BACKUP_MAX_BYTES, &seed, "backup").unwrap();
         prop_assert_eq!(padded.len() % BACKUP_PAD_BLOCK_BYTES, 0);
-        let unpadded = unpad_backup_slot_bytes(&padded).unwrap();
+        let unpadded = open_backup_slot_bytes(&padded, &seed, "backup").unwrap();
         prop_assert_eq!(unpadded, bytes);
     }
 
     #[test]
     fn proptest_unpad_backup_slot_arbitrary_bytes_no_panic(bytes in prop::collection::vec(any::<u8>(), 0..1024)) {
-        let res = unpad_backup_slot_bytes(&bytes);
+        let seed = [0x33u8; 32];
+        let res = open_backup_slot_bytes(&bytes, &seed, "backup");
         prop_assert!(
-            matches!(&res, Err(MarketError::Slot(msg)) if msg.contains("Invalid backup slot size:")),
-            "expected Invalid backup slot size for len={}, got {:?}",
+            matches!(&res, Err(MarketError::Slot(msg)) if msg.contains("Invalid backup slot size:"))
+                || matches!(&res, Err(MarketError::UnsupportedFutureFormat { .. })),
+            "expected Invalid backup slot size or UnsupportedFutureFormat for len={}, got {:?}",
             bytes.len(),
             res
         );
@@ -686,23 +690,34 @@ proptest! {
 #[test]
 fn test_backup_slot_padding_exact_multiples_across_sizes() {
     use rand::{rngs::OsRng, RngCore};
+    let seed = [0x44u8; 32];
 
-    // Highly compressible 200 KB payload -> shrinks well below 64 KB after Deflate
+    // Highly compressible 200 KB payload -> shrinks well below 64 KB after Deflate + AEAD
     let compressible = vec![0x42u8; 200 * 1024];
-    let padded_comp = pad_backup_slot_bytes(&compressible, DROP_BACKUP_MAX_BYTES).unwrap();
+    let padded_comp =
+        seal_backup_slot_bytes(&compressible, DROP_BACKUP_MAX_BYTES, &seed, "backup").unwrap();
     assert_eq!(padded_comp.len(), BACKUP_PAD_BLOCK_BYTES);
     assert_eq!(&padded_comp[0..8], BACKUP_SLOT_MAGIC);
-    assert_eq!(unpad_backup_slot_bytes(&padded_comp).unwrap(), compressible);
+    assert_eq!(
+        open_backup_slot_bytes(&padded_comp, &seed, "backup").unwrap(),
+        compressible
+    );
 
     // Incompressible 70 KB payload -> stays > 65,536 bytes -> rounds up to 2 * 64 KB
     let mut random_payload = vec![0u8; 70 * 1024];
     OsRng.fill_bytes(&mut random_payload);
-    let padded_rand = pad_backup_slot_bytes(&random_payload, DROP_BACKUP_MAX_BYTES).unwrap();
+    let padded_rand = seal_backup_slot_bytes(
+        &random_payload,
+        DROP_BACKUP_MAX_BYTES,
+        &seed,
+        "backup_delta",
+    )
+    .unwrap();
     assert_eq!(padded_rand.len(), 2 * BACKUP_PAD_BLOCK_BYTES);
     assert_eq!(padded_rand.len() % BACKUP_PAD_BLOCK_BYTES, 0);
     assert_eq!(&padded_rand[0..8], BACKUP_SLOT_MAGIC);
     assert_eq!(
-        unpad_backup_slot_bytes(&padded_rand).unwrap(),
+        open_backup_slot_bytes(&padded_rand, &seed, "backup_delta").unwrap(),
         random_payload
     );
 }
@@ -710,10 +725,18 @@ fn test_backup_slot_padding_exact_multiples_across_sizes() {
 #[test]
 fn test_backup_slot_padding_rejections_and_limits() {
     use rand::{rngs::OsRng, RngCore};
+    let seed = [0x55u8; 32];
+    assert_eq!(DROP_BACKUP_DELTA_MAX_BYTES, 512 * 1024);
+
+    // Invalid channel rejected
+    assert_validation_err(
+        seal_backup_slot_bytes(b"hello", DROP_BACKUP_MAX_BYTES, &seed, "card"),
+        "Invalid backup slot channel",
+    );
 
     // Empty payload rejected
     assert_validation_err(
-        pad_backup_slot_bytes(&[], DROP_BACKUP_MAX_BYTES),
+        seal_backup_slot_bytes(&[], DROP_BACKUP_MAX_BYTES, &seed, "backup"),
         "Backup payload cannot be empty",
     );
 
@@ -721,20 +744,21 @@ fn test_backup_slot_padding_rejections_and_limits() {
     let mut payload = vec![0u8; 70 * 1024];
     OsRng.fill_bytes(&mut payload);
     assert_payload_too_large_err(
-        pad_backup_slot_bytes(&payload, 65_536),
+        seal_backup_slot_bytes(&payload, 65_536, &seed, "backup"),
         "Padded backup slot size 131072 exceeds max allowed 65536",
     );
 
-    // Positive baseline: valid padding roundtrips cleanly
-    let valid_padded = pad_backup_slot_bytes(&[0x77u8; 100], DROP_BACKUP_MAX_BYTES).unwrap();
+    // Positive baseline: valid sealing roundtrips cleanly
+    let valid_padded =
+        seal_backup_slot_bytes(&[0x77u8; 100], DROP_BACKUP_MAX_BYTES, &seed, "backup").unwrap();
     assert_eq!(
-        unpad_backup_slot_bytes(&valid_padded).unwrap(),
+        open_backup_slot_bytes(&valid_padded, &seed, "backup").unwrap(),
         vec![0x77u8; 100]
     );
 
     // Rejection: size too short (< 65536)
     assert_slot_err(
-        unpad_backup_slot_bytes(&valid_padded[0..100]),
+        open_backup_slot_bytes(&valid_padded[0..100], &seed, "backup"),
         "Invalid backup slot size: 100",
     );
 
@@ -742,7 +766,7 @@ fn test_backup_slot_padding_rejections_and_limits() {
     let mut bad_len = valid_padded.clone();
     bad_len.push(0);
     assert_slot_err(
-        unpad_backup_slot_bytes(&bad_len),
+        open_backup_slot_bytes(&bad_len, &seed, "backup"),
         "Invalid backup slot size: 65537",
     );
 
@@ -750,31 +774,94 @@ fn test_backup_slot_padding_rejections_and_limits() {
     let mut bad_magic = valid_padded.clone();
     bad_magic[0] = b'X';
     assert_slot_err(
-        unpad_backup_slot_bytes(&bad_magic),
+        open_backup_slot_bytes(&bad_magic, &seed, "backup"),
         "Invalid backup slot magic header",
     );
 
-    // Rejection: inner_len == 0
+    // Rejection: ct_len <= tag size (0 or 16)
     let mut bad_zero_len = valid_padded.clone();
     bad_zero_len[8..12].copy_from_slice(&0u32.to_be_bytes());
     assert_slot_err(
-        unpad_backup_slot_bytes(&bad_zero_len),
+        open_backup_slot_bytes(&bad_zero_len, &seed, "backup"),
         "Invalid inner backup payload length: 0 in slot size 65536",
     );
 
-    // Rejection: inner_len exceeds slot length (off-by-one boundary 65525 -> 12 + 65525 > 65536, plus huge)
+    // Rejection: ct_len exceeds slot length (36 + 65501 > 65536, plus huge)
     let mut bad_boundary_len = valid_padded.clone();
-    bad_boundary_len[8..12].copy_from_slice(&65_525u32.to_be_bytes());
+    bad_boundary_len[8..12].copy_from_slice(&65_501u32.to_be_bytes());
     assert_slot_err(
-        unpad_backup_slot_bytes(&bad_boundary_len),
-        "Invalid inner backup payload length: 65525 in slot size 65536",
+        open_backup_slot_bytes(&bad_boundary_len, &seed, "backup"),
+        "Invalid inner backup payload length: 65501 in slot size 65536",
     );
 
     let mut bad_huge_len = valid_padded.clone();
     bad_huge_len[8..12].copy_from_slice(&1_000_000u32.to_be_bytes());
     assert_slot_err(
-        unpad_backup_slot_bytes(&bad_huge_len),
+        open_backup_slot_bytes(&bad_huge_len, &seed, "backup"),
         "Invalid inner backup payload length: 1000000 in slot size 65536",
+    );
+}
+
+#[test]
+fn test_backup_slot_aead_confidentiality_tamper_channel_and_legacy_rejection() {
+    let seed = [0x71u8; 32];
+    let wrong_seed = [0x72u8; 32];
+    let plaintext = br#"{"container_format":"humoco-backup-v1","custom_standards":{"region_secret":"custom-rule-xyz"},"manifest_hex":"aa"}"#;
+    let sealed = seal_backup_slot_bytes(plaintext, DROP_BACKUP_MAX_BYTES, &seed, "backup").unwrap();
+
+    // 1. Plaintext markers such as custom_standards MUST NOT appear unencrypted in server slot
+    assert!(
+        !sealed
+            .windows(b"custom_standards".len())
+            .any(|w| w == b"custom_standards"),
+        "sealed backup slot must hide custom_standards plaintext"
+    );
+    assert!(
+        !sealed
+            .windows(b"region_secret".len())
+            .any(|w| w == b"region_secret"),
+        "sealed backup slot must hide custom standard payload"
+    );
+
+    // 2. Wrong seed -> MarketError::Crypto
+    assert_crypto_err(
+        open_backup_slot_bytes(&sealed, &wrong_seed, "backup"),
+        "AEAD decryption failed",
+    );
+
+    // 3. Cross-channel swap ("backup" vs "backup_delta") -> MarketError::Crypto (AAD mismatch)
+    assert_crypto_err(
+        open_backup_slot_bytes(&sealed, &seed, "backup_delta"),
+        "AEAD decryption failed",
+    );
+
+    // 4. Bit-flip in ciphertext -> MarketError::Crypto
+    let mut tampered = sealed.clone();
+    tampered[40] ^= 0x80;
+    assert_crypto_err(
+        open_backup_slot_bytes(&tampered, &seed, "backup"),
+        "AEAD decryption failed",
+    );
+
+    // 5. Legacy unencrypted HMBKP002 framing -> fails closed with MarketError::Crypto
+    let mut legacy = vec![0x99u8; BACKUP_PAD_BLOCK_BYTES];
+    legacy[..8].copy_from_slice(BACKUP_SLOT_MAGIC);
+    legacy[8..12].copy_from_slice(&64u32.to_be_bytes());
+    assert_crypto_err(
+        open_backup_slot_bytes(&legacy, &seed, "backup"),
+        "AEAD decryption failed",
+    );
+
+    // 6. Future format HMBKP003 -> UnsupportedFutureFormat (never misclassified as Crypto)
+    let mut future = vec![0u8; BACKUP_PAD_BLOCK_BYTES];
+    future[..8].copy_from_slice(b"HMBKP003");
+    assert_eq!(
+        open_backup_slot_bytes(&future, &seed, "backup").unwrap_err(),
+        MarketError::UnsupportedFutureFormat {
+            component: "BackupSlot".to_string(),
+            found: 3,
+            max_supported: 2,
+        }
     );
 }
 

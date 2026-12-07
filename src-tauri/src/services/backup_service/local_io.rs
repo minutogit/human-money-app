@@ -17,7 +17,7 @@ use human_money_core::{
     AuthMethod, FileStorage, UserIdentity, Wallet,
 };
 
-fn pin_current_seal_for_backup(
+pub(super) fn pin_current_seal_for_backup(
     service: &mut AppService,
     password: Option<&str>,
 ) -> Result<(), FrontendError> {

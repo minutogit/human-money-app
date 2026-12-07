@@ -763,6 +763,7 @@ async fn test_put_slot_special_status_codes() {
         PutSlotOutcome::Saved {
             etag: Some("saved-v3".to_string()),
             slot_ack: None,
+            companion_cleared: false,
         }
     );
 
@@ -2885,9 +2886,15 @@ async fn test_delta_channels_index_exclusion_ack_and_member_pruning() {
         let outcome = put_slot(&client, &write_url, &headers, ch, payload, None)
             .await
             .unwrap();
-        let PutSlotOutcome::Saved { etag, slot_ack } = outcome else {
+        let PutSlotOutcome::Saved {
+            etag,
+            slot_ack,
+            companion_cleared,
+        } = outcome
+        else {
             panic!("{ch}: expected Saved outcome, got {outcome:?}");
         };
+        assert!(!companion_cleared);
         let ack = slot_ack.unwrap_or_else(|| panic!("{ch}: missing 6-line slot_ack"));
         let expected_etag = etag.unwrap();
         assert!(
@@ -2940,4 +2947,113 @@ async fn test_delta_channels_index_exclusion_ack_and_member_pruning() {
             "{ch}: expected slot to be pruned after parent channel membership revocation"
         );
     }
+}
+
+#[tokio::test]
+async fn test_put_slot_with_companion_sends_header_and_parses_companion_cleared() {
+    use std::sync::Arc;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let seen_headers: Arc<tokio::sync::Mutex<Vec<HashMap<String, String>>>> =
+        Arc::new(tokio::sync::Mutex::new(Vec::new()));
+    let seen_clone = Arc::clone(&seen_headers);
+
+    let srv = tokio::spawn(async move {
+        for idx in 0..2 {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut req_buf = vec![0u8; 4096];
+            let n = stream.read(&mut req_buf).await.unwrap();
+            let req_text = String::from_utf8_lossy(&req_buf[..n]).to_string();
+            let mut req_lines = req_text.lines();
+            let req_line = req_lines.next().unwrap();
+            assert!(
+                req_line.starts_with("PUT "),
+                "unexpected request line: {req_line}"
+            );
+            let hdrs = parse_http_headers(req_lines);
+            seen_clone.lock().await.push(hdrs);
+
+            let resp = if idx == 0 {
+                let body = r#"{"status":"ok","channel":"backup","bytes":4,"etag":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","companion_cleared":true}"#;
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nETag: \"{}\"\r\nContent-Length: {}\r\n\r\n{}",
+                    "aa".repeat(32),
+                    body.len(),
+                    body
+                )
+            } else {
+                let body = r#"{"status":"ok","channel":"backup_delta","bytes":4,"etag":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","companion_cleared":false}"#;
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nETag: \"{}\"\r\nContent-Length: {}\r\n\r\n{}",
+                    "bb".repeat(32),
+                    body.len(),
+                    body
+                )
+            };
+            stream.write_all(resp.as_bytes()).await.unwrap();
+        }
+    });
+
+    let client = create_sync_http_client();
+    let write_url = format!("http://{}/sync.php", addr);
+    let signed = humoco_market::SignedDropHeaders {
+        pubkey_hex: "11".repeat(32),
+        timestamp: 1_700_000_000,
+        nonce_hex: "22".repeat(16),
+        signature_hex: "33".repeat(64),
+    };
+
+    let delta_etag = "cc".repeat(32);
+    let out1 = put_slot_with_companion(
+        &client,
+        &write_url,
+        &signed,
+        "backup",
+        b"base",
+        Some("none"),
+        Some(&delta_etag),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        out1,
+        PutSlotOutcome::Saved {
+            etag: Some("aa".repeat(32)),
+            slot_ack: None,
+            companion_cleared: true,
+        }
+    );
+
+    let out2 = put_slot_with_companion(
+        &client,
+        &write_url,
+        &signed,
+        "backup_delta",
+        b"delt",
+        Some("none"),
+        Some("none"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        out2,
+        PutSlotOutcome::Saved {
+            etag: Some("bb".repeat(32)),
+            slot_ack: None,
+            companion_cleared: false,
+        }
+    );
+
+    srv.await.unwrap();
+    let recorded = seen_headers.lock().await;
+    assert_eq!(
+        recorded[0].get("x-if-companion-match").map(String::as_str),
+        Some(format!("\"{}\"", delta_etag).as_str())
+    );
+    assert_eq!(
+        recorded[1].get("x-if-companion-match").map(String::as_str),
+        Some("none")
+    );
 }
