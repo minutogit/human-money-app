@@ -3,10 +3,16 @@ project: human-money-app
 version: "0.7.0"
 phase: "beta"
 health: "green"
-last_updated: "2026-12-05"
+last_updated: "2026-12-07"
 blocks: []
 blocked_by: []
 priority_tasks:
+  - id: "APP-083"
+    title: "Phase 1 L2 Rotation Client Hardening (`K3`, `K4`/`T-K4-4`, `H3` Provenance)"
+    status: "completed"
+    priority: "critical"
+    depends_on: ["APP-082", "SYNC-016", "PROTO-008"]
+    description: "Aligned `sync_client` and `l2_lifecycle` with stateless `?lock_import`, `SignCommit` state-hash locking, and self-contained `Finalize`: 1) Added `LockFreezeStatusDto.committed_state_hash` and `LockCommitSignOutcome` (`Signed` / `StateHashConflict` parsing HTTP 409 `commit_state_hash_conflict`); 2) Extended `post_lock_commit_finalize` and `StoredRotationPhase::Imported` to carry `import_snapshots` and `import_quorum_certificates`; 3) Updated `DecodedConflictGroup` for `humoco_proto::ConflictProvenance`; 4) Added `select_convergent_snapshot_subset` + `StateHashConflict` convergence in `drive_imported_rotation_phase` and finalized `next_manifest.servers` before retired committee members (`T-K4-4`). Verified with `cargo fmt --check`, `cargo clippy --all-targets --offline -- -D warnings` (0 warnings), `cargo nextest run l2_lifecycle`, `scan_test_slop.py` (0 new CRIT/HIGH/MED), and Revert-Red on `T-K4-4`."
   - id: "APP-082"
     title: "Complete Removal of Subaccount Prefix System (`v0.7.0` / `humoco-market v0.3.0`) & Fixed Delta Sync Channels"
     status: "completed"

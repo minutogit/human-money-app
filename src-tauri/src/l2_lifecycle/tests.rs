@@ -1845,6 +1845,8 @@ fn test_rotation_import_ack_and_commit_transition() {
         prop.clone(),
         expected_state_hash,
         vec![ack_s3.clone(), ack_s2.clone()],
+        vec![],
+        vec![],
         vec![sigs[0].clone(), sigs[0].clone()],
     )
     .unwrap();
@@ -1856,6 +1858,8 @@ fn test_rotation_import_ack_and_commit_transition() {
         prop,
         expected_state_hash,
         vec![ack_s3, ack_s2],
+        vec![],
+        vec![],
         sigs,
     )
     .unwrap();
@@ -1888,6 +1892,8 @@ fn test_apply_rotation_step_outcome_state_transitions() {
             now0 + 1,
             &s3_sk,
         )],
+        import_snapshots: vec![],
+        import_quorum_certificates: vec![],
     };
 
     let mut health = StoredAnchorHealth::new(hex::encode(anchor_id));
@@ -2586,6 +2592,8 @@ fn test_s05_f1_rotation_rejects_unverified_snapshot_and_bad_commit_sig() {
         prop.clone(),
         expected_state_hash,
         vec![ack_s3.clone(), ack_s2.clone()],
+        vec![],
+        vec![],
         vec![cs1_bad.clone(), cs2_good.clone()],
     )
     .expect("forged commit_sig must be filtered -> AwaitCommitSigs");
@@ -2597,6 +2605,8 @@ fn test_s05_f1_rotation_rejects_unverified_snapshot_and_bad_commit_sig() {
         prop,
         expected_state_hash,
         vec![ack_s3, ack_s2],
+        vec![],
+        vec![],
         vec![cs1_bad, cs1_good, cs2_good],
     )
     .expect("forged sig must not block subsequent valid sig for same lock_pub");
@@ -5072,5 +5082,250 @@ async fn discover_anchor_manifest_skips_forked_higher_revision_mirror() {
     assert_eq!(
         discovered.servers, rev2_a.servers,
         "#5b: local rev2_a servers must remain intact"
+    );
+}
+
+fn make_freeze_export_with_root(
+    anchor_id: [u8; 32],
+    sk: &SigningKey,
+    retain_q: u16,
+    proposal_hash: [u8; 32],
+    frozen_at: u64,
+    owner_sk: &SigningKey,
+    creator_sk: &SigningKey,
+) -> SnapshotExport {
+    let sender_pub = owner_sk.verifying_key().to_bytes();
+    let slot = humoco_proto::derive_slot(&anchor_id, &[0x44u8; 32]);
+    let child_lock = [0x45u8; 32];
+    let recv_hash = humoco_proto::hash_pubkey_sha3(&sender_pub);
+    let mut causal = humoco_proto::CausalOutputProof {
+        anchor_id,
+        slot,
+        parent_slot: [0u8; 32],
+        output_branch: 0,
+        depth: 0,
+        child_lock,
+        sender_pubkey: sender_pub,
+        receiver_pubkey_hash: recv_hash,
+        change_pubkey_hash: None,
+        causal_sig: [0u8; 64],
+    };
+    causal.causal_sig = owner_sk.sign(&causal.digest().unwrap()).to_bytes();
+    let root_auth_digest =
+        humoco_proto::compute_root_mig_auth_digest(&anchor_id, &slot, &sender_pub);
+    let root_entry = humoco_proto::LockEntry {
+        slot,
+        parent_slot: [0u8; 32],
+        output_branch: 0,
+        depth: 0,
+        child_lock,
+        sender_pubkey: sender_pub,
+        receiver_pubkey_hash: recv_hash,
+        change_pubkey_hash: None,
+        causal_sig: causal.causal_sig,
+        root_mig_sig: Some(creator_sk.sign(&root_auth_digest).to_bytes()),
+        encrypted_payload: [0x5Au8; humoco_proto::HOP_ENCRYPTED_PAYLOAD_LEN],
+        pow_nonce: humoco_proto::solve_lock_pow(&slot, &child_lock, 0, 0, 0, 1000).unwrap(),
+    };
+    let lock_pub = sk.verifying_key().to_bytes();
+    let bucket = humoco_proto::derive_bucket(&anchor_id, &lock_pub);
+    let mut snap = humoco_proto::FreezeSnapshot {
+        anchor_id,
+        bucket,
+        from_rev: 1,
+        retain_until_quarter: retain_q,
+        write_seq: 1,
+        bucket_head: humoco_proto::crypto::compute_bucket_init_head(&bucket, retain_q),
+        state_hash: humoco_proto::compute_freeze_state_hash(
+            &anchor_id,
+            1,
+            std::slice::from_ref(&root_entry),
+            &[],
+        )
+        .unwrap(),
+        permanent: true,
+        proposal_hash: Some(proposal_hash),
+        frozen_at,
+        expires_at: None,
+        bound_root_slot: None,
+        lock_pub,
+        sig: [0u8; 64],
+    };
+    snap.sig = sk.sign(&snap.digest()).to_bytes();
+    SnapshotExport {
+        snapshot: snap,
+        entries: vec![root_entry.to_wire_hex().unwrap()],
+        conflicts: vec![],
+    }
+}
+
+#[test]
+fn t_k4_4_select_convergent_snapshot_subset_recovers_exact_quorum_hash() {
+    let (s1_sk, s2_sk, s3_sk, _s4_sk, manifest, anchor_id, prop) =
+        make_three_server_manifest_with_standby();
+    let creator_sk = SigningKey::from_bytes(&[135u8; 32]);
+    let now0 = 1_760_400_000u64;
+    let prop_hash = prop.core_digest().unwrap();
+    let retain_q = manifest.retain_until_quarter;
+    let owner_sk = SigningKey::from_bytes(&[0x77u8; 32]);
+    let exp_s1 = make_freeze_export(anchor_id, &s1_sk, retain_q, prop_hash, now0);
+    let exp_s2 = make_freeze_export(anchor_id, &s2_sk, retain_q, prop_hash, now0);
+    let exp_s3 = make_freeze_export_with_root(
+        anchor_id,
+        &s3_sk,
+        retain_q,
+        prop_hash,
+        now0,
+        &owner_sk,
+        &creator_sk,
+    );
+    let h1 = resolve_import_union(
+        &anchor_id,
+        &manifest,
+        &prop,
+        &[exp_s1.clone(), exp_s2.clone()],
+        &[],
+        0,
+    )
+    .unwrap()
+    .imported_state_hash;
+    let h2 = resolve_import_union(
+        &anchor_id,
+        &manifest,
+        &prop,
+        &[exp_s1.clone(), exp_s2.clone(), exp_s3.clone()],
+        &[],
+        0,
+    )
+    .unwrap()
+    .imported_state_hash;
+    assert_ne!(h1, h2);
+
+    let (recovered, recovered_qcs) = select_convergent_snapshot_subset(
+        &anchor_id,
+        &manifest,
+        &prop,
+        &[exp_s3.clone(), exp_s1.clone(), exp_s2.clone()],
+        &[],
+        0,
+        h1,
+    )
+    .expect("must recover exact snapshot subset matching committed_state_hash h1");
+    assert_eq!(recovered.len(), 2);
+    assert!(recovered_qcs.is_empty());
+    assert_eq!(
+        resolve_import_union(&anchor_id, &manifest, &prop, &recovered, &[], 0)
+            .unwrap()
+            .imported_state_hash,
+        h1
+    );
+    assert!(select_convergent_snapshot_subset(
+        &anchor_id,
+        &manifest,
+        &prop,
+        &[exp_s3, exp_s1, exp_s2],
+        &[],
+        0,
+        [0xFF; 32],
+    )
+    .is_none());
+}
+
+#[tokio::test]
+async fn t_k4_4_post_lock_commit_sign_parses_409_conflict_and_finalize_sends_snapshots() {
+    let (s1_sk, _s2_sk, s3_sk, _, _creator_sk, manifest, anchor_id, now0) = rotation_test_fixture();
+    let prop = l2_rotation::build_holder_standby_proposal(
+        anchor_id,
+        &manifest,
+        &[s1_sk.verifying_key().to_bytes()],
+        now0,
+    )
+    .unwrap();
+    let prop_hash = prop.core_digest().unwrap();
+    let h1 = [0xA1u8; 32];
+    let h2 = [0xB2u8; 32];
+    let exp_s3 = make_freeze_export(
+        anchor_id,
+        &s3_sk,
+        manifest.retain_until_quarter,
+        prop_hash,
+        now0,
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base_url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::<serde_json::Value>::new()));
+    let captured_srv = captured.clone();
+    let server = tokio::spawn(async move {
+        for idx in 0..2usize {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 16384];
+            let n = stream.read(&mut buf).await.unwrap();
+            let raw = String::from_utf8_lossy(&buf[..n]);
+            let body_str = raw.split("\r\n\r\n").nth(1).unwrap_or("{}");
+            let json_body: serde_json::Value = serde_json::from_str(body_str).unwrap();
+            captured_srv.lock().unwrap().push(json_body);
+            let (status, resp_json) = if idx == 0 {
+                (
+                    "409 Conflict",
+                    serde_json::json!({
+                        "error": "commit_state_hash_conflict",
+                        "committed_state_hash": hex::encode(h1),
+                    })
+                    .to_string(),
+                )
+            } else {
+                (
+                    "200 OK",
+                    serde_json::json!({"status": "finalized"}).to_string(),
+                )
+            };
+            let http = format!(
+                "HTTP/1.1 {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                status,
+                resp_json.len(),
+                resp_json
+            );
+            stream.write_all(http.as_bytes()).await.unwrap();
+        }
+    });
+    let client = reqwest::Client::new();
+    let outcome = sync_client::post_lock_commit_sign(
+        &client,
+        &format!("{}/sync.php", base_url),
+        &anchor_id,
+        &prop,
+        &h2,
+        &[],
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        outcome,
+        sync_client::LockCommitSignOutcome::StateHashConflict {
+            committed_state_hash: h1
+        }
+    );
+    sync_client::post_lock_commit_finalize(
+        &client,
+        &format!("{}/sync.php", base_url),
+        &anchor_id,
+        &manifest,
+        std::slice::from_ref(&exp_s3),
+        &[],
+    )
+    .await
+    .unwrap();
+    server.await.unwrap();
+
+    let reqs = captured.lock().unwrap();
+    assert_eq!(reqs.len(), 2);
+    assert_eq!(reqs[1]["action"], "finalize");
+    assert_eq!(reqs[1]["import_snapshots"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        reqs[1]["import_quorum_certificates"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
     );
 }

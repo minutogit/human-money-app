@@ -9,7 +9,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ed25519_dalek::SigningKey;
-use human_money_core::humoco_proto::{ImportAck, MigrationProposal};
+use human_money_core::humoco_proto::{
+    ImportAck, MigrationProposal, QuorumCertificate, SnapshotExport,
+};
 use human_money_core::models::profile::UserIdentity;
 use human_money_core::services::l2_rotation;
 use rand::RngCore;
@@ -72,6 +74,8 @@ pub enum StoredRotationPhase {
         proposal: MigrationProposal,
         imported_state_hash_hex: String,
         import_acks: Vec<ImportAck>,
+        import_snapshots: Vec<SnapshotExport>,
+        import_quorum_certificates: Vec<QuorumCertificate>,
     },
 }
 

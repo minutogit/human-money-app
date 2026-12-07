@@ -601,8 +601,15 @@ pub async fn mirror_manifest_to_own_syncs(
         }
     }
     for write_url in urls {
-        let _ =
-            sync_client::post_lock_commit_finalize(client, &write_url, anchor_id, manifest).await;
+        let _ = sync_client::post_lock_commit_finalize(
+            client,
+            &write_url,
+            anchor_id,
+            manifest,
+            &[],
+            &[],
+        )
+        .await;
     }
 }
 

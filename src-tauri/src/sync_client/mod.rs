@@ -49,10 +49,10 @@ pub use ssrf::{
 pub use types::{signed_lock_delegation_dto_for_test, signed_server_entry_for_test};
 pub use types::{
     validate_sync_protocol_version, FrontendLockServerProbeResult, GenesisTicketResponse,
-    IndexFetchResult, LockFreezeStatusDto, LockTicketAuth, PowChallengeResponse, PowSubmitResponse,
-    PutSlotOutcome, SlotAckReceipt, SlotFetchResult, SyncCapabilityResult, SyncClientError,
-    SyncIndexEntry, SyncLockBatchOutcome, SyncLockDelegationDto, SyncLockInfoDto,
-    SyncLockProbeResponseDto, SyncLockSelftestChecksDto, SyncLockSelftestReportDto,
-    SyncReplacementTarget, SyncRevocationNotice, SyncServerAdminStatus, SyncServerInfo,
-    SyncServerRegistrationInfo,
+    IndexFetchResult, LockCommitSignOutcome, LockFreezeStatusDto, LockTicketAuth,
+    PowChallengeResponse, PowSubmitResponse, PutSlotOutcome, SlotAckReceipt, SlotFetchResult,
+    SyncCapabilityResult, SyncClientError, SyncIndexEntry, SyncLockBatchOutcome,
+    SyncLockDelegationDto, SyncLockInfoDto, SyncLockProbeResponseDto, SyncLockSelftestChecksDto,
+    SyncLockSelftestReportDto, SyncReplacementTarget, SyncRevocationNotice, SyncServerAdminStatus,
+    SyncServerInfo, SyncServerRegistrationInfo,
 };

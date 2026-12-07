@@ -5,9 +5,9 @@ use super::rotation_policy::{
     apply_rotation_step_outcome, compute_proposal_phase, compute_quorum_creator_activity_secs,
     evaluate_imported_commit_transition, evaluate_polled_proposals_for_veto,
     evaluate_proposed_phase_transition, is_proposal_timelock_elapsed, record_cosigner_veto_sent,
-    select_auto_growth_proposal, select_rotation_proposal, validate_in_place_delegation_refresh,
-    verify_collected_import_acks, verify_single_import_ack, CommitPhaseDecision,
-    ProposedPhaseDecision, RotationStepOutcome, VetoDecision,
+    select_auto_growth_proposal, select_convergent_snapshot_subset, select_rotation_proposal,
+    validate_in_place_delegation_refresh, verify_collected_import_acks, verify_single_import_ack,
+    CommitPhaseDecision, ProposedPhaseDecision, RotationStepOutcome, VetoDecision,
 };
 use super::*;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -29,7 +29,7 @@ use crate::services::common::{
 };
 use crate::settings::{InternalLifecycleState, SecurityPolicy};
 use crate::state::AppState;
-use crate::sync_client::{self, FrontendLockServerProbeResult};
+use crate::sync_client::{self, FrontendLockServerProbeResult, LockCommitSignOutcome};
 
 #[allow(clippy::too_many_arguments)]
 async fn dispatch_signed_veto_to_committee(
@@ -464,7 +464,12 @@ pub(super) async fn check_creator_vetoes(
     Ok(())
 }
 
-type ImportedStatePair = ([u8; 32], Vec<ImportAck>);
+struct ImportedStateBundle {
+    imported_state_hash: [u8; 32],
+    import_acks: Vec<ImportAck>,
+    import_snapshots: Vec<SnapshotExport>,
+    import_quorum_certificates: Vec<QuorumCertificate>,
+}
 
 #[derive(Clone, Copy)]
 struct RotationEnv<'a> {
@@ -486,7 +491,7 @@ fn phase_proposal_revs(phase: &StoredRotationPhase) -> (u64, u64) {
 
 enum ProposedStepResult {
     EarlyOutcome(RotationStepOutcome),
-    ReadyToCommit(Box<MigrationProposal>, ImportedStatePair),
+    ReadyToCommit(Box<MigrationProposal>, ImportedStateBundle),
 }
 
 async fn resolve_rotation_precheck_outcome(
@@ -766,8 +771,129 @@ async fn drive_proposed_rotation_phase(
 
     Ok(ProposedStepResult::ReadyToCommit(
         Box::new(proposal),
-        (expected_state_hash, import_acks),
+        ImportedStateBundle {
+            imported_state_hash: expected_state_hash,
+            import_acks,
+            import_snapshots: exports,
+            import_quorum_certificates: qcs,
+        },
     ))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_stateless_imports_for_hash(
+    client: &reqwest::Client,
+    lifecycle: &InternalLifecycleState,
+    anchor_id: &[u8; 32],
+    manifest: &AnchorManifest,
+    proposal: &MigrationProposal,
+    exports: &[SnapshotExport],
+    qcs: &[QuorumCertificate],
+    target_hash: &[u8; 32],
+) -> Result<Vec<ImportAck>, FrontendError> {
+    let mut import_acks: Vec<ImportAck> = Vec::with_capacity(proposal.new_servers.len());
+    for new_srv in &proposal.new_servers {
+        let (write_url, _) = resolve_server_locator(new_srv, &lifecycle.l2_probe_cache);
+        let ack = sync_client::post_lock_import(
+            client, &write_url, anchor_id, manifest, proposal, exports, qcs,
+        )
+        .await
+        .map_err(|e| lifecycle_err(e.to_string()))?;
+        verify_single_import_ack(&ack, &new_srv.lock_pub, anchor_id, proposal, target_hash)?;
+        import_acks.push(ack);
+    }
+    verify_collected_import_acks(&import_acks, anchor_id, proposal, target_hash)?;
+    Ok(import_acks)
+}
+
+async fn collect_commit_sigs_or_conflicts(
+    client: &reqwest::Client,
+    lifecycle: &InternalLifecycleState,
+    manifest: &AnchorManifest,
+    anchor_id: &[u8; 32],
+    proposal: &MigrationProposal,
+    imported_state_hash: &[u8; 32],
+    import_acks: &[ImportAck],
+) -> (Vec<CommitteeSignature>, BTreeMap<[u8; 32], usize>) {
+    let Ok(prop_hash) = proposal.core_digest() else {
+        return (Vec::new(), BTreeMap::new());
+    };
+    let commit_digest =
+        MigrationCert::commit_digest(anchor_id, &prop_hash, proposal.to_rev, imported_state_hash);
+    let mut commit_sigs: Vec<CommitteeSignature> = Vec::new();
+    let mut conflict_hashes: BTreeMap<[u8; 32], usize> = BTreeMap::new();
+    for old_srv in &manifest.servers {
+        let (write_url, _) = resolve_server_locator(old_srv, &lifecycle.l2_probe_cache);
+        match sync_client::post_lock_commit_sign(
+            client,
+            &write_url,
+            anchor_id,
+            proposal,
+            imported_state_hash,
+            import_acks,
+        )
+        .await
+        {
+            Ok(LockCommitSignOutcome::Signed(cs)) => {
+                if cs.lock_pub == old_srv.lock_pub
+                    && cs.committed_at > 0
+                    && verify_ed25519_strict(&cs.lock_pub, &commit_digest, &cs.sig)
+                    && !commit_sigs
+                        .iter()
+                        .any(|existing| existing.lock_pub == cs.lock_pub)
+                {
+                    commit_sigs.push(cs);
+                }
+            }
+            Ok(LockCommitSignOutcome::StateHashConflict {
+                committed_state_hash,
+            }) => {
+                *conflict_hashes.entry(committed_state_hash).or_insert(0) += 1;
+            }
+            Err(_) => {}
+        }
+        if commit_sigs.len() >= usize::from(manifest.threshold) {
+            break;
+        }
+    }
+    (commit_sigs, conflict_hashes)
+}
+
+async fn fetch_fresh_committee_exports(
+    client: &reqwest::Client,
+    lifecycle: &InternalLifecycleState,
+    manifest: &AnchorManifest,
+    anchor_hex: &str,
+) -> Vec<SnapshotExport> {
+    let mut fetched: Vec<SnapshotExport> = Vec::new();
+    for srv in &manifest.servers {
+        let (write_url, _) = resolve_server_locator(srv, &lifecycle.l2_probe_cache);
+        if let Ok(Some(st)) =
+            sync_client::get_lock_freeze_status(client, &write_url, anchor_hex).await
+        {
+            if let Some(exp) = st.snapshot_export {
+                if exp.snapshot.lock_pub == srv.lock_pub {
+                    fetched.push(exp);
+                    continue;
+                }
+            }
+        }
+        let fetch_body = serde_json::json!({
+            "action": "fetch_snapshot",
+            "anchor_id": anchor_hex,
+        });
+        if let Ok(val) = sync_client::post_lock_freeze_action(client, &write_url, &fetch_body).await
+        {
+            if let Some(exp_val) = val.get("snapshot_export").cloned() {
+                if let Ok(exp) = serde_json::from_value::<SnapshotExport>(exp_val) {
+                    if exp.snapshot.lock_pub == srv.lock_pub {
+                        fetched.push(exp);
+                    }
+                }
+            }
+        }
+    }
+    fetched
 }
 
 async fn drive_imported_rotation_phase(
@@ -776,8 +902,7 @@ async fn drive_imported_rotation_phase(
     anchor_hex: &str,
     manifest: AnchorManifest,
     proposal: MigrationProposal,
-    imported_state_hash: [u8; 32],
-    import_acks: Vec<ImportAck>,
+    mut imported: ImportedStateBundle,
 ) -> Result<RotationStepOutcome, FrontendError> {
     let RotationEnv {
         state,
@@ -789,41 +914,68 @@ async fn drive_imported_rotation_phase(
         password,
     } = env;
 
-    // Phase 3: Collect >= Q_old verified commit signatures
-    let prop_hash = proposal
-        .core_digest()
-        .map_err(|e| lifecycle_err(format!("Invalid migration proposal: {}", e)))?;
-    let commit_digest = MigrationCert::commit_digest(
+    let (mut commit_sigs, conflict_hashes) = collect_commit_sigs_or_conflicts(
+        client,
+        lifecycle,
+        &manifest,
         &anchor_id,
-        &prop_hash,
-        proposal.to_rev,
-        &imported_state_hash,
-    );
-    let mut commit_sigs: Vec<CommitteeSignature> = Vec::new();
-    for old_srv in &manifest.servers {
-        let (write_url, _) = resolve_server_locator(old_srv, &lifecycle.l2_probe_cache);
-        if let Ok(cs) = sync_client::post_lock_commit_sign(
-            client,
-            &write_url,
-            &anchor_id,
-            &proposal,
-            &imported_state_hash,
-            &import_acks,
-        )
-        .await
+        &proposal,
+        &imported.imported_state_hash,
+        &imported.import_acks,
+    )
+    .await;
+
+    // T-K4-4: Converge onto an already-committed state hash if threshold not yet met.
+    if commit_sigs.len() < usize::from(manifest.threshold) && !conflict_hashes.is_empty() {
+        if let Some((target_hash, _)) = conflict_hashes
+            .into_iter()
+            .max_by(|(h1, c1), (h2, c2)| c1.cmp(c2).then_with(|| h2.cmp(h1)))
         {
-            if cs.lock_pub == old_srv.lock_pub
-                && cs.committed_at > 0
-                && verify_ed25519_strict(&cs.lock_pub, &commit_digest, &cs.sig)
-                && !commit_sigs
-                    .iter()
-                    .any(|existing| existing.lock_pub == cs.lock_pub)
-            {
-                commit_sigs.push(cs);
+            let mut combined =
+                fetch_fresh_committee_exports(client, lifecycle, &manifest, anchor_hex).await;
+            combined.extend(imported.import_snapshots.iter().cloned());
+            if let Some((conv_snaps, conv_qcs)) = select_convergent_snapshot_subset(
+                &anchor_id,
+                &manifest,
+                &proposal,
+                &combined,
+                &imported.import_quorum_certificates,
+                DEFAULT_LOCK_POW_BASE_BITS,
+                target_hash,
+            ) {
+                if let Ok(conv_acks) = run_stateless_imports_for_hash(
+                    client,
+                    lifecycle,
+                    &anchor_id,
+                    &manifest,
+                    &proposal,
+                    &conv_snaps,
+                    &conv_qcs,
+                    &target_hash,
+                )
+                .await
+                {
+                    let (conv_sigs, _) = collect_commit_sigs_or_conflicts(
+                        client,
+                        lifecycle,
+                        &manifest,
+                        &anchor_id,
+                        &proposal,
+                        &target_hash,
+                        &conv_acks,
+                    )
+                    .await;
+                    if conv_sigs.len() >= usize::from(manifest.threshold)
+                        || conv_sigs.len() > commit_sigs.len()
+                    {
+                        imported.imported_state_hash = target_hash;
+                        imported.import_acks = conv_acks;
+                        imported.import_snapshots = conv_snaps;
+                        imported.import_quorum_certificates = conv_qcs;
+                        commit_sigs = conv_sigs;
+                    }
+                }
             }
-        }
-        if commit_sigs.len() >= usize::from(manifest.threshold) {
-            break;
         }
     }
 
@@ -831,8 +983,10 @@ async fn drive_imported_rotation_phase(
         &manifest,
         &anchor_id,
         proposal,
-        imported_state_hash,
-        import_acks,
+        imported.imported_state_hash,
+        imported.import_acks,
+        imported.import_snapshots.clone(),
+        imported.import_quorum_certificates.clone(),
         commit_sigs,
     )? {
         CommitPhaseDecision::AwaitCommitSigs(phase) => {
@@ -841,14 +995,35 @@ async fn drive_imported_rotation_phase(
         CommitPhaseDecision::Finalized(m) => m,
     };
 
-    let mut final_urls = HashSet::new();
-    for srv in manifest.servers.iter().chain(next_manifest.servers.iter()) {
+    // Finalize new committee targets first with full import snapshots/QCs, then retire old servers.
+    let mut finalized_urls = HashSet::new();
+    for srv in &next_manifest.servers {
         let (write_url, _) = resolve_server_locator(srv, &lifecycle.l2_probe_cache);
-        final_urls.insert(write_url);
+        if finalized_urls.insert(write_url.clone()) {
+            let _ = sync_client::post_lock_commit_finalize(
+                client,
+                &write_url,
+                &anchor_id,
+                &next_manifest,
+                &imported.import_snapshots,
+                &imported.import_quorum_certificates,
+            )
+            .await;
+        }
     }
-    for url in final_urls {
-        let _ =
-            sync_client::post_lock_commit_finalize(client, &url, &anchor_id, &next_manifest).await;
+    for srv in &manifest.servers {
+        let (write_url, _) = resolve_server_locator(srv, &lifecycle.l2_probe_cache);
+        if finalized_urls.insert(write_url.clone()) {
+            let _ = sync_client::post_lock_commit_finalize(
+                client,
+                &write_url,
+                &anchor_id,
+                &next_manifest,
+                &[],
+                &[],
+            )
+            .await;
+        }
     }
 
     let new_rev = next_manifest.revision;
@@ -917,7 +1092,7 @@ async fn drive_active_rotation(
         return Ok(outcome);
     }
 
-    let (proposal, (imported_state_hash, import_acks)) = match phase {
+    let (proposal, imported_bundle) = match phase {
         StoredRotationPhase::Proposed {
             proposal,
             effective_at_secs,
@@ -940,6 +1115,8 @@ async fn drive_active_rotation(
             proposal,
             imported_state_hash_hex,
             import_acks,
+            import_snapshots,
+            import_quorum_certificates,
         } => {
             let imported_state_hash =
                 decode_hex_fixed::<32>(&imported_state_hash_hex).map_err(lifecycle_err)?;
@@ -949,7 +1126,15 @@ async fn drive_active_rotation(
                 &proposal,
                 &imported_state_hash,
             )?;
-            (proposal, (imported_state_hash, import_acks))
+            (
+                proposal,
+                ImportedStateBundle {
+                    imported_state_hash,
+                    import_acks,
+                    import_snapshots,
+                    import_quorum_certificates,
+                },
+            )
         }
     };
 
@@ -959,8 +1144,7 @@ async fn drive_active_rotation(
         &anchor_hex,
         manifest,
         proposal,
-        imported_state_hash,
-        import_acks,
+        imported_bundle,
     )
     .await
 }

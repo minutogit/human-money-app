@@ -840,7 +840,7 @@ pub async fn post_lock_commit_sign(
     proposal: &MigrationProposal,
     imported_state_hash: &[u8; 32],
     import_acks: &[ImportAck],
-) -> Result<CommitteeSignature, SyncClientError> {
+) -> Result<LockCommitSignOutcome, SyncClientError> {
     let payload = serde_json::json!({
         "action": "sign_commit",
         "anchor_id": hex::encode(anchor_id),
@@ -848,14 +848,35 @@ pub async fn post_lock_commit_sign(
         "imported_state_hash": hex::encode(imported_state_hash),
         "import_acks": import_acks,
     });
-    let resp = post_sync_json(
-        client,
-        write_url,
-        "lock_commit",
-        &payload,
-        &format!("posting ?lock_commit sign_commit to {}", write_url),
-    )
-    .await?;
+    let url = append_sync_query(write_url, "lock_commit")?;
+    let op = format!("posting ?lock_commit sign_commit to {}", write_url);
+    let resp = client
+        .post(&url)
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|e| SyncClientError::Transport(format!("Network error {}: {}", op, e)))?;
+    if resp.status().as_u16() == 409 {
+        let bytes = read_response_bytes_bounded(resp, MAX_JSON_META_BODY_BYTES, &op).await?;
+        if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+            if val.get("error").and_then(|v| v.as_str()) == Some("commit_state_hash_conflict") {
+                if let Some(hash_hex) = val.get("committed_state_hash").and_then(|v| v.as_str()) {
+                    if let Ok(committed_state_hash) = decode_hex_fixed::<32>(hash_hex.trim()) {
+                        return Ok(LockCommitSignOutcome::StateHashConflict {
+                            committed_state_hash,
+                        });
+                    }
+                }
+            }
+        }
+        return Err(SyncClientError::HttpStatus {
+            status: 409,
+            retry_after_secs: None,
+            context: op,
+            snippet: sanitize_error_snippet(&bytes),
+        });
+    }
+    let resp = map_unexpected_status(resp, &op).await?;
     let parsed: LockCommitSignResponseDto = read_response_json_bounded(
         resp,
         MAX_JSON_META_BODY_BYTES,
@@ -877,7 +898,7 @@ pub async fn post_lock_commit_sign(
             "Returned CommitteeSignature failed verification".to_string(),
         ));
     }
-    Ok(parsed.committee_signature)
+    Ok(LockCommitSignOutcome::Signed(parsed.committee_signature))
 }
 
 pub async fn post_lock_commit_finalize(
@@ -885,11 +906,15 @@ pub async fn post_lock_commit_finalize(
     write_url: &str,
     anchor_id: &[u8; 32],
     new_manifest: &AnchorManifest,
+    import_snapshots: &[SnapshotExport],
+    import_quorum_certificates: &[QuorumCertificate],
 ) -> Result<(), SyncClientError> {
     let payload = serde_json::json!({
         "action": "finalize",
         "anchor_id": hex::encode(anchor_id),
         "new_manifest": new_manifest,
+        "import_snapshots": import_snapshots,
+        "import_quorum_certificates": import_quorum_certificates,
     });
     post_sync_json(
         client,

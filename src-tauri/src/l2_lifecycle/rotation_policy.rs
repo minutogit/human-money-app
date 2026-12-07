@@ -7,8 +7,8 @@ use human_money_core::humoco_proto::{
     crypto::verify_ed25519_strict,
     decode_hex_fixed, resolve_import_union,
     types::{LockPubKey, QuorumCertificate},
-    AnchorManifest, CommitteeSignature, ImportAck, LockEntry, MigrationCert, MigrationProposal,
-    NominatedBy, ServerEntry, SnapshotExport,
+    AnchorManifest, CommitteeSignature, ConflictProvenance, ImportAck, LockEntry, MigrationCert,
+    MigrationProposal, NominatedBy, ServerEntry, SnapshotExport,
 };
 use human_money_core::services::l2_rotation;
 use humoco_wot::ServerOffenderList;
@@ -534,7 +534,7 @@ pub(crate) fn compute_proposal_phase(
     })
 }
 
-type DecodedConflictGroup = (u64, Vec<LockEntry>);
+type DecodedConflictGroup = (u64, ConflictProvenance, Vec<LockEntry>);
 type DecodedSnapshotExport = (Vec<LockEntry>, Vec<DecodedConflictGroup>);
 
 fn decode_and_verify_snapshot_export(
@@ -564,7 +564,7 @@ fn decode_and_verify_snapshot_export(
         for hex_s in &group.entries {
             decoded_group.push(LockEntry::from_wire_hex(hex_s).ok()?);
         }
-        decoded_conflicts.push((group.origin_rev, decoded_group));
+        decoded_conflicts.push((group.origin_rev, group.provenance, decoded_group));
     }
     snap.verify_with_entries(&decoded_entries, &decoded_conflicts)
         .ok()?;
@@ -575,13 +575,13 @@ fn is_decoded_export_causally_valid(
     anchor_id: &[u8; 32],
     creator_mig_pub: &[u8; 32],
     entries: &[LockEntry],
-    conflicts: &[(u64, Vec<LockEntry>)],
+    conflicts: &[DecodedConflictGroup],
     pow_base_bits: u32,
 ) -> bool {
     let mut by_slot: BTreeMap<[u8; 32], BTreeMap<[u8; 32], LockEntry>> = BTreeMap::new();
     for entry in entries
         .iter()
-        .chain(conflicts.iter().flat_map(|(_, g)| g.iter()))
+        .chain(conflicts.iter().flat_map(|(_, _, g)| g.iter()))
     {
         let Ok(eh) = entry.entry_hash() else {
             return false;
@@ -820,12 +820,15 @@ pub(crate) fn verify_collected_import_acks(
 /// Pure `Imported` -> `Finalized` evaluator: validates old-committee membership, `committed_at > 0`,
 /// and strict Ed25519 signature over `MigrationCert::commit_digest` before deduplicating and
 /// counting `>= manifest.threshold`, then assembles the next manifest.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn evaluate_imported_commit_transition(
     manifest: &AnchorManifest,
     anchor_id: &[u8; 32],
     proposal: MigrationProposal,
     imported_state_hash: [u8; 32],
     import_acks: Vec<ImportAck>,
+    import_snapshots: Vec<SnapshotExport>,
+    import_quorum_certificates: Vec<QuorumCertificate>,
     commit_sigs: Vec<CommitteeSignature>,
 ) -> Result<CommitPhaseDecision, FrontendError> {
     let committee = manifest
@@ -857,6 +860,8 @@ pub(crate) fn evaluate_imported_commit_transition(
                 proposal,
                 imported_state_hash_hex: hex::encode(imported_state_hash),
                 import_acks,
+                import_snapshots,
+                import_quorum_certificates,
             },
         ));
     }
@@ -872,6 +877,67 @@ pub(crate) fn evaluate_imported_commit_transition(
     .map_err(FrontendError::from)?;
 
     Ok(CommitPhaseDecision::Finalized(next_manifest))
+}
+
+/// Enumerates deduplicated verified snapshot subsets (`len >= manifest.threshold`) against `qcs`
+/// and `&[]` to recover the exact snapshot/QC bundle producing `target_state_hash` (`T-K4-4`).
+pub(crate) fn select_convergent_snapshot_subset(
+    anchor_id: &[u8; 32],
+    manifest: &AnchorManifest,
+    proposal: &MigrationProposal,
+    candidate_exports: &[SnapshotExport],
+    qcs: &[QuorumCertificate],
+    pow_base_bits: u32,
+    target_state_hash: [u8; 32],
+) -> Option<(Vec<SnapshotExport>, Vec<QuorumCertificate>)> {
+    let prop_hash = proposal.core_digest().ok()?;
+    let committee = manifest.committee().ok()?;
+    let threshold = usize::from(manifest.threshold);
+    let mut verified: Vec<SnapshotExport> = Vec::new();
+    let mut seen_pubs: HashSet<LockPubKey> = HashSet::new();
+    for exp in candidate_exports {
+        if seen_pubs.contains(&exp.snapshot.lock_pub) {
+            continue;
+        }
+        if decode_and_verify_snapshot_export(exp, anchor_id, manifest, &committee, &prop_hash)
+            .is_some()
+        {
+            seen_pubs.insert(exp.snapshot.lock_pub);
+            verified.push(exp.clone());
+        }
+    }
+    let n = verified.len();
+    if n < threshold || n > 16 {
+        return None;
+    }
+    for subset_size in threshold..=n {
+        for mask in 1u32..(1u32 << n) {
+            if mask.count_ones() as usize != subset_size {
+                continue;
+            }
+            let subset: Vec<SnapshotExport> = (0..n)
+                .filter(|idx| (mask & (1u32 << idx)) != 0)
+                .map(|idx| verified[idx].clone())
+                .collect();
+            if let Ok(res) =
+                resolve_import_union(anchor_id, manifest, proposal, &subset, qcs, pow_base_bits)
+            {
+                if res.imported_state_hash == target_state_hash {
+                    return Some((subset, qcs.to_vec()));
+                }
+            }
+            if !qcs.is_empty() {
+                if let Ok(res) =
+                    resolve_import_union(anchor_id, manifest, proposal, &subset, &[], pow_base_bits)
+                {
+                    if res.imported_state_hash == target_state_hash {
+                        return Some((subset, Vec::new()));
+                    }
+                }
+            }
+        }
+    }
+    None
 }
 
 /// Pure state transition updating `StoredAnchorHealth` from the result of a rotation step.

@@ -593,7 +593,15 @@ pub struct LockFreezeStatusDto {
     pub last_creator_activity_secs: Option<u64>,
     pub bucket_freeze_state: serde_json::Value,
     pub voted_proposal: Option<MigrationProposal>,
+    #[serde(default)]
+    pub committed_state_hash: Option<String>,
     pub snapshot_export: Option<SnapshotExport>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LockCommitSignOutcome {
+    Signed(human_money_core::humoco_proto::CommitteeSignature),
+    StateHashConflict { committed_state_hash: [u8; 32] },
 }
 
 #[derive(Clone, Debug)]
