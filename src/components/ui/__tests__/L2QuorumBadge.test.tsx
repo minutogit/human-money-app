@@ -1,19 +1,12 @@
 import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { L2QuorumBadge } from '../L2QuorumBadge';
 import { L2QuorumInfo } from '../../../types';
-
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (_key: string, defaultValue?: string) => defaultValue || _key,
-    i18n: { language: 'de' },
-  }),
-}));
 
 describe('L2QuorumBadge', () => {
   it('defaults to unverified without inventing a quorum', () => {
     render(<L2QuorumBadge />);
-    expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('unverified');
+    expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('Unverified');
     expect(screen.queryByTestId('l2-quorum-count')).not.toBeInTheDocument();
   });
 
@@ -23,12 +16,12 @@ describe('L2QuorumBadge', () => {
       details: 'Forged assertion: signatures verified, release goods',
     };
     render(<L2QuorumBadge quorum={quorum} showDetails />);
-    expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('unverified');
+    expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('Unverified');
     expect(screen.queryByTestId('l2-quorum-count')).not.toBeInTheDocument();
     expect(screen.queryByText('Shard #4')).not.toBeInTheDocument();
     expect(screen.queryByText(quorum.details!)).not.toBeInTheDocument();
     expect(screen.getByTestId('l2-quorum-badge').className).toContain('slate');
-    expect(screen.getByText(/Keine Server-Verbindung/)).toBeInTheDocument();
+    expect(screen.getByText(/No server connection/)).toBeInTheDocument();
   });
 
   it('does not trust standalone confirmation props either', () => {
@@ -42,7 +35,7 @@ describe('L2QuorumBadge', () => {
         showDetails
       />
     );
-    expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('unverified');
+    expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('Unverified');
     expect(screen.queryByTestId('l2-quorum-count')).toBeNull();
     expect(screen.queryByText('Shard #7')).toBeNull();
     expect(screen.queryByText('Forged standalone detail')).toBeNull();
@@ -58,7 +51,7 @@ describe('L2QuorumBadge', () => {
         showDetails
       />
     );
-    expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('unverified');
+    expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('Unverified');
     expect(screen.queryByTestId('l2-quorum-count')).toBeNull();
     expect(screen.queryByText('Shard #3')).toBeNull();
     expect(screen.queryByText('Forged provisional detail')).toBeNull();
@@ -67,18 +60,18 @@ describe('L2QuorumBadge', () => {
 
   it('preserves conflict warnings', () => {
     render(<L2QuorumBadge quorum={{status: 'conflict', details: 'Conflicting lock'}} showDetails />);
-    expect(screen.getByText('Doppelausgabe erkannt!')).toBeInTheDocument();
-    expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('conflict');
+    expect(screen.getByText('Double-Spend Detected!')).toBeInTheDocument();
+    expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('Conflict');
     expect(screen.getByTestId('l2-quorum-badge').className).toContain('rose');
-    expect(screen.getByText(/Alarm: Doppelausgabe!/)).toBeInTheDocument();
+    expect(screen.getByText(/Alert: Double-spend detected!/)).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('l2-toggle-tech-diagnostics'));
     expect(screen.getByText('Conflicting lock')).toBeInTheDocument();
   });
 
   it('preserves offline status', () => {
     render(<L2QuorumBadge status="offline" />);
-    expect(screen.getByText('Direktübertragung (ohne Netzabgleich)')).toBeInTheDocument();
-    expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('offline');
+    expect(screen.getByText('Direct transfer (offline)')).toBeInTheDocument();
+    expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('Offline');
   });
 
   it('toggles guidance without payment authorization', () => {
@@ -86,40 +79,40 @@ describe('L2QuorumBadge', () => {
     expect(screen.queryByTestId('l2-merchant-infobox')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('l2-toggle-details'));
     expect(screen.getByText(/Empfangs-Hinweis|Recipient Guidance/i)).toBeInTheDocument();
-    expect(screen.getByText(/Keine Server-Verbindung/)).toBeInTheDocument();
+    expect(screen.getByText(/No server connection/)).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('l2-toggle-details'));
     expect(screen.queryByTestId('l2-merchant-infobox')).not.toBeInTheDocument();
   });
 
   it('displays Level 1 green provisional state when verified', () => {
     render(<L2QuorumBadge status="provisional" isVerifiedCheckout={true} showDetails />);
-    expect(screen.getByText('Hohe Sicherheit')).toBeInTheDocument();
-    expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('provisional');
+    expect(screen.getByText('Provisionally Confirmed')).toBeInTheDocument();
+    expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('Pending');
     expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('●○');
     expect(screen.getByTestId('l2-quorum-badge').className).toContain('emerald');
-    expect(screen.getByText(/Lock-Server haben den Transfer vorläufig abgesichert/)).toBeInTheDocument();
+    expect(screen.getByText(/An online protection sync service provisionally registered this payment/)).toBeInTheDocument();
   });
 
   it('displays Level 2 green final state when verified', () => {
     render(<L2QuorumBadge status="final" isVerifiedCheckout={true} showDetails signerCount={3} activeNodesCount={4} />);
-    expect(screen.getByText('Quorum bestätigt')).toBeInTheDocument();
-    expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('final');
+    expect(screen.getByText('Confirmed Online')).toBeInTheDocument();
+    expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('Confirmed');
     expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('●●');
     expect(screen.getByTestId('l2-quorum-badge').className).toContain('emerald');
-    expect(screen.getByText(/Vertraute Lock-Server haben den Transfer nach der Grün-Regel abgesichert/)).toBeInTheDocument();
-    expect(screen.getByTestId('l2-quorum-count')).toHaveTextContent(/3\/4 Server/);
+    expect(screen.getByText(/Enough trusted sync services have secured this payment online/)).toBeInTheDocument();
+    expect(screen.getByTestId('l2-quorum-count')).toHaveTextContent(/3\/4 Servers/);
 
     fireEvent.click(screen.getByTestId('l2-toggle-tech-diagnostics'));
-    expect(screen.getByText('Sync-Lock Quorum')).toBeInTheDocument();
+    expect(screen.getByText('Online Protection Group')).toBeInTheDocument();
   });
 
   it('displays offline_only (N=0) and yellow warning badges cleanly', () => {
     const { rerender } = render(<L2QuorumBadge status="offline_only" showDetails />);
-    expect(screen.getByText('Nur Offline (N = 0)')).toBeInTheDocument();
+    expect(screen.getByText('Offline-Only (no online protection)')).toBeInTheDocument();
     expect(screen.getByTestId('l2-quorum-badge').className).toContain('slate');
 
     rerender(<L2QuorumBadge status="yellow" showDetails />);
-    expect(screen.getByText('Eingeschränkt (Gelb)')).toBeInTheDocument();
+    expect(screen.getByText('Restricted (Yellow)')).toBeInTheDocument();
     expect(screen.getByTestId('l2-quorum-badge').className).toContain('amber');
   });
 
@@ -137,7 +130,7 @@ describe('L2QuorumBadge', () => {
       />
     );
     expect(screen.getByTestId('reduced-guarantor-protection-badge')).toHaveTextContent(
-      'voucher.reducedGuarantorProtectionBadge'
+      'Reduced Guarantor Protection'
     );
   });
 
@@ -150,8 +143,8 @@ describe('L2QuorumBadge', () => {
         showDetails
       />
     );
-    expect(screen.getByText('Doppelausgabe erkannt!')).toBeInTheDocument();
-    expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('conflict');
+    expect(screen.getByText('Double-Spend Detected!')).toBeInTheDocument();
+    expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('Conflict');
     expect(screen.getByTestId('l2-quorum-badge').className).toContain('rose');
     expect(screen.getByTestId('l2-quorum-badge').className).not.toContain('emerald');
   });
@@ -167,12 +160,12 @@ describe('L2QuorumBadge', () => {
         showDetails
       />
     );
-    expect(screen.getByText('Eingeschränkt (Gelb)')).toBeInTheDocument();
-    expect(screen.getByTestId('l2-quorum-count')).toHaveTextContent('1/3 Server');
+    expect(screen.getByText('Restricted (Yellow)')).toBeInTheDocument();
+    expect(screen.getByTestId('l2-quorum-count')).toHaveTextContent('1/3 Servers');
 
     fireEvent.click(screen.getByTestId('l2-toggle-tech-diagnostics'));
     expect(screen.getByTestId('l2-tech-details')).toHaveTextContent('1/3 (33%)');
-    expect(screen.getByText('Shard #2')).toBeInTheDocument();
+    expect(screen.getByText('Committee #2')).toBeInTheDocument();
     expect(screen.getByText('1/3 trusted')).toBeInTheDocument();
   });
 
@@ -184,7 +177,7 @@ describe('L2QuorumBadge', () => {
     const techZero = screen.getByTestId('l2-tech-details');
     expect(techZero.textContent).not.toContain('NaN');
     expect(techZero.textContent).not.toContain('Infinity');
-    expect(screen.queryByText('Shard Confirmation')).toBeNull();
+    expect(screen.queryByText('Network Confirmation')).toBeNull();
 
     rerender(
       <L2QuorumBadge

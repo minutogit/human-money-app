@@ -714,7 +714,7 @@ amount_decimal_places = 4`,
     await userEvent.click(within(confirmDialog).getByRole('button', { name: /Create Voucher/i }));
 
     const diffDialog = await screen.findByRole('dialog');
-    expect(within(diffDialog).getByText('Online protection servers changed')).toBeInTheDocument();
+    expect(within(diffDialog).getByText('Sync services for online protection changed')).toBeInTheDocument();
     expect(within(diffDialog).getByText(/2 of 3.*1 of 1/)).toBeInTheDocument();
 
     await userEvent.click(

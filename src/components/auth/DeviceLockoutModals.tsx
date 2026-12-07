@@ -188,7 +188,7 @@ export const DeviceLockoutModal: React.FC<DeviceLockoutModalProps> = ({
                                 >
                                     <span className="flex items-center gap-1.5">
                                         <Key size={14} />
-                                        {t('auth.handoverReclaimTitle', 'Reactivate Wallet on This Device')}
+                                        {t('auth.handoverReclaimTitle')}
                                     </span>
                                     {showReclaim ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                                 </button>
@@ -202,10 +202,7 @@ export const DeviceLockoutModal: React.FC<DeviceLockoutModalProps> = ({
                                         className="mt-3 space-y-3 text-left animate-in slide-in-from-top-2 duration-150"
                                     >
                                         <p className="text-xs text-gray-500">
-                                            {t(
-                                                'auth.handoverReclaimDesc',
-                                                'To reactivate this device, enter your password. This transfers the active lock to this device and deactivates the other device.'
-                                            )}
+                                            {t('auth.handoverReclaimDesc')}
                                         </p>
                                         <Input
                                             type="password"
@@ -239,7 +236,7 @@ export const DeviceLockoutModal: React.FC<DeviceLockoutModalProps> = ({
                                             ) : (
                                                 <Lock size={14} />
                                             )}
-                                            {t('auth.handoverReclaimBtn', 'Reclaim Wallet on This Device')}
+                                            {t('auth.handoverReclaimBtn')}
                                         </Button>
                                     </form>
                                 )}

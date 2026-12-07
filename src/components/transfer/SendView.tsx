@@ -83,11 +83,7 @@ export function SendView({
                             <span>{syncAlertSummary.title}</span>
                         </div>
                         <p className="leading-relaxed">
-                            {syncAlertSummary.description ||
-                                t(
-                                    'transfer.pendingL2ReconciliationDesc',
-                                    'Nach einer Wiederherstellung aus der Sicherung ist vor dem Ausgeben von Gutscheinen ein einmaliger Online-Sicherheitsabgleich erforderlich, um SST-V4-Konflikte auszuschließen.',
-                                )}
+                            {syncAlertSummary.description || t('transfer.pendingL2ReconciliationDesc')}
                         </p>
                         {syncAlertSummary.needsL2Reconcile && (
                             <Button
@@ -102,8 +98,8 @@ export function SendView({
                                     className={flow.isReconcilingL2 ? 'animate-spin mr-2' : 'mr-2'}
                                 />
                                 {flow.isReconcilingL2
-                                    ? t('profile.backupRestoreReconcilingL2', 'Gleiche mit Layer 2 ab...')
-                                    : t('profile.backupRestoreReconcileL2Btn', 'Jetzt online abgleichen')}
+                                    ? t('profile.backupRestoreReconcilingL2')
+                                    : t('profile.backupRestoreReconcileL2Btn')}
                             </Button>
                         )}
                     </div>

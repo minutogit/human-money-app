@@ -177,7 +177,7 @@ export function TimelineSection({
                   <div className="text-[9px] text-theme-light flex items-center justify-between gap-2 flex-wrap">
                     <span className="inline-flex items-center gap-1.5">
                       <span>{t('transfer.from')}:</span>
-                      {tItem.senderId ? <TechId value={tItem.senderId} kind="did" /> : <span>SYSTEM</span>}
+                      {tItem.senderId ? <TechId value={tItem.senderId} kind="did" /> : <span>{t('voucher.timelineSystem').toUpperCase()}</span>}
                     </span>
                     <span>{formatDateTime(tItem.tTime).split(',')[0]}</span>
                   </div>

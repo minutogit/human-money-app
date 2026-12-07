@@ -785,7 +785,7 @@ amount_decimal_places = 4`,
     fireEvent.click(confirmBtn);
 
     await waitFor(() => {
-      expect(screen.getByText(/awaiting Layer 2 confirmation/i)).toBeInTheDocument();
+      expect(screen.getByText(/awaiting online confirmation/i)).toBeInTheDocument();
     });
     expect(screen.queryByText(/Validation failed\./i)).not.toBeInTheDocument();
   });

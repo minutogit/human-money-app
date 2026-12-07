@@ -232,16 +232,13 @@ export function useTransactionHistory() {
                 const parts: string[] = [];
                 if (recipientCount > 0) {
                     parts.push(
-                        t('history.redepositSuccess', 'In {{count}} Ablage(n) hinterlegt', {
+                        t('history.redepositSuccess', {
                             count: recipientCount,
                         }),
                     );
                 } else if (res.depositedTo > 0) {
                     parts.push(
-                        t(
-                            'history.redepositOwnCopyOnly',
-                            'Nur als eigene Kopie gesichert – Empfänger hat keinen aktiven Sync-Dienst.',
-                        ),
+                        t('history.redepositOwnCopyOnly'),
                     );
                 }
                 if (res.errors.length > 0) {

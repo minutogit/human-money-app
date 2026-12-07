@@ -232,8 +232,8 @@ export function TransactionDetailsModal({
                                             <UploadCloud size={12} />
                                         )}
                                         {isRedepositing
-                                            ? t('transfer.depositing', 'Hinterlege...')
-                                            : t('history.redepositButton', 'Erneut in Ablage hinterlegen')}
+                                            ? t('transfer.depositing')
+                                            : t('history.redepositButton')}
                                     </Button>
                                     {redepositFeedback && (
                                         <span className="block text-center text-[10px] font-bold text-amber-700 mt-1">

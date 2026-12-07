@@ -548,17 +548,17 @@ export function ReceiveSuccessView({ payload, pendingCommit, launchItem, onFinis
                                 <div className="min-w-0">
                                     <div className="flex items-center gap-2 flex-wrap">
                                         <span className="text-xs font-bold uppercase tracking-wider text-theme-secondary">
-                                            {t('transfer.pillars.l1Title', '1. Gutschein-Echtheit (L1)')}
+                                            {t('transfer.pillars.l1Title')}
                                         </span>
                                         <span className="inline-flex items-center gap-1 rounded-full text-[10px] px-2 py-0.5 font-bold uppercase tracking-wider bg-emerald-600 text-white">
                                             <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                                            {isVictim ? t('transfer.pillars.l1FormatOnly', 'Format intakt') : t('transfer.pillars.l1Valid', 'Echt & gültig')}
+                                            {isVictim ? t('transfer.pillars.l1FormatOnly') : t('transfer.pillars.l1Valid')}
                                         </span>
                                     </div>
                                     <p className="text-[11px] font-medium text-emerald-800 leading-relaxed break-words">
                                         {isVictim
-                                            ? t('transfer.pillars.l1DescVictim', 'Schein-Format mathematisch intakt (aber im Netzwerk als Doppelausgabe blockiert)')
-                                            : t('transfer.pillars.l1Desc', 'Schein mathematisch echt & unverfälscht (100 % offline geprüft)')}
+                                            ? t('transfer.pillars.l1DescVictim')
+                                            : t('transfer.pillars.l1Desc')}
                                     </p>
                                 </div>
                             </div>
@@ -567,11 +567,11 @@ export function ReceiveSuccessView({ payload, pendingCommit, launchItem, onFinis
                             </div>
                         </div>
 
-                        {/* Säule 2: Netzwerkschutz (L2) */}
+                        {/* Säule 2: Online-Schutz */}
                         <L2QuorumBadge
                             quorum={l2Quorum}
                             isVerifiedCheckout={Boolean(isLiveConfirmed || isProvisional)}
-                            pillarLabel={t('transfer.pillars.l2Prefix', '2. Netzwerkschutz (L2)')}
+                            pillarLabel={t('transfer.pillars.l2Prefix')}
                             reducedGuarantorProtection={checkoutVerdict?.reducedGuarantorProtection}
                         />
                     </div>
@@ -625,8 +625,8 @@ export function ReceiveSuccessView({ payload, pendingCommit, launchItem, onFinis
                                     </div>
                                     <p className="text-xs text-amber-900 font-medium mt-1 leading-relaxed break-words">
                                         {isMultiVoucherYellow
-                                            ? t('transfer.checkout.multiVoucherWarning', 'Dieses Bündel enthält mehrere Gutscheine. Bitte prüfe vor Warenherausgabe jeden Schein kurz manuell auf Vertrauen.')
-                                            : localizeMerchantWarning(checkoutVerdict?.merchantWarning, t('transfer.l2.yellowHint', 'Server-Netzwerk eingeschränkt erreichbar.'))}
+                                            ? t('transfer.checkout.multiVoucherWarning')
+                                            : localizeMerchantWarning(checkoutVerdict?.merchantWarning, t('transfer.l2.yellowHint'))}
                                     </p>
                                 </div>
                             </div>

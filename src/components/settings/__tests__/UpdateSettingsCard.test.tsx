@@ -226,7 +226,7 @@ describe('UpdateSettingsCard & UpdateBanner', () => {
 
         fireEvent.click(screen.getByTestId('update-download-button'));
         await waitFor(() => {
-            expect(screen.getByTestId('update-download-error')).toHaveTextContent(/SHA-256/i);
+            expect(screen.getByTestId('update-download-error')).toHaveTextContent(/damaged or altered|beschädigt oder verändert/i);
         });
     });
 });

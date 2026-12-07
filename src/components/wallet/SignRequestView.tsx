@@ -353,7 +353,7 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                     setGuarantorCheck(res);
                 } else {
                     setGuarantorCheck(null);
-                    setGuarantorCheckError(t('voucher.signRequest.guarantorAnchorCheckFailed', 'L2-Anker-Prüfung konnte nicht ausgewertet werden.'));
+                    setGuarantorCheckError(t('voucher.signRequest.guarantorAnchorCheckFailed'));
                 }
             };
             runAnchorCheck()
@@ -362,7 +362,7 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                         setGuarantorCheck(null);
                         setGuarantorCheckError(
                             translateError(err, t) ||
-                            t('voucher.signRequest.guarantorAnchorCheckFailed', 'L2-Anker-Prüfung fehlgeschlagen.')
+                            t('voucher.signRequest.guarantorAnchorCheckFailed')
                         );
                     }
                 })
@@ -1391,10 +1391,10 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                                     <ShieldCheck size={16} className="text-theme-primary animate-pulse shrink-0" />
                                     <Advanced
                                         fallback={
-                                            <span>{t('voucher.signRequest.guarantorAnchorCheckingSimple', 'Online-Schutz wird geprüft…')}</span>
+                                            <span>{t('voucher.signRequest.guarantorAnchorCheckingSimple')}</span>
                                         }
                                     >
-                                        <span>{t('voucher.signRequest.guarantorAnchorChecking', 'L2-Anker-Prüfung läuft…')}</span>
+                                        <span>{t('voucher.signRequest.guarantorAnchorChecking')}</span>
                                     </Advanced>
                                 </div>
                             )}
@@ -1407,7 +1407,7 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                                     <ShieldAlert size={16} className="text-rose-600 shrink-0 mt-0.5" />
                                     <Advanced
                                         fallback={
-                                            <span>{t('voucher.signRequest.guarantorAnchorCheckFailedSimple', 'Online-Schutz-Prüfung fehlgeschlagen. Signieren vorerst gesperrt.')}</span>
+                                            <span>{t('voucher.signRequest.guarantorAnchorCheckFailedSimple')}</span>
                                         }
                                     >
                                         <span>{guarantorCheckError}</span>
@@ -1432,9 +1432,9 @@ export function SignRequestView({ voucherData, requestMsgId, senderDid, anchorMa
                                                 <ShieldAlert size={16} className="text-rose-600" />
                                             )}
                                             <Advanced
-                                                fallback={t('voucher.signRequest.guarantorAnchorTitleSimple', 'Online protection check')}
+                                                fallback={t('voucher.signRequest.guarantorAnchorTitleSimple')}
                                             >
-                                                {t('voucher.signRequest.guarantorAnchorTitle', 'L2 Anchor Verification')}
+                                                {t('voucher.signRequest.guarantorAnchorTitle')}
                                             </Advanced>
                                         </span>
                                         <Advanced>

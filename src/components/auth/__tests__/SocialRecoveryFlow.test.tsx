@@ -405,7 +405,7 @@ describe('SocialRecoveryFlow Component', () => {
         fireEvent.click(screen.getByTestId('social-add-reply-btn'));
         expect(
             screen.getByText(
-                'This 6-digit number is the verification code (SAS) for comparison, not a recovery reply link. Please paste the full humoco://recovery-reply link from your contact.'
+                'This 6-digit number is only the check code for comparison, not a recovery reply link. Please paste the full reply link from your contact.'
             )
         ).toBeInTheDocument();
         expect(recoveryService.importGuardianRecoveryReply).not.toHaveBeenCalled();
@@ -521,7 +521,7 @@ describe('SocialRecoveryFlow Component', () => {
             expect(screen.getByTestId('social-passphrase-input')).toBeInTheDocument();
             expect(
                 screen.getAllByText(
-                    'An additional passphrase (25th word) was set when creating this profile. Please enter it here:'
+                    'An extra security word (13th or 25th word) was set for this profile. Please enter it here:'
                 )
             ).toHaveLength(2);
         });

@@ -347,7 +347,7 @@ export function getReceiveFileDialogFilters(t: TFunction): FileDialogFilter[] {
             extensions: ['standard', 'toml', 'hmcs'],
         },
         {
-            name: t('transfer.importFile.wotFilter', { defaultValue: 'Vertrauensnetz-Datei (.wot)' }),
+            name: t('transfer.importFile.wotFilter', { defaultValue: 'Vertrauensliste' }),
             extensions: ['wot', 'hmcwot'],
         },
         {

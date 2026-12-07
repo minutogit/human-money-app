@@ -286,7 +286,7 @@ describe('RestoreBackupView', () => {
         fireEvent.click(screen.getByTestId('words-continue-btn'));
 
         await waitFor(() => {
-            expect(screen.getByText('Verified Backup Manifest')).toBeInTheDocument();
+            expect(screen.getByText('Verified Backup')).toBeInTheDocument();
             expect(screen.getByText('Bob')).toBeInTheDocument();
         });
 

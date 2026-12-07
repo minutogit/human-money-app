@@ -253,7 +253,7 @@ describe('GlobalFileDropZone', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByText(/Known Offender|malicious actor|böswilliger/i)).toBeInTheDocument();
+      expect(screen.getByText(/double-spend attempt|Betrugsversuchs/i)).toBeInTheDocument();
     });
 
     fireEvent.drop(dropRoot, {

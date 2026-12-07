@@ -24,34 +24,16 @@ describe('UX Glossary Linting (docs/UX_GLOSSARY.md)', () => {
     const en = enJson as Record<string, string>;
 
     const stripPlaceholders = (text: string): string =>
-        text.replace(/\{\{[^}]+\}\}/g, '').replace(/humoco-sync-server/g, '');
+        text
+            .replace(/\{\{[^}]+\}\}/g, '')
+            .replace(/humoco-sync-(?:server|setup\.zip|update\.zip)/g, '')
+            .replace(/humoco:\/\/[^\s)"']*/g, '');
 
     const isAllowlisted = (key: string): boolean => {
         // Only help.*.long, help.*.deepDive, settings.advanced*, and *.expert.* keys may use technical terms
         if (/^help\.[^.]+\.(long|deepDive)$/.test(key)) return true;
         if (/^settings\.advanced/.test(key)) return true;
         if (/\.expert(\.|$)/.test(key)) return true;
-        return false;
-    };
-
-    const isTechnicalLockServerKey = (key: string): boolean => {
-        if (key === 'profile.backupRestoreOfflineNotice') return true;
-        if (key.startsWith('help.')) return true;
-        if (
-            key.startsWith('transfer.checkout.') ||
-            key.startsWith('transfer.l2.') ||
-            key === 'transfer.l2PreparedOfflineDesc'
-        ) {
-            return true;
-        }
-        if (key.startsWith('voucher.')) return true;
-        if (
-            /^settings\.(clearOwnServerBtn|l2Mode|ownLock|ownNominated)/.test(
-                key,
-            )
-        ) {
-            return true;
-        }
         return false;
     };
 
@@ -70,6 +52,26 @@ describe('UX Glossary Linting (docs/UX_GLOSSARY.md)', () => {
         { name: 'Feed', pattern: /\bFeed\b/i },
         { name: 'Listing', pattern: /\bListing\b/i },
         { name: 'Server', pattern: /\bServer\w*/i },
+        { name: 'Eingebucht', pattern: /\bEingebucht\b/i },
+        { name: 'Sync-Helfer', pattern: /Sync-Helfer/i },
+        { name: 'Ablage', pattern: /\bAblagen?\b/ },
+        { name: 'HuMoCo', pattern: /\bHuMoCo\b/i },
+        { name: 'Layer 1/2', pattern: /Layer[\s-]*[12]\b/i },
+        { name: 'L1/L2', pattern: /\bL[12]\b/ },
+        { name: 'SST', pattern: /(?<![a-zA-ZäöüÄÖÜß])SST(?:-?V[45])?(?![a-zA-ZäöüÄÖÜß])/i },
+        { name: 'Manifest', pattern: /\bManifest\w*/i },
+        { name: 'Lock-Server', pattern: /Lock-Server/i },
+        { name: 'Sync-Lock', pattern: /Sync-Lock/i },
+        { name: 'Quorum', pattern: /\bQuorum\b/i },
+        { name: 'N=0', pattern: /\bN\s*=\s*0\b/ },
+        { name: 'BIP39', pattern: /\bBIP39\b/i },
+        { name: 'ISO 5218', pattern: /ISO\s*5218/i },
+        { name: 'Daten-Blobs', pattern: /Daten-Blobs/i },
+        { name: 'Sicherheitsintegritätsdatensatz', pattern: /Sicherheitsintegritätsdatensatz/i },
+        { name: 'Ausgaberäume', pattern: /Ausgaberäume/i },
+        { name: 'Known Offender', pattern: /Known\s+Offender/i },
+        { name: 'quarantänisiert', pattern: /quarantänisiert\w*/i },
+        { name: 'Notfallzettel/Notfallblatt', pattern: /\b(Notfallzettel|Notfallblatt)\b/i },
     ];
 
     const WOT_KEY_PREFIXES = ['addressBook.', 'contacts.', 'wot.', 'help.wot', 'help.trustLevels'];
@@ -84,7 +86,6 @@ describe('UX Glossary Linting (docs/UX_GLOSSARY.md)', () => {
 
             const cleanText = stripPlaceholders(value);
             for (const { name, pattern } of FORBIDDEN_DE_PATTERNS) {
-                if (name === 'Server' && isTechnicalLockServerKey(key)) continue;
                 if (pattern.test(cleanText)) {
                     violations.push({ key, term: name, text: value });
                 }
@@ -132,6 +133,19 @@ describe('UX Glossary Linting (docs/UX_GLOSSARY.md)', () => {
             { name: 'Wallet', pattern: /\bWallet\b/i },
             { name: 'Listing', pattern: /\bListing\b/i },
             { name: '.wot', pattern: /\.wot/i },
+            { name: 'HuMoCo', pattern: /\bHuMoCo\b/i },
+            { name: 'Layer 1/2', pattern: /Layer[\s-]*[12]\b/i },
+            { name: 'L1/L2', pattern: /\bL[12]\b/ },
+            { name: 'SST', pattern: /(?<![a-zA-ZäöüÄÖÜß])SST(?:-?V[45])?(?![a-zA-ZäöüÄÖÜß])/i },
+            { name: 'Manifest', pattern: /\bManifest\w*/i },
+            { name: 'Sync-Lock', pattern: /Sync-Lock/i },
+            { name: 'Lock server', pattern: /Lock[\s-]servers?/i },
+            { name: 'Quorum', pattern: /\bQuorum\b/i },
+            { name: 'N=0', pattern: /\bN\s*=\s*0\b/ },
+            { name: 'BIP39', pattern: /\bBIP39\b/i },
+            { name: 'ISO 5218', pattern: /ISO\s*5218/i },
+            { name: 'Known Offender', pattern: /Known\s+Offender/i },
+            { name: 'Booked', pattern: /\bBooked\b/ },
         ];
 
         for (const [key, value] of Object.entries(en)) {
@@ -194,6 +208,25 @@ describe('UX Glossary Linting (docs/UX_GLOSSARY.md)', () => {
             'Pinnwand Feed aktualisieren',
             'Neues Listing anlegen',
             'Sync-Server verbinden',
+            'Zahlung beim Empfänger eingebucht',
+            'Dein Sync-Helfer ist offline',
+            'In Ablage hinterlegen',
+            'HuMoCo App öffnen',
+            'Schutz über Layer 2 und L1',
+            'SST-V4 Konflikt vermeiden',
+            'Signiertes Manifest prüfen',
+            'Lock-Server nicht erreichbar',
+            'Sync-Lock aktiv',
+            'Quorum nicht erreicht',
+            'Reiner Offline-Modus (N = 0)',
+            'BIP39-Passphrase eingeben',
+            'Gemäß ISO 5218 erforderlich',
+            'Backup enthält 3 Daten-Blobs',
+            'Fehlender Sicherheitsintegritätsdatensatz',
+            'Überträgt die aktiven Ausgaberäume',
+            'Als Known Offender markiert',
+            'Quarantänisierte Gutscheine',
+            'Notfallblatt ausdrucken',
         ];
 
         for (const sample of sampleViolations) {
@@ -241,6 +274,7 @@ describe('UX Glossary Linting (docs/UX_GLOSSARY.md)', () => {
             { name: 'nodos activos de Capa 2', pattern: /nodos activos de Capa 2/i },
             { name: 'nœuds actifs de Couche 2', pattern: /nœuds actifs de Couche 2/i },
             { name: 'nodi attivi di Livello 2', pattern: /nodi attivi di Livello 2/i },
+            { name: 'SST-V4', pattern: /SST[\s-]*V4/i },
         ];
 
         const violations: string[] = [];

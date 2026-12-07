@@ -2,6 +2,7 @@ import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ErrorBoundary } from '../ErrorBoundary';
+import i18n from '../../../i18n';
 import { logger } from '../../../utils/log';
 
 vi.mock('../../../utils/log', () => ({
@@ -49,6 +50,25 @@ describe('ErrorBoundary', () => {
         expect.objectContaining({ message: 'render boom' }),
       );
     } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it('renders localized German fallback UI when i18n language is set to de', async () => {
+    const prevLang = i18n.language;
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await i18n.changeLanguage('de');
+      render(
+        <ErrorBoundary>
+          <ExplodingChild />
+        </ErrorBoundary>,
+      );
+
+      expect(screen.getByText('Unerwarteter Fehler')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'App neu laden' })).toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage(prevLang);
       consoleErrorSpy.mockRestore();
     }
   });

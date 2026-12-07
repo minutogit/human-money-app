@@ -448,7 +448,10 @@ fn classify_error(msg: &str) -> (String, HashMap<String, String>) {
     {
         return ("error.storage.backupCorrupted".into(), details);
     }
-    if msg.contains("Wallet is locked") || msg.contains("AppService is locked") {
+    if msg.contains("Wallet is locked")
+        || msg.contains("Wallet session locked")
+        || msg.contains("AppService is locked")
+    {
         return ("error.wallet.locked".into(), details);
     }
     if msg.starts_with("Session timed out") {
@@ -1129,6 +1132,9 @@ mod tests {
         let from_str = FrontendError::from("Wallet is locked.".to_string());
         assert_eq!(from_str.code, "error.wallet.locked");
         assert_eq!(from_str.message, "Wallet is locked.");
+
+        let from_session_locked = FrontendError::from("Wallet session locked".to_string());
+        assert_eq!(from_session_locked.code, "error.wallet.locked");
 
         let pubkey_err =
             FrontendError::from(human_money_core::crypto::GetPubkeyError::InvalidDidFormat);

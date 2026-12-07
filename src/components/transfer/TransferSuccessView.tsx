@@ -345,7 +345,7 @@ export function TransferSuccessView({
                                                     {t('transfer.l2DispatchedTitle')}
                                                 </span>
                                                 <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                                                    {l2Dispatch.length} {l2Dispatch.length === 1 ? 'Lock-Intent' : 'Lock-Intents'}
+                                                    {l2Dispatch.length} {l2Dispatch.length === 1 ? t('transfer.l2ProtectionEntry') : t('transfer.l2ProtectionEntries')}
                                                 </span>
                                             </div>
                                             <p className="text-xs text-emerald-900/80 font-medium leading-relaxed">
@@ -378,7 +378,7 @@ export function TransferSuccessView({
                                                 {t('transfer.l2PreparedOfflineTitle')}
                                             </span>
                                             <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">
-                                                {l2Dispatch.length} {l2Dispatch.length === 1 ? 'Lock-Intent' : 'Lock-Intents'}
+                                                {l2Dispatch.length} {l2Dispatch.length === 1 ? t('transfer.l2ProtectionEntry') : t('transfer.l2ProtectionEntries')}
                                             </span>
                                         </div>
                                         <p className="text-xs text-theme-light font-medium leading-relaxed">

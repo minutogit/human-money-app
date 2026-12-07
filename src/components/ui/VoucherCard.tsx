@@ -114,7 +114,7 @@ export const VoucherCard = React.memo(({
         <div className="relative group">
             {voucher.isTestVoucher && (
                 <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-20 overflow-hidden rounded-3xl">
-                    <span className="text-[60px] font-black text-rose-500/10 -rotate-12 select-none uppercase tracking-[0.5em]">TEST</span>
+                    <span className="text-[60px] font-black text-rose-500/10 -rotate-12 select-none uppercase tracking-[0.5em]">{t('voucher.mode.test').toUpperCase()}</span>
                 </div>
             )}
             

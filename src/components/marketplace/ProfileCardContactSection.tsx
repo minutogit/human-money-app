@@ -315,7 +315,7 @@ export const ProfileCardContactSection: React.FC<ProfileCardContactSectionProps>
                     </div>
                     <Input
                         type="email"
-                        placeholder="name@beispiel.de"
+                        placeholder="name@example.org"
                         value={profile.email || ''}
                         maxLength={100}
                         onChange={(e) => onProfileChange({ ...profile, email: e.target.value })}

@@ -104,7 +104,7 @@ export function TransactionHistoryRow({
                                     className="font-semibold text-[9px] bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.2 rounded flex items-center gap-1"
                                 >
                                     <span>📦</span>
-                                    <span>{t('history.postWaitingForPickup', 'Im Sync-Dienst')}</span>
+                                    <span>{t('history.postWaitingForPickup')}</span>
                                 </span>
                             )}
                             {isSent && !isUnacknowledged && record.acknowledgedAt != null && (
@@ -114,7 +114,7 @@ export function TransactionHistoryRow({
                                     className="font-semibold text-[9px] bg-emerald-50 text-emerald-800 border border-emerald-200 px-1.5 py-0.2 rounded flex items-center gap-1"
                                 >
                                     <span>✓</span>
-                                    <span>{t('history.postAcknowledgedBadge', 'Eingebucht')}</span>
+                                    <span>{t('history.postAcknowledgedBadge')}</span>
                                 </span>
                             )}
                         </div>

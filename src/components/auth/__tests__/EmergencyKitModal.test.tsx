@@ -219,7 +219,7 @@ describe('EmergencyKitModal Component', () => {
         }
         const html = new TextDecoder().decode(savedBytes);
         expect(html).toContain('lang="en"');
-        expect(html).toContain('HuMoCo Profile Recovery (Emergency Kit)');
+        expect(html).toContain('Human Money Profile Recovery (Emergency Kit)');
         expect(html).toContain('<svg');
         expect(html).not.toContain('Wiederherstellungswörter');
         expect(html).not.toContain('Anleitung für den Ernstfall');

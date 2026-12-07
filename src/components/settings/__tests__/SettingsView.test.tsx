@@ -343,7 +343,7 @@ describe('SettingsView Component', () => {
     expect(document.getElementById('settings-standards-section')).toBeInTheDocument();
     expect(document.getElementById('settings-storage-section')).toBeInTheDocument();
     expect(document.getElementById('settings-host-section')).not.toBeInTheDocument();
-    expect(screen.getByText('Network & L2 Protection')).toBeInTheDocument();
+    expect(screen.getByText('Network & Online Voucher Protection')).toBeInTheDocument();
   });
 
   it('switches to Security & Backup tab and displays backup and access options while Privacy lives on Profile tab', async () => {
@@ -496,7 +496,7 @@ describe('SettingsView Component', () => {
 
     // Confirmation modal is open; confirm stays disabled until explicit password is entered
     expect(screen.getByText('Delete Profile Permanently?')).toBeInTheDocument();
-    expect(screen.getByText(/All local keys, vouchers, and settings for this profile will be permanently deleted/i)).toBeInTheDocument();
+    expect(screen.getByText(/All local data, vouchers, and settings for this profile will be permanently deleted/i)).toBeInTheDocument();
 
     const confirmBtn = screen.getByRole('button', { name: /^Delete$/i });
     expect(confirmBtn).toBeDisabled();

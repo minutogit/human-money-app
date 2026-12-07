@@ -92,7 +92,7 @@ describe('ForkLockOverlay Component', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('forklock-epoch-detail')).toHaveTextContent(/Epoch 5/i);
+      expect(screen.getByTestId('forklock-epoch-detail')).toHaveTextContent(/Device state #5/i);
     });
   });
 

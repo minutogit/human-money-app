@@ -170,7 +170,7 @@ describe('SyncServiceSettingsCard Component', () => {
             </UiModeProvider>
         );
 
-        expect(screen.getByText(/HuMoCo Sync-Dienst|HuMoCo Sync Service/i)).toBeInTheDocument();
+        expect(screen.getByText(/^(Sync-Dienst|Sync Service)$/i)).toBeInTheDocument();
         expect(screen.getByText(/Verbundene Dienste|Connected Services/i)).toBeInTheDocument();
         expect(screen.getByText(/Eigenen Dienst bereitstellen|Host Own Service/i)).toBeInTheDocument();
 

@@ -298,10 +298,7 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
                     </div>
 
                     <p className="text-[11px] text-theme-light pl-1">
-                        {t(
-                            'settings.syncInputHint',
-                            'Sync-Adresse oder .json-Sync-Liste (Schema: humoco-sync-list-v1 mit HTTPS-Adressen)',
-                        )}
+                        {t('settings.syncInputHint')}
                     </p>
 
                     {inputUrl.trim() && (

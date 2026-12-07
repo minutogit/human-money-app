@@ -65,7 +65,7 @@ export const ShareCardPanel: React.FC<ShareCardPanelProps> = ({
             const result = await saveBytesToFile(bytes, {
                 defaultFilename,
                 filters: [
-                    { name: t('marketplace.cardFilterName', 'HuMoCo Visitenkarte (.hmcard)'), extensions: ['hmcard'] },
+                    { name: t('marketplace.cardFilterName'), extensions: ['hmcard'] },
                 ],
                 mimeType: 'text/plain;charset=utf-8',
             });

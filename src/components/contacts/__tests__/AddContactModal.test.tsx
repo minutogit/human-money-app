@@ -464,7 +464,7 @@ describe('AddContactModal Component', () => {
       { status: 'ignored_stale', re: /gleicher oder neuerer Version|same or newer version/i },
       { status: 'rejected_expired', re: /abgelaufen|expired/i },
       { status: 'rejected_hops', re: /maximum allowed recommendation distance|Reichweite|hop/i },
-      { status: 'rejected_offender', re: /Known Offender|malicious|Betrugsverdacht|böswilliger/i },
+      { status: 'rejected_offender', re: /double-spend attempt|Betrugsversuchs/i },
     ];
 
     render(

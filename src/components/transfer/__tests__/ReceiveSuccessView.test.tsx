@@ -65,7 +65,7 @@ describe('ReceiveSuccessView payment evidence', () => {
     expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('●●');
     const goodsCard = screen.getByTestId('goods-release-card');
     expect(goodsCard).toHaveTextContent(/Ware sicher herausgeben|Safely hand over goods/i);
-    expect(goodsCard).toHaveTextContent(/Stufe 2|Level 2/i);
+    expect(goodsCard).toHaveTextContent(/Verified online|Online bestätigt/i);
     expect(screen.queryByTestId('merchant-approve-btn')).not.toBeInTheDocument();
   });
 
@@ -91,7 +91,7 @@ describe('ReceiveSuccessView payment evidence', () => {
     expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('●○');
     const goodsCard = screen.getByTestId('goods-release-card');
     expect(goodsCard).toHaveTextContent(/Ware freigegeben|Goods released/i);
-    expect(goodsCard).toHaveTextContent(/Stufe 1|Level 1/i);
+    expect(goodsCard).toHaveTextContent(/Provisionally checked|Vorläufig geprüft/i);
     expect(screen.queryByTestId('merchant-approve-btn')).not.toBeInTheDocument();
   });
 
@@ -708,7 +708,7 @@ describe('ReceiveSuccessView payment evidence', () => {
     );
 
     expect(screen.queryByText(/Offline-only voucher \(N = 0\)/)).not.toBeInTheDocument();
-    expect(screen.getByTestId('goods-release-card')).toHaveTextContent(/No server connection\.|Keine Server-Verbindung vorhanden/i);
+    expect(screen.getByTestId('goods-release-card')).toHaveTextContent(/No sync service connection|Keine Verbindung zu einem Sync-Dienst/i);
   });
 
   it('never shows yellow witness reassurance together with red quarantined/victim warning when both witness summary and quarantine verdict exist', () => {

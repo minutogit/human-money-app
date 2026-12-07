@@ -499,18 +499,12 @@ export function DashboardBanners({
                                                         {item.zone === 'critical'
                                                             ? t('transfer.importFile.criticalConflict')
                                                             : item.zone === 'past_l2_retention'
-                                                              ? t(
-                                                                    'transfer.importFile.pastL2Retention',
-                                                                    'Kulanz-Rücknahme (nach L2-Frist)',
-                                                                )
+                                                              ? t('transfer.importFile.pastL2Retention')
                                                               : t('transfer.importFile.syncFromBackup')}
                                                     </span>
                                                 </div>
                                                 <p className="text-[11px] text-theme-light line-clamp-2">
-                                                    {t(
-                                                        'dashboard.pendingToleranceSimpleHint',
-                                                        'Öffne die Prüfung, um die Abweichung vor der Buchung anzusehen.',
-                                                    )}
+                                                    {t('dashboard.pendingToleranceSimpleHint')}
                                                 </p>
                                                 <Advanced>
                                                     <p className="text-[11px] text-theme-light line-clamp-2 font-mono">

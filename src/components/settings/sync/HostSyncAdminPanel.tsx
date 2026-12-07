@@ -507,7 +507,7 @@ export const HostSyncAdminPanel: React.FC<HostSyncAdminPanelProps> = ({
                             type="url"
                             value={revokeReplacementUrl}
                             onChange={(e) => setRevokeReplacementUrl(e.target.value)}
-                            placeholder="https://neu.example.org/sync.php"
+                            placeholder={t('settings.syncHostUrlPlaceholder')}
                             className="w-full px-3 py-2 rounded-xl border border-theme-subtle bg-white text-xs font-mono"
                         />
                     </div>
