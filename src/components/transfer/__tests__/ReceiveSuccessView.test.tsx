@@ -26,7 +26,7 @@ describe('ReceiveSuccessView payment evidence', () => {
       expect(screen.getByTestId('l2-status-pill')).toHaveTextContent(/Unverified|Ungeprüft/i);
       expect(screen.queryByTestId('l2-quorum-count')).not.toBeInTheDocument();
       fireEvent.click(screen.getByTestId('l2-toggle-details'));
-      expect(screen.getByText(/Keine Server-Verbindung|No server connection/)).toBeInTheDocument();
+      expect(screen.getByText(/Keine Verbindung zu einem Sync-Dienst|No sync service connection/)).toBeInTheDocument();
     },
   );
 

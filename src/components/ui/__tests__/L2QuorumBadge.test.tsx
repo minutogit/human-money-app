@@ -18,10 +18,11 @@ describe('L2QuorumBadge', () => {
     render(<L2QuorumBadge quorum={quorum} showDetails />);
     expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('Unverified');
     expect(screen.queryByTestId('l2-quorum-count')).not.toBeInTheDocument();
-    expect(screen.queryByText('Shard #4')).not.toBeInTheDocument();
+    expect(screen.queryByText('Committee #4')).not.toBeInTheDocument();
     expect(screen.queryByText(quorum.details!)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('l2-toggle-tech-diagnostics')).toBeNull();
     expect(screen.getByTestId('l2-quorum-badge').className).toContain('slate');
-    expect(screen.getByText(/No server connection/)).toBeInTheDocument();
+    expect(screen.getByText(/No sync service connection/)).toBeInTheDocument();
   });
 
   it('does not trust standalone confirmation props either', () => {
@@ -37,7 +38,7 @@ describe('L2QuorumBadge', () => {
     );
     expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('Unverified');
     expect(screen.queryByTestId('l2-quorum-count')).toBeNull();
-    expect(screen.queryByText('Shard #7')).toBeNull();
+    expect(screen.queryByText('Committee #7')).toBeNull();
     expect(screen.queryByText('Forged standalone detail')).toBeNull();
     expect(screen.queryByTestId('l2-toggle-tech-diagnostics')).toBeNull();
 
@@ -53,7 +54,7 @@ describe('L2QuorumBadge', () => {
     );
     expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('Unverified');
     expect(screen.queryByTestId('l2-quorum-count')).toBeNull();
-    expect(screen.queryByText('Shard #3')).toBeNull();
+    expect(screen.queryByText('Committee #3')).toBeNull();
     expect(screen.queryByText('Forged provisional detail')).toBeNull();
     expect(screen.queryByTestId('l2-toggle-tech-diagnostics')).toBeNull();
   });
@@ -79,7 +80,7 @@ describe('L2QuorumBadge', () => {
     expect(screen.queryByTestId('l2-merchant-infobox')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('l2-toggle-details'));
     expect(screen.getByText(/Empfangs-Hinweis|Recipient Guidance/i)).toBeInTheDocument();
-    expect(screen.getByText(/No server connection/)).toBeInTheDocument();
+    expect(screen.getByText(/No sync service connection/)).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('l2-toggle-details'));
     expect(screen.queryByTestId('l2-merchant-infobox')).not.toBeInTheDocument();
   });
@@ -100,10 +101,16 @@ describe('L2QuorumBadge', () => {
     expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('●●');
     expect(screen.getByTestId('l2-quorum-badge').className).toContain('emerald');
     expect(screen.getByText(/Enough trusted sync services have secured this payment online/)).toBeInTheDocument();
-    expect(screen.getByTestId('l2-quorum-count')).toHaveTextContent(/3\/4 Servers/);
+    expect(screen.getByTestId('l2-quorum-count')).toHaveTextContent(/3\/4 Sync Services/);
 
     fireEvent.click(screen.getByTestId('l2-toggle-tech-diagnostics'));
     expect(screen.getByText('Online Protection Group')).toBeInTheDocument();
+  });
+
+  it('omits ratio badge when signerCount is set without activeNodesCount', () => {
+    render(<L2QuorumBadge status="final" isVerifiedCheckout={true} signerCount={3} />);
+    expect(screen.queryByTestId('l2-quorum-count')).not.toBeInTheDocument();
+    expect(screen.queryByText(/undefined|\b3\//)).not.toBeInTheDocument();
   });
 
   it('displays offline_only (N=0) and yellow warning badges cleanly', () => {
@@ -161,7 +168,7 @@ describe('L2QuorumBadge', () => {
       />
     );
     expect(screen.getByText('Restricted (Yellow)')).toBeInTheDocument();
-    expect(screen.getByTestId('l2-quorum-count')).toHaveTextContent('1/3 Servers');
+    expect(screen.getByTestId('l2-quorum-count')).toHaveTextContent('1/3 Sync Services');
 
     fireEvent.click(screen.getByTestId('l2-toggle-tech-diagnostics'));
     expect(screen.getByTestId('l2-tech-details')).toHaveTextContent('1/3 (33%)');

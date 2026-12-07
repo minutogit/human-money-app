@@ -231,11 +231,7 @@ export function useTransactionHistory() {
                 const recipientCount = res.recipientDepositedTo ?? 0;
                 const parts: string[] = [];
                 if (recipientCount > 0) {
-                    parts.push(
-                        t('history.redepositSuccess', {
-                            count: recipientCount,
-                        }),
-                    );
+                    parts.push(t('history.redepositSuccess'));
                 } else if (res.depositedTo > 0) {
                     parts.push(
                         t('history.redepositOwnCopyOnly'),

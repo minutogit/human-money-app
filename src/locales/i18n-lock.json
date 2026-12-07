@@ -24776,7 +24776,7 @@
     }
   },
   "transfer.l2.offlineHint": {
-    "source_text": "No server connection. The payment was transferred directly from device to device. Recommended for trusted parties (e.g. regular customers, small amounts).",
+    "source_text": "No sync service connection. The payment was transferred directly from device to device. Recommended for trusted parties (e.g. regular customers, small amounts).",
     "status": {
       "de": "ai-translated",
       "en": "ai-translated",
@@ -24796,7 +24796,7 @@
     }
   },
   "transfer.l2.offlineOnlySub": {
-    "source_text": "No lock committee configured",
+    "source_text": "No online protection configured",
     "status": {
       "de": "ai-translated",
       "en": "ai-translated",
@@ -24876,7 +24876,7 @@
     }
   },
   "transfer.l2.serverConfirmations": {
-    "source_text": "{{count}}/{{total}} Servers",
+    "source_text": "{{count}}/{{total}} Sync Services",
     "status": {
       "de": "ai-translated",
       "en": "ai-translated",
@@ -24986,7 +24986,7 @@
     }
   },
   "transfer.l2.unverifiedHint": {
-    "source_text": "No server connection. The payment was transferred directly from device to device. Recommended for trusted parties (e.g. regular customers, small amounts).",
+    "source_text": "No sync service connection. The payment was transferred directly from device to device. Recommended for trusted parties (e.g. regular customers, small amounts).",
     "status": {
       "de": "ai-translated",
       "en": "ai-translated",
@@ -25056,7 +25056,7 @@
     }
   },
   "transfer.l2DispatchedDesc": {
-    "source_text": "Cryptographic lock intent has been successfully sent to active online protection services.",
+    "source_text": "Online protection has been successfully submitted to active sync services.",
     "status": {
       "de": "ai-translated",
       "en": "ai-translated",

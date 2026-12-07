@@ -72,6 +72,7 @@ describe('UX Glossary Linting (docs/UX_GLOSSARY.md)', () => {
         { name: 'Known Offender', pattern: /Known\s+Offender/i },
         { name: 'quarantänisiert', pattern: /quarantänisiert\w*/i },
         { name: 'Notfallzettel/Notfallblatt', pattern: /\b(Notfallzettel|Notfallblatt)\b/i },
+        { name: 'Online-Schutzdienst', pattern: /Online-Schutzdienst\w*/i },
     ];
 
     const WOT_KEY_PREFIXES = ['addressBook.', 'contacts.', 'wot.', 'help.wot', 'help.trustLevels'];
@@ -145,7 +146,7 @@ describe('UX Glossary Linting (docs/UX_GLOSSARY.md)', () => {
             { name: 'BIP39', pattern: /\bBIP39\b/i },
             { name: 'ISO 5218', pattern: /ISO\s*5218/i },
             { name: 'Known Offender', pattern: /Known\s+Offender/i },
-            { name: 'Booked', pattern: /\bBooked\b/ },
+            { name: 'Booked', pattern: /\bBooked\b/i },
         ];
 
         for (const [key, value] of Object.entries(en)) {
@@ -227,6 +228,7 @@ describe('UX Glossary Linting (docs/UX_GLOSSARY.md)', () => {
             'Als Known Offender markiert',
             'Quarantänisierte Gutscheine',
             'Notfallblatt ausdrucken',
+            'Online-Schutzdienst erreichbar',
         ];
 
         for (const sample of sampleViolations) {
@@ -395,6 +397,13 @@ describe('UX Glossary Linting (docs/UX_GLOSSARY.md)', () => {
             { name: 'Wallet', pattern: /\bWallet\b/i },
             { name: 'Listing', pattern: /\bListing\b/i },
             { name: '.wot', pattern: /\.wot/i },
+            { name: 'HuMoCo', pattern: /\bHuMoCo\b/i },
+            { name: 'SST', pattern: /(?<![\p{L}])SST(?:-?V[45])?(?![\p{L}])/iu },
+            { name: 'BIP39', pattern: /\bBIP39\b/i },
+            { name: 'ISO 5218', pattern: /ISO\s*5218/i },
+            { name: 'Sync-Lock', pattern: /Sync-Lock/i },
+            { name: 'N=0', pattern: /\bN\s*=\s*0\b/ },
+            { name: 'Known Offender', pattern: /Known\s+Offender/i },
         ];
 
         const FORBIDDEN_BY_LANG: Record<'es' | 'fr' | 'it', Array<{ name: string; pattern: RegExp }>> = {

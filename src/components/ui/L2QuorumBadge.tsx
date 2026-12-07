@@ -198,9 +198,10 @@ export const L2QuorumBadge: React.FC<L2QuorumBadgeProps> = ({
         ? currentStatusLabel
         : effectiveStatus;
 
-    const quorumRatioText = effectiveSignerCount !== undefined
-        ? t('transfer.l2.serverConfirmations', { count: effectiveSignerCount, total: effectiveActiveNodes })
-        : null;
+    const quorumRatioText =
+        effectiveSignerCount !== undefined && effectiveActiveNodes !== undefined
+            ? t('transfer.l2.serverConfirmations', { count: effectiveSignerCount, total: effectiveActiveNodes })
+            : null;
 
     const percentage = (effectiveSignerCount !== undefined && effectiveActiveNodes !== undefined && effectiveActiveNodes > 0)
         ? Math.round((effectiveSignerCount / effectiveActiveNodes) * 100)
