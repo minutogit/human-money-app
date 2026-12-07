@@ -415,7 +415,8 @@ pub fn get_latest_logs(app: tauri::AppHandle) -> Result<String, FrontendError> {
         &app.package_info().version.to_string(),
         crate::logging::is_debug_logging_enabled(),
     );
-    Ok(format!("{}{}", header, body))
+    let compacted = crate::logging::compact_consecutive_log_entries(&body);
+    Ok(format!("{}{}", header, compacted))
 }
 
 #[tauri::command]

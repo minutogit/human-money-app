@@ -1,4 +1,4 @@
-use log::info;
+use log::{debug, info};
 
 use crate::{
     models::{FrontendError, FrontendStorageUsageDto, ReachPresetDto},
@@ -108,7 +108,7 @@ pub fn apply_reach_preset_impl(
 }
 
 pub fn get_app_config_impl(state: &AppState) -> Result<AppConfigDto, FrontendError> {
-    info!("Getting split app config from cache...");
+    debug!("Getting split app config from cache...");
     state.authorize(RequiredAccess::Unlocked, None)?;
     state.get_cached_app_config().map_err(FrontendError::from)
 }

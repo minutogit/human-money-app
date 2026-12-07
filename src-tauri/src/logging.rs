@@ -80,6 +80,130 @@ pub fn format_diagnostics_header(app_version: &str, debug_enabled: bool) -> Stri
     )
 }
 
+fn parse_log_line_header(line: &str) -> Option<(&str, &str, &str)> {
+    let b = line.as_bytes();
+    // Format: [YYYY-MM-DD HH:MM:SS][...
+    const PATTERN: &[u8; 22] = b"[####-##-## ##:##:##][";
+    if b.len() < PATTERN.len() {
+        return None;
+    }
+    for (&byte, &pat) in b[..PATTERN.len()].iter().zip(PATTERN.iter()) {
+        let valid = if pat == b'#' {
+            byte.is_ascii_digit()
+        } else {
+            byte == pat
+        };
+        if !valid {
+            return None;
+        }
+    }
+    Some((&line[1..11], &line[12..20], &line[21..]))
+}
+
+struct LogGroup<'a> {
+    first_date: &'a str,
+    first_time: &'a str,
+    last_date: &'a str,
+    last_time: &'a str,
+    rest: &'a str,
+    continuations: Vec<&'a str>,
+    count: usize,
+}
+
+fn flush_group(group: LogGroup<'_>, out_lines: &mut Vec<String>) {
+    let header = if group.count == 1 {
+        format!("[{} {}]{}", group.first_date, group.first_time, group.rest)
+    } else if group.first_date == group.last_date && group.first_time == group.last_time {
+        format!(
+            "[{} {}]{} (x{})",
+            group.first_date, group.first_time, group.rest, group.count
+        )
+    } else if group.first_date == group.last_date {
+        format!(
+            "[{} {} .. {}]{} (x{})",
+            group.first_date, group.first_time, group.last_time, group.rest, group.count
+        )
+    } else {
+        format!(
+            "[{} {} .. {} {}]{} (x{})",
+            group.first_date,
+            group.first_time,
+            group.last_date,
+            group.last_time,
+            group.rest,
+            group.count
+        )
+    };
+    out_lines.push(header);
+    for cont in group.continuations {
+        out_lines.push(cont.to_string());
+    }
+}
+
+fn commit_entry<'a>(
+    prev: &mut Option<LogGroup<'a>>,
+    next: LogGroup<'a>,
+    out_lines: &mut Vec<String>,
+) {
+    if let Some(p) = prev {
+        if p.rest == next.rest && p.continuations == next.continuations {
+            p.last_date = next.first_date;
+            p.last_time = next.first_time;
+            p.count += 1;
+            return;
+        }
+    }
+    if let Some(finished) = prev.replace(next) {
+        flush_group(finished, out_lines);
+    }
+}
+
+/// Collapses consecutive identical log entries (same level, target, message, and continuation
+/// lines) into a single line showing the timestamp span and repeat count `(xN)`.
+pub fn compact_consecutive_log_entries(raw: &str) -> String {
+    if raw.is_empty() {
+        return String::new();
+    }
+    let ends_with_newline = raw.ends_with('\n');
+    let mut out_lines: Vec<String> = Vec::new();
+    let mut prev: Option<LogGroup<'_>> = None;
+    let mut current: Option<LogGroup<'_>> = None;
+
+    for line in raw.lines() {
+        if let Some((date, time, rest)) = parse_log_line_header(line) {
+            if let Some(entry) = current.take() {
+                commit_entry(&mut prev, entry, &mut out_lines);
+            }
+            current = Some(LogGroup {
+                first_date: date,
+                first_time: time,
+                last_date: date,
+                last_time: time,
+                rest,
+                continuations: Vec::new(),
+                count: 1,
+            });
+        } else if let Some(entry) = current.as_mut() {
+            entry.continuations.push(line);
+        } else {
+            out_lines.push(line.to_string());
+        }
+    }
+
+    if let Some(entry) = current.take() {
+        commit_entry(&mut prev, entry, &mut out_lines);
+    }
+    if let Some(finished) = prev.take() {
+        flush_group(finished, &mut out_lines);
+    }
+
+    let mut result = out_lines.join("\n");
+    if ends_with_newline && !out_lines.is_empty() {
+        result.push('\n');
+    }
+    result
+}
+
 struct PanicReentrancyGuard;
 
 impl Drop for PanicReentrancyGuard {
@@ -244,5 +368,110 @@ mod tests {
         assert!(is_debug_logging_enabled());
         assert!(!set_debug_logging_enabled(false));
         assert!(!is_debug_logging_enabled());
+    }
+
+    #[test]
+    fn compact_log_entries_preserves_empty_and_single_entries() {
+        assert_eq!(compact_consecutive_log_entries(""), "");
+        assert_eq!(compact_consecutive_log_entries("\n"), "\n");
+
+        let single = "[2026-12-07 14:01:24][INFO][settings_service] Getting split app config from cache...";
+        assert_eq!(compact_consecutive_log_entries(single), single);
+
+        let single_nl = format!("{single}\n");
+        assert_eq!(compact_consecutive_log_entries(&single_nl), single_nl);
+    }
+
+    #[test]
+    fn compact_log_entries_collapses_same_second_same_day_and_cross_day_runs() {
+        let same_sec = concat!(
+            "[2026-12-07 14:00:00][WARN][sync] retry\n",
+            "[2026-12-07 14:00:00][WARN][sync] retry\n",
+        );
+        assert_eq!(
+            compact_consecutive_log_entries(same_sec),
+            "[2026-12-07 14:00:00][WARN][sync] retry (x2)\n"
+        );
+
+        let same_day = concat!(
+            "[2026-12-07 14:01:24][INFO][settings_service] Getting split app config from cache...\n",
+            "[2026-12-07 14:01:54][INFO][settings_service] Getting split app config from cache...\n",
+            "[2026-12-07 14:02:24][INFO][settings_service] Getting split app config from cache...\n",
+        );
+        assert_eq!(
+            compact_consecutive_log_entries(same_day),
+            "[2026-12-07 14:01:24 .. 14:02:24][INFO][settings_service] Getting split app config from cache... (x3)\n"
+        );
+
+        let cross_day = concat!(
+            "[2026-12-07 23:59:50][WARN][sync] timeout\n",
+            "[2026-12-08 00:01:20][WARN][sync] timeout\n",
+        );
+        assert_eq!(
+            compact_consecutive_log_entries(cross_day),
+            "[2026-12-07 23:59:50 .. 2026-12-08 00:01:20][WARN][sync] timeout (x2)\n"
+        );
+    }
+
+    #[test]
+    fn compact_log_entries_preserves_chronological_order_when_interrupted() {
+        let input = concat!(
+            "[2026-12-07 14:01:00][INFO][app] A\n",
+            "[2026-12-07 14:01:10][ERROR][app] B\n",
+            "[2026-12-07 14:01:20][INFO][app] A\n",
+        );
+        assert_eq!(compact_consecutive_log_entries(input), input);
+    }
+
+    #[test]
+    fn compact_log_entries_respects_multiline_continuation_equality() {
+        let identical_multiline = concat!(
+            "[2026-12-07 14:01:00][ERROR][app] PANIC\n",
+            "  at detail line 1\n",
+            "[2026-12-07 14:01:05][ERROR][app] PANIC\n",
+            "  at detail line 1\n",
+        );
+        assert_eq!(
+            compact_consecutive_log_entries(identical_multiline),
+            "[2026-12-07 14:01:00 .. 14:01:05][ERROR][app] PANIC (x2)\n  at detail line 1\n"
+        );
+
+        let different_multiline = concat!(
+            "[2026-12-07 14:01:00][ERROR][app] Validation failed:\n",
+            "  reason A\n",
+            "[2026-12-07 14:01:05][ERROR][app] Validation failed:\n",
+            "  reason B\n",
+        );
+        assert_eq!(
+            compact_consecutive_log_entries(different_multiline),
+            different_multiline
+        );
+    }
+
+    #[test]
+    fn compact_log_entries_handles_non_header_utf8_invalid_timestamps_and_crlf() {
+        // Leading unstructured + multi-byte UTF-8 lines must pass through safely without panic.
+        let utf8_and_invalid = concat!(
+            "unstructured preface\n",
+            "[äöü12345678901234567890][INFO][x] msg\n",
+            "[äöü12345678901234567890][INFO][x] msg\n",
+            "[2026/12/07 14:01:24][INFO][x] bad slash\n",
+            "[2026/12/07 14:01:25][INFO][x] bad slash\n",
+            "[2026-12-0a 14:01:24][INFO][x] non-digit\n",
+            "[2026-12-0a 14:01:25][INFO][x] non-digit\n",
+            "[2026-12-07 14:01:24] [INFO][x] missing bracket\n",
+            "[2026-12-07 14:01:24]\n",
+        );
+        assert_eq!(
+            compact_consecutive_log_entries(utf8_and_invalid),
+            utf8_and_invalid
+        );
+
+        // Minimal 22-byte header boundary + CRLF normalization.
+        let crlf_min = "[2026-12-07 14:01:24][\r\n[2026-12-07 14:01:25][\r\n";
+        assert_eq!(
+            compact_consecutive_log_entries(crlf_min),
+            "[2026-12-07 14:01:24 .. 14:01:25][ (x2)\n"
+        );
     }
 }

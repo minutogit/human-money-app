@@ -10,7 +10,7 @@ use human_money_core::{
     humoco_proto::crypto::DEFAULT_LOCK_POW_BASE_BITS,
     wallet::{MultiTransferRequest, SourceTransfer},
 };
-use log::{error, info};
+use log::{debug, error, info};
 use sha2::Digest;
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -1059,7 +1059,7 @@ fn build_sent_transaction_record(
 pub fn get_transaction_history_impl(
     state: &AppState,
 ) -> Result<Vec<TransactionRecord>, FrontendError> {
-    info!("Loading transaction history...");
+    debug!("Loading transaction history...");
     state.authorize(crate::state::RequiredAccess::Unlocked, None)?;
     state.get_hydrated_history().map_err(FrontendError::from)
 }
