@@ -976,6 +976,7 @@
   "error.standards.revisionDowngrade": "Ce standard ({{uuid}}) est déjà installé en révision {{installedRevision}} ; la révision {{incomingRevision}} n'est pas une mise à jour.",
   "error.standards.validationFailed": "La validation du fichier de standard de bon a échoué.",
   "error.storage.backupCorrupted": "Le fichier de sauvegarde est endommagé ou a été modifié (échec de la vérification d’intégrité).",
+  "error.storage.uncertainOutcome": "L'opération a peut-être déjà été enregistrée, mais la confirmation finale a échoué. Veuillez vérifier l'état actuel.",
   "error.storage.unsupportedFutureFormat": "Ces données ou ce protocole ({{component}}) utilisent le format version {{found}} (pris en charge jusqu’à {{maxSupported}}). Veuillez mettre à jour l’application.",
   "error.storage.walletInUse": "Ce profil est déjà utilisé par une autre instance de l’application.",
   "error.sync.alreadyRegistered": "Cette clé est déjà enregistrée sur le serveur de synchronisation.",

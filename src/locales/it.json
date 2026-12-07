@@ -976,6 +976,7 @@
   "error.standards.revisionDowngrade": "Questo standard ({{uuid}}) è già installato alla revisione {{installedRevision}}; la revisione {{incomingRevision}} non è un aggiornamento.",
   "error.standards.validationFailed": "La convalida del file dello standard di buoni non è riuscita.",
   "error.storage.backupCorrupted": "Il file di backup è danneggiato o è stato modificato (verifica dell’integrità non riuscita).",
+  "error.storage.uncertainOutcome": "L'operazione potrebbe essere già stata salvata, ma la conferma finale non è riuscita. Verifica lo stato attuale.",
   "error.storage.unsupportedFutureFormat": "Questi dati o protocollo ({{component}}) usano la versione di formato {{found}} (supportata fino alla {{maxSupported}}). Aggiorna l’app.",
   "error.storage.walletInUse": "Questo profilo è già in uso da un’altra istanza dell’applicazione.",
   "error.sync.alreadyRegistered": "Questa chiave è già registrata sul server di sincronizzazione.",

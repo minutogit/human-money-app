@@ -61,6 +61,7 @@ export const postService = {
             password: password || undefined,
         });
         notifyPostInboxUpdated();
+        notifyAppNoticesUpdated();
         return res;
     },
 

@@ -976,6 +976,7 @@
   "error.standards.revisionDowngrade": "This standard ({{uuid}}) is already installed at revision {{installedRevision}}; revision {{incomingRevision}} is not an update.",
   "error.standards.validationFailed": "The voucher standard file failed cryptographic or schema validation.",
   "error.storage.backupCorrupted": "The backup file is corrupted or has been modified (integrity verification failed).",
+  "error.storage.uncertainOutcome": "The operation may already have been committed, but final confirmation failed. Please verify the current state.",
   "error.storage.unsupportedFutureFormat": "This data or protocol ({{component}}) uses format version {{found}} (supported up to {{maxSupported}}). Please update the app.",
   "error.storage.walletInUse": "This profile is already in use by another running app instance.",
   "error.sync.alreadyRegistered": "This key is already registered on the sync server.",

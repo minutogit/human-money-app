@@ -76,7 +76,7 @@ describe('normalizeExternalTarget and openExternalTarget', () => {
         vi.mocked(copyToClipboard).mockResolvedValue(true);
     });
 
-    it('accepts safe email addresses and rejects header/query injection attempts', async () => {
+    it('accepts safe email addresses and rejects header/query/percent-encoded injection attempts', async () => {
         expect(normalizeExternalTarget(' alice.bob+shop@example.org ', 'email')).toEqual({
             uri: 'mailto:alice.bob+shop@example.org',
             copyValue: 'alice.bob+shop@example.org',
@@ -86,6 +86,8 @@ describe('normalizeExternalTarget and openExternalTarget', () => {
             'alice@example.org?cc=evil@attacker.org',
             'alice@example.org&subject=hi',
             'alice@example.org#frag',
+            'alice%0d%0aBcc%3aattacker@example.org',
+            'alice%3fsubject%3dphish@example.org',
             'alice\nbcc:evil@x.com@example.org',
             'alice\rbcc:evil@x.com@example.org',
             'alice @example.org',
@@ -95,6 +97,30 @@ describe('normalizeExternalTarget and openExternalTarget', () => {
         ]) {
             expect(normalizeExternalTarget(badEmail, 'email')).toBeNull();
             expect(await openExternalTarget(badEmail, 'email')).toBe('invalid');
+        }
+        expect(openUrl).not.toHaveBeenCalled();
+    });
+
+    it('validates url targets cleanly for http(s), bare multi-label domains, and unsafe strings', async () => {
+        expect(normalizeExternalTarget('  HTTPS://example.org/shop  ', 'url')).toEqual({
+            uri: 'https://example.org/shop',
+            copyValue: 'https://example.org/shop',
+        });
+        expect(normalizeExternalTarget('imkerei.example.org', 'url')).toEqual({
+            uri: 'https://imkerei.example.org/',
+            copyValue: 'https://imkerei.example.org/',
+        });
+
+        for (const badUrl of [
+            'javascript:alert(1)',
+            'file:///etc/passwd',
+            'https://user:pass@example.org',
+            'localhost',
+            'not-a-domain',
+            'https://bad host/path',
+        ]) {
+            expect(normalizeExternalTarget(badUrl, 'url')).toBeNull();
+            expect(await openExternalTarget(badUrl, 'url')).toBe('invalid');
         }
         expect(openUrl).not.toHaveBeenCalled();
     });

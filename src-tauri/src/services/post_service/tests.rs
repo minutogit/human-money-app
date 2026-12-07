@@ -902,6 +902,14 @@ async fn test_async_co_signing_voucher_for_signing_to_detached_signature() {
             .unwrap()
     };
 
+    let bob_notices_before = load_app_notices_for_test(&fix.bob_state, password);
+    assert!(
+        bob_notices_before
+            .iter()
+            .any(|n| n.kind == "trust" && !n.read),
+        "test prerequisite: incoming sign request creates an unread trust notice"
+    );
+
     reply_detached_signature_via_post_impl(
         Some(sign_req.msg_id.clone()),
         fix.alice_did.clone(),
@@ -911,6 +919,15 @@ async fn test_async_co_signing_voucher_for_signing_to_detached_signature() {
     )
     .await
     .unwrap();
+
+    let bob_notices_after = load_app_notices_for_test(&fix.bob_state, password);
+    assert!(
+        bob_notices_after
+            .iter()
+            .filter(|n| n.kind == "trust")
+            .all(|n| n.read),
+        "fulfilling the pending sign request must reconcile its unread trust notice to read"
+    );
 
     let alice_sync = sync_post_channels_impl(
         None,
@@ -5926,7 +5943,7 @@ fn m4b_concurrent_pending_payment_requests_add_and_dismiss_survive_merge() {
     assert_eq!(ids, vec!["req-keep", "req-concurrent"]);
 }
 
-fn load_message_notices_for_test(
+fn load_app_notices_for_test(
     state: &AppState,
     password: &str,
 ) -> Vec<crate::models::FrontendAppNotice> {
@@ -5934,6 +5951,13 @@ fn load_message_notices_for_test(
     crate::state::load_store_or_default(&mut s, crate::state::STORE_APP_NOTICES, Some(password))
         .unwrap()
         .notices
+}
+
+fn load_message_notices_for_test(
+    state: &AppState,
+    password: &str,
+) -> Vec<crate::models::FrontendAppNotice> {
+    load_app_notices_for_test(state, password)
         .into_iter()
         .filter(|n| n.kind == "message")
         .collect()
@@ -5992,16 +6016,20 @@ async fn test_multi_thread_post_notices_reconcile_per_thread_and_on_reply() {
     )
     .unwrap();
     let notices_after_mark = load_message_notices_for_test(&fix.bob_state, password);
-    assert!(notices_after_mark
-        .iter()
-        .find(|n| n.thread_id.as_deref() == Some(&ad_thread.thread_id))
-        .unwrap()
-        .read);
-    assert!(!notices_after_mark
-        .iter()
-        .find(|n| n.thread_id.as_deref() == Some(&direct_thread.thread_id))
-        .unwrap()
-        .read);
+    assert!(
+        notices_after_mark
+            .iter()
+            .find(|n| n.thread_id.as_deref() == Some(&ad_thread.thread_id))
+            .unwrap()
+            .read
+    );
+    assert!(
+        !notices_after_mark
+            .iter()
+            .find(|n| n.thread_id.as_deref() == Some(&direct_thread.thread_id))
+            .unwrap()
+            .read
+    );
 
     // Dismissing direct_thread clears direct_thread's notice too.
     dismiss_message_thread_impl(
@@ -6010,11 +6038,13 @@ async fn test_multi_thread_post_notices_reconcile_per_thread_and_on_reply() {
         &fix.bob_state,
     )
     .unwrap();
-    assert!(load_message_notices_for_test(&fix.bob_state, password)
-        .iter()
-        .find(|n| n.thread_id.as_deref() == Some(&direct_thread.thread_id))
-        .unwrap()
-        .read);
+    assert!(
+        load_message_notices_for_test(&fix.bob_state, password)
+            .iter()
+            .find(|n| n.thread_id.as_deref() == Some(&direct_thread.thread_id))
+            .unwrap()
+            .read
+    );
 
     // Replying to a freshly unread thread also clears its bell notice.
     send_thread_reply_via_post_impl(
@@ -6036,9 +6066,11 @@ async fn test_multi_thread_post_notices_reconcile_per_thread_and_on_reply() {
     )
     .await
     .unwrap();
-    assert!(load_message_notices_for_test(&fix.bob_state, password)
-        .iter()
-        .find(|n| n.thread_id.as_deref() == Some(&ad_thread.thread_id))
-        .unwrap()
-        .read);
+    assert!(
+        load_message_notices_for_test(&fix.bob_state, password)
+            .iter()
+            .find(|n| n.thread_id.as_deref() == Some(&ad_thread.thread_id))
+            .unwrap()
+            .read
+    );
 }

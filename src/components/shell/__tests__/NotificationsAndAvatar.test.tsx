@@ -478,4 +478,74 @@ describe('UserAvatar, NotificationBell and EventToastStack', () => {
             expect(screen.queryByText('Neue Nachricht')).not.toBeInTheDocument();
         });
     });
+
+    it('NotificationBell ignores stale getAppNotices response after newer snapshot event', async () => {
+        const nowSecs = Math.floor(Date.now() / 1000);
+        let resolveSlowGet!: (res: {
+            lastSyncAt: number;
+            notices: Array<{
+                id: string;
+                kind: 'message';
+                createdAt: number;
+                read: boolean;
+                importedPayments: number;
+                importedReceipts: number;
+                importedSignatures: number;
+                newSignRequests: number;
+                newWotHandshakes: number;
+                newMessageThreads: number;
+                newThreadMessages: number;
+                importedCards: number;
+                newAds: number;
+                counterpartyName: string;
+                threadId: string;
+            }>;
+        }) => void;
+
+        vi.mocked(marketService.getAppNotices).mockImplementationOnce(
+            () =>
+                new Promise((resolve) => {
+                    resolveSlowGet = resolve;
+                }),
+        );
+
+        render(<NotificationBell />);
+
+        // Newer snapshot arrives synchronously while initial getAppNotices is still in flight
+        act(() => {
+            notifyAppNoticesUpdated({
+                lastSyncAt: nowSecs,
+                notices: [],
+            });
+        });
+
+        // Stale in-flight fetch finally resolves with an old unread notice -> MUST be ignored
+        await act(async () => {
+            resolveSlowGet({
+                lastSyncAt: nowSecs - 60,
+                notices: [
+                    {
+                        id: 'n-stale-1',
+                        kind: 'message',
+                        createdAt: nowSecs - 60,
+                        read: false,
+                        importedPayments: 0,
+                        importedReceipts: 0,
+                        importedSignatures: 0,
+                        newSignRequests: 0,
+                        newWotHandshakes: 0,
+                        newMessageThreads: 1,
+                        newThreadMessages: 0,
+                        importedCards: 0,
+                        newAds: 0,
+                        counterpartyName: 'Alice',
+                        threadId: 'thr-stale',
+                    },
+                ],
+            });
+            await Promise.resolve();
+        });
+
+        expect(screen.queryByTestId('notification-bell-badge')).not.toBeInTheDocument();
+    });
 });

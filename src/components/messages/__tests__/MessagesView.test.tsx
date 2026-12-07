@@ -104,6 +104,7 @@ describe("MessagesView", () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        mockHasCachedSession = false;
         vi.mocked(postService.getPostInboxSummary).mockResolvedValue(
             makeInbox([adThread, directThread]),
         );

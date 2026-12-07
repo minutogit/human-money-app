@@ -30,6 +30,7 @@ export const EventToastStack: React.FC = () => {
 
     const [toasts, setToasts] = useState<ActiveToast[]>([]);
     const seenNoticeIdsRef = useRef<Set<string> | null>(null);
+    const noticesSeqRef = useRef(0);
     const timersRef = useRef<Map<string, number>>(new Map());
 
     const dismissToast = useCallback((toastId: string) => {
@@ -94,9 +95,11 @@ export const EventToastStack: React.FC = () => {
             if (!isAuthenticated || typeof marketService?.getAppNotices !== "function") return;
             try {
                 const detail = (e as CustomEvent<FrontendAppNoticesResponse | undefined>).detail;
+                const seq = ++noticesSeqRef.current;
                 const res = detail && Array.isArray(detail.notices)
                     ? detail
                     : await marketService.getAppNotices();
+                if (seq !== noticesSeqRef.current) return;
                 const list: FrontendAppNotice[] = res?.notices || [];
 
                 const unreadNoticeIds = new Set(list.filter((n) => !n.read).map((n) => n.id));

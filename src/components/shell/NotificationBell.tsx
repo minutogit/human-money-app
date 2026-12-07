@@ -16,10 +16,7 @@ import { FrontendAppNotice, FrontendAppNoticesResponse } from "../../types";
 import { marketService } from "../../services/marketService";
 import { useNavigation } from "../../context/NavigationContext";
 import { useSession } from "../../context/SessionContext";
-import {
-    APP_NOTICES_UPDATED_EVENT,
-    notifyAppNoticesUpdated,
-} from "../../utils/syncEvents";
+import { APP_NOTICES_UPDATED_EVENT } from "../../utils/syncEvents";
 import { describeAppNotice, formatLastSyncLabel } from "../../utils/appNotices";
 import { runManualSyncChannelsWithFeedback } from "./manualSyncToast";
 
@@ -35,21 +32,26 @@ export const NotificationBell: React.FC = () => {
 
     const popoverRef = useRef<HTMLDivElement>(null);
     const triggerRef = useRef<HTMLButtonElement>(null);
+    const noticesSeqRef = useRef(0);
 
     const applyNoticesSnapshot = useCallback((res: FrontendAppNoticesResponse | null | undefined) => {
+        noticesSeqRef.current += 1;
         setNotices(res?.notices || []);
         setLastSyncAt(res?.lastSyncAt ?? null);
     }, []);
 
     const loadNotices = useCallback(async () => {
         if (!isAuthenticated || typeof marketService?.getAppNotices !== "function") return;
+        const seq = ++noticesSeqRef.current;
         try {
             const res = await marketService.getAppNotices();
-            applyNoticesSnapshot(res);
+            if (seq !== noticesSeqRef.current) return;
+            setNotices(res?.notices || []);
+            setLastSyncAt(res?.lastSyncAt ?? null);
         } catch {
             // Silently ignore when locked or unavailable
         }
-    }, [isAuthenticated, applyNoticesSnapshot]);
+    }, [isAuthenticated]);
 
     useEffect(() => {
         if (!isAuthenticated) {
@@ -119,7 +121,6 @@ export const NotificationBell: React.FC = () => {
                 });
                 if (res) {
                     applyNoticesSnapshot(res);
-                    notifyAppNoticesUpdated(res);
                 }
             } catch {
                 // ignore
@@ -137,7 +138,6 @@ export const NotificationBell: React.FC = () => {
             });
             if (res) {
                 applyNoticesSnapshot(res);
-                notifyAppNoticesUpdated(res);
             }
         } catch {
             // ignore
@@ -152,7 +152,6 @@ export const NotificationBell: React.FC = () => {
             });
             if (res) {
                 applyNoticesSnapshot(res);
-                notifyAppNoticesUpdated(res);
             }
         } catch {
             // ignore

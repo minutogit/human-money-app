@@ -300,6 +300,9 @@ impl From<human_money_core::app_service::AppFacadeError> for FrontendError {
             human_money_core::app_service::AppFacadeError::Storage(
                 human_money_core::StorageError::EmptyPassword,
             ) => "error.auth.passwordRequired".to_string(),
+            human_money_core::app_service::AppFacadeError::UncertainOutcome { .. } => {
+                "error.storage.uncertainOutcome".to_string()
+            }
             human_money_core::app_service::AppFacadeError::ValidationFailed(msg) => {
                 if msg.contains("must differ from current password") {
                     "error.auth.newPasswordSameAsCurrent".to_string()

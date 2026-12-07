@@ -7,7 +7,7 @@ import { AlertBanner } from '../ui/AlertBanner';
 import { PasswordPairFields } from '../ui/PasswordPairFields';
 import { authService } from '../../services/authService';
 import { useSession } from '../../context/SessionContext';
-import { translateError } from '../../utils/errorHelper';
+import { isBackendError, translateError } from '../../utils/errorHelper';
 
 export interface ChangePasswordSectionProps {
     hasQuickPin?: boolean;
@@ -79,6 +79,10 @@ export const ChangePasswordSection: React.FC<ChangePasswordSectionProps> = ({
             resetFields();
             setIsOpen(false);
         } catch (err) {
+            if (isBackendError(err) && err.code === 'error.storage.uncertainOutcome') {
+                await refreshSessionStatus?.();
+                onPinReset?.();
+            }
             setErrorMsg(translateError(err, t));
         } finally {
             setIsSaving(false);

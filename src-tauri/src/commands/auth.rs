@@ -1335,7 +1335,13 @@ pub fn change_profile_password_impl(
 
     match service.change_password(old_password, new_password) {
         Ok(()) => {
-            pin_keystore::remove_entry(keystore_dir, folder_name).map_err(FrontendError::from)?;
+            if let Err(e) = pin_keystore::remove_entry(keystore_dir, folder_name) {
+                log::warn!(
+                    "Post-commit Quick-PIN keystore cleanup failed for '{}': {}",
+                    folder_name,
+                    e
+                );
+            }
             state.clear_one_shot_pin_grant();
             if service.is_session_active() {
                 state.notify_sync_coordinator();
@@ -1373,7 +1379,10 @@ pub fn change_profile_password(
         .map_err(|e| FrontendError::from(e.to_string()))?
         .join("wallet_data");
     let resolved_folder = {
-        let service = state.service.lock().unwrap();
+        let service = state
+            .service
+            .lock()
+            .map_err(|_| FrontendError::from("Wallet service unavailable".to_string()))?;
         resolve_active_profile_folder(&service, folder_name.as_deref(), &wallet_data_dir)?
     };
     change_profile_password_impl(

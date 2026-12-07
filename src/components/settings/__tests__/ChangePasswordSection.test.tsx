@@ -233,4 +233,34 @@ describe('ChangePasswordSection & AppAccessCard', () => {
             'Not configured'
         );
     });
+
+    it('refreshes session status and resets PIN state in UI on UncertainOutcome error', async () => {
+        const onPinReset = vi.fn();
+        vi.mocked(authService.changeProfilePassword).mockRejectedValue({
+            code: 'error.storage.uncertainOutcome',
+            message: 'Uncertain commit',
+        });
+
+        render(<ChangePasswordSection hasQuickPin={true} onPinReset={onPinReset} />);
+
+        fireEvent.click(screen.getByTestId('change-password-open-btn'));
+        fireEvent.change(screen.getByTestId('change-password-current-input'), {
+            target: { value: 'OldMaster1!' },
+        });
+        fireEvent.change(screen.getByTestId('change-password-new-input'), {
+            target: { value: 'NewMaster2!' },
+        });
+        fireEvent.change(screen.getByTestId('change-password-confirm-input'), {
+            target: { value: 'NewMaster2!' },
+        });
+        fireEvent.submit(screen.getByTestId('change-password-form'));
+
+        await waitFor(() => {
+            expect(mockRefreshSessionStatus).toHaveBeenCalledTimes(1);
+            expect(onPinReset).toHaveBeenCalledTimes(1);
+        });
+        expect(
+            screen.getByText(/The operation may already have been committed|möglicherweise bereits gespeichert/i)
+        ).toBeInTheDocument();
+    });
 });

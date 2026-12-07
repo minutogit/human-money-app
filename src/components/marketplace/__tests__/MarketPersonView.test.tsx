@@ -271,6 +271,20 @@ describe('MarketPersonView Component', () => {
     await waitFor(() => {
       expect(openUrl).toHaveBeenCalledWith('https://imkerei.example.org/');
     });
+
+    vi.mocked(openUrl).mockClear();
+    rerender(
+      <MarketPersonView
+        person={{
+          ...basePerson,
+          profile: { ...basePerson.profile, url: 'localhost' },
+        }}
+        onBack={vi.fn()}
+      />
+    );
+    expect(screen.getByText('localhost')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'localhost' })).not.toBeInTheDocument();
+    expect(openUrl).not.toHaveBeenCalled();
   });
 
   it('renders profile.address.fullAddress fallback when structured street/city fields are absent', () => {

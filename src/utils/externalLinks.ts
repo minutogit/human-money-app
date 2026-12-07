@@ -9,7 +9,7 @@ const PRINTABLE_ASCII_NO_WS_REGEX = /^[\x21-\x7E]+$/;
 const DNS_LABEL_REGEX = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?$/;
 // Query/fragment/header characters excluded from email targets to block mailto injection.
 const UNSAFE_EMAIL_CHARS_REGEX = /[?&#/\\,;<>'"`!]/;
-const SAFE_EMAIL_LOCAL_REGEX = /^[a-zA-Z0-9._%+-]{1,64}$/;
+const SAFE_EMAIL_LOCAL_REGEX = /^[a-zA-Z0-9._+-]{1,64}$/;
 const SAFE_PHONE_CHARS_REGEX = /^[0-9+\-().\s]+$/;
 
 function hasControlChar(value: string, includeSpace: boolean): boolean {

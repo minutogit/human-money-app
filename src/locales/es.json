@@ -976,6 +976,7 @@
   "error.standards.revisionDowngrade": "Este estándar ({{uuid}}) ya está instalado en la revisión {{installedRevision}}; la revisión {{incomingRevision}} no es una actualización.",
   "error.standards.validationFailed": "La validación del archivo del estándar de vales ha fallado.",
   "error.storage.backupCorrupted": "El archivo de copia de seguridad está dañado o ha sido modificado (falló la verificación de integridad).",
+  "error.storage.uncertainOutcome": "Es posible que la operación ya se haya guardado, pero falló la confirmación final. Comprueba el estado actual.",
   "error.storage.unsupportedFutureFormat": "Estos datos o protocolo ({{component}}) usan la versión de formato {{found}} (compatible hasta {{maxSupported}}). Por favor, actualiza la aplicación.",
   "error.storage.walletInUse": "Este perfil ya está en uso por otra instancia de la aplicación.",
   "error.sync.alreadyRegistered": "Esta clave ya está registrada en el servidor de sincronización.",

@@ -581,13 +581,7 @@ export const MarketPersonView: React.FC<MarketPersonViewProps> = ({
                                 <Globe size={15} className="shrink-0 text-theme-primary" />
                                 <ExternalContactLink
                                     kind="url"
-                                    value={
-                                        /^[a-zA-Z][a-zA-Z\d+.-]*:/.test(
-                                            currentPerson.profile.url.trim(),
-                                        )
-                                            ? currentPerson.profile.url.trim()
-                                            : `https://${currentPerson.profile.url.trim()}`
-                                    }
+                                    value={currentPerson.profile.url}
                                     className="hover:underline truncate text-theme-primary text-left cursor-pointer"
                                 >
                                     {currentPerson.profile.url}

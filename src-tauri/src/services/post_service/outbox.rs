@@ -1621,6 +1621,15 @@ pub async fn reply_detached_signature_via_post_impl(
     }
 
     merge_and_save_post_state(state, &session, &mid_baseline, &mut post_state, pw)?;
+    let _ = state.with_session(&session, |service| {
+        if let Err(e) = state.reconcile_app_notices_with_post_state(service, &post_state, pw) {
+            warn!(
+                "Failed to reconcile app notices after signature reply: {}",
+                e.message
+            );
+        }
+        Ok(())
+    });
 
     Ok(FrontendPostDepositResult {
         deposited_to: target_deposited_to,

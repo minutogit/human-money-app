@@ -976,6 +976,7 @@
   "error.standards.revisionDowngrade": "Dieser Standard ({{uuid}}) liegt bereits in Revision {{installedRevision}} vor; Revision {{incomingRevision}} ist kein Update.",
   "error.standards.validationFailed": "Die Validierung der Gutschein-Standard-Datei ist fehlgeschlagen.",
   "error.storage.backupCorrupted": "Die Sicherungsdatei ist beschädigt oder wurde verändert (Integritätsprüfung fehlgeschlagen).",
+  "error.storage.uncertainOutcome": "Der Vorgang wurde möglicherweise bereits gespeichert, konnte aber nicht abschließend bestätigt werden. Bitte prüfe den Status.",
   "error.storage.unsupportedFutureFormat": "Diese Daten bzw. dieses Protokoll ({{component}}) nutzen Formatversion {{found}} (unterstützt bis {{maxSupported}}). Bitte aktualisiere die App.",
   "error.storage.walletInUse": "Dieses Profil wird bereits von einer anderen App-Instanz verwendet.",
   "error.sync.alreadyRegistered": "Dieser Schlüssel ist bereits auf dem Sync-Dienst registriert.",
