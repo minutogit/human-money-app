@@ -13,7 +13,6 @@ import { AlertBanner } from '../ui/AlertBanner';
 import { PageEmptyState, PageLoadingState } from '../ui/PageState';
 import { SearchFilterBar } from '../ui/SearchFilterBar';
 import { SegmentedTabs } from '../ui/SegmentedTabs';
-import { GuardianSetupModal } from '../auth/GuardianSetupModal';
 import { QuickContactModal } from '../profile/QuickContactModal';
 import { WotNetworkOptionsPanel } from '../wot/WotNetworkOptionsPanel';
 import { WotTrustCircleCard } from '../wot/WotTrustCircleCard';
@@ -223,25 +222,25 @@ const AddressBook: React.FC<AddressBookProps> = ({
                         variant="secondary"
                         size="sm"
                         onClick={() => state.setIsQuickContactModalOpen(true)}
-                        className="gap-2"
+                        className="gap-1.5"
                         title={t('contacts.shareMyProfileBtn', 'Mein Profil teilen')}
                         data-testid="my-quick-contact-button"
                     >
-                        <QrCode size={18} />
+                        <QrCode size={16} />
                         <span>{t('contacts.shareMyProfileBtn', 'Mein Profil teilen')}</span>
                     </Button>
                     <Button
                         size="sm"
                         onClick={state.openEmptyAddModal}
-                        className="gap-2"
+                        className="gap-1.5"
                         title={t('contacts.addContact')}
                     >
-                        <UserPlus size={18} />
+                        <UserPlus size={16} />
                         <span>{t('contacts.addContact')}</span>
                     </Button>
                 </>
             }
-            advancedActions={
+            menuActions={
                 <WotSyncActionsBar
                     isSyncingServices={state.isSyncingServices}
                     isCoolingDown={state.isCoolingDown}
@@ -249,9 +248,10 @@ const AddressBook: React.FC<AddressBookProps> = ({
                     isNetworkOptionsOpen={state.isNetworkOptionsOpen}
                     onSyncServices={state.handleSyncServices}
                     onToggleNetworkOptions={() => state.setIsNetworkOptionsOpen((prev) => !prev)}
-                    onOpenGuardianSetup={() => state.setIsGuardianSetupOpen(true)}
                 />
             }
+            menuBusy={state.isSyncingServices}
+            menuActive={state.isNetworkOptionsOpen}
         >
             <div className="space-y-8">
                 {state.feedbackMsg && (
@@ -436,15 +436,6 @@ const AddressBook: React.FC<AddressBookProps> = ({
                 confirmVariant="danger"
                 onConfirm={state.handleDeleteProvider}
                 onCancel={() => state.setDeleteProviderRequest(null)}
-            />
-
-            <GuardianSetupModal
-                isOpen={state.isGuardianSetupOpen}
-                initialGuardianDids={Array.from(state.guardianDids)}
-                onClose={() => {
-                    state.setIsGuardianSetupOpen(false);
-                    void state.loadContacts();
-                }}
             />
         </PageLayout>
     );

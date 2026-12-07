@@ -733,4 +733,113 @@ describe('Dashboard Component', () => {
             ).not.toBeInTheDocument();
         });
     });
+
+    it('renders zero-sync quick start inside first-steps-checklist when 0 syncs exist and hides on live sync status update', async () => {
+        vi.mocked(marketService.getSyncOverviewStatus).mockResolvedValueOnce({
+            connectedCount: 0,
+            pendingCount: 0,
+            failingCount: 0,
+            friendSyncs: 0,
+            publicSyncs: 0,
+            hasOwnSync: false,
+            lastSyncAt: null,
+        });
+
+        render(<Dashboard />);
+
+        const checklist = await screen.findByTestId('first-steps-checklist');
+        const quickStart = await screen.findByTestId('dashboard-zero-sync-card');
+        expect(checklist).toContainElement(quickStart);
+
+        // Clicking connect opens StarterSyncConfirmModal
+        fireEvent.click(screen.getByTestId('dashboard-connect-starter-btn'));
+        expect(await screen.findByRole('dialog')).toBeInTheDocument();
+
+        // Live sync update event hides the zero-sync quick start without requiring full page reload
+        vi.mocked(marketService.getSyncOverviewStatus).mockResolvedValueOnce({
+            connectedCount: 1,
+            pendingCount: 0,
+            failingCount: 0,
+            friendSyncs: 0,
+            publicSyncs: 1,
+            hasOwnSync: false,
+            lastSyncAt: 1700000000,
+        });
+        window.dispatchEvent(new Event('humoco:sync-status-updated'));
+
+        await waitFor(() => {
+            expect(screen.queryByTestId('dashboard-zero-sync-card')).not.toBeInTheDocument();
+        });
+    });
+
+    it('hides zero-sync quick start when syncOverview has connected, pending, or failing syncs', async () => {
+        const cases = [
+            { connectedCount: 1, pendingCount: 0, failingCount: 0 },
+            { connectedCount: 0, pendingCount: 1, failingCount: 0 },
+            { connectedCount: 0, pendingCount: 0, failingCount: 1 },
+        ];
+
+        for (const syncCase of cases) {
+            vi.mocked(marketService.getSyncOverviewStatus).mockResolvedValueOnce({
+                ...syncCase,
+                friendSyncs: 0,
+                publicSyncs: syncCase.connectedCount,
+                hasOwnSync: false,
+                lastSyncAt: null,
+            });
+
+            const { unmount } = render(<Dashboard />);
+            await screen.findByTestId('first-steps-checklist');
+            expect(screen.queryByTestId('dashboard-zero-sync-card')).not.toBeInTheDocument();
+            unmount();
+        }
+    });
+
+    it('keeps newer SYNC_STATUS_UPDATED_EVENT syncOverview when an older in-flight fetchData resolves afterwards', async () => {
+        let resolveSlowBalances!: (val: AggregatedBalance[]) => void;
+        vi.mocked(voucherService.getTotalBalanceByCurrency).mockImplementationOnce(
+            () =>
+                new Promise((resolve) => {
+                    resolveSlowBalances = resolve;
+                }),
+        );
+        vi.mocked(marketService.getSyncOverviewStatus)
+            // Initial fetchData resolves quickly with stale connectedCount: 0 while balances is still in flight
+            .mockResolvedValueOnce({
+                connectedCount: 0,
+                pendingCount: 0,
+                failingCount: 0,
+                friendSyncs: 0,
+                publicSyncs: 0,
+                hasOwnSync: false,
+                lastSyncAt: null,
+            })
+            // Live SYNC_STATUS_UPDATED_EVENT arrives with connectedCount: 1 before fetchData settles
+            .mockResolvedValueOnce({
+                connectedCount: 1,
+                pendingCount: 0,
+                failingCount: 0,
+                friendSyncs: 0,
+                publicSyncs: 1,
+                hasOwnSync: false,
+                lastSyncAt: 1700000100,
+            });
+
+        render(<Dashboard />);
+
+        // Trigger the newer sync event while initial fetchData is still blocked on balances
+        await waitFor(() => {
+            expect(marketService.getSyncOverviewStatus).toHaveBeenCalledTimes(1);
+        });
+        window.dispatchEvent(new Event('humoco:sync-status-updated'));
+        await waitFor(() => {
+            expect(marketService.getSyncOverviewStatus).toHaveBeenCalledTimes(2);
+        });
+
+        // Now settle the older in-flight fetchData — it must NOT overwrite syncOverview back to 0
+        resolveSlowBalances(mockBalances);
+
+        await screen.findByTestId('first-steps-checklist');
+        expect(screen.queryByTestId('dashboard-zero-sync-card')).not.toBeInTheDocument();
+    });
 });

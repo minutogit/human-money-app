@@ -500,7 +500,8 @@ describe('WoT Contacts & Trust Ratings', () => {
         expect(screen.getByText('Alice')).toBeInTheDocument();
       });
 
-      // Expand network options in Expert mode
+      // Expand network options in Expert mode via header menu
+      fireEvent.click(screen.getByTestId('page-header-more-actions'));
       fireEvent.click(screen.getByTestId('toggle-network-options-button'));
 
       const mediumBtn = await screen.findByTestId('preset-option-medium');
@@ -582,7 +583,8 @@ describe('WoT Contacts & Trust Ratings', () => {
         expect(screen.getByText('Alice')).toBeInTheDocument();
       });
 
-      // Open Trust List menu modal, then export modal
+      // Open Trust List menu modal via header menu, then export modal
+      fireEvent.click(screen.getByTestId('page-header-more-actions'));
       fireEvent.click(screen.getByTestId('toggle-network-options-button'));
       const trustListMenuBtn = screen.getByTestId('trust-list-menu-button');
       fireEvent.click(trustListMenuBtn);
@@ -745,8 +747,9 @@ describe('WoT Contacts & Trust Ratings', () => {
       );
 
       await waitFor(() => {
-        expect(screen.getByTestId('toggle-network-options-button')).toBeInTheDocument();
+        expect(screen.getByTestId('page-header-more-actions')).toBeInTheDocument();
       });
+      fireEvent.click(screen.getByTestId('page-header-more-actions'));
       fireEvent.click(screen.getByTestId('toggle-network-options-button'));
       fireEvent.click(screen.getByTestId('trust-list-menu-button'));
 

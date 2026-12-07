@@ -1,14 +1,10 @@
 // src/components/wallet/Dashboard.tsx
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { Cloud, X } from 'lucide-react';
 import { useContactResolver } from '../../hooks/useContactResolver';
 import { IntegrityReportModal } from './IntegrityReportModal';
 import { RecoveryRehearsalModal } from '../auth/RecoveryRehearsalModal';
 import { FirstStepsChecklist } from './FirstStepsChecklist';
 import { StarterSyncConfirmModal } from '../settings/sync/StarterSyncConfirmModal';
-import { Card } from '../ui/Card';
-import { Button } from '../ui/Button';
 import { deriveHasBackup } from '../../utils/setupChecklist';
 import { PageLayout } from '../ui/PageLayout';
 import { useDashboardData } from './dashboard/useDashboardData';
@@ -18,37 +14,15 @@ import { BalanceSummaryCards } from './dashboard/BalanceSummaryCards';
 import { ActiveVouchersDisclosure } from './dashboard/ActiveVouchersDisclosure';
 import { RecentActivitySection } from './dashboard/RecentActivitySection';
 
-const DISMISS_STARTER_SYNC_CARD_KEY = 'humoco_dismiss_starter_sync_card';
-
 export function Dashboard() {
-    const { t } = useTranslation();
     const { resolveIdentity } = useContactResolver();
     const data = useDashboardData();
     const [showIntegrityModal, setShowIntegrityModal] = useState(false);
     const [showRehearsalModal, setShowRehearsalModal] = useState(false);
     const [showStarterSyncModal, setShowStarterSyncModal] = useState(false);
-    const [starterConnectedLocally, setStarterConnectedLocally] = useState(false);
-    const [starterCardDismissed, setStarterCardDismissed] = useState<boolean>(() => {
-        try {
-            return window.localStorage?.getItem(DISMISS_STARTER_SYNC_CARD_KEY) === '1';
-        } catch {
-            return false;
-        }
-    });
-
-    const handleDismissStarterCard = () => {
-        setStarterCardDismissed(true);
-        try {
-            window.localStorage?.setItem(DISMISS_STARTER_SYNC_CARD_KEY, '1');
-        } catch {
-            // Best-effort persistence only
-        }
-    };
 
     const showZeroSyncOnboarding =
         !data.isLoading &&
-        !starterConnectedLocally &&
-        !starterCardDismissed &&
         data.syncOverview !== null &&
         data.syncOverview.connectedCount === 0 &&
         data.syncOverview.pendingCount === 0 &&
@@ -105,73 +79,12 @@ export function Dashboard() {
                     hasContact={data.contactsCount > 0}
                     hasRatedContact={data.hasRatedContact}
                     hasVoucher={data.hasVoucher}
-                    hasSync={data.syncConnectedCount > 0 || starterConnectedLocally}
+                    hasSync={data.syncConnectedCount > 0}
                     userId={data.userId}
                     profileScope={data.profileScope}
+                    showZeroSyncQuickStart={showZeroSyncOnboarding}
+                    onConnectStarterSync={() => setShowStarterSyncModal(true)}
                 />
-
-                {showZeroSyncOnboarding && (
-                    <Card
-                        data-testid="dashboard-zero-sync-card"
-                        className="border-amber-200/80 bg-amber-50/40"
-                    >
-                        <div className="flex items-start justify-between gap-3">
-                            <div className="flex items-start gap-3">
-                                <Cloud size={20} className="text-amber-600 shrink-0 mt-0.5" />
-                                <div className="space-y-1.5">
-                                    <h3 className="text-sm font-bold text-theme-primary">
-                                        {t(
-                                            'dashboard.zeroSyncCardTitle',
-                                            'Schnellstart ohne eigenen Sync-Dienst',
-                                        )}
-                                    </h3>
-                                    <p className="text-xs text-theme-secondary leading-relaxed">
-                                        {t(
-                                            'dashboard.zeroSyncCardDesc',
-                                            'Du kannst sofort loslegen – auch 100 % offline. Für automatische Übertragungen und verschlüsselte Online-Backups kannst du dich kostenlos mit einem öffentlichen Starthilfe-Sync verbinden.',
-                                        )}
-                                    </p>
-                                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            variant="primary"
-                                            onClick={() => setShowStarterSyncModal(true)}
-                                            data-testid="dashboard-connect-starter-btn"
-                                        >
-                                            {t(
-                                                'settings.syncConnectStarterBtn',
-                                                'Starthilfe-Sync verbinden',
-                                            )}
-                                        </Button>
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            variant="outline"
-                                            onClick={() =>
-                                                data.navigate({
-                                                    view: 'settings',
-                                                    initialSection: 'sync',
-                                                })
-                                            }
-                                        >
-                                            {t('dashboard.openSyncSettings', 'Sync-Einstellungen')}
-                                        </Button>
-                                    </div>
-                                </div>
-                            </div>
-                            <button
-                                type="button"
-                                onClick={handleDismissStarterCard}
-                                aria-label={t('common.close', 'Schließen')}
-                                className="p-1 rounded text-theme-light hover:text-theme-primary"
-                                data-testid="dashboard-zero-sync-dismiss-btn"
-                            >
-                                <X size={16} />
-                            </button>
-                        </div>
-                    </Card>
-                )}
 
                 <BalanceSummaryCards
                     isLoading={data.isLoading}
@@ -225,9 +138,6 @@ export function Dashboard() {
             <StarterSyncConfirmModal
                 isOpen={showStarterSyncModal}
                 onClose={() => setShowStarterSyncModal(false)}
-                onConnected={() => {
-                    setStarterConnectedLocally(true);
-                }}
             />
         </PageLayout>
     );

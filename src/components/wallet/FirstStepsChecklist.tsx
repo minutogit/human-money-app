@@ -17,6 +17,7 @@ import {
     ListChecks,
 } from "lucide-react";
 import { Card } from "../ui/Card";
+import { Button } from "../ui/Button";
 import { useNavigation } from "../../context/NavigationContext";
 import { PublicProfile } from "../../types";
 import { openOwnProfileEditor, openSetupChecklist } from "../../utils/syncEvents";
@@ -146,6 +147,8 @@ export interface FirstStepsChecklistProps {
     profileScope?: string;
     onDismiss?: () => void;
     onOpenFullChecklist?: () => void;
+    showZeroSyncQuickStart?: boolean;
+    onConnectStarterSync?: () => void;
 }
 
 export const FirstStepsChecklist: React.FC<FirstStepsChecklistProps> = ({
@@ -163,6 +166,8 @@ export const FirstStepsChecklist: React.FC<FirstStepsChecklistProps> = ({
     profileScope,
     onDismiss,
     onOpenFullChecklist,
+    showZeroSyncQuickStart = false,
+    onConnectStarterSync,
 }) => {
     const { t } = useTranslation();
     const { navigate } = useNavigation();
@@ -230,11 +235,18 @@ export const FirstStepsChecklist: React.FC<FirstStepsChecklistProps> = ({
         openSetupChecklist();
     };
 
+    const visiblePreviewSteps = showZeroSyncQuickStart
+        ? [
+              ...evaluation.coreSteps.filter((step) => !step.done),
+              ...evaluation.extraSteps.filter((step) => !step.done && step.id !== "sync"),
+          ].slice(0, 3)
+        : evaluation.dashboardPreviewSteps;
+
     return (
         <div data-testid="first-steps-checklist">
             <Card
                 variant="glass"
-                className="p-5 border border-theme-subtle/60 bg-gradient-to-br from-white/90 to-theme-subtle/10 shadow-sm"
+                className="p-4 sm:p-5 border border-theme-subtle/60 bg-gradient-to-br from-white/90 to-theme-subtle/10 shadow-sm"
             >
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-theme-subtle/40 mb-3">
                     <div className="flex items-center gap-2 min-w-0">
@@ -278,8 +290,60 @@ export const FirstStepsChecklist: React.FC<FirstStepsChecklistProps> = ({
                     />
                 </div>
 
+                {showZeroSyncQuickStart && (
+                    <div
+                        data-testid="dashboard-zero-sync-card"
+                        className="mb-3 p-3.5 sm:p-4 rounded-xl border border-amber-200/80 bg-amber-50/70 space-y-2.5"
+                    >
+                        <div className="flex items-start gap-2.5 min-w-0">
+                            <Cloud size={18} className="text-amber-600 shrink-0 mt-0.5" />
+                            <div className="min-w-0 flex-1 space-y-1">
+                                <h4 className="text-sm font-bold text-theme-primary">
+                                    {t(
+                                        "dashboard.zeroSyncCardTitle",
+                                        "Schnellstart ohne eigenen Sync-Dienst",
+                                    )}
+                                </h4>
+                                <p className="text-xs text-theme-secondary leading-relaxed">
+                                    {t(
+                                        "dashboard.zeroSyncCardDesc",
+                                        "Du kannst sofort loslegen – auch 100 % offline. Für automatische Übertragungen und verschlüsselte Online-Backups kannst du dich kostenlos mit einem öffentlichen Starthilfe-Sync verbinden.",
+                                    )}
+                                </p>
+                            </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="primary"
+                                onClick={onConnectStarterSync}
+                                data-testid="dashboard-connect-starter-btn"
+                                className="whitespace-normal text-center"
+                            >
+                                {t("settings.syncConnectStarterBtn", "Starthilfe-Sync verbinden")}
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                    navigate({
+                                        view: "settings",
+                                        initialSection: "sync",
+                                    })
+                                }
+                                data-testid="dashboard-open-sync-settings-btn"
+                                className="whitespace-normal text-center"
+                            >
+                                {t("dashboard.openSyncSettings", "Sync-Einstellungen")}
+                            </Button>
+                        </div>
+                    </div>
+                )}
+
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-2.5">
-                    {evaluation.dashboardPreviewSteps.map((step) => (
+                    {visiblePreviewSteps.map((step) => (
                         <SetupChecklistStepRow
                             key={step.id}
                             step={step}

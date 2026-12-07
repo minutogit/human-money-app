@@ -14,6 +14,7 @@ import { postService } from '../../../services/postService';
 import { APP_EVENTS } from '../../../utils/appEvents';
 import {
     MY_PROFILE_UPDATED_EVENT,
+    SYNC_STATUS_UPDATED_EVENT,
     notifySyncStatusUpdated,
 } from '../../../utils/syncEvents';
 import { deriveHasVoucher, hasRatedContacts } from '../../../utils/setupChecklist';
@@ -84,9 +85,11 @@ export function useDashboardData() {
     const [balanceViewMode, setBalanceViewMode] = useState<'spendable' | 'net'>('spendable');
     const mountedRef = useRef(true);
     const fetchSeqRef = useRef(0);
+    const syncOverviewSeqRef = useRef(0);
 
     const fetchData = useCallback(async () => {
         const seq = ++fetchSeqRef.current;
+        const syncSeq = ++syncOverviewSeqRef.current;
         try {
             const [
                 id,
@@ -130,8 +133,10 @@ export function useDashboardData() {
             setContactsCount(safeContacts.length);
             setHasRatedContact(hasRatedContacts(safeContacts));
             setProtectionStatus(recoveryProtection);
-            setSyncConnectedCount(syncOverview?.connectedCount || 0);
-            setSyncOverview(syncOverview ?? null);
+            if (syncSeq === syncOverviewSeqRef.current) {
+                setSyncConnectedCount(syncOverview?.connectedCount || 0);
+                setSyncOverview(syncOverview ?? null);
+            }
 
             const allSummaries = voucherSummaries || [];
             const activeVoucherList = allSummaries
@@ -247,16 +252,29 @@ export function useDashboardData() {
         const handleExternalDataUpdated = () => {
             void fetchData();
         };
+        const handleSyncStatusUpdated = () => {
+            const syncSeq = ++syncOverviewSeqRef.current;
+            marketService
+                .getSyncOverviewStatus()
+                .then((overview) => {
+                    if (!mountedRef.current || syncSeq !== syncOverviewSeqRef.current) return;
+                    setSyncConnectedCount(overview?.connectedCount || 0);
+                    setSyncOverview(overview ?? null);
+                })
+                .catch(() => {});
+        };
 
         loadPostInbox();
         postService.syncPostChannels(undefined, undefined, { respectCooldown: true }).catch(() => {});
         window.addEventListener(APP_EVENTS.POST_INBOX_UPDATED, handlePostInboxUpdated);
         window.addEventListener(MY_PROFILE_UPDATED_EVENT, handleExternalDataUpdated);
+        window.addEventListener(SYNC_STATUS_UPDATED_EVENT, handleSyncStatusUpdated);
         window.addEventListener(APP_EVENTS.BACKUP_UPDATED, handleExternalDataUpdated);
         return () => {
             mountedRef.current = false;
             window.removeEventListener(APP_EVENTS.POST_INBOX_UPDATED, handlePostInboxUpdated);
             window.removeEventListener(MY_PROFILE_UPDATED_EVENT, handleExternalDataUpdated);
+            window.removeEventListener(SYNC_STATUS_UPDATED_EVENT, handleSyncStatusUpdated);
             window.removeEventListener(APP_EVENTS.BACKUP_UPDATED, handleExternalDataUpdated);
         };
     }, [fetchData]);

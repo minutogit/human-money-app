@@ -908,7 +908,7 @@
   "dashboard.welcomeTitle": "👋 Welcome to Human Money!",
   "dashboard.yourBalances": "Your Balances",
   "dashboard.zeroSyncCardDesc": "You can start right away — even 100% offline. For automatic transfers and encrypted online backups, you can connect for free to a public starter sync service.",
-  "dashboard.zeroSyncCardTitle": "Quick start without your own sync server",
+  "dashboard.zeroSyncCardTitle": "Quick start without your own sync service",
   "error.auth.accessDenied": "Access denied for this action. Please unlock your profile first.",
   "error.auth.deviceMismatch": "Security Protocol: Device Mismatch Detected.",
   "error.auth.insufficientAccessMode": "Full access with your master password is required for this action (current mode: {{current}}, required: {{required}}).",

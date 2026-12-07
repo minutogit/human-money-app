@@ -25,7 +25,7 @@ export function TransactionHistoryView() {
             title={t('history.transactionHistory')}
             description={t('history.auditDescription')}
             onBack={state.goBack}
-            advancedActions={
+            menuActions={
                 <Button
                     variant="secondary"
                     size="sm"

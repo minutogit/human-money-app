@@ -6,10 +6,8 @@ import {
     ChevronUp,
     RefreshCw,
     Share2,
-    ShieldCheck,
     SlidersHorizontal,
     Upload,
-    UserCheck,
 } from 'lucide-react';
 import { WotSummaryDto } from '../../types';
 import { Button } from '../ui/Button';
@@ -23,12 +21,10 @@ export interface WotSyncActionsBarProps {
     isNetworkOptionsOpen: boolean;
     onSyncServices: () => void;
     onToggleNetworkOptions: () => void;
-    onOpenGuardianSetup: () => void;
 }
 
 /**
- * Secondary/advanced header actions for sync refresh, WoT reach options,
- * and social recovery guardian workflows.
+ * Secondary header menu actions for sync refresh and WoT reach options.
  */
 export const WotSyncActionsBar: React.FC<WotSyncActionsBarProps> = ({
     isSyncingServices,
@@ -37,7 +33,6 @@ export const WotSyncActionsBar: React.FC<WotSyncActionsBarProps> = ({
     isNetworkOptionsOpen,
     onSyncServices,
     onToggleNetworkOptions,
-    onOpenGuardianSetup,
 }) => {
     const { t } = useTranslation();
 
@@ -85,28 +80,6 @@ export const WotSyncActionsBar: React.FC<WotSyncActionsBarProps> = ({
                 <SlidersHorizontal size={16} />
                 <span>{t('contacts.wotNetworkAndReachBtn', 'Netzwerk & Reichweite')}</span>
                 {isNetworkOptionsOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-            </Button>
-            <Button
-                size="sm"
-                variant="secondary"
-                onClick={onOpenGuardianSetup}
-                className="gap-2"
-                title={t('backup.manageGuardiansButton')}
-                data-testid="manage-guardians-btn"
-            >
-                <ShieldCheck size={18} />
-                <span>{t('backup.socialRecoveryStatusLabel')}</span>
-            </Button>
-            <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => window.dispatchEvent(new CustomEvent('humoco:open-guardian-release'))}
-                className="gap-2"
-                title={t('backup.helpContactRecoveryBtn')}
-                data-testid="open-guardian-release-btn"
-            >
-                <UserCheck size={18} />
-                <span>{t('backup.helpContactRecoveryBtn')}</span>
             </Button>
         </>
     );

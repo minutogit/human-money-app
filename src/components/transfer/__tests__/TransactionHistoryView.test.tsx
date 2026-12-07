@@ -452,17 +452,19 @@ describe('TransactionHistoryView', () => {
         });
     });
 
-    it('triggers CSV export directly from header actions in expert mode', async () => {
+    it('triggers CSV export from the header more menu in expert mode', async () => {
         vi.mocked(save).mockResolvedValue('/path/to/kontoauszug.csv');
         vi.mocked(writeFile).mockResolvedValue();
 
         renderWithMode('expert');
 
         await waitFor(() => {
-            expect(screen.getByText('history.exportCsv')).toBeInTheDocument();
+            expect(screen.getByText('Alice Wonder')).toBeInTheDocument();
         });
 
-        fireEvent.click(screen.getByText('history.exportCsv'));
+        fireEvent.click(screen.getByTestId('page-header-more-actions'));
+        const exportBtn = await screen.findByText('history.exportCsv');
+        fireEvent.click(exportBtn);
 
         await waitFor(() => {
             expect(save).toHaveBeenCalledWith(expect.objectContaining({
@@ -533,6 +535,10 @@ describe('TransactionHistoryView', () => {
         vi.mocked(save).mockResolvedValueOnce(null);
 
         renderWithMode('expert');
+        await waitFor(() => {
+            expect(screen.getByText('Alice Wonder')).toBeInTheDocument();
+        });
+        fireEvent.click(screen.getByTestId('page-header-more-actions'));
         fireEvent.click(await screen.findByText('history.exportCsv'));
 
         await waitFor(() => {

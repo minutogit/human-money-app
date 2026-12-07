@@ -311,19 +311,26 @@ describe('AddressBook Component', () => {
 
     // In compact mode, expanded options should not be visible initially
     expect(screen.queryByTestId('expanded-network-options')).not.toBeInTheDocument();
+    // Expert mode must stay compact behind the more-actions menu without inline button flood
+    expect(screen.queryByTestId('toggle-network-options-button')).not.toBeInTheDocument();
 
-    // Toggle button should be present
+    // Open header more menu and check toggle button
+    fireEvent.click(screen.getByTestId('page-header-more-actions'));
     const toggleBtn = screen.getByTestId('toggle-network-options-button');
     expect(toggleBtn).toBeInTheDocument();
     expect(toggleBtn).toHaveTextContent(/Netzwerk & Reichweite|Network & Reach|Netzwerk-Optionen anpassen|Customize Network Options/i);
+    // Duplicate guardian buttons must no longer clutter the Contacts header menu
+    expect(screen.queryByTestId('manage-guardians-btn')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('open-guardian-release-btn')).not.toBeInTheDocument();
 
     // Expand options
     fireEvent.click(toggleBtn);
     expect(screen.getByTestId('expanded-network-options')).toBeInTheDocument();
     expect(screen.getByTestId('preset-option-medium')).toBeInTheDocument();
 
-    // Collapse options again
-    fireEvent.click(toggleBtn);
+    // Collapse options again via header menu
+    fireEvent.click(screen.getByTestId('page-header-more-actions'));
+    fireEvent.click(screen.getByTestId('toggle-network-options-button'));
     expect(screen.queryByTestId('expanded-network-options')).not.toBeInTheDocument();
   });
 
@@ -387,7 +394,8 @@ describe('AddressBook Component', () => {
       expect(screen.getByText(/John Doe/i)).toBeInTheDocument();
     });
 
-    // Open network options panel
+    // Open network options panel via header menu
+    fireEvent.click(screen.getByTestId('page-header-more-actions'));
     const toggleBtn = screen.getByTestId('toggle-network-options-button');
     fireEvent.click(toggleBtn);
 
@@ -430,7 +438,8 @@ describe('AddressBook Component', () => {
       expect(screen.getByText(/John Doe/i)).toBeInTheDocument();
     });
 
-    // Open options panel
+    // Open options panel via header menu
+    fireEvent.click(screen.getByTestId('page-header-more-actions'));
     const toggleBtn = screen.getByTestId('toggle-network-options-button');
     fireEvent.click(toggleBtn);
 
@@ -515,15 +524,19 @@ describe('AddressBook Component', () => {
       expect(screen.getByText(/John Doe/i)).toBeInTheDocument();
     });
 
+    fireEvent.click(screen.getByTestId('page-header-more-actions'));
     const syncBtn = screen.getByRole('button', { name: /contacts\.syncServicesButton|Sync via drops|Über Sync-Dienste synchronisieren|Sync via sync services/i });
     fireEvent.click(syncBtn);
 
     await waitFor(() => {
       expect(screen.getByText(/Rate-Limit erreicht \(HTTP 429\)/i)).toBeInTheDocument();
-      expect(syncBtn).toBeDisabled();
-      expect(syncBtn).toHaveAttribute('aria-label', expect.stringMatching(/warten|wait/i));
-      expect(syncBtn).toHaveTextContent(/60s/);
     });
+
+    fireEvent.click(screen.getByTestId('page-header-more-actions'));
+    const cooledSyncBtn = screen.getByTestId('sync-services-button');
+    expect(cooledSyncBtn).toBeDisabled();
+    expect(cooledSyncBtn).toHaveAttribute('aria-label', expect.stringMatching(/warten|wait/i));
+    expect(cooledSyncBtn).toHaveTextContent(/60s/);
   });
 
   it('displays warning feedback when syncing with no sync services configured', async () => {
@@ -577,6 +590,7 @@ describe('AddressBook Component', () => {
       expect(screen.getByText(/John Doe/i)).toBeInTheDocument();
     });
 
+    fireEvent.click(screen.getByTestId('page-header-more-actions'));
     const syncBtn = screen.getByRole('button', { name: /contacts\.syncServicesButton|Sync via drops|Über Sync-Dienste synchronisieren|Sync via sync services/i });
     fireEvent.click(syncBtn);
 
@@ -732,6 +746,7 @@ describe('AddressBook Component', () => {
       expect(screen.getByText(/John Doe/i)).toBeInTheDocument();
     });
 
+    fireEvent.click(screen.getByTestId('page-header-more-actions'));
     const toggleBtn = screen.getByTestId('toggle-network-options-button');
     fireEvent.click(toggleBtn);
 
@@ -890,6 +905,7 @@ describe('AddressBook Component', () => {
         expect(screen.getByText(/John Doe/i)).toBeInTheDocument();
       });
 
+      fireEvent.click(screen.getByTestId('page-header-more-actions'));
       const syncBtn = screen.getByRole('button', {
         name: /contacts\.syncServicesButton|Sync via drops|Über Sync-Dienste synchronisieren|Sync via sync services/i,
       });

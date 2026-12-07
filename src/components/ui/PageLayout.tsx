@@ -6,7 +6,9 @@ export interface PageLayoutProps {
     description?: string | React.ReactNode;
     onBack?: () => void;
     actions?: React.ReactNode;
-    advancedActions?: React.ReactNode;
+    menuActions?: React.ReactNode;
+    menuBusy?: boolean;
+    menuActive?: boolean;
     customHeader?: React.ReactNode;
     maxWidth?: '3xl' | '4xl' | '5xl' | '6xl' | 'full';
     optionsPanel?: React.ReactNode;
@@ -28,7 +30,9 @@ export function PageLayout({
     description,
     onBack,
     actions,
-    advancedActions,
+    menuActions,
+    menuBusy,
+    menuActive,
     customHeader,
     maxWidth,
     optionsPanel,
@@ -48,7 +52,9 @@ export function PageLayout({
                     description={description}
                     onBack={onBack}
                     actions={actions}
-                    advancedActions={advancedActions}
+                    menuActions={menuActions}
+                    menuBusy={menuBusy}
+                    menuActive={menuActive}
                 />
             )}
 

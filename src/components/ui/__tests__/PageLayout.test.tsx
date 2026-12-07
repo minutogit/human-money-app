@@ -149,7 +149,43 @@ describe('PageLayout', () => {
     expect(headerRow?.className).toContain('flex flex-wrap items-center justify-between gap-x-4 gap-y-3');
 
     const actionsContainer = screen.getByTestId('action-buttons').parentElement;
-    expect(actionsContainer?.className).toContain('flex flex-wrap items-center gap-2 sm:justify-end max-w-full ml-auto');
+    expect(actionsContainer?.className).toContain('flex flex-wrap items-center justify-end gap-2 max-w-full ml-auto');
+  });
+
+  it('forwards menuActions, menuBusy, and menuActive to PageHeader', () => {
+    const { rerender } = render(
+      <PageLayout
+        title="Menu Forwarding"
+        menuActions={<button type="button" data-testid="layout-menu-item">Refresh</button>}
+        menuBusy={false}
+        menuActive={false}
+      >
+        <div>Body</div>
+      </PageLayout>
+    );
+
+    const moreBtn = screen.getByTestId('page-header-more-actions');
+    expect(moreBtn).not.toHaveAttribute('aria-busy');
+    expect(moreBtn).not.toHaveAttribute('data-active');
+    expect(screen.queryByTestId('layout-menu-item')).not.toBeInTheDocument();
+
+    rerender(
+      <PageLayout
+        title="Menu Forwarding"
+        menuActions={<button type="button" data-testid="layout-menu-item">Refresh</button>}
+        menuBusy={true}
+        menuActive={true}
+      >
+        <div>Body</div>
+      </PageLayout>
+    );
+
+    expect(moreBtn).toHaveAttribute('aria-busy', 'true');
+    expect(moreBtn).toHaveAttribute('data-active', 'true');
+    expect(moreBtn.className).toContain('border-theme-primary/50');
+
+    fireEvent.click(moreBtn);
+    expect(screen.getByTestId('layout-menu-item')).toBeInTheDocument();
   });
 
   it('renders optionsPanel when provided above children and inside maxWidth container', () => {

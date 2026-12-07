@@ -118,7 +118,6 @@ export function useAddressBook({
 
     const [guardianDids, setGuardianDids] = useState<Set<string>>(new Set());
     const [guardianWardDids, setGuardianWardDids] = useState<Set<string>>(new Set());
-    const [isGuardianSetupOpen, setIsGuardianSetupOpen] = useState(false);
 
     const hasSyncService = (syncOverview?.connectedCount ?? 0) > 0;
 
@@ -775,10 +774,6 @@ export function useAddressBook({
         handshakeReturnFlags,
         setHandshakeReturnFlags,
         isAcceptingHandshake,
-        guardianDids,
-        guardianWardDids,
-        isGuardianSetupOpen,
-        setIsGuardianSetupOpen,
         hasSyncService,
         allTags,
         filteredContacts,

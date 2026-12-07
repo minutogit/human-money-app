@@ -205,31 +205,83 @@ describe('UI Mode Primitives', () => {
         expect(screen.getByTestId('custom-sliders')).toBeInTheDocument();
     });
 
-    it('bundles PageHeader.advancedActions into a more menu in simple mode and renders inline in expert mode', () => {
-        render(
+    it('keeps PageHeader.menuActions inside the more menu in both simple and expert mode without inline overflow', () => {
+        const { rerender } = render(
             <UiModeProvider>
                 <UiModeToggle variant="compact" />
                 <PageHeader
                     title="My Page"
                     actions={<button type="button">Primary</button>}
-                    advancedActions={<button type="button" data-testid="adv-header-action">JSON Export</button>}
+                    menuActions={
+                        <>
+                            <button type="button" data-testid="menu-header-action">JSON Export</button>
+                            <button type="button" data-testid="disabled-header-action" disabled>Cooldown</button>
+                        </>
+                    }
+                    menuBusy={false}
+                    menuActive={false}
                 />
             </UiModeProvider>
         );
 
         // Simple mode: action is inside menu, hidden until opened
-        expect(screen.queryByTestId('adv-header-action')).not.toBeInTheDocument();
-        fireEvent.click(screen.getByTestId('page-header-more-actions'));
-        expect(screen.getByTestId('page-header-more-menu')).toBeInTheDocument();
-        expect(screen.getByTestId('adv-header-action')).toBeInTheDocument();
+        expect(screen.queryByTestId('menu-header-action')).not.toBeInTheDocument();
+        const trigger = screen.getByTestId('page-header-more-actions');
+        expect(trigger).toHaveAttribute('aria-controls');
+        expect(trigger).not.toHaveAttribute('aria-busy');
+        expect(trigger).not.toHaveAttribute('data-active');
 
-        // Escape closes menu
-        fireEvent.keyDown(document, { key: 'Escape' });
+        fireEvent.click(trigger);
+        const menu = screen.getByTestId('page-header-more-menu');
+        expect(menu).toBeInTheDocument();
+        expect(menu.id).toBe(trigger.getAttribute('aria-controls'));
+        expect(screen.getByTestId('menu-header-action')).toBeInTheDocument();
+
+        // Clicking menu whitespace or a disabled button must NOT close the menu
+        fireEvent.click(menu);
+        expect(screen.getByTestId('page-header-more-menu')).toBeInTheDocument();
+        fireEvent.click(screen.getByTestId('disabled-header-action'));
+        expect(screen.getByTestId('page-header-more-menu')).toBeInTheDocument();
+
+        // Outside pointerdown closes the menu cleanly
+        fireEvent.pointerDown(document.body);
         expect(screen.queryByTestId('page-header-more-menu')).not.toBeInTheDocument();
 
-        // Expert mode: inline button without more-actions trigger
+        // Escape closes menu and restores focus to the trigger button
+        fireEvent.click(trigger);
+        expect(screen.getByTestId('page-header-more-menu')).toBeInTheDocument();
+        fireEvent.keyDown(document, { key: 'Escape' });
+        expect(screen.queryByTestId('page-header-more-menu')).not.toBeInTheDocument();
+        expect(document.activeElement).toBe(trigger);
+
+        // Expert mode: menu stays compact inside the more-actions trigger (no inline button flood)
         fireEvent.click(screen.getByTestId('ui-mode-expert'));
-        expect(screen.queryByTestId('page-header-more-actions')).not.toBeInTheDocument();
-        expect(screen.getByTestId('adv-header-action')).toBeInTheDocument();
+        expect(screen.getByTestId('page-header-more-actions')).toBeInTheDocument();
+        expect(screen.queryByTestId('menu-header-action')).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByTestId('page-header-more-actions'));
+        expect(screen.getByTestId('menu-header-action')).toBeInTheDocument();
+
+        // Clicking an enabled action closes the menu
+        fireEvent.click(screen.getByTestId('menu-header-action'));
+        expect(screen.queryByTestId('page-header-more-menu')).not.toBeInTheDocument();
+
+        // menuBusy and menuActive surface on the closed trigger button
+        rerender(
+            <UiModeProvider>
+                <UiModeToggle variant="compact" />
+                <PageHeader
+                    title="My Page"
+                    actions={<button type="button">Primary</button>}
+                    menuActions={<button type="button" data-testid="menu-header-action">JSON Export</button>}
+                    menuBusy={true}
+                    menuActive={true}
+                />
+            </UiModeProvider>
+        );
+        const updatedTrigger = screen.getByTestId('page-header-more-actions');
+        expect(updatedTrigger).toHaveAttribute('aria-busy', 'true');
+        expect(updatedTrigger).toHaveAttribute('data-active', 'true');
+        expect(updatedTrigger.className).toContain('border-theme-primary/50');
     });
 });

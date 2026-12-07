@@ -1,8 +1,7 @@
-import React, { useContext, useEffect, useRef, useState } from 'react';
+import React, { useContext, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { MoreHorizontal } from 'lucide-react';
+import { MoreHorizontal, RefreshCw } from 'lucide-react';
 import { BackButton } from './BackButton';
-import { useUiMode } from '../../context/UiModeContext';
 
 export const ShellTitleContext = React.createContext<string | null>(null);
 
@@ -11,7 +10,9 @@ export interface PageHeaderProps {
     description?: string | React.ReactNode;
     onBack?: () => void;
     actions?: React.ReactNode;
-    advancedActions?: React.ReactNode;
+    menuActions?: React.ReactNode;
+    menuBusy?: boolean;
+    menuActive?: boolean;
     className?: string;
 }
 
@@ -20,19 +21,22 @@ export function PageHeader({
     description,
     onBack,
     actions,
-    advancedActions,
+    menuActions,
+    menuBusy = false,
+    menuActive = false,
     className = '',
 }: PageHeaderProps) {
     const { t } = useTranslation();
-    const { isExpert } = useUiMode();
     const shellTitle = useContext(ShellTitleContext);
     const [isMoreOpen, setIsMoreOpen] = useState(false);
+    const menuId = useId();
     const menuRef = useRef<HTMLDivElement | null>(null);
+    const moreButtonRef = useRef<HTMLButtonElement | null>(null);
 
     useEffect(() => {
         if (!isMoreOpen) return;
 
-        const handlePointerDown = (event: MouseEvent) => {
+        const handlePointerDown = (event: PointerEvent) => {
             if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
                 setIsMoreOpen(false);
             }
@@ -41,16 +45,25 @@ export function PageHeader({
         const handleKeyDown = (event: KeyboardEvent) => {
             if (event.key === 'Escape') {
                 setIsMoreOpen(false);
+                moreButtonRef.current?.focus();
             }
         };
 
-        document.addEventListener('mousedown', handlePointerDown);
+        document.addEventListener('pointerdown', handlePointerDown);
         document.addEventListener('keydown', handleKeyDown);
         return () => {
-            document.removeEventListener('mousedown', handlePointerDown);
+            document.removeEventListener('pointerdown', handlePointerDown);
             document.removeEventListener('keydown', handleKeyDown);
         };
     }, [isMoreOpen]);
+
+    const handleMenuClick = (event: React.MouseEvent<HTMLDivElement>) => {
+        const target = event.target instanceof Element ? event.target : null;
+        const button = target?.closest('button');
+        if (button && !button.disabled) {
+            setIsMoreOpen(false);
+        }
+    };
 
     const isDuplicateShellTitle =
         Boolean(shellTitle) &&
@@ -58,7 +71,7 @@ export function PageHeader({
         title.trim() === shellTitle!.trim();
     const effectiveTitle = isDuplicateShellTitle ? undefined : title;
 
-    if (!effectiveTitle && !description && !onBack && !actions && !advancedActions) {
+    if (!effectiveTitle && !description && !onBack && !actions && !menuActions) {
         return null;
     }
 
@@ -84,29 +97,41 @@ export function PageHeader({
                         </div>
                     )}
                 </div>
-                {(actions || advancedActions) && (
-                    <div className="flex flex-wrap items-center gap-2 sm:justify-end max-w-full ml-auto">
+                {(actions || menuActions) && (
+                    <div className="flex flex-wrap items-center justify-end gap-2 max-w-full ml-auto">
                         {actions}
-                        {advancedActions && isExpert && advancedActions}
-                        {advancedActions && !isExpert && (
+                        {menuActions && (
                             <div className="relative" ref={menuRef}>
                                 <button
+                                    ref={moreButtonRef}
                                     type="button"
                                     onClick={() => setIsMoreOpen((prev) => !prev)}
                                     aria-label={t('common.moreActions')}
                                     aria-expanded={isMoreOpen}
+                                    aria-controls={menuId}
+                                    aria-busy={menuBusy || undefined}
+                                    data-active={menuActive ? 'true' : undefined}
                                     data-testid="page-header-more-actions"
-                                    className="inline-flex items-center justify-center p-2 rounded-xl border border-theme-subtle bg-white text-theme-secondary hover:border-theme-primary/40 hover:text-theme-primary transition-colors cursor-pointer"
+                                    className={`inline-flex items-center justify-center min-h-[38px] min-w-[38px] p-2 rounded-xl border transition-colors cursor-pointer ${
+                                        menuActive || isMoreOpen
+                                            ? 'border-theme-primary/50 bg-theme-primary/5 text-theme-primary'
+                                            : 'border-theme-subtle bg-white text-theme-secondary hover:border-theme-primary/40 hover:text-theme-primary'
+                                    }`}
                                 >
-                                    <MoreHorizontal size={18} />
+                                    {menuBusy ? (
+                                        <RefreshCw size={17} className="animate-spin text-theme-primary" />
+                                    ) : (
+                                        <MoreHorizontal size={18} />
+                                    )}
                                 </button>
                                 {isMoreOpen && (
                                     <div
+                                        id={menuId}
                                         data-testid="page-header-more-menu"
-                                        onClick={() => setIsMoreOpen(false)}
-                                        className="absolute right-0 mt-2 min-w-[14rem] z-40 rounded-2xl border border-theme-subtle bg-white shadow-xl p-2 flex flex-col gap-1.5 [&>button]:w-full [&>button]:justify-start [&>button]:text-left"
+                                        onClick={handleMenuClick}
+                                        className="absolute right-0 mt-2 w-max min-w-[14rem] max-w-[min(20rem,calc(100vw-2rem))] z-40 rounded-2xl border border-theme-subtle bg-white shadow-xl p-2 flex flex-col gap-1.5 [&_button]:w-full [&_button]:justify-start [&_button]:text-left"
                                     >
-                                        {advancedActions}
+                                        {menuActions}
                                     </div>
                                 )}
                             </div>

@@ -908,7 +908,7 @@
   "dashboard.welcomeTitle": "👋 Bienvenue dans Human Money !",
   "dashboard.yourBalances": "Vos soldes",
   "dashboard.zeroSyncCardDesc": "Vous pouvez commencer tout de suite, même 100 % hors ligne. Pour les transferts automatiques et les sauvegardes chiffrées en ligne, vous pouvez vous connecter gratuitement à un service de démarrage public.",
-  "dashboard.zeroSyncCardTitle": "Démarrage rapide sans serveur personnel",
+  "dashboard.zeroSyncCardTitle": "Démarrage rapide sans service de synchronisation personnel",
   "error.auth.accessDenied": "Accès refusé pour cette action. Veuillez d'abord déverrouiller votre profil.",
   "error.auth.deviceMismatch": "Protocole de sécurité : Non-concordance d'appareil détectée.",
   "error.auth.insufficientAccessMode": "Un accès complet avec votre mot de passe principal est requis pour cette action (mode actuel : {{current}}, requis : {{required}}).",

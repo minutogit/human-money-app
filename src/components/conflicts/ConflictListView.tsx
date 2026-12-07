@@ -221,7 +221,8 @@ export function ConflictListView({ onBack, onViewConflict }: ConflictListViewPro
                     </span>
                 ) : undefined
             }
-            advancedActions={
+            menuBusy={isImporting}
+            menuActions={
                 <Button
                     size="sm"
                     variant="secondary"

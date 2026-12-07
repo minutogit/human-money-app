@@ -908,7 +908,7 @@
   "dashboard.welcomeTitle": "👋 ¡Bienvenido a Human Money!",
   "dashboard.yourBalances": "Sus Saldos",
   "dashboard.zeroSyncCardDesc": "Puedes empezar de inmediato, incluso 100 % sin conexión. Para transferencias automáticas y copias de seguridad cifradas en línea, puedes conectarte gratis a un servicio público inicial.",
-  "dashboard.zeroSyncCardTitle": "Inicio rápido sin servidor propio",
+  "dashboard.zeroSyncCardTitle": "Inicio rápido sin servicio de sincronización propio",
   "error.auth.accessDenied": "Acceso denegado para esta acción. Desbloquee primero su perfil.",
   "error.auth.deviceMismatch": "Protocolo de Seguridad: Discrepancia de Dispositivo Detectada.",
   "error.auth.insufficientAccessMode": "Se requiere acceso completo con la contraseña maestra para esta acción (modo actual: {{current}}, requerido: {{required}}).",

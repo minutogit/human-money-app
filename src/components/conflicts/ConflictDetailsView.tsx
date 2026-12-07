@@ -320,8 +320,9 @@ export function ConflictDetailsView({ proofId, onBack }: ConflictDetailsViewProp
             }
             onBack={onBack}
             maxWidth="4xl"
-            advancedActions={
-                <div className="flex flex-wrap items-center gap-2">
+            menuBusy={isImportingUpdated || isExporting}
+            menuActions={
+                <>
                     <Button
                         variant="secondary"
                         size="sm"
@@ -342,7 +343,7 @@ export function ConflictDetailsView({ proofId, onBack }: ConflictDetailsViewProp
                         <Download size={16} />
                         {isExporting ? t('common.loading') : t('conflict.exportProofBtn')}
                     </Button>
-                </div>
+                </>
             }
         >
             <div className="space-y-6 animate-in fade-in duration-500 pb-12">

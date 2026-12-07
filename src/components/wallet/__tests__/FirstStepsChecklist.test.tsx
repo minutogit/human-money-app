@@ -302,4 +302,117 @@ describe('FirstStepsChecklist Component', () => {
             initialSection: 'security',
         });
     });
+
+    it('renders zero-sync quick start above the step grid and wires both action buttons', () => {
+        const onConnectStarterSync = vi.fn();
+        render(
+            <FirstStepsChecklist
+                hasBackup={false}
+                hasIdentityRecovery={false}
+                hasContact={false}
+                hasVoucher={false}
+                hasSync={false}
+                userId="did:key:user1"
+                showZeroSyncQuickStart={true}
+                onConnectStarterSync={onConnectStarterSync}
+            />,
+        );
+
+        const checklist = screen.getByTestId('first-steps-checklist');
+        const quickStart = screen.getByTestId('dashboard-zero-sync-card');
+        const firstStepTile = screen.getByTestId('checklist-step-backup');
+
+        expect(checklist).toContainElement(quickStart);
+        expect(
+            Boolean(quickStart.compareDocumentPosition(firstStepTile) & Node.DOCUMENT_POSITION_FOLLOWING),
+        ).toBe(true);
+
+        fireEvent.click(screen.getByTestId('dashboard-connect-starter-btn'));
+        expect(onConnectStarterSync).toHaveBeenCalledTimes(1);
+
+        fireEvent.click(screen.getByTestId('dashboard-open-sync-settings-btn'));
+        expect(mockNavigate).toHaveBeenCalledWith({ view: 'settings', initialSection: 'sync' });
+    });
+
+    it('suppresses duplicate checklist-step-sync tile while zero-sync quick start is shown', () => {
+        // Positive baseline: with 5 of 6 core steps done and quick start OFF, sync tile appears in the 3-step preview
+        const { rerender } = render(
+            <FirstStepsChecklist
+                profile={FULL_PROFILE}
+                hasBackup={true}
+                hasIdentityRecovery={true}
+                hasContact={true}
+                hasRatedContact={true}
+                hasVoucher={false}
+                hasSync={false}
+                hasQuickPin={false}
+                userId="did:key:user1"
+                showZeroSyncQuickStart={false}
+            />,
+        );
+
+        expect(screen.getByTestId('checklist-step-sync')).toBeInTheDocument();
+        expect(screen.getByText('5 von 8 erledigt')).toBeInTheDocument();
+
+        // With zero-sync quick start ON, sync tile must be filtered out while progress stays 5/8
+        rerender(
+            <FirstStepsChecklist
+                profile={FULL_PROFILE}
+                hasBackup={true}
+                hasIdentityRecovery={true}
+                hasContact={true}
+                hasRatedContact={true}
+                hasVoucher={false}
+                hasSync={false}
+                hasQuickPin={false}
+                userId="did:key:user1"
+                showZeroSyncQuickStart={true}
+            />,
+        );
+
+        expect(screen.getByTestId('dashboard-zero-sync-card')).toBeInTheDocument();
+        expect(screen.queryByTestId('checklist-step-sync')).not.toBeInTheDocument();
+        expect(screen.getByTestId('checklist-step-voucher')).toBeInTheDocument();
+        expect(screen.getByTestId('checklist-step-quickPin')).toBeInTheDocument();
+        expect(screen.getByText('5 von 8 erledigt')).toBeInTheDocument();
+
+        // With 4 of 6 core steps done, filtering sync out must backfill the 3rd slot with quickPin
+        rerender(
+            <FirstStepsChecklist
+                profile={FULL_PROFILE}
+                hasBackup={true}
+                hasIdentityRecovery={true}
+                hasContact={false}
+                hasRatedContact={false}
+                hasVoucher={false}
+                hasSync={false}
+                hasQuickPin={false}
+                userId="did:key:user1"
+                showZeroSyncQuickStart={true}
+            />,
+        );
+
+        expect(screen.queryByTestId('checklist-step-sync')).not.toBeInTheDocument();
+        expect(screen.getByTestId('checklist-step-contact')).toBeInTheDocument();
+        expect(screen.getByTestId('checklist-step-voucher')).toBeInTheDocument();
+        expect(screen.getByTestId('checklist-step-quickPin')).toBeInTheDocument();
+    });
+
+    it('dismissing first-steps-checklist hides the integrated zero-sync quick start together with the card', () => {
+        render(
+            <FirstStepsChecklist
+                hasBackup={false}
+                hasContact={false}
+                hasVoucher={false}
+                hasSync={false}
+                userId="did:key:user1"
+                showZeroSyncQuickStart={true}
+            />,
+        );
+
+        expect(screen.getByTestId('dashboard-zero-sync-card')).toBeInTheDocument();
+        fireEvent.click(screen.getByTestId('dismiss-checklist-button'));
+        expect(screen.queryByTestId('first-steps-checklist')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('dashboard-zero-sync-card')).not.toBeInTheDocument();
+    });
 });

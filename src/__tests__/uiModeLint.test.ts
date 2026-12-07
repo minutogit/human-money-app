@@ -10,7 +10,7 @@ const SRC_ROOT = path.resolve(__dirname, '..');
 /**
  * Only these paths (excluding test files) may import or call `useUiMode`.
  * Views must use <Advanced>, <AdvancedDisclosure>, <TechId>, <PresetOrCustom>,
- * PageLayout.advancedActions, NavItem.mode, or HelpTopic.audience instead.
+ * PageLayout.menuActions, NavItem.mode, or HelpTopic.audience instead.
  */
 const ALLOWED_RELATIVE_PREFIXES = [
     'context/UiModeContext.tsx',

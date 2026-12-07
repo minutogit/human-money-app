@@ -143,51 +143,51 @@ export function MarketplaceView({
                 ) : null
             }
             actions={
-                <div className="flex flex-wrap items-center gap-2">
+                view.activeTab !== 'mine' ? (
                     <Button
                         size="sm"
-                        variant="outline"
+                        onClick={view.handleCreateAdClick}
+                        className="gap-1.5"
+                    >
+                        <Plus size={16} />
+                        <span>{t('marketplace.createAdBtn', 'Inserat aufgeben')}</span>
+                    </Button>
+                ) : undefined
+            }
+            menuActions={
+                <>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
                         onClick={view.handleManualSync}
                         disabled={view.isSyncing}
                         data-testid="refresh-marketplace-button"
                         title={t('marketplace.refresh')}
                         aria-label={t('marketplace.refresh')}
-                        className="flex items-center gap-1.5"
+                        className="gap-1.5"
                     >
-                        <RefreshCw size={15} className={view.isSyncing ? 'animate-spin' : ''} />
-                        <span className="hidden sm:inline text-xs font-bold">
-                            {t('marketplace.refresh')}
-                        </span>
+                        <RefreshCw size={16} className={view.isSyncing ? 'animate-spin' : ''} />
+                        <span>{t('marketplace.refresh')}</span>
                     </Button>
                     <Button
+                        type="button"
                         size="sm"
-                        variant={view.isOptionsOpen ? 'secondary' : 'outline'}
+                        variant={view.isOptionsOpen ? 'primary' : 'secondary'}
                         onClick={() => view.setIsOptionsOpen((prev) => !prev)}
-                        className={
-                            view.isOptionsOpen
-                                ? 'flex items-center gap-1.5 border-theme-primary bg-theme-primary/10 text-theme-secondary font-bold'
-                                : 'flex items-center gap-1.5'
-                        }
+                        className="gap-1.5"
                         data-testid="toggle-marketplace-options-button"
                         title={t('marketplace.optionsTitle', 'Marktplatz-Optionen & Reichweite')}
                         aria-label={t('marketplace.optionsTitle', 'Marktplatz-Optionen & Reichweite')}
                     >
-                        <SlidersHorizontal size={15} />
+                        <SlidersHorizontal size={16} />
                         <span>{t('marketplace.optionsBtn', 'Optionen')}</span>
                         {view.isOptionsOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                     </Button>
-                    {view.activeTab !== 'mine' && (
-                        <Button
-                            size="sm"
-                            onClick={view.handleCreateAdClick}
-                            className="flex items-center gap-1.5 shadow-sm"
-                        >
-                            <Plus size={15} />
-                            <span>{t('marketplace.createAdBtn', 'Inserat aufgeben')}</span>
-                        </Button>
-                    )}
-                </div>
+                </>
             }
+            menuBusy={view.isSyncing}
+            menuActive={view.isOptionsOpen}
         >
             <div className="space-y-6">
                 {view.error && (

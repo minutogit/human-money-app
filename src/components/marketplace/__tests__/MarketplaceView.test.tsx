@@ -622,6 +622,7 @@ describe('MarketplaceView Component', () => {
       expect(screen.getByRole('heading', { level: 1, name: /Marktplatz|Marketplace/i })).toBeInTheDocument();
     });
 
+    fireEvent.click(screen.getByTestId('page-header-more-actions'));
     fireEvent.click(screen.getByTestId('toggle-marketplace-options-button'));
 
     await waitFor(() => {
@@ -698,10 +699,13 @@ describe('MarketplaceView Component', () => {
       expect(screen.getByRole('heading', { level: 1, name: /Marktplatz|Marketplace/i })).toBeInTheDocument();
     });
 
-    // Options panel is initially closed
+    // Options panel is initially closed and secondary buttons stay inside the header more menu
     expect(screen.queryByTestId('marketplace-options-panel')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('toggle-marketplace-options-button')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('refresh-marketplace-button')).not.toBeInTheDocument();
 
-    // Toggle button should be present
+    // Open header more menu and toggle options
+    fireEvent.click(screen.getByTestId('page-header-more-actions'));
     const toggleBtn = screen.getByTestId('toggle-marketplace-options-button');
     expect(toggleBtn).toBeInTheDocument();
     fireEvent.click(toggleBtn);
@@ -728,8 +732,9 @@ describe('MarketplaceView Component', () => {
     });
     expect(invoke).not.toHaveBeenCalledWith('set_wot_max_hops', expect.anything());
 
-    // Toggle close
-    fireEvent.click(toggleBtn);
+    // Toggle close via header more menu
+    fireEvent.click(screen.getByTestId('page-header-more-actions'));
+    fireEvent.click(screen.getByTestId('toggle-marketplace-options-button'));
     expect(screen.queryByTestId('marketplace-options-panel')).not.toBeInTheDocument();
   });
 
@@ -771,6 +776,7 @@ describe('MarketplaceView Component', () => {
     window.addEventListener('humoco:transient-sync-toast', onToast);
     try {
       render(<MarketplaceView />);
+      fireEvent.click(await screen.findByTestId('page-header-more-actions'));
       const syncBtn = await screen.findByTestId('refresh-marketplace-button');
       fireEvent.click(syncBtn);
 
@@ -881,29 +887,32 @@ describe('MarketplaceView Component', () => {
     window.addEventListener('humoco:transient-sync-toast', onToast);
     try {
       render(<MarketplaceView />);
-      const syncBtn = await screen.findByTestId('refresh-marketplace-button');
+      const triggerManualSync = async () => {
+        fireEvent.click(await screen.findByTestId('page-header-more-actions'));
+        fireEvent.click(await screen.findByTestId('refresh-marketplace-button'));
+      };
 
       // 1) Error + retryAfterSecs
-      fireEvent.click(syncBtn);
+      await triggerManualSync();
       expect(await screen.findByText(/Sync timeout/i)).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: /Ausblenden|Dismiss/i }));
 
       // 2) skippedCooldown
-      fireEvent.click(syncBtn);
+      await triggerManualSync();
       await waitFor(() => {
         expect(toasts.some((item) => /cooldown|Abkühlzeit|kürzlich durchgeführt/i.test(item.message))).toBe(true);
       });
 
       // 3) Empty clean sync -> up-to-date toast
       toasts.length = 0;
-      fireEvent.click(syncBtn);
+      await triggerManualSync();
       await waitFor(() => {
         expect(toasts.some((item) => /up to date|Alles aktuell/i.test(item.message))).toBe(true);
       });
 
       // 4) newAds: 1 -> NO up-to-date toast
       toasts.length = 0;
-      fireEvent.click(syncBtn);
+      await triggerManualSync();
       await waitFor(() => {
         expect(syncStep).toBe(4);
       });
@@ -1123,6 +1132,7 @@ describe('MarketplaceView Component', () => {
       </UiModeProvider>
     );
 
+    fireEvent.click(await screen.findByTestId('page-header-more-actions'));
     fireEvent.click(await screen.findByTestId('toggle-marketplace-options-button'));
     const nearBtn = await screen.findByTestId('preset-option-near');
 
@@ -1251,6 +1261,7 @@ describe('MarketplaceView Component', () => {
     });
 
     // Open options in Simple Mode: marketShowUnknown AND muted people list are both accessible
+    fireEvent.click(screen.getByTestId('page-header-more-actions'));
     fireEvent.click(screen.getByTestId('toggle-marketplace-options-button'));
     expect(await screen.findByLabelText(/Unbekannte Personen im Marktplatz anzeigen|Show unknown people in marketplace/i)).toBeInTheDocument();
     const mutedRow = await screen.findByTestId('muted-person-row-did:key:z6MkuBob');
@@ -1287,6 +1298,7 @@ describe('MarketplaceView Component', () => {
       </UiModeProvider>
     );
 
+    fireEvent.click(await screen.findByTestId('page-header-more-actions'));
     fireEvent.click(await screen.findByTestId('toggle-marketplace-options-button'));
     const hint = await screen.findByTestId('reach-marketplace-wot-hint');
     expect(hint).toHaveTextContent(/nur im engen Kreis geteilt|shared only with direct contacts/i);
@@ -1315,6 +1327,7 @@ describe('MarketplaceView Component', () => {
       </UiModeProvider>
     );
 
+    fireEvent.click(await screen.findByTestId('page-header-more-actions'));
     fireEvent.click(await screen.findByTestId('toggle-marketplace-options-button'));
     const hint = await screen.findByTestId('reach-marketplace-wot-hint');
     expect(hint).toHaveTextContent(/Sync-Einstellungen deaktiviert|turned off in your sync settings/i);
@@ -1345,6 +1358,7 @@ describe('MarketplaceView Component', () => {
       </UiModeProvider>
     );
 
+    fireEvent.click(await screen.findByTestId('page-header-more-actions'));
     fireEvent.click(await screen.findByTestId('toggle-marketplace-options-button'));
     expect(await screen.findByTestId('reach-far-privacy-hint')).toBeInTheDocument();
     expect(screen.queryByTestId('reach-marketplace-wot-hint')).not.toBeInTheDocument();
@@ -1376,6 +1390,7 @@ describe('MarketplaceView Component', () => {
       </UiModeProvider>
     );
 
+    fireEvent.click(await screen.findByTestId('page-header-more-actions'));
     fireEvent.click(await screen.findByTestId('toggle-marketplace-options-button'));
     // Positive baseline proving hydration completed before transition
     expect(await screen.findByTestId('reach-marketplace-wot-hint')).toBeInTheDocument();
@@ -1549,5 +1564,61 @@ describe('MarketplaceView Component', () => {
       </UiModeProvider>
     );
     expect(screen.queryByTestId('mine-expiring-ads-chip')).not.toBeInTheDocument();
+  });
+
+  it('signals busy state on page-header-more-actions while manual marketplace sync is in flight', async () => {
+    let resolveSync!: (val: unknown) => void;
+    const baseImpl = (invoke as Mock).getMockImplementation()!;
+    (invoke as Mock).mockImplementation((cmd: string, args?: unknown) => {
+      if (cmd === 'sync_market_channels') {
+        return new Promise((resolve) => {
+          resolveSync = resolve;
+        });
+      }
+      if (cmd === 'sync_post_channels') {
+        return Promise.resolve({
+          uploadedTo: 0,
+          polledSyncs: 0,
+          importedPayments: 0,
+          importedReceipts: 0,
+          importedSignatures: 0,
+          newSignRequests: 0,
+          newWotHandshakes: 0,
+          newMessageThreads: 0,
+          newThreadMessages: 0,
+          errors: [],
+        });
+      }
+      return baseImpl(cmd, args);
+    });
+
+    render(<MarketplaceView />);
+
+    const moreBtn = await screen.findByTestId('page-header-more-actions');
+    expect(moreBtn).not.toHaveAttribute('aria-busy');
+
+    fireEvent.click(moreBtn);
+    fireEvent.click(screen.getByTestId('refresh-marketplace-button'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('page-header-more-actions')).toHaveAttribute('aria-busy', 'true');
+    });
+
+    await act(async () => {
+      resolveSync({
+        status: 'completed',
+        uploadedTo: 0,
+        polledSyncs: 1,
+        decryptedSlots: 0,
+        importedCards: 0,
+        newAds: 0,
+        importedWotLists: 0,
+        errors: [],
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('page-header-more-actions')).not.toHaveAttribute('aria-busy');
+    });
   });
 });
