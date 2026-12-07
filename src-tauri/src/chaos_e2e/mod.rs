@@ -1111,9 +1111,51 @@ impl ChaosUniverse {
         full.to_string()
     }
 
+    async fn receive_bundle_with_offline_confirm(
+        bundle_bytes: Vec<u8>,
+        standards: &HashMap<String, String>,
+        commit_mode: ReceiveCommitMode,
+        recipient_state: &AppState,
+    ) -> Result<crate::models::ReceiveSuccessPayload, crate::models::FrontendError> {
+        let res = receive_bundle_impl(
+            None,
+            bundle_bytes.clone(),
+            standards.clone(),
+            Some(CHAOS_PW.to_string()),
+            false,
+            Some(commit_mode),
+            None,
+            recipient_state,
+        )
+        .await;
+        if commit_mode == ReceiveCommitMode::OnlineVerify {
+            if let Ok(ref p) = res {
+                let is_uncommitted_offline = p.newly_committed == Some(false)
+                    && p.checkout_verdict
+                        .as_ref()
+                        .is_some_and(|v| v.outcome == "OfflineOnly");
+                if is_uncommitted_offline {
+                    return receive_bundle_impl(
+                        None,
+                        bundle_bytes,
+                        standards.clone(),
+                        Some(CHAOS_PW.to_string()),
+                        false,
+                        Some(ReceiveCommitMode::ForceTrustOffline),
+                        p.purchase_id.clone(),
+                        recipient_state,
+                    )
+                    .await;
+                }
+            }
+        }
+        res
+    }
+
     async fn action_transfer_or_post(&mut self, round: usize) {
         let sender_idx = self.rng.gen_range(6); // include Eve receiving/sending normal txs too
-        let Some((lid, full_amt, _, _)) = self.pick_active_voucher(sender_idx, None, None, None)
+        let Some((lid, full_amt, creator_id, _)) =
+            self.pick_active_voucher(sender_idx, None, None, None)
         else {
             self.action_create_unbound(round).await;
             return;
@@ -1121,6 +1163,9 @@ impl ChaosUniverse {
         let mut recipient_idx = self.rng.gen_range(6);
         if recipient_idx == sender_idx {
             recipient_idx = (sender_idx + 1) % 6;
+        }
+        if sender_idx < 5 && recipient_idx == 5 && creator_id == self.wallets[5].did {
+            recipient_idx = (sender_idx + 1) % 5;
         }
         let send_amt = self.compute_split_amount(&full_amt);
         let post_roll = self.rng.gen_bool(1, 4);
@@ -1212,14 +1257,10 @@ impl ChaosUniverse {
         } else {
             ReceiveCommitMode::OnlineVerify
         };
-        let recv = receive_bundle_impl(
-            None,
+        let recv = Self::receive_bundle_with_offline_confirm(
             bundle_res.bundle_data,
-            self.standards.clone(),
-            Some(CHAOS_PW.to_string()),
-            false,
-            Some(commit_mode),
-            None,
+            &self.standards,
+            commit_mode,
             &self.wallets[recipient_idx].state,
         )
         .await;
@@ -1307,14 +1348,10 @@ impl ChaosUniverse {
                         )
                         .await;
                         if let Ok(bundle) = created {
-                            let recv = receive_bundle_impl(
-                                None,
+                            let recv = Self::receive_bundle_with_offline_confirm(
                                 bundle.bundle_data,
-                                self.standards.clone(),
-                                Some(CHAOS_PW.to_string()),
-                                false,
-                                Some(ReceiveCommitMode::OnlineVerify),
-                                None,
+                                &self.standards,
+                                ReceiveCommitMode::OnlineVerify,
                                 &self.wallets[creator_idx].state,
                             )
                             .await;
@@ -1823,12 +1860,16 @@ impl ChaosUniverse {
 
         // 2) Spend a voucher AFTER taking the backup so the backup becomes genuinely STALE!
         let mut spent_voucher_id: Option<String> = None;
+        let mut spent_local_id: Option<String> = None;
+        let mut spent_tip_tid: Option<String> = None;
         let mut spent_was_anchored = false;
-        let mut post_backup_spend_settled = false;
+        let mut post_backup_spend_l2_locked = false;
         if let Some((lid, amt, _, _)) = self.pick_active_voucher(w_idx, Some(false), None, None) {
             let rec_idx = (w_idx + 1) % 5;
+            spent_local_id = Some(lid.clone());
             if let Ok(det) = get_voucher_details_impl(lid.clone(), &self.wallets[w_idx].state) {
                 spent_voucher_id = Some(det.voucher.voucher_id);
+                spent_tip_tid = det.voucher.transactions.last().map(|t| t.t_id.clone());
                 spent_was_anchored = det.voucher.layer2_anchor.is_some();
             }
             if let Ok(bundle) = create_transfer_bundle_impl(
@@ -1849,18 +1890,21 @@ impl ChaosUniverse {
             )
             .await
             {
-                let recv = receive_bundle_impl(
-                    None,
+                let dispatch_confirmed = bundle.l2_dispatch.iter().any(|d| d.status == "confirmed");
+                let recv = Self::receive_bundle_with_offline_confirm(
                     bundle.bundle_data,
-                    self.standards.clone(),
-                    Some(CHAOS_PW.to_string()),
-                    false,
-                    Some(ReceiveCommitMode::OnlineVerify),
-                    None,
+                    &self.standards,
+                    ReceiveCommitMode::OnlineVerify,
                     &self.wallets[rec_idx].state,
                 )
                 .await;
-                post_backup_spend_settled = recv.is_ok();
+                let recv_confirmed = recv.as_ref().is_ok_and(|p| {
+                    p.newly_committed == Some(true)
+                        && p.checkout_verdict
+                            .as_ref()
+                            .is_some_and(|v| v.outcome == "Confirmed")
+                });
+                post_backup_spend_l2_locked = dispatch_confirmed || recv_confirmed;
             }
         }
 
@@ -1954,10 +1998,11 @@ impl ChaosUniverse {
                 self.seed, self.wallets[w_idx].name, e.message
             )
         });
-        // If servers reconciled L2 cleanly for an anchored voucher that was already spent post-backup,
-        // Device B MUST NOT hold that voucher as `active` (handover / L2 reconciliation protects honest users).
+        // If servers reconciled L2 cleanly for an anchored voucher branch that was already locked/spent
+        // post-backup, Device B MUST NOT hold that exact branch (`local_instance_id` / tip `t_id`) as `active`.
+        // Sibling split branches sharing the same `voucher_id` with an unspent tip legitimately stay `active`.
         if spent_was_anchored
-            && post_backup_spend_settled
+            && post_backup_spend_l2_locked
             && outcome.l2_reconciliation_status == "reconciled"
         {
             if let Some(ref v_id) = spent_voucher_id {
@@ -1967,7 +2012,13 @@ impl ChaosUniverse {
                     if let Ok(det) =
                         get_voucher_details_impl(s.local_instance_id.clone(), &dev_b_state)
                     {
-                        if det.voucher.voucher_id == *v_id && s.status == "active" {
+                        let same_branch = spent_local_id.as_deref()
+                            == Some(s.local_instance_id.as_str())
+                            || (det.voucher.voucher_id == *v_id
+                                && spent_tip_tid.is_some()
+                                && det.voucher.transactions.last().map(|t| t.t_id.as_str())
+                                    == spent_tip_tid.as_deref());
+                        if same_branch && s.status == "active" {
                             let target = (w_idx + 2) % 5;
                             let spend_res = create_transfer_bundle_impl(
                                 None,
@@ -1988,8 +2039,10 @@ impl ChaosUniverse {
                             .await;
                             assert!(
                                 spend_res.is_err(),
-                                "LAW 2 VIOLATION (SEED={}): reconciled stale Device B allowed spending already-spent anchored voucher {v_id}!",
-                                self.seed
+                                "LAW 2 VIOLATION (SEED={} round={}): reconciled stale Device B allowed spending already-spent anchored voucher {v_id} (tip={:?})!",
+                                self.seed,
+                                round,
+                                spent_tip_tid,
                             );
                         }
                     }
