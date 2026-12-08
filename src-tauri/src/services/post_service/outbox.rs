@@ -977,6 +977,18 @@ async fn flush_post_slots_with_scope(
             errors.push("error.sync.rateLimitedDeposit".to_string());
             continue;
         }
+        if state.is_origin_channel_write_unauthorized(
+            &sync_desc.write_url,
+            "post",
+            std::time::Instant::now(),
+        ) {
+            log::debug!(
+                "PoST deposit upload to {} skipped: post channel recently returned HTTP 403",
+                sync_desc.write_url
+            );
+            errors.push("error.sync.unauthorized".to_string());
+            continue;
+        }
 
         let mut effective_post_max_bytes =
             crate::services::sync_engine::channel_reader::ensure_cached_channel_max_bytes(
@@ -1081,6 +1093,7 @@ async fn flush_post_slots_with_scope(
                         all_deferred_tags.insert(t);
                     }
                     health_updates.push((sync_desc.write_url.clone(), true));
+                    state.clear_write_unauthorized_channel(&sync_desc.write_url, "post");
                     state.update_sync_quota_exceeded(&sync_desc.write_url, "post", false);
                     if let Some(et) = etag {
                         flush_ctx

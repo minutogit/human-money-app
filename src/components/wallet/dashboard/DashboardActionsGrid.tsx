@@ -30,22 +30,22 @@ export function DashboardActionsGrid({
             >
                 <Button
                     onClick={() => onProtectedNavigate({ view: 'send_vouchers' })}
-                    className="flex-1 min-w-[115px] lg:flex-initial lg:min-w-[140px] px-2.5 sm:px-3.5 text-xs sm:text-sm lg:text-base gap-1 sm:gap-2 shadow-sm"
+                    className="flex-1 min-w-fit lg:flex-initial lg:min-w-[140px] px-2.5 sm:px-3.5 text-xs sm:text-sm lg:text-base gap-1 sm:gap-2 shadow-sm whitespace-nowrap"
                     size="md"
                     data-testid="dashboard-action-send"
                 >
                     <ArrowUpRight size={16} className="shrink-0" />
-                    <span className="truncate">{t('transfer.send')}</span>
+                    <span>{t('transfer.send')}</span>
                 </Button>
                 <Button
                     onClick={() => onNavigate({ view: 'receive_bundle' })}
-                    className="flex-1 min-w-[115px] lg:flex-initial lg:min-w-[140px] px-2.5 sm:px-3.5 text-xs sm:text-sm lg:text-base gap-1 sm:gap-2 shadow-sm"
+                    className="flex-1 min-w-fit lg:flex-initial lg:min-w-[140px] px-2.5 sm:px-3.5 text-xs sm:text-sm lg:text-base gap-1 sm:gap-2 shadow-sm whitespace-nowrap"
                     variant="secondary"
                     size="md"
                     data-testid="dashboard-action-receive"
                 >
                     <ArrowDownLeft size={16} className="shrink-0" />
-                    <span className="truncate">{t('transfer.receive')}</span>
+                    <span>{t('transfer.receive')}</span>
                 </Button>
                 <Button
                     onClick={() =>

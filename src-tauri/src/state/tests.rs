@@ -4030,3 +4030,91 @@ fn test_load_contacts_and_cached_contacts_hydrate_avatar_from_card_store() {
     let after_save = state.get_cached_contacts().unwrap();
     assert_eq!(after_save[0].profile.picture_url.as_deref(), Some(bob_pic.as_str()));
 }
+
+#[test]
+fn write_unauthorized_origin_tracks_channel_403_separately_from_read_and_clears() {
+    let dir = TempDirGuard(crate::test_support::temp_test_dir("write_unauth_origin"));
+    let pw = "StrongPass123!";
+    let state = crate::test_support::create_test_state(crate::test_support::setup_test_app(
+        &dir.0,
+        "Bob",
+        crate::test_support::BOB_PHRASE,
+        pw,
+    ));
+    let url = "https://sync.example.org/sync.php";
+    let err_403 = crate::sync_client::SyncClientError::HttpStatus {
+        status: 403,
+        retry_after_secs: None,
+        context: "on slot PUT".to_string(),
+        snippet: "Forbidden: Pubkey is not an authorized member".to_string(),
+    };
+
+    // Read/default channel errors must NOT block writes
+    assert_eq!(
+        state.record_origin_cooldown_for_sync_error(url, &err_403),
+        None
+    );
+    let now = std::time::Instant::now();
+    assert!(!state.is_origin_channel_write_unauthorized(url, "post", now));
+    assert!(!state.is_origin_channel_write_unauthorized(url, "wot", now));
+    assert!(!state.is_origin_cooling_down(url, now));
+
+    // Non-403 errors on an authenticated channel must NOT block writes for that channel
+    let err_500 = crate::sync_client::SyncClientError::HttpStatus {
+        status: 500,
+        retry_after_secs: None,
+        context: "on slot PUT".to_string(),
+        snippet: "Internal Server Error".to_string(),
+    };
+    assert_eq!(
+        state.record_origin_cooldown_for_channel_error(url, "wot", &err_500),
+        None
+    );
+    assert!(!state.is_origin_channel_write_unauthorized(url, "wot", now));
+
+    // Authenticated channel 403 records write-unauthorized ONLY for that (origin, channel),
+    // leaving sibling channels on the same host and 429 read cooldown untouched.
+    assert_eq!(
+        state.record_origin_cooldown_for_channel_error(url, "wot", &err_403),
+        None
+    );
+    assert!(state.is_origin_channel_write_unauthorized(url, "wot", now));
+    assert!(!state.is_origin_channel_write_unauthorized(
+        url,
+        "wot",
+        now + std::time::Duration::from_secs(901)
+    ));
+    assert!(!state.is_origin_channel_write_unauthorized(url, "post", now));
+    assert!(!state.is_origin_channel_write_unauthorized(url, "backup", now));
+    assert!(!state.is_origin_cooling_down(url, now));
+
+    // Sibling path on same origin shares the per-(origin, channel) entry
+    assert!(state.is_origin_channel_write_unauthorized(
+        "https://sync.example.org/other.php",
+        "wot",
+        now
+    ));
+
+    // Channel-specific clear leaves other recorded channels intact
+    state.record_write_unauthorized_channel(url, "post", 900);
+    state.clear_write_unauthorized_channel(url, "wot");
+    assert!(!state.is_origin_channel_write_unauthorized(url, "wot", now));
+    assert!(state.is_origin_channel_write_unauthorized(url, "post", now));
+
+    // Origin-wide clear wipes all channels on that origin
+    state.clear_write_unauthorized_origin("https://sync.example.org/other.php");
+    assert!(!state.is_origin_channel_write_unauthorized(url, "post", now));
+
+    state.record_write_unauthorized_channel("https://other.example.org/sync.php", "backup", 900);
+    assert!(state.is_origin_channel_write_unauthorized(
+        "https://other.example.org/sync.php",
+        "backup",
+        now
+    ));
+    state.clear_sync_cooldown();
+    assert!(!state.is_origin_channel_write_unauthorized(
+        "https://other.example.org/sync.php",
+        "backup",
+        now
+    ));
+}

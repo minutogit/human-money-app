@@ -24,6 +24,12 @@ pub async fn save_contact(
     crate::services::sync_endpoints::validate_contact_sync_descriptors(&contact.syncs)?;
     let contact_did = contact.did.clone();
     let trust_level = contact.trust_level;
+    let sync_write_urls: Vec<String> = contact
+        .syncs
+        .iter()
+        .map(|d| d.write_url.clone())
+        .filter(|u| !u.trim().is_empty())
+        .collect();
     let needs_sync_probe = contact
         .syncs
         .iter()
@@ -42,6 +48,9 @@ pub async fn save_contact(
                 preserve_manual_card.unwrap_or(false),
             )
             .map_err(FrontendError::from)?;
+        for write_url in &sync_write_urls {
+            state.clear_write_unauthorized_origin(write_url);
+        }
         (session, resolved_pw)
     };
     let follow_pw = resolved_pw.as_deref().map(String::as_str);

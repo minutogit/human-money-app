@@ -1,11 +1,12 @@
 // src/components/WalletView.tsx
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { voucherService } from "../../services/voucherService";
 import { settingsService } from "../../services/settingsService";
 import { profileService } from "../../services/profileService";
 import { standardsService } from "../../services/standardsService";
 import { logger } from "../../utils/log";
+import { APP_EVENTS } from "../../utils/appEvents";
 import { Button } from "../ui/Button";
 import { VoucherSummary, AppConfigDto, PublicProfile, VoucherStandardDefinition, EndorsementOverview } from "../../types";
 import { EndorsementsTab } from "./EndorsementsTab";
@@ -87,60 +88,85 @@ export function WalletView() {
 
     // Expand/collapse state for vouchers
     const [expandedVoucherIds, setExpandedVoucherIds] = useState<string[]>([]);
+    const fetchSeqRef = useRef(0);
+    const isMountedRef = useRef(true);
+    const tRef = useRef(t);
+    tRef.current = t;
 
     useEffect(() => {
-        let active = true;
-        logger.info("WalletView component displayed");
-        async function fetchData() {
-            try {
-                voucherService
-                    .getEndorsementOverview()
-                    .then((overview) => {
-                        if (!active) return;
-                        setEndorsementState({ loading: false, overview, error: null });
-                    })
-                    .catch((err) => {
-                        if (!active) return;
-                        setEndorsementState({
-                            loading: false,
-                            overview: null,
-                            error: translateError(err, t) || stringifyError(err),
-                        });
+        isMountedRef.current = true;
+        return () => {
+            isMountedRef.current = false;
+        };
+    }, []);
+
+    const loadWalletData = useCallback(async () => {
+        const seq = ++fetchSeqRef.current;
+        try {
+            voucherService
+                .getEndorsementOverview()
+                .then((overview) => {
+                    if (!isMountedRef.current || fetchSeqRef.current !== seq) return;
+                    setEndorsementState({ loading: false, overview, error: null });
+                })
+                .catch((err) => {
+                    if (!isMountedRef.current || fetchSeqRef.current !== seq) return;
+                    setEndorsementState({
+                        loading: false,
+                        overview: null,
+                        error: translateError(err, tRef.current) || stringifyError(err),
                     });
+                });
 
-                const [voucherList, currentConfig, profile, standards, id] = await Promise.all([
-                    voucherService.getSummaries(),
-                    settingsService.getConfig().catch(() => null),
-                    profileService.getProfile().catch(() => null),
-                    standardsService.getStandards().catch(() => []),
-                    voucherService.getUserId().catch(() => ""),
-                ]);
-                if (!active) return;
-                setVouchers(voucherList || []);
-                setConfig(currentConfig);
-                setUserProfile(profile);
-                setOwnUserId(id || "");
+            const [voucherList, currentConfig, profile, standards, id] = await Promise.all([
+                voucherService.getSummaries(),
+                settingsService.getConfig().catch(() => null),
+                profileService.getProfile().catch(() => null),
+                standardsService.getStandards().catch(() => []),
+                voucherService.getUserId().catch(() => ""),
+            ]);
+            if (!isMountedRef.current || fetchSeqRef.current !== seq) return;
+            setVouchers(voucherList || []);
+            setConfig(currentConfig);
+            setUserProfile(profile);
+            setOwnUserId(id || "");
 
-                // Parse standards for hints
-                const parsed: Record<string, VoucherStandardDefinition> = {};
-                for (const s of standards) {
-                    try {
-                        parsed[s.id] = await standardsService.parseStandard(s.content);
-                    } catch (e) {
-                        logger.error(`Failed to parse standard ${s.id}: ${stringifyError(e)}`);
-                    }
+            // Parse standards for hints
+            const parsed: Record<string, VoucherStandardDefinition> = {};
+            for (const s of standards) {
+                try {
+                    parsed[s.id] = await standardsService.parseStandard(s.content);
+                } catch (e) {
+                    logger.error(`Failed to parse standard ${s.id}: ${stringifyError(e)}`);
                 }
-                if (!active) return;
-                setParsedStandards(parsed);
-            } catch (e) {
-                if (!active) return;
-                void logger.error('Failed to fetch wallet data', e);
-                setFeedbackMsg(translateError(e, t));
             }
+            if (!isMountedRef.current || fetchSeqRef.current !== seq) return;
+            setParsedStandards(parsed);
+        } catch (e) {
+            if (!isMountedRef.current || fetchSeqRef.current !== seq) return;
+            void logger.error('Failed to fetch wallet data', e);
+            setFeedbackMsg(translateError(e, tRef.current));
         }
-        fetchData();
-        return () => { active = false; };
-    }, [t]);
+    }, []);
+
+    useEffect(() => {
+        logger.info("WalletView component displayed");
+        void loadWalletData();
+    }, [loadWalletData]);
+
+    useEffect(() => {
+        const handleLiveRefresh = () => {
+            void loadWalletData();
+        };
+        window.addEventListener(APP_EVENTS.POST_INBOX_UPDATED, handleLiveRefresh);
+        window.addEventListener(APP_EVENTS.CONFLICTS_UPDATED, handleLiveRefresh);
+        window.addEventListener(APP_EVENTS.SYNC_COMPLETED, handleLiveRefresh);
+        return () => {
+            window.removeEventListener(APP_EVENTS.POST_INBOX_UPDATED, handleLiveRefresh);
+            window.removeEventListener(APP_EVENTS.CONFLICTS_UPDATED, handleLiveRefresh);
+            window.removeEventListener(APP_EVENTS.SYNC_COMPLETED, handleLiveRefresh);
+        };
+    }, [loadWalletData]);
 
     const toggleVoucherExpansion = useCallback((voucherId: string) => {
         setExpandedVoucherIds(prev => 

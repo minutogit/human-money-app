@@ -75,6 +75,7 @@ pub(crate) struct CoordinatorSchedule {
     pub sync_backup_consecutive_failures: u32,
     pub sync_backup_no_targets: bool,
     pub next_post_at: Option<Instant>,
+    pub post_forced: bool,
     pub post_deferred_for_wifi: bool,
     pub post_respect_cooldown: bool,
     pub post_idle_rounds: u32,
@@ -99,6 +100,7 @@ impl CoordinatorSchedule {
         self.sync_backup_consecutive_failures = 0;
         self.sync_backup_no_targets = false;
         self.next_post_at = Some(now + POST_INITIAL_DELAY);
+        self.post_forced = false;
         self.post_deferred_for_wifi = false;
         self.post_respect_cooldown = false;
         self.post_idle_rounds = 0;
@@ -122,6 +124,7 @@ impl CoordinatorSchedule {
         self.sync_backup_consecutive_failures = 0;
         self.sync_backup_no_targets = false;
         self.next_post_at = None;
+        self.post_forced = false;
         self.post_deferred_for_wifi = false;
         self.post_respect_cooldown = false;
         self.post_idle_rounds = 0;
@@ -240,6 +243,7 @@ impl CoordinatorSchedule {
             self.next_sync_backup_at = Some(now);
         }
         if std::mem::take(&mut self.post_deferred_for_wifi) {
+            self.post_forced = true;
             self.next_post_at = Some(now);
         }
         if std::mem::take(&mut self.market_deferred_for_wifi) {
@@ -275,6 +279,7 @@ impl CoordinatorSchedule {
             );
         }
         if wake.post {
+            self.post_forced = true;
             self.post_idle_rounds = 0;
             self.post_respect_cooldown = false;
             self.next_post_at = Some(now);
@@ -326,6 +331,38 @@ pub fn spawn_background_sync_coordinator(app: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
         run_coordinator_loop(app).await;
     });
+}
+
+fn should_run_periodic_post_sync(state: &AppState) -> bool {
+    let Ok((mut service, resolved_pw)) =
+        state.authorize_and_lock_secret(crate::state::RequiredAccess::Unlocked, None)
+    else {
+        return false;
+    };
+    let pw = resolved_pw.as_deref().map(String::as_str);
+    if crate::services::post_service::load_post_state_with_service(&mut service, pw)
+        .is_ok_and(|ps| !ps.outbox_entries.is_empty())
+    {
+        return true;
+    }
+    let post_accept = state
+        .get_or_load_ui_preferences(&mut service, pw)
+        .map(|u| u.post_accept_from_contacts)
+        .unwrap_or(true);
+    if post_accept {
+        return true;
+    }
+    let now_secs = crate::sync_client::current_unix_timestamp();
+    crate::services::market_service::load_own_market_profile_state(state, &mut service, pw)
+        .ok()
+        .is_some_and(|stored| {
+            stored.published
+                && (stored.allow_inquiries
+                    || stored
+                        .ads
+                        .iter()
+                        .any(|a| a.is_published_active(now_secs) && a.ad.allow_inquiries))
+        })
 }
 
 fn active_session_generation(state: &AppState) -> Option<u64> {
@@ -540,74 +577,80 @@ async fn run_coordinator_loop(app: tauri::AppHandle) {
         let ctrl = state.sync_control_snapshot();
         let now_post = Instant::now();
         if ctrl.is_online && schedule.next_post_at.is_some_and(|t| now_post >= t) {
-            let respect_cooldown = std::mem::take(&mut schedule.post_respect_cooldown);
-            let mut had_activity = false;
-            match post_service::sync_post_channels_with_options_impl(
-                Some(&app),
-                Some(ctrl.is_wifi),
-                None,
-                respect_cooldown,
-                None,
-                &state,
-            )
-            .await
-            {
-                Ok(res) => {
-                    if is_session_active_for_generation(&state, generation) {
-                        if res.skipped_wifi_only {
-                            schedule.post_deferred_for_wifi = true;
-                        }
-                        let has_backup_changes = res.uploaded_to > 0
-                            || res.imported_payments > 0
-                            || res.imported_receipts > 0
-                            || res.imported_signatures > 0
-                            || res.imported_wot_lists > 0
-                            || res.new_sign_requests > 0
-                            || res.new_wot_handshakes > 0
-                            || res.new_payment_requests > 0
-                            || res.new_message_threads > 0
-                            || res.new_thread_messages > 0
-                            || res.new_tolerance_payments > 0;
-                        had_activity = has_backup_changes;
-                        log::debug!(
-                            "PoST sync round: activity={}, skipped_wifi={}",
-                            had_activity,
-                            res.skipped_wifi_only
-                        );
-                        if has_backup_changes {
-                            schedule.apply_wake(
-                                SyncWakeRequest {
-                                    local_backup: true,
-                                    sync_backup: true,
-                                    sync_backup_force: true,
-                                    ..Default::default()
-                                },
-                                Instant::now(),
+            let forced_post = std::mem::take(&mut schedule.post_forced);
+            if !forced_post && !should_run_periodic_post_sync(&state) {
+                log::debug!("PoST periodic sync skipped: background inbox polling disabled");
+                schedule.next_post_at = Some(now_post + POST_BACKGROUND_INTERVAL);
+            } else {
+                let respect_cooldown = std::mem::take(&mut schedule.post_respect_cooldown);
+                let mut had_activity = false;
+                match post_service::sync_post_channels_with_options_impl(
+                    Some(&app),
+                    Some(ctrl.is_wifi),
+                    None,
+                    respect_cooldown,
+                    None,
+                    &state,
+                )
+                .await
+                {
+                    Ok(res) => {
+                        if is_session_active_for_generation(&state, generation) {
+                            if res.skipped_wifi_only {
+                                schedule.post_deferred_for_wifi = true;
+                            }
+                            let has_backup_changes = res.uploaded_to > 0
+                                || res.imported_payments > 0
+                                || res.imported_receipts > 0
+                                || res.imported_signatures > 0
+                                || res.imported_wot_lists > 0
+                                || res.new_sign_requests > 0
+                                || res.new_wot_handshakes > 0
+                                || res.new_payment_requests > 0
+                                || res.new_message_threads > 0
+                                || res.new_thread_messages > 0
+                                || res.new_tolerance_payments > 0;
+                            had_activity = has_backup_changes;
+                            log::debug!(
+                                "PoST sync round: activity={}, skipped_wifi={}",
+                                had_activity,
+                                res.skipped_wifi_only
                             );
+                            if has_backup_changes {
+                                schedule.apply_wake(
+                                    SyncWakeRequest {
+                                        local_backup: true,
+                                        sync_backup: true,
+                                        sync_backup_force: true,
+                                        ..Default::default()
+                                    },
+                                    Instant::now(),
+                                );
+                            }
+                            let _ = app.emit("humoco://post-synced", &res);
                         }
-                        let _ = app.emit("humoco://post-synced", &res);
+                    }
+                    Err(e) => {
+                        if is_session_active_for_generation(&state, generation) {
+                            log::warn!("PoST sync round failed [{}]: {}", e.code, e.message);
+                        }
                     }
                 }
-                Err(e) => {
-                    if is_session_active_for_generation(&state, generation) {
-                        log::warn!("PoST sync round failed [{}]: {}", e.code, e.message);
-                    }
+                if is_session_active_for_generation(&state, generation) {
+                    let post_ctrl = state.sync_control_snapshot();
+                    let has_pending_outbox = state
+                        .lock_service()
+                        .ok()
+                        .and_then(|s| state.read_cache_slot_for_service(&s, |c| &c.post_state))
+                        .is_some_and(|ps| !ps.outbox_entries.is_empty());
+                    schedule.record_post_round_outcome(
+                        had_activity,
+                        post_ctrl.is_visible,
+                        has_pending_outbox,
+                        Instant::now(),
+                        true,
+                    );
                 }
-            }
-            if is_session_active_for_generation(&state, generation) {
-                let post_ctrl = state.sync_control_snapshot();
-                let has_pending_outbox = state
-                    .lock_service()
-                    .ok()
-                    .and_then(|s| state.read_cache_slot_for_service(&s, |c| &c.post_state))
-                    .is_some_and(|ps| !ps.outbox_entries.is_empty());
-                schedule.record_post_round_outcome(
-                    had_activity,
-                    post_ctrl.is_visible,
-                    has_pending_outbox,
-                    Instant::now(),
-                    true,
-                );
             }
         }
 
@@ -1224,5 +1267,86 @@ mod tests {
             Some(now),
             now + SYNC_BACKUP_DAILY_INTERVAL
         ));
+    }
+
+    #[test]
+    fn periodic_post_sync_respects_post_accept_from_contacts_and_manual_wake() {
+        let dir = TempDirGuard(crate::test_support::temp_test_dir("coord_post_pref"));
+        let pw = "TestPassword123!";
+        let mut svc =
+            crate::test_support::setup_test_app(&dir.0, "Bob", crate::test_support::BOB_PHRASE, pw);
+        svc.unlock_session(pw, 600).unwrap();
+        let state = crate::test_support::create_test_state(svc);
+
+        // Positive baseline: default UI prefs keep periodic background PoST sync enabled
+        assert!(should_run_periodic_post_sync(&state));
+
+        // Disabling background inbox acceptance stops periodic coordinator polling
+        let (bob_did, bob_sk) = {
+            let mut service = state.lock_service().unwrap();
+            let mut prefs = state
+                .get_or_load_ui_preferences(&mut service, Some(pw))
+                .unwrap();
+            prefs.post_accept_from_contacts = false;
+            state
+                .save_ui_preferences(&mut service, prefs, Some(pw))
+                .unwrap();
+            service
+                .with_wallet_and_identity(|w, id| (w.get_user_id().to_string(), id.signing_key.clone()))
+                .unwrap()
+        };
+        assert!(!should_run_periodic_post_sync(&state));
+
+        // Pending outgoing PoST outbox entry MUST still trigger periodic retries even when background accept is false
+        {
+            let envelope = humoco_market::PostEnvelope::new(
+                "msg-pending-1".to_string(),
+                &bob_did,
+                1_700_000_000,
+                Vec::new(),
+                vec![1u8; 16],
+            );
+            let box_entry =
+                humoco_market::seal_post_box(&bob_sk, &bob_sk.verifying_key(), &envelope).unwrap();
+            let mut service = state.lock_service().unwrap();
+            let mut ps =
+                crate::services::post_service::load_post_state_with_service(&mut service, Some(pw))
+                    .unwrap();
+            ps.outbox_entries.push(crate::state::PostOutboxEntry {
+                msg_id: "msg-pending-1".to_string(),
+                recipient_did: bob_did,
+                tag16_hex: hex::encode(box_entry.tag16),
+                bundle_id: None,
+                message_class: crate::state::OutboxMessageClass::Control,
+                entry: box_entry,
+                created_at: 1_700_000_000,
+                deposited_server_count: 0,
+            });
+            crate::services::post_service::save_post_state_with_service(
+                &state,
+                &mut service,
+                &ps,
+                Some(pw),
+            )
+            .unwrap();
+        }
+        assert!(should_run_periodic_post_sync(&state));
+
+        // Explicit wake and Wi-Fi promotion both set post_forced so sends flush cleanly
+        let mut sched = CoordinatorSchedule::default();
+        sched.reset_for_session(1, Instant::now());
+        assert!(!sched.post_forced);
+        sched.apply_wake(
+            SyncWakeRequest {
+                post: true,
+                ..Default::default()
+            },
+            Instant::now(),
+        );
+        assert!(sched.post_forced);
+        sched.post_forced = false;
+        sched.post_deferred_for_wifi = true;
+        sched.promote_wifi_deferred(true, true, Instant::now());
+        assert!(sched.post_forced);
     }
 }

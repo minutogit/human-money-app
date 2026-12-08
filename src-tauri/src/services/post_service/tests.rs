@@ -6409,3 +6409,141 @@ async fn inbox_fast_skip_prefers_entry_etag_over_opaque_static_get_etag() {
     );
     srv_handle.abort();
 }
+
+#[tokio::test]
+async fn flush_post_slots_403_records_write_unauthorized_and_skips_until_cleared() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let dir_guard = TempDirGuard(temp_test_dir("post_outbox_403_cooldown"));
+    let password = "TestPassword123!";
+    let alice_state = create_test_state(setup_test_app(
+        &dir_guard.0.join("alice"),
+        "Alice",
+        ALICE_PHRASE,
+        password,
+    ));
+    let bob_svc = setup_test_app(&dir_guard.0.join("bob"), "Bob", BOB_PHRASE, password);
+    let (bob_did, bob_pk) = bob_svc
+        .with_wallet_and_identity(|w, id| (w.get_user_id().to_string(), id.public_key))
+        .unwrap();
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let write_url = format!("http://127.0.0.1:{}/sync.php", port);
+    let read_url = format!("http://127.0.0.1:{}/d", port);
+
+    let reject_403 = Arc::new(AtomicBool::new(true));
+    let put_count = Arc::new(AtomicUsize::new(0));
+    let rej_flag = Arc::clone(&reject_403);
+    let pc = Arc::clone(&put_count);
+    let srv_handle = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let rej_flag = Arc::clone(&rej_flag);
+            let pc = Arc::clone(&pc);
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 8192];
+                let n = stream
+                    .read(&mut buf)
+                    .await
+                    .expect("mock request read must succeed");
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first_line = req.lines().next().unwrap_or("");
+                let resp = if first_line.starts_with("HEAD ") {
+                    "HTTP/1.1 200 OK\r\nX-Drop-Authorized: true\r\nX-Channel-Max-Bytes: 524288\r\nContent-Length: 0\r\n\r\n".to_string()
+                } else if first_line.starts_with("PUT ") {
+                    pc.fetch_add(1, Ordering::SeqCst);
+                    if rej_flag.load(Ordering::SeqCst) {
+                        "HTTP/1.1 403 Forbidden\r\nContent-Length: 43\r\n\r\nForbidden: Pubkey is not an authorized member".to_string()
+                    } else {
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\n\r\n{\"ok\":true}".to_string()
+                    }
+                } else {
+                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_string()
+                };
+                stream
+                    .write_all(resp.as_bytes())
+                    .await
+                    .expect("mock HTTP write must succeed");
+            });
+        }
+    });
+
+    let desc = FrontendSyncDescriptor {
+        write_url: write_url.clone(),
+        read_url,
+        drop_pub: DROP_PUB_A.to_string(),
+        status: "active".to_string(),
+        ..Default::default()
+    };
+    save_test_contact(&alice_state, &bob_did, "Bob", None, vec![desc], password);
+
+    let signing_ctx = load_post_signing_context(&alice_state, Some(password)).unwrap();
+    let mut post_state = load_post_state(&alice_state, Some(password)).unwrap();
+    let session = alice_state.begin_session_op().unwrap();
+    enqueue_post_envelope(
+        &mut post_state,
+        &signing_ctx.identity.user_id,
+        &signing_ctx.sync_ctx.my_ed_sk,
+        &bob_did,
+        &bob_pk,
+        "msg-403-cooldown".to_string(),
+        None,
+        crate::state::OutboxMessageClass::Control,
+        &signing_ctx.own_reply_syncs,
+        vec![1u8; 32],
+        1_700_000_001,
+    )
+    .unwrap();
+
+    // 1. First flush hits HTTP 403 -> returns unauthorized error and records origin write cooldown
+    let res1 = flush_post_slots_impl(
+        &alice_state,
+        &session,
+        &mut post_state,
+        None,
+        &[],
+        Some(password),
+    )
+    .await;
+    assert_eq!(res1.deposited_to, 0);
+    assert_eq!(res1.errors, vec!["error.sync.unauthorized".to_string()]);
+    assert_eq!(put_count.load(Ordering::SeqCst), 1);
+    assert!(alice_state.is_origin_channel_write_unauthorized(
+        &write_url,
+        "post",
+        std::time::Instant::now()
+    ));
+
+    // 2. Second flush skips repeated HTTP PUT traffic while reporting unauthorized instead of silent success
+    let res2 = flush_post_slots_impl(
+        &alice_state,
+        &session,
+        &mut post_state,
+        None,
+        &[],
+        Some(password),
+    )
+    .await;
+    assert_eq!(put_count.load(Ordering::SeqCst), 1);
+    assert_eq!(res2.errors, vec!["error.sync.unauthorized".to_string()]);
+
+    // 3. Clearing the cooldown once authorized allows upload to succeed cleanly (positive baseline)
+    reject_403.store(false, Ordering::SeqCst);
+    alice_state.clear_write_unauthorized_channel(&write_url, "post");
+    let res3 = flush_post_slots_impl(
+        &alice_state,
+        &session,
+        &mut post_state,
+        None,
+        &[],
+        Some(password),
+    )
+    .await;
+    assert_eq!(put_count.load(Ordering::SeqCst), 2);
+    assert_eq!(res3.deposited_to, 1);
+    assert!(res3.errors.is_empty());
+
+    srv_handle.abort();
+}

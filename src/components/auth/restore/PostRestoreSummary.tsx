@@ -79,23 +79,40 @@ export const PostRestoreSummary: React.FC<PostRestoreSummaryProps> = ({
                         </div>
                     </div>
 
-                    <div className="p-3.5 rounded-xl bg-slate-100 text-xs text-theme-secondary max-w-md mx-auto leading-relaxed">
-                        {outcome.l2ReconciliationStatus === 'no_servers'
-                            ? t('profile.backupRestoreOfflineNotice')
-                            : outcome.l2ReconciliationStatus === 'no_anchored_vouchers'
-                              ? t(
-                                    'profile.backupRestoreNoAnchoredNotice',
-                                    'Alle {{count}} wiederhergestellten Gutscheine arbeiten rein lokal (ohne zusätzlichen Online-Schutz).',
-                                    { count: outcome.restoredActiveVouchersCount ?? 0 },
-                                )
-                              : outcome.l2ReconciliationStatus === 'reconciled'
-                                ? t('profile.backupRestoreReconciledNotice', {
-                                      active:
-                                          outcome.restoredActiveVouchersCount ??
-                                          outcome.activeVoucherQueriesCount,
-                                      spent: outcome.reconciledSpentCount,
-                                  })
-                                : t('profile.backupRestorePendingNotice')}
+                    <div className="p-3.5 rounded-xl bg-slate-100 text-xs text-theme-secondary max-w-md mx-auto leading-relaxed space-y-1.5">
+                        {(() => {
+                            const noAnchorCount = outcome.restoredActiveVouchersCount ?? 0;
+                            return outcome.l2ReconciliationStatus === 'no_servers'
+                                ? t('profile.backupRestoreOfflineNotice')
+                                : outcome.l2ReconciliationStatus === 'no_anchored_vouchers'
+                                  ? noAnchorCount === 1
+                                      ? t(
+                                            'profile.backupRestoreNoAnchoredNoticeOne',
+                                            'Der wiederhergestellte Gutschein wird rein offline genutzt (ohne zusätzlichen Online-Schutz).',
+                                        )
+                                      : t(
+                                            'profile.backupRestoreNoAnchoredNotice',
+                                            'Alle {{count}} wiederhergestellten Gutscheine werden rein offline genutzt (ohne zusätzlichen Online-Schutz).',
+                                            { count: noAnchorCount },
+                                        )
+                                  : outcome.l2ReconciliationStatus === 'reconciled'
+                                    ? t('profile.backupRestoreReconciledNotice', {
+                                          active:
+                                              outcome.restoredActiveVouchersCount ??
+                                              outcome.activeVoucherQueriesCount,
+                                          spent: outcome.reconciledSpentCount,
+                                      })
+                                    : t('profile.backupRestorePendingNotice');
+                        })()}
+                        <p
+                            data-testid="restore-other-device-tip"
+                            className="text-[11px] text-theme-light pt-1 border-t border-slate-200/70"
+                        >
+                            {t(
+                                'profile.backupRestoreOtherDeviceTip',
+                                'Hinweis für Zweitgeräte: Falls dasselbe Profil noch auf einem früheren Gerät aktiv ist, melde dich dort ab oder deaktiviere dort den automatischen Abgleich, damit keine Schutzsperre ausgelöst wird.',
+                            )}
+                        </p>
                     </div>
 
                     {outcome.l2ReconciliationStatus !== 'reconciled' &&

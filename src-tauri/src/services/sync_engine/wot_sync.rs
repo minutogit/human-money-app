@@ -729,6 +729,17 @@ async fn upload_wot_subpackages_to_target(
         ));
         return false;
     }
+    if ctx.state.is_origin_channel_write_unauthorized(
+        &drop_desc.write_url,
+        "wot",
+        std::time::Instant::now(),
+    ) {
+        log::debug!(
+            "WoT upload to {} skipped: wot channel recently returned HTTP 403",
+            drop_desc.write_url
+        );
+        return false;
+    }
     let mut effective_wot_max_bytes = ensure_cached_channel_max_bytes(
         ctx.client,
         ctx.sync_state,
@@ -881,6 +892,10 @@ async fn upload_wot_subpackages_to_target(
                                             &drop_desc.write_url,
                                             "wot",
                                             false,
+                                        );
+                                        ctx.state.clear_write_unauthorized_channel(
+                                            &drop_desc.write_url,
+                                            "wot",
                                         );
                                         *ctx.uploaded_to += 1;
                                         ctx.sync_state.last_upload_at = Some(ctx.now_secs);
@@ -1052,6 +1067,17 @@ async fn upload_wot_self_or_tombstones(
             ));
             continue;
         }
+        if ctx.state.is_origin_channel_write_unauthorized(
+            &drop_desc.write_url,
+            "wot",
+            std::time::Instant::now(),
+        ) {
+            log::debug!(
+                "WoT self/tombstone upload to {} skipped: wot channel recently returned HTTP 403",
+                drop_desc.write_url
+            );
+            continue;
+        }
 
         let self_key = self_snapshot_fp_key(&norm_write_url);
         if ctx.future_format_blocked_urls.contains(&norm_write_url) {
@@ -1170,6 +1196,8 @@ async fn upload_wot_self_or_tombstones(
                 Ok(PutSlotOutcome::Saved { .. }) => {
                     ctx.state
                         .update_sync_quota_exceeded(&drop_desc.write_url, "wot", false);
+                    ctx.state
+                        .clear_write_unauthorized_channel(&drop_desc.write_url, "wot");
                     *ctx.uploaded_to += 1;
                     ctx.sync_state.last_upload_at = Some(ctx.now_secs);
                     ctx.sync_state.wot_slot_etags_by_write_url.insert(
@@ -1224,9 +1252,10 @@ async fn upload_wot_self_or_tombstones(
                             .channel_max_bytes_by_write_url
                             .remove(&channel_max_bytes_key(&drop_desc.write_url, "wot"));
                     }
-                    ctx.errors.record_sync_error(
+                    ctx.errors.record_channel_sync_error(
                         ctx.state,
                         &drop_desc.write_url,
+                        "wot",
                         &e,
                         format!(
                             "Upload wot self/tombstone to {}: {}",
@@ -1265,6 +1294,17 @@ async fn delete_unshared_wot_slots(
             ));
             continue;
         }
+        if ctx.state.is_origin_channel_write_unauthorized(
+            &drop_desc.write_url,
+            "wot",
+            std::time::Instant::now(),
+        ) {
+            log::debug!(
+                "WoT slot deletion on {} skipped: wot channel recently returned HTTP 403",
+                drop_desc.write_url
+            );
+            continue;
+        }
         if !ctx.force_upload
             && !reg.drop_sent_log.contains_key(&drop_desc.write_url)
             && !ctx
@@ -1292,6 +1332,8 @@ async fn delete_unshared_wot_slots(
                     .await
                 {
                     Ok(_) => {
+                        ctx.state
+                            .clear_write_unauthorized_channel(&drop_desc.write_url, "wot");
                         if reg.drop_sent_log.remove(&drop_desc.write_url).is_some() {
                             ctx.cleared_drop_urls.push(drop_desc.write_url.clone());
                             reg_modified = true;
@@ -1312,9 +1354,10 @@ async fn delete_unshared_wot_slots(
                         }
                     }
                     Err(e) => {
-                        ctx.errors.record_sync_error(
+                        ctx.errors.record_channel_sync_error(
                             ctx.state,
                             &drop_desc.write_url,
+                            "wot",
                             &e,
                             format!(
                                 "Failed to delete unshared WoT slot on {}: {}",

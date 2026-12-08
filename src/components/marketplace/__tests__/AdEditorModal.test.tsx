@@ -240,8 +240,9 @@ describe('AdEditorModal Component', () => {
     const removeBtn = screen.getByTestId('ad-image-remove-btn');
     fireEvent.click(removeBtn);
 
-    // Preview should be gone
+    // Preview should be gone and quota badge decremented live (2 -> 1)
     expect(screen.queryByAltText('Ad preview')).not.toBeInTheDocument();
+    expect(screen.getByText(/1 von 5 Bildern belegt|1 of 5 images used/i)).toBeInTheDocument();
 
     // Save and verify imageWebpDataUri is null
     const saveBtn = screen.getByRole('button', { name: /^Speichern$|^Save$/i });
@@ -440,6 +441,37 @@ describe('AdEditorModal Component', () => {
     await Promise.resolve();
 
     expect(screen.getByAltText('Ad preview')).toHaveAttribute('src', 'data:image/webp;base64,FRESH_UPLOAD');
+  });
+
+  it('updates media quota badge immediately in create mode upon upload and removal', async () => {
+    vi.spyOn(imageCompression, 'compressAdImageToWebpDataUri').mockResolvedValue(
+      'data:image/webp;base64,CREATE_IMG'
+    );
+
+    render(
+      <UiModeProvider initialMode="expert">
+        <AdEditorModal
+          isOpen={true}
+          onClose={vi.fn()}
+          onSave={vi.fn()}
+          activeAdsCount={0}
+          mediaMaxCount={10}
+          mediaUsedCount={0}
+        />
+      </UiModeProvider>
+    );
+
+    expect(screen.getByTestId('media-quota-badge')).toHaveTextContent(/0 von 10 Bildern belegt|0 of 10 images used/i);
+
+    const file = new File(['img'], 'new.png', { type: 'image/png' });
+    fireEvent.change(screen.getByTestId('ad-image-file-input'), { target: { files: [file] } });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('media-quota-badge')).toHaveTextContent(/1 von 10 Bildern belegt|1 of 10 images used/i);
+    });
+
+    fireEvent.click(screen.getByTestId('ad-image-remove-btn'));
+    expect(screen.getByTestId('media-quota-badge')).toHaveTextContent(/0 von 10 Bildern belegt|0 of 10 images used/i);
   });
 
   it('ignores stale compressAdImageToWebpDataUri result after modal closes and opens for another ad', async () => {

@@ -8,6 +8,7 @@ import { postService } from '../../../services/postService';
 import { settingsService } from '../../../services/settingsService';
 import { APP_EVENTS, emitAppEvent } from '../../../utils/appEvents';
 import { notifySyncStatusUpdated } from '../../../utils/syncEvents';
+import { rateLimitManager } from '../../../sync/rateLimitManager';
 
 vi.mock('../../../services/backupService');
 vi.mock('../../../services/marketService');
@@ -43,10 +44,10 @@ vi.mock('react-i18next', () => ({
     useTranslation: () => ({
         t: (key: string, defaultOrOptions?: string | Record<string, unknown>, options?: Record<string, unknown>) => {
             if (typeof defaultOrOptions === 'string') {
-                if (options && 'count' in options) {
-                    return defaultOrOptions.replace('{{count}}', String(options.count));
-                }
-                return defaultOrOptions;
+                if (!options) return defaultOrOptions;
+                return defaultOrOptions.replace(/\{\{(\w+)\}\}/g, (_, k) =>
+                    k in options ? String(options[k]) : `{{${k}}}`
+                );
             }
             if (defaultOrOptions && typeof defaultOrOptions === 'object') {
                 if ('count' in defaultOrOptions) {
@@ -904,5 +905,35 @@ describe('StatusChip Component', () => {
         expect(within(syncRow).getByTestId('status-chip-sync-now-btn')).toBeInTheDocument();
         expect(within(syncRow).getByRole('button', { name: 'Öffnen' })).toBeInTheDocument();
         expect(within(syncRow).queryByRole('button', { name: 'Einrichten' })).not.toBeInTheDocument();
+    });
+
+    it('shows warning recommendation and rate-limit countdown instead of "Alles in Ordnung" during HTTP 429 cooldown', async () => {
+        vi.mocked(backupService.getBackupStatus).mockResolvedValue(healthyBackup);
+        vi.mocked(marketService.getSyncOverviewStatus).mockResolvedValue({
+            connectedCount: 1,
+            pendingCount: 0,
+            failingCount: 0,
+            friendSyncs: 1,
+            publicSyncs: 0,
+            hasOwnSync: true,
+            lastSyncAt: Math.floor(Date.now() / 1000),
+        });
+
+        rateLimitManager.setCooldown(45);
+        try {
+            render(<StatusChip />);
+
+            await waitFor(() => {
+                expect(screen.getByTestId('status-chip-button')).toHaveTextContent('1 Empfehlung');
+            });
+            expect(screen.getByTestId('status-chip-button')).not.toHaveTextContent('Alles in Ordnung');
+
+            fireEvent.click(screen.getByTestId('status-chip-button'));
+            const syncRow = screen.getByTestId('status-chip-row-sync');
+            expect(syncRow).toHaveTextContent(/vorübergehend ab/i);
+            expect(syncRow).toHaveTextContent(/\d+s/);
+        } finally {
+            rateLimitManager.clearCooldown();
+        }
     });
 });

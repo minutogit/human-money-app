@@ -767,10 +767,19 @@ export const AdEditorModal: React.FC<AdEditorModalProps> = ({
                                     {t('marketplace.adImageLabel', 'Inseratsbild (optional)')}
                                 </label>
                                 <span className="text-[10px] font-semibold text-theme-light" data-testid="media-quota-badge">
-                                    {t('marketplace.mediaQuotaStatus', '{{used}} von {{max}} Bildern belegt', {
-                                        used: mediaUsedCount ?? 0,
-                                        max: mediaMaxCount ?? MAX_ADS_PER_CARD,
-                                    })}
+                                    {(() => {
+                                        const hadSavedImage = Boolean(targetAd?.imageToken);
+                                        const effectiveUsed = Math.max(
+                                            0,
+                                            (mediaUsedCount ?? 0) +
+                                                (!hadSavedImage && typeof imageWebpDataUri === 'string' ? 1 : 0) -
+                                                (hadSavedImage && imageWebpDataUri === null ? 1 : 0),
+                                        );
+                                        return t('marketplace.mediaQuotaStatus', '{{used}} von {{max}} Bildern belegt', {
+                                            used: effectiveUsed,
+                                            max: mediaMaxCount ?? MAX_ADS_PER_CARD,
+                                        });
+                                    })()}
                                 </span>
                             </div>
 

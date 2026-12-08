@@ -1369,6 +1369,7 @@ pub async fn probe_public_sync_impl(
     let canonical_url = humoco_market::canonicalize_write_url(&url)
         .map_err(|e| FrontendError::from(e.to_string()))?;
     sync_client::validate_sync_url(&canonical_url).map_err(FrontendError::from)?;
+    state.clear_write_unauthorized_origin(&canonical_url);
 
     let probe_client = sync_client::create_sync_probe_client();
     let info = sync_client::fetch_sync_info(&probe_client, &canonical_url)

@@ -858,8 +858,8 @@ describe('RestoreBackupView', () => {
         });
     });
 
-    it('renders restoredActiveVouchersCount and offline local notice instead of 0 Active when no_anchored_vouchers', () => {
-        render(
+    it('renders singular local-only notice for count=1, plural for count=2, and multi-device warning tip', () => {
+        const { unmount } = render(
             <PostRestoreSummary
                 outcome={{
                     folderName: 'eve-device2',
@@ -877,8 +877,29 @@ describe('RestoreBackupView', () => {
         );
 
         expect(screen.getByText('1')).toBeInTheDocument();
-        expect(screen.getByText(/purely locally|rein lokal/i)).toBeInTheDocument();
+        expect(screen.getByText(/The restored voucher operates purely locally|Der wiederhergestellte Gutschein/i)).toBeInTheDocument();
+        expect(screen.queryByText(/All 1 restored vouchers|Alle 1 wiederhergestellten/i)).not.toBeInTheDocument();
+        expect(screen.getByTestId('restore-other-device-tip')).toBeInTheDocument();
         expect(screen.queryByTestId('restore-reconcile-l2-btn')).not.toBeInTheDocument();
+        unmount();
+
+        render(
+            <PostRestoreSummary
+                outcome={{
+                    folderName: 'eve-device2',
+                    profileName: 'Eve',
+                    activeVoucherQueriesCount: 0,
+                    restoredActiveVouchersCount: 2,
+                    reconciledSpentCount: 0,
+                    restoredStandardsCount: 0,
+                    l2ReconciliationStatus: 'no_anchored_vouchers',
+                }}
+                isReconcilingL2={false}
+                onReconcileL2={vi.fn()}
+                onOpenWallet={vi.fn()}
+            />
+        );
+        expect(screen.getByText(/All 2 restored vouchers|Alle 2 wiederhergestellten/i)).toBeInTheDocument();
     });
 
     it('preserves entered seed words when returning via Edit Address from unreachable sync state', async () => {

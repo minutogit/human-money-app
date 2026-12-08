@@ -146,32 +146,89 @@ impl AppState {
         (snap, wake)
     }
 
-    pub fn record_origin_cooldown(&self, url: &str, retry_after_secs: u64) {
-        let Some(origin) = crate::sync_client::sync_origin_key(url) else {
-            return;
-        };
-        let clamped = retry_after_secs.clamp(5, 3600);
+    fn record_bounded_key_deadline(
+        map: &mut std::collections::HashMap<String, std::time::Instant>,
+        key: String,
+        secs: u64,
+    ) {
+        let clamped = secs.clamp(5, 3600);
         let now = std::time::Instant::now();
         let target = now + std::time::Duration::from_secs(clamped);
-        let mut guard = self.sync_control.lock().unwrap_or_else(|e| e.into_inner());
-        guard.origin_cooldowns.retain(|_, until| *until > now);
+        map.retain(|_, until| *until > now);
         const MAX_ORIGIN_COOLDOWNS: usize = 256;
-        if !guard.origin_cooldowns.contains_key(&origin)
-            && guard.origin_cooldowns.len() >= MAX_ORIGIN_COOLDOWNS
-        {
-            if let Some(oldest_key) = guard
-                .origin_cooldowns
+        if !map.contains_key(&key) && map.len() >= MAX_ORIGIN_COOLDOWNS {
+            if let Some(oldest_key) = map
                 .iter()
                 .min_by_key(|(_, until)| **until)
                 .map(|(k, _)| k.clone())
             {
-                guard.origin_cooldowns.remove(&oldest_key);
+                map.remove(&oldest_key);
             }
         }
-        let entry = guard.origin_cooldowns.entry(origin).or_insert(target);
+        let entry = map.entry(key).or_insert(target);
         if target > *entry {
             *entry = target;
         }
+    }
+
+    fn write_unauthorized_channel_key(url: &str, channel: &str) -> Option<String> {
+        let origin = crate::sync_client::sync_origin_key(url)?;
+        let ch = channel.trim().to_ascii_lowercase();
+        if ch.is_empty() || ch == "default" {
+            return None;
+        }
+        Some(format!("{origin}\0{ch}"))
+    }
+
+    pub fn record_origin_cooldown(&self, url: &str, retry_after_secs: u64) {
+        let Some(origin) = crate::sync_client::sync_origin_key(url) else {
+            return;
+        };
+        let mut guard = self.sync_control.lock().unwrap_or_else(|e| e.into_inner());
+        Self::record_bounded_key_deadline(&mut guard.origin_cooldowns, origin, retry_after_secs);
+    }
+
+    pub fn record_write_unauthorized_channel(&self, url: &str, channel: &str, secs: u64) {
+        let Some(key) = Self::write_unauthorized_channel_key(url, channel) else {
+            return;
+        };
+        let mut guard = self.sync_control.lock().unwrap_or_else(|e| e.into_inner());
+        Self::record_bounded_key_deadline(&mut guard.write_unauthorized_origins, key, secs);
+    }
+
+    pub fn is_origin_channel_write_unauthorized(
+        &self,
+        url: &str,
+        channel: &str,
+        now: std::time::Instant,
+    ) -> bool {
+        let Some(key) = Self::write_unauthorized_channel_key(url, channel) else {
+            return false;
+        };
+        let guard = self.sync_control.lock().unwrap_or_else(|e| e.into_inner());
+        guard
+            .write_unauthorized_origins
+            .get(&key)
+            .is_some_and(|until| now < *until)
+    }
+
+    pub fn clear_write_unauthorized_channel(&self, url: &str, channel: &str) {
+        let Some(key) = Self::write_unauthorized_channel_key(url, channel) else {
+            return;
+        };
+        let mut guard = self.sync_control.lock().unwrap_or_else(|e| e.into_inner());
+        guard.write_unauthorized_origins.remove(&key);
+    }
+
+    pub fn clear_write_unauthorized_origin(&self, url: &str) {
+        let Some(origin) = crate::sync_client::sync_origin_key(url) else {
+            return;
+        };
+        let prefix = format!("{origin}\0");
+        let mut guard = self.sync_control.lock().unwrap_or_else(|e| e.into_inner());
+        guard
+            .write_unauthorized_origins
+            .retain(|k, _| !k.starts_with(&prefix));
     }
 
     pub fn record_origin_cooldown_for_sync_error(
@@ -194,6 +251,9 @@ impl AppState {
         ) {
             self.update_sync_quota_exceeded(url, channel, true);
         }
+        if channel != "default" && err.http_status() == Some(403) {
+            self.record_write_unauthorized_channel(url, channel, 900);
+        }
         let secs = err.retry_after_secs()?;
         self.record_origin_cooldown(url, secs);
         Some(secs)
@@ -213,6 +273,7 @@ impl AppState {
     pub fn clear_sync_cooldown(&self) {
         let mut guard = self.sync_control.lock().unwrap_or_else(|e| e.into_inner());
         guard.origin_cooldowns.clear();
+        guard.write_unauthorized_origins.clear();
         guard.pending_wake = SyncWakeRequest::default();
     }
 

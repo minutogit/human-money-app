@@ -83,7 +83,9 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
     const popoverRef = useRef<HTMLDivElement>(null);
     const triggerRef = useRef<HTMLButtonElement>(null);
     const hasTriggeredDailySyncRef = useRef(false);
-    const { checkAndTriggerCooldown } = useRateLimitCooldown({ trackCountdown: false });
+    const { cooldownSeconds: rateLimitSeconds, checkAndTriggerCooldown } = useRateLimitCooldown({
+        trackCountdown: true,
+    });
 
     const maybeTriggerGentleDailySync = useCallback((overview: FrontendSyncOverviewStatus) => {
         if (hasTriggeredDailySyncRef.current || overview.connectedCount <= 0 || !navigator.onLine) {
@@ -362,6 +364,7 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
     const syncHasQuotaExceeded = (syncOverview.quotaExceededHosts?.length ?? 0) > 0;
     const syncHasIssue =
         syncAlertSummary.isCriticalLock ||
+        rateLimitSeconds > 0 ||
         (syncOverview.failingCount ?? 0) > 0 ||
         syncHasQuotaExceeded ||
         (syncOverview.connectedCount === 0 && (syncOverview.pendingAuthCount ?? 0) > 0);
@@ -393,6 +396,13 @@ export const StatusChip: React.FC<StatusChipProps> = ({ className = "" }) => {
     const getSyncSummary = (): string => {
         if (syncAlertSummary.isCriticalLock && syncAlertSummary.statusChipLabel) {
             return syncAlertSummary.statusChipLabel;
+        }
+        if (rateLimitSeconds > 0) {
+            return t(
+                "statusChip.syncRateLimited",
+                "Sync-Dienst bremst Anfragen vorübergehend ab (noch {{seconds}}s warten).",
+                { seconds: rateLimitSeconds },
+            );
         }
         if (syncHasQuotaExceeded) {
             return t(

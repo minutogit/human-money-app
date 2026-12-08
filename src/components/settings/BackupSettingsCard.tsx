@@ -13,7 +13,10 @@ import { backupService } from '../../services/backupService';
 import { settingsService } from '../../services/settingsService';
 import { recoveryService } from '../../services/recoveryService';
 import { marketService } from '../../services/marketService';
+import { profileService } from '../../services/profileService';
 import { useSession } from '../../context/SessionContext';
+import { useOptionalNavigation } from '../../context/NavigationContext';
+import { evaluateWalletSyncAlert } from '../../utils/walletSyncAlert';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
@@ -50,8 +53,10 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
     onConfigUpdated,
 }) => {
     const { t } = useTranslation();
-    const { protectAction } = useSession();
+    const { protectAction, notifyLogout } = useSession();
+    const optionalNav = useOptionalNavigation();
     const isAndroid = isAndroidPlatform();
+    const syncAlertEval = evaluateWalletSyncAlert(config?.lifecycle, t);
 
     const [protectionMode, setProtectionMode] = useState<'mnemonic_only' | 'custom_password'>(
         config?.securityPolicy.backupProtectionMode === 'custom_password'
@@ -682,7 +687,7 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
                                     value="mnemonic_only"
                                     checked={protectionMode === 'mnemonic_only'}
                                     onChange={() => setProtectionMode('mnemonic_only')}
-                                    className="sr-only"
+                                    className="h-4 w-4 shrink-0 accent-theme-primary cursor-pointer"
                                 />
                                 <span className="font-bold text-xs text-theme-secondary flex items-center gap-1.5">
                                     <KeyRound size={14} className={protectionMode === 'mnemonic_only' ? 'text-theme-primary' : 'text-theme-light'} />
@@ -708,7 +713,7 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
                                     value="custom_password"
                                     checked={protectionMode === 'custom_password'}
                                     onChange={() => setProtectionMode('custom_password')}
-                                    className="sr-only"
+                                    className="h-4 w-4 shrink-0 accent-theme-primary cursor-pointer"
                                 />
                                 <span className="font-bold text-xs text-theme-secondary flex items-center gap-1.5">
                                     <ShieldCheck size={14} className={protectionMode === 'custom_password' ? 'text-theme-primary' : 'text-theme-light'} />
@@ -901,19 +906,71 @@ export const BackupSettingsCard: React.FC<BackupSettingsCardProps> = ({
                             </p>
 
                             {/* Live Status Indicator */}
-                            <div className="p-3 bg-bg-app rounded-xl border border-theme-subtle/70 text-xs flex items-center justify-between">
-                                <span className="text-theme-light font-medium flex items-center gap-1.5">
-                                    <span className={`w-2 h-2 rounded-full ${syncBackupEnabled && backupStatus?.hasAuthorizedSyncBackupTarget ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                            <div
+                                data-testid="sync-backup-status-row"
+                                className={`p-3 rounded-xl border text-xs flex items-center justify-between ${
+                                    syncAlertEval.isCriticalLock
+                                        ? 'bg-rose-50/80 border-rose-200'
+                                        : 'bg-bg-app border-theme-subtle/70'
+                                }`}
+                            >
+                                <span className={`font-medium flex items-center gap-1.5 ${
+                                    syncAlertEval.isCriticalLock ? 'text-rose-800' : 'text-theme-light'
+                                }`}>
+                                    <span className={`w-2 h-2 rounded-full ${
+                                        syncAlertEval.isCriticalLock
+                                            ? 'bg-rose-500'
+                                            : syncBackupEnabled && backupStatus?.hasAuthorizedSyncBackupTarget
+                                            ? 'bg-emerald-500'
+                                            : 'bg-slate-400'
+                                    }`} />
                                     {t('settings.syncServiceStatusLabel')}
                                 </span>
-                                <span className="font-bold text-theme-primary">
-                                    {!syncBackupEnabled
+                                <span className={`font-bold ${
+                                    syncAlertEval.isCriticalLock ? 'text-rose-700' : 'text-theme-primary'
+                                }`}>
+                                    {syncAlertEval.isCriticalLock
+                                        ? t('settings.syncBackupLockedStatus', 'Sicherheitssperre aktiv')
+                                        : !syncBackupEnabled
                                         ? t('settings.backupDisabled')
                                         : !backupStatus?.hasAuthorizedSyncBackupTarget
                                         ? t('settings.noSyncBackupTargetWarning')
                                         : t('settings.syncBackupActive')}
                                 </span>
                             </div>
+
+                            {syncAlertEval.isCriticalLock && (
+                                <div
+                                    data-testid="sync-backup-fork-recovery-box"
+                                    className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-950 space-y-2.5"
+                                >
+                                    <div className="flex items-start gap-2">
+                                        <AlertCircle size={15} className="text-rose-600 shrink-0 mt-0.5" />
+                                        <p className="leading-relaxed">
+                                            {syncAlertEval.description}
+                                        </p>
+                                    </div>
+                                    <Button
+                                        type="button"
+                                        variant="danger"
+                                        size="sm"
+                                        data-testid="sync-backup-logout-restore-btn"
+                                        onClick={async () => {
+                                            await profileService.logout().catch((err) => {
+                                                void logger.error('Logout before restore failed', err);
+                                            });
+                                            notifyLogout?.();
+                                            optionalNav?.navigate({ view: 'restore_backup' });
+                                        }}
+                                        className="w-full justify-center text-xs font-semibold"
+                                    >
+                                        {t(
+                                            'settings.syncBackupLogoutAndRestoreBtn',
+                                            'Abmelden & aus Sicherung wiederherstellen',
+                                        )}
+                                    </Button>
+                                </div>
+                            )}
 
                             {recoveryProtectionStatus?.syncBackupCount === 1 && (
                                 <div className="p-3 bg-blue-50/60 border border-blue-200/50 rounded-xl text-xs text-blue-800 flex items-start gap-2">

@@ -117,6 +117,7 @@ pub struct SyncCoordinatorControl {
     pub visibility_changed_to_visible: bool,
     pub pending_wake: SyncWakeRequest,
     pub origin_cooldowns: std::collections::HashMap<String, std::time::Instant>,
+    pub write_unauthorized_origins: std::collections::HashMap<String, std::time::Instant>,
 }
 
 impl Default for SyncCoordinatorControl {
@@ -128,6 +129,7 @@ impl Default for SyncCoordinatorControl {
             visibility_changed_to_visible: false,
             pending_wake: SyncWakeRequest::default(),
             origin_cooldowns: std::collections::HashMap::new(),
+            write_unauthorized_origins: std::collections::HashMap::new(),
         }
     }
 }

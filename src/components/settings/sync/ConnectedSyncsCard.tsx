@@ -395,7 +395,11 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
                 ) : (
                     <div className="space-y-2">
                         {unifiedList.map((drop, idx) => {
-                            const { status, badgeColor, statusText, statusTooltip } = getDiscoveredDropBadge(drop, t);
+                            const { status, badgeColor, statusText, statusTooltip } = getDiscoveredDropBadge(
+                                drop,
+                                t,
+                                isCoolingDown ? cooldownSeconds : 0,
+                            );
                             const displayUrl = drop.descriptor.writeUrl || drop.descriptor.readUrl;
                             const matchingPublic = resolveMatchingPublicSync(drop);
                             const isPublic = drop.kind === 'public' || matchingPublic !== null;
@@ -404,6 +408,10 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
                             const isCopied = matchingPublic ? copiedPublicKeyUrl === matchingPublic.writeUrl : false;
                             const registerUrl = matchingPublic?.registerUrl ?? drop.registerUrl;
                             const hasRegisterUrl = isSafeExternalSyncUrl(registerUrl);
+                            const isManualPrivate =
+                                isPublic &&
+                                !hasRegisterUrl &&
+                                !(matchingPublic?.accessPubkey?.trim());
                             const localizedSourceLabel = (() => {
                                 const raw = drop.sourceLabel?.trim();
                                 if (!raw) return displayUrl;
@@ -423,6 +431,8 @@ export const ConnectedSyncsCard: React.FC<ConnectedSyncsCardProps> = ({
                             const additionalCount = drop.additionalSourceCount ?? 0;
                             const kindLabel = isOwn
                                 ? t('settings.syncBadgeKindOwn')
+                                : isManualPrivate
+                                ? t('settings.syncBadgeKindManual', 'Privat (manuell)')
                                 : isPublic
                                 ? t('settings.syncBadgeKindPublic')
                                 : isContactDiscovered

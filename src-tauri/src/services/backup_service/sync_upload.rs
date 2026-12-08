@@ -707,6 +707,17 @@ async fn discover_authorized_backup_targets(
             ));
             continue;
         }
+        if state.is_origin_channel_write_unauthorized(
+            &sync_desc.write_url,
+            "backup",
+            std::time::Instant::now(),
+        ) {
+            probe_errors.push(format!(
+                "Backup probe for {} deferred: backup channel unauthorized (HTTP 403)",
+                sync_desc.write_url
+            ));
+            continue;
+        }
 
         match crate::sync_client::head_slot_capability(
             probe_client,
@@ -718,6 +729,7 @@ async fn discover_authorized_backup_targets(
         {
             Ok(cap) => {
                 if cap.authorized {
+                    state.clear_write_unauthorized_channel(&sync_desc.write_url, "backup");
                     let (delta_authorized, remote_delta_etag, effective_delta_max_bytes) =
                         match crate::sync_client::head_slot_capability(
                             probe_client,
@@ -727,17 +739,25 @@ async fn discover_authorized_backup_targets(
                         )
                         .await
                         {
-                            Ok(dcap) => (
-                                dcap.authorized,
+                            Ok(dcap) => {
                                 if dcap.authorized {
-                                    dcap.slot_etag
-                                } else {
-                                    None
-                                },
-                                dcap.max_bytes
-                                    .filter(|&v| v > 0)
-                                    .unwrap_or(humoco_market::DROP_BACKUP_DELTA_MAX_BYTES),
-                            ),
+                                    state.clear_write_unauthorized_channel(
+                                        &sync_desc.write_url,
+                                        "backup_delta",
+                                    );
+                                }
+                                (
+                                    dcap.authorized,
+                                    if dcap.authorized {
+                                        dcap.slot_etag
+                                    } else {
+                                        None
+                                    },
+                                    dcap.max_bytes
+                                        .filter(|&v| v > 0)
+                                        .unwrap_or(humoco_market::DROP_BACKUP_DELTA_MAX_BYTES),
+                                )
+                            }
                             Err(err) => {
                                 state.record_origin_cooldown_for_sync_error(
                                     &sync_desc.write_url,
@@ -1308,6 +1328,18 @@ async fn upload_backup_to_target(
             return;
         };
 
+    if state.is_origin_channel_write_unauthorized(
+        &target.desc.write_url,
+        upload_channel,
+        std::time::Instant::now(),
+    ) {
+        stats.errors.push(format!(
+            "Upload to {} deferred: {} channel unauthorized (HTTP 403)",
+            target.desc.write_url, upload_channel
+        ));
+        return;
+    }
+
     if upload_bytes.len() > ch_limit {
         stats.errors.push(format!(
             "Upload to {} skipped: {} size {} exceeds channel limit {}",
@@ -1343,6 +1375,7 @@ async fn upload_backup_to_target(
                     companion_cleared,
                 }) => {
                     state.update_sync_quota_exceeded(&target.desc.write_url, upload_channel, false);
+                    state.clear_write_unauthorized_channel(&target.desc.write_url, upload_channel);
                     stats.uploaded_to += 1;
                     stats.last_uploaded_bytes = stats.last_uploaded_bytes.max(upload_bytes.len());
                     stats.state_dirty = true;

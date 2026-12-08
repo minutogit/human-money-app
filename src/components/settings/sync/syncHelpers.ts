@@ -297,7 +297,11 @@ export function collectRevokedNotices(
 /**
  * Resolves badge classes, label, and tooltip for an entry in the unified sync priority list.
  */
-export function getDiscoveredDropBadge(drop: FrontendDiscoveredSync, t: TFunction) {
+export function getDiscoveredDropBadge(
+    drop: FrontendDiscoveredSync,
+    t: TFunction,
+    rateLimitSeconds = 0,
+) {
     const status = drop.status || drop.descriptor.status || 'unverified';
     let badgeColor = 'bg-slate-100 text-slate-700';
     let statusText = t('settings.syncStatusUnverified', 'Noch nicht geprüft');
@@ -314,6 +318,11 @@ export function getDiscoveredDropBadge(drop: FrontendDiscoveredSync, t: TFunctio
         badgeColor = 'bg-amber-100 text-amber-800 border border-amber-200';
         statusText = t('settings.syncStatusPendingAuthBadge', 'Erreichbar, nicht freigeschaltet');
         statusTooltip = t('settings.syncStatusPendingAuthDesc', 'Sync-Dienst erreichbar, aber dein Schlüssel ist beim Betreiber noch nicht freigeschaltet.');
+    } else if (rateLimitSeconds > 0) {
+        badgeColor = 'bg-amber-100 text-amber-800 border border-amber-200';
+        statusText = t('settings.syncStatusRateLimited', 'Vorübergehend gedrosselt (noch {{seconds}}s)', {
+            seconds: rateLimitSeconds,
+        });
     } else if (status === 'unreachable') {
         badgeColor = 'bg-rose-100 text-rose-800 border border-rose-200';
         statusText = t('settings.syncStatusOffline', 'Nicht erreichbar (Offline)');

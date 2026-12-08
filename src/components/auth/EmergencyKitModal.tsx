@@ -251,9 +251,10 @@ ${qrHtml}
         <ModalShell
             isOpen={isOpen}
             onClose={onClose}
+            maxWidth="xl"
             title={t('backup.emergencyKitTitle')}
         >
-            <div className="space-y-6">
+            <div className="space-y-6 min-w-0">
                 {errorMsg && (
                     <AlertBanner
                         variant="error"
@@ -322,9 +323,9 @@ ${qrHtml}
 
                 {/* Step 2: View Printable Sheet */}
                 {!isNotRetained && step === 'view_sheet' && kitData && (
-                    <div className="space-y-6 animate-in fade-in duration-300">
+                    <div className="space-y-6 min-w-0 animate-in fade-in duration-300">
                         {/* Top action row */}
-                        <div className="flex flex-wrap gap-2 justify-end">
+                        <div className="flex flex-wrap gap-2 justify-end min-w-0">
                             {!isAndroid && (
                                 <Button
                                     type="button"

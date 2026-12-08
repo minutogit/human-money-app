@@ -240,8 +240,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ openClaimsCount }) => {
               className="ring-2 ring-theme-primary/25 shadow-sm"
             />
             <div className="flex flex-col min-w-0 flex-1">
-              <h2 className="text-sm font-bold text-theme-secondary truncate flex items-center gap-1.5">
-                {(displayProfileName || profileName) || (hasCachedSession ? t('auth.loggedIn') : t('auth.sessionLocked'))}
+              <h2
+                title={(displayProfileName || profileName) || (hasCachedSession ? t('auth.loggedIn') : t('auth.sessionLocked'))}
+                className="text-sm font-bold text-theme-secondary flex items-center gap-1.5 min-w-0"
+              >
+                <span className="truncate">
+                  {(displayProfileName || profileName) || (hasCachedSession ? t('auth.loggedIn') : t('auth.sessionLocked'))}
+                </span>
                 {!hasCachedSession && (displayProfileName || profileName) && (
                   <svg className="w-3.5 h-3.5 text-theme-warning shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />

@@ -85,6 +85,17 @@ pub(crate) async fn upload_media_blobs_to_target(
             ));
             break;
         }
+        if state.is_origin_channel_write_unauthorized(
+            &drop_desc.write_url,
+            "media",
+            std::time::Instant::now(),
+        ) {
+            log::debug!(
+                "Media upload to {} skipped: media channel recently returned HTTP 403",
+                drop_desc.write_url
+            );
+            break;
+        }
 
         let upload_key = format!("{}::{}", norm_write_url, blob_id);
         if !force_upload && sync_state.uploaded_media_blobs.contains(&upload_key) {
@@ -111,6 +122,7 @@ pub(crate) async fn upload_media_blobs_to_target(
             {
                 Ok(PutSlotOutcome::Saved { .. }) => {
                     state.update_sync_quota_exceeded(&drop_desc.write_url, "media", false);
+                    state.clear_write_unauthorized_channel(&drop_desc.write_url, "media");
                     sync_state.uploaded_media_blobs.insert(upload_key);
                 }
                 Ok(PutSlotOutcome::PreconditionFailed { .. }) => {
@@ -199,6 +211,17 @@ pub(crate) async fn gc_orphaned_media_blobs(
             ));
             continue;
         }
+        if state.is_origin_channel_write_unauthorized(
+            &drop_desc.write_url,
+            "media",
+            std::time::Instant::now(),
+        ) {
+            log::debug!(
+                "Orphaned media DELETE on {} skipped: media channel recently returned HTTP 403",
+                drop_desc.write_url
+            );
+            continue;
+        }
 
         let media_ch = format!("media:{}", blob_id);
         let signer = DropChannelSigner::from_identity(id_ctx, &drop_desc);
@@ -218,12 +241,14 @@ pub(crate) async fn gc_orphaned_media_blobs(
             .await
             {
                 Ok(_) => {
+                    state.clear_write_unauthorized_channel(&drop_desc.write_url, "media");
                     sync_state.uploaded_media_blobs.remove(&key);
                 }
                 Err(e) => {
-                    errors.record_sync_error(
+                    errors.record_channel_sync_error(
                         state,
                         &drop_desc.write_url,
+                        "media",
                         &e,
                         format!(
                             "Orphaned media DELETE on {} failed: {}",

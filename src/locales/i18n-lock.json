@@ -17098,6 +17098,15 @@
       "it": "ai-translated"
     }
   },
+  "profile.backupRestoreNoAnchoredNoticeOne": {
+    "source_text": "The restored voucher operates purely locally without online lock protection.",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
   "profile.backupRestoreOfflineNotice": {
     "source_text": "Restored offline. No sync services are configured for online protection yet.",
     "status": {
@@ -17113,6 +17122,15 @@
     "status": {
       "de": "ai-translated",
       "en": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
+  "profile.backupRestoreOtherDeviceTip": {
+    "source_text": "Tip for second devices: If the same profile is still active on another device, log out or disable automatic sync there to prevent a fork lock.",
+    "status": {
+      "de": "ai-translated",
       "es": "ai-translated",
       "fr": "ai-translated",
       "it": "ai-translated"
@@ -20977,6 +20995,24 @@
       "it": "ai-translated"
     }
   },
+  "settings.syncBackupLockedStatus": {
+    "source_text": "Security lock active",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
+  "settings.syncBackupLogoutAndRestoreBtn": {
+    "source_text": "Log out & restore from backup",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
   "settings.syncBackupNowButton": {
     "source_text": "Back up to sync service now",
     "status": {
@@ -21042,6 +21078,15 @@
     "status": {
       "de": "ai-translated",
       "en": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
+  "settings.syncBadgeKindManual": {
+    "source_text": "Private (manual)",
+    "status": {
+      "de": "ai-translated",
       "es": "ai-translated",
       "fr": "ai-translated",
       "it": "ai-translated"
@@ -22529,6 +22574,15 @@
       "it": "ai-translated"
     }
   },
+  "settings.syncStatusRateLimited": {
+    "source_text": "Temporarily throttled ({{seconds}}s left)",
+    "status": {
+      "de": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
   "settings.syncStatusRevoked": {
     "source_text": "Closed",
     "status": {
@@ -23689,6 +23743,15 @@
     "status": {
       "de": "ai-translated",
       "en": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
+  "statusChip.syncRateLimited": {
+    "source_text": "Sync service temporarily throttling requests ({{seconds}}s left).",
+    "status": {
+      "de": "ai-translated",
       "es": "ai-translated",
       "fr": "ai-translated",
       "it": "ai-translated"
@@ -28545,6 +28608,15 @@
     "status": {
       "de": "ai-translated",
       "en": "ai-translated",
+      "es": "ai-translated",
+      "fr": "ai-translated",
+      "it": "ai-translated"
+    }
+  },
+  "voucher.filter.sortLabel": {
+    "source_text": "Sort",
+    "status": {
+      "de": "ai-translated",
       "es": "ai-translated",
       "fr": "ai-translated",
       "it": "ai-translated"

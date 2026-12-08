@@ -103,9 +103,10 @@ export function VoucherFilterBar({
                 <div className="relative flex items-center flex-1 sm:flex-initial min-w-[155px]">
                     <ArrowUpDown size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-theme-light pointer-events-none" />
                     <select
+                        aria-label={t('voucher.filter.sortLabel', 'Sortieren')}
                         value={sortOption}
                         onChange={(e) => setSortOption(e.target.value as VoucherSortOption)}
-                        className="w-full appearance-none pl-8 pr-8 py-2 rounded-xl bg-white/70 border border-theme-subtle/50 text-xs font-bold text-theme-secondary focus:outline-none focus:border-theme-primary transition-colors cursor-pointer"
+                        className="relative z-10 w-full appearance-none pl-8 pr-8 py-2 rounded-xl bg-white/70 border border-theme-subtle/50 text-xs font-bold text-theme-secondary focus:outline-none focus:border-theme-primary transition-colors cursor-pointer"
                     >
                         <option value="expiry_asc">{t('voucher.filter.sortExpiryAsc')}</option>
                         <option value="amount_desc">{t('voucher.filter.sortAmountDesc')}</option>

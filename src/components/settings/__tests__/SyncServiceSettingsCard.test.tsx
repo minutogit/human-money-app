@@ -1831,4 +1831,85 @@ describe('SyncServiceSettingsCard Component', () => {
             );
         });
     });
+
+    it('labels manually added private sync without registerUrl/accessPubkey as Private (manual) and renders rate-limit badge during cooldown', async () => {
+        const cfg = createDefaultConfig();
+        cfg.securityPolicy.publicSyncs = [
+            {
+                writeUrl: 'https://priv.example.org/sync.php',
+                readUrl: 'https://priv.example.org/d',
+                dropPub: 'a'.repeat(64),
+                registerUrl: null,
+                accessPubkey: '',
+                enabled: false,
+                authorizedChannels: [],
+                status: 'pending_auth',
+            },
+        ];
+        vi.mocked(settingsService.getConfig).mockResolvedValue(cfg);
+        vi.mocked(marketService.discoverAvailableSyncs).mockResolvedValue([
+            {
+                descriptor: {
+                    writeUrl: 'https://priv.example.org/sync.php',
+                    readUrl: 'https://priv.example.org/d',
+                    dropPub: 'a'.repeat(64),
+                    status: 'pending_auth',
+                },
+                kind: 'public',
+                sourceLabel: 'Ausgewählter Sync-Dienst',
+                trustLevel: null,
+                activeRank: null,
+                isPaused: false,
+                isAuthorized: false,
+                status: 'pending_auth',
+                isSelected: false,
+            },
+        ]);
+
+        const { rateLimitManager } = await import('../../../sync/rateLimitManager');
+        const { unmount } = render(
+            <UiModeProvider initialMode="expert">
+                <SyncServiceSettingsCard config={cfg} />
+            </UiModeProvider>
+        );
+
+        const row = await screen.findByTestId('unified-sync-row-0');
+        expect(within(row).getByText('Private (manual)')).toBeInTheDocument();
+        expect(within(row).queryByText('Public')).not.toBeInTheDocument();
+        expect(within(row).getByText('Reachable, not authorized')).toBeInTheDocument();
+        unmount();
+
+        // Active sync under rate-limit cooldown must show throttled countdown instead of Offline
+        vi.mocked(marketService.discoverAvailableSyncs).mockResolvedValue([
+            {
+                descriptor: {
+                    writeUrl: 'https://priv.example.org/sync.php',
+                    readUrl: 'https://priv.example.org/d',
+                    dropPub: 'a'.repeat(64),
+                    status: 'active',
+                },
+                kind: 'friend',
+                sourceLabel: 'Alice',
+                trustLevel: 2,
+                activeRank: 1,
+                isPaused: false,
+                isAuthorized: true,
+                status: 'active',
+                isSelected: true,
+            },
+        ]);
+        rateLimitManager.setCooldown(45);
+        try {
+            render(
+                <UiModeProvider initialMode="expert">
+                    <SyncServiceSettingsCard config={cfg} />
+                </UiModeProvider>
+            );
+            const activeRow = await screen.findByTestId('unified-sync-row-0');
+            expect(within(activeRow).getByText(/Temporarily throttled/i)).toBeInTheDocument();
+            expect(within(activeRow).queryByText(/Offline/i)).not.toBeInTheDocument();
+        } finally {
+            rateLimitManager.clearCooldown();
+        }
+    });
 });

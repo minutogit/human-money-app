@@ -77,12 +77,27 @@ vi.mock('../../../services/settingsService', () => ({
 }));
 
 const mockProtectAction = vi.fn(async (cb: (pw: string | null) => Promise<unknown>) => cb('mock-wallet-pw'));
+const mockNotifyLogout = vi.fn();
+const mockNavigate = vi.fn();
 
 vi.mock('../../../context/SessionContext', () => ({
     useSession: () => ({
         protectAction: mockProtectAction,
+        notifyLogout: mockNotifyLogout,
     }),
     useOptionalSession: () => null,
+}));
+
+vi.mock('../../../context/NavigationContext', () => ({
+    useOptionalNavigation: () => ({
+        navigate: mockNavigate,
+    }),
+}));
+
+vi.mock('../../../services/profileService', () => ({
+    profileService: {
+        logout: vi.fn().mockResolvedValue(undefined),
+    },
 }));
 
 vi.mock('../../../utils/log', () => ({
@@ -945,5 +960,40 @@ describe('BackupSettingsCard', () => {
                 Object.defineProperty(navigator, 'userAgent', originalUaDescriptor);
             }
         }
+    });
+
+    it('replaces Active & ready with locked status and a Logout & Restore exit on fork_detected', async () => {
+        const { profileService } = await import('../../../services/profileService');
+        const cfg = createDefaultConfig();
+        cfg.lifecycle = {
+            pendingRestoreL2Reconciliation: false,
+            backupDirty: false,
+            walletSyncAlert: {
+                kind: 'fork_detected',
+                mirrorWriteUrl: 'https://hmsync.example.org/sync.php',
+                remoteEpoch: 1,
+                remoteTxNonce: 5,
+                localEpoch: 0,
+                localTxNonce: 4,
+                detectedAt: '2026-12-08T10:50:57Z',
+                hasSignedAckProof: false,
+            },
+        };
+
+        renderCard(cfg, vi.fn(), 'simple', true);
+
+        await waitFor(() => {
+            expect(screen.getByTestId('sync-backup-status-row')).toHaveTextContent(/Security lock active|Sicherheitssperre aktiv/i);
+        });
+        expect(screen.queryByText(/Active & ready|Aktiv & bereit/i)).not.toBeInTheDocument();
+
+        const restoreExitBtn = screen.getByTestId('sync-backup-logout-restore-btn');
+        fireEvent.click(restoreExitBtn);
+
+        await waitFor(() => {
+            expect(profileService.logout).toHaveBeenCalledTimes(1);
+            expect(mockNotifyLogout).toHaveBeenCalledTimes(1);
+            expect(mockNavigate).toHaveBeenCalledWith({ view: 'restore_backup' });
+        });
     });
 });

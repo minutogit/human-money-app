@@ -370,6 +370,8 @@ fn should_skip_endpoint_probe(
 
 #[allow(clippy::too_many_arguments)]
 async fn probe_single_contact_endpoint(
+    state: &AppState,
+    force: bool,
     client: &reqwest::Client,
     id_ctx: &SyncIdentityContext,
     ep: &mut FrontendSyncDescriptor,
@@ -389,6 +391,11 @@ async fn probe_single_contact_endpoint(
     }
 
     let canonical_write = humoco_market::canonicalize_write_url(&target_url).unwrap_or(target_url);
+    if force {
+        state.clear_write_unauthorized_origin(&canonical_write);
+    } else if state.is_origin_cooling_down(&canonical_write, std::time::Instant::now()) {
+        return false;
+    }
     let sync_endpoint_key = normalize_sync_url(&canonical_write);
     let pinned_drop_pub = canonical_drop_pub_hex(&ep.drop_pub).ok();
     let cache_key = match &pinned_drop_pub {
@@ -438,6 +445,10 @@ async fn probe_single_contact_endpoint(
         Err(e) => {
             log::warn!("Sync probe ?info failed for {}: {}", canonical_write, e);
             if e.is_local_validation() {
+                return false;
+            }
+            state.record_origin_cooldown_for_sync_error(&canonical_write, &e);
+            if e.retry_after_secs().is_some() {
                 return false;
             }
             if ep.status != "revoked" && ep.status != "deprecating" {
@@ -637,10 +648,34 @@ async fn probe_single_contact_endpoint(
                         res
                     };
 
+                    let is_rate_limited = card_cap
+                        .as_ref()
+                        .is_err_and(|e| e.retry_after_secs().is_some())
+                        || post_cap
+                            .as_ref()
+                            .is_err_and(|e| e.retry_after_secs().is_some());
+                    if is_rate_limited {
+                        if let Err(ref e) = card_cap {
+                            state.record_origin_cooldown_for_sync_error(&canonical_write, e);
+                        }
+                        if let Err(ref e) = post_cap {
+                            state.record_origin_cooldown_for_sync_error(&canonical_write, e);
+                        }
+                        return false;
+                    }
+
+                    if card_cap.as_ref().is_ok_and(|c| c.authorized) {
+                        state.clear_write_unauthorized_channel(&canonical_write, "card");
+                        state.clear_write_unauthorized_channel(&canonical_write, "card_delta");
+                    }
+                    if post_cap.as_ref().is_ok_and(|c| c.authorized) {
+                        state.clear_write_unauthorized_channel(&canonical_write, "post");
+                    }
                     let is_authorized = card_cap.as_ref().map(|c| c.authorized).unwrap_or(false)
                         || post_cap.as_ref().map(|c| c.authorized).unwrap_or(false);
 
                     if is_authorized && read_url_valid {
+                        state.clear_write_unauthorized_origin(&canonical_write);
                         probe_status = "active".to_string();
                         if sticky_revoked && verified_rev.is_none() {
                             ep.status = "revoked".to_string();
@@ -867,8 +902,14 @@ pub(crate) async fn probe_contact_syncs_with_session(
         if let Some(ref own) = own_sync_fe {
             let target_url = humoco_market::canonicalize_write_url(&own.write_url)
                 .unwrap_or_else(|_| own.write_url.clone());
+            if force {
+                state.clear_write_unauthorized_origin(&target_url);
+            }
             let own_norm = canonical_own_sync_probe_key(&own.write_url);
-            if !own_norm.is_empty() {
+            if !own_norm.is_empty()
+                && (force
+                    || !state.is_origin_cooling_down(&target_url, std::time::Instant::now()))
+            {
                 let pinned_drop_pub = canonical_drop_pub_hex(&own.drop_pub).ok();
                 let own_unreachable = match sync_client::fetch_sync_info(&client, &target_url).await
                 {
@@ -881,6 +922,10 @@ pub(crate) async fn probe_contact_syncs_with_session(
                         } else {
                             Some(own_norm)
                         }
+                    }
+                    Err(e) if e.retry_after_secs().is_some() => {
+                        state.record_origin_cooldown_for_sync_error(&target_url, &e);
+                        None
                     }
                     Err(e) if !e.is_local_validation() => Some(own_norm),
                     Err(_) => None,
@@ -947,11 +992,22 @@ pub(crate) async fn probe_contact_syncs_with_session(
             }
             let target_url = humoco_market::canonicalize_write_url(&ps.write_url)
                 .unwrap_or_else(|_| ps.write_url.clone());
+            if force {
+                state.clear_write_unauthorized_origin(&target_url);
+            } else if state.is_origin_cooling_down(&target_url, std::time::Instant::now()) {
+                let was_unreachable = prev_unreachable_public.contains(&pub_key);
+                public_probe_updates.push((pub_key, was_unreachable));
+                continue;
+            }
             let pinned_drop_pub = canonical_drop_pub_hex(&ps.drop_pub).ok();
             let is_unreachable = match sync_client::fetch_sync_info(&client, &target_url).await {
                 Ok(info) => pinned_drop_pub.as_ref().is_some_and(|pinned| {
                     canonical_drop_pub_hex(&info.drop_pub).ok().as_ref() != Some(pinned)
                 }),
+                Err(e) if e.retry_after_secs().is_some() => {
+                    state.record_origin_cooldown_for_sync_error(&target_url, &e);
+                    false
+                }
                 Err(e) if !e.is_local_validation() => true,
                 Err(_) => false,
             };
@@ -982,6 +1038,8 @@ pub(crate) async fn probe_contact_syncs_with_session(
         }
 
         if probe_single_contact_endpoint(
+            state,
+            force,
             &client,
             &id_ctx,
             ep,
@@ -2175,6 +2233,20 @@ async fn delete_stale_card_slots(
         let signer = DropChannelSigner::from_identity(id_ctx, drop_desc);
         let mut target_ok = true;
         for slot_ch in ["card", "card_delta"] {
+            if state.is_origin_channel_write_unauthorized(
+                &drop_desc.write_url,
+                slot_ch,
+                std::time::Instant::now(),
+            ) {
+                log::debug!(
+                    "Card {} slot DELETE on {} skipped: channel recently returned HTTP 403",
+                    slot_ch,
+                    drop_desc.write_url
+                );
+                target_ok = false;
+                all_targets_succeeded = false;
+                continue;
+            }
             match signer.sign_request(
                 "DELETE",
                 slot_ch,
@@ -2189,15 +2261,18 @@ async fn delete_stale_card_slots(
                     {
                         target_ok = false;
                         all_targets_succeeded = false;
-                        errors.record_sync_error(
+                        errors.record_channel_sync_error(
                             state,
                             &drop_desc.write_url,
+                            slot_ch,
                             &e,
                             format!(
                                 "Failed to delete stale card slot on {}: {}",
                                 drop_desc.write_url, e
                             ),
                         );
+                    } else {
+                        state.clear_write_unauthorized_channel(&drop_desc.write_url, slot_ch);
                     }
                 }
                 Err(e) => {
@@ -2373,6 +2448,17 @@ pub(crate) async fn sync_card_upload_channel(
                     ));
                     continue;
                 }
+                if state.is_origin_channel_write_unauthorized(
+                    &drop_desc.write_url,
+                    "card",
+                    std::time::Instant::now(),
+                ) {
+                    log::debug!(
+                        "Card upload to {} skipped: card channel recently returned HTTP 403",
+                        drop_desc.write_url
+                    );
+                    continue;
+                }
 
                 let effective_card_max_bytes = ensure_cached_channel_max_bytes(
                     client,
@@ -2523,7 +2609,13 @@ pub(crate) async fn sync_card_upload_channel(
 
                         let signer = DropChannelSigner::from_identity(id_ctx, drop_desc);
 
-                        if let Some(delta_blob) = maybe_delta_blob {
+                        if let Some(delta_blob) = maybe_delta_blob.filter(|_| {
+                            !state.is_origin_channel_write_unauthorized(
+                                &drop_desc.write_url,
+                                "card_delta",
+                                std::time::Instant::now(),
+                            )
+                        }) {
                             match signer.sign_request(
                                 "PUT",
                                 "card_delta",
@@ -2547,6 +2639,10 @@ pub(crate) async fn sync_card_upload_channel(
                                                 &drop_desc.write_url,
                                                 "card_delta",
                                                 false,
+                                            );
+                                            state.clear_write_unauthorized_channel(
+                                                &drop_desc.write_url,
+                                                "card_delta",
                                             );
                                             *uploaded_to += 1;
                                             any_card_uploaded = true;
@@ -2629,6 +2725,10 @@ pub(crate) async fn sync_card_upload_channel(
                                                         &drop_desc.write_url,
                                                         "card",
                                                         false,
+                                                    );
+                                                    state.clear_write_unauthorized_channel(
+                                                        &drop_desc.write_url,
+                                                        "card",
                                                     );
                                                     *uploaded_to += 1;
                                                     any_card_uploaded = true;
@@ -3982,6 +4082,128 @@ mod tests {
         assert_eq!(online_overview.connected_count, 1);
         assert_eq!(online_overview.failing_count, 0);
 
+        server_task.abort();
+    }
+
+    #[tokio::test]
+    async fn test_probe_contact_syncs_rate_limited_429_preserves_status_and_records_cooldown() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let base_dir = TempDirGuard(temp_test_dir("probe_429_preserves_status"));
+        let password = "TestPassword123!";
+        let state = create_test_state(setup_test_app(
+            &base_dir.0.join("bob"),
+            "Bob",
+            crate::test_support::BOB_PHRASE,
+            password,
+        ));
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let write_url = format!("http://127.0.0.1:{}/sync.php", port);
+        let read_url = format!("http://127.0.0.1:{}/d", port);
+        let server_drop_pub = crate::test_support::test_ed25519_pub_hex(0x55);
+        let access_pub = crate::test_support::test_ed25519_pub_hex(0x56);
+
+        let return_429 = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let hit_count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let flag = std::sync::Arc::clone(&return_429);
+        let hits = std::sync::Arc::clone(&hit_count);
+        let dp_srv = server_drop_pub.clone();
+        let ru_srv = read_url.clone();
+        let server_task = tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let mut buf = [0u8; 4096];
+                let n = stream
+                    .read(&mut buf)
+                    .await
+                    .expect("mock request read must succeed");
+                assert!(n > 0, "expected non-empty HTTP request");
+                hits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let resp = if flag.load(std::sync::atomic::Ordering::SeqCst) {
+                    "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 90\r\nContent-Length: 0\r\n\r\n"
+                        .to_string()
+                } else {
+                    let body = serde_json::json!({
+                        "drop_pub": dp_srv,
+                        "read_url": ru_srv,
+                        "register_url": null,
+                        "channels": ["card", "wot", "backup", "post"]
+                    })
+                    .to_string();
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                        body.len(),
+                        body
+                    )
+                };
+                stream
+                    .write_all(resp.as_bytes())
+                    .await
+                    .expect("mock HTTP write must succeed");
+            }
+        });
+
+        let mut policy = {
+            let mut s = state.service.lock().unwrap();
+            state
+                .get_or_load_security_policy(&mut s, Some(password))
+                .unwrap()
+        };
+        policy.public_syncs = vec![crate::settings::StoredPublicSync {
+            write_url: write_url.clone(),
+            read_url: read_url.clone(),
+            drop_pub: server_drop_pub,
+            register_url: None,
+            access_pubkey: access_pub,
+            enabled: true,
+            authorized_channels: vec!["card".to_string(), "post".to_string()],
+            status: "active".to_string(),
+            ..Default::default()
+        }];
+        {
+            let mut s = state.service.lock().unwrap();
+            let mut batch = crate::state::ProfileBatchCommit::new();
+            batch.security_policy(policy);
+            batch.commit(&state, &mut s, Some(password)).unwrap();
+        }
+
+        let auth = state
+            .authorize_session(crate::state::RequiredAccess::Unlocked, Some(password))
+            .unwrap();
+
+        // 1. Force probe hits HTTP 429 -> records cooldown and preserves active status
+        probe_contact_syncs_with_session(&auth.token, true, auth.pw(), &state)
+            .await
+            .unwrap();
+        let hits_after_429 = hit_count.load(std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(hits_after_429, 1);
+        assert!(
+            state.is_origin_cooling_down(&write_url, std::time::Instant::now()),
+            "HTTP 429 during ?info probe must record origin cooldown"
+        );
+        let discovered = discover_available_syncs_impl(Some(password.to_string()), &state)
+            .await
+            .unwrap();
+        assert_eq!(discovered.len(), 1);
+        assert_eq!(
+            discovered[0].status, "active",
+            "HTTP 429 rate-limit must preserve active status instead of marking unreachable"
+        );
+
+        // 2. Non-force probe while origin cools down sends zero additional HTTP requests and preserves active status
+        probe_contact_syncs_with_session(&auth.token, false, auth.pw(), &state)
+            .await
+            .unwrap();
+        assert_eq!(hit_count.load(std::sync::atomic::Ordering::SeqCst), hits_after_429);
+
+        // 3. After rate limit clears and force probe runs, server responds 200 and remains active (positive baseline)
+        return_429.store(false, std::sync::atomic::Ordering::SeqCst);
+        state.clear_sync_cooldown();
+        probe_contact_syncs_with_session(&auth.token, true, auth.pw(), &state)
+            .await
+            .unwrap();
+        assert!(hit_count.load(std::sync::atomic::Ordering::SeqCst) > hits_after_429);
         server_task.abort();
     }
 }
