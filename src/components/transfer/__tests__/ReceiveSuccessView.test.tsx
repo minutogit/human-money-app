@@ -16,7 +16,7 @@ const payload: ReceiveSuccessPayload = {
 };
 
 describe('ReceiveSuccessView payment evidence', () => {
-  it.each([undefined, { status: 'final', signerCount: 15, activeNodesCount: 20, shardId: 1 }])(
+  it.each([undefined, { status: 'final', signerCount: 15, activeNodesCount: 20 }])(
     'does not confirm payment from bundle import or a claimed quorum', (l2Quorum) => {
       render(
         <UiModeProvider initialMode="expert">
@@ -66,32 +66,6 @@ describe('ReceiveSuccessView payment evidence', () => {
     const goodsCard = screen.getByTestId('goods-release-card');
     expect(goodsCard).toHaveTextContent(/Ware sicher herausgeben|Safely hand over goods/i);
     expect(goodsCard).toHaveTextContent(/Verified online|Online bestätigt/i);
-    expect(screen.queryByTestId('merchant-approve-btn')).not.toBeInTheDocument();
-  });
-
-  it('releases goods automatically on Provisional checkout (Level 1 green) without requiring a warning click', () => {
-    render(
-      <UiModeProvider initialMode="expert">
-        <ReceiveSuccessView
-          payload={{
-            ...payload,
-            checkoutVerdict: {
-              outcome: 'Provisional',
-              canReleaseGoodsAutomatically: true,
-              requiresMerchantApproval: false,
-              isGoodsReleaseAuthorized: true,
-              merchantWarning: 'Provisional quorum registered',
-            },
-          }}
-          onDone={vi.fn()}
-        />
-      </UiModeProvider>,
-    );
-    expect(screen.getByTestId('l2-status-pill')).toHaveTextContent(/Pending|Vorläufig/i);
-    expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('●○');
-    const goodsCard = screen.getByTestId('goods-release-card');
-    expect(goodsCard).toHaveTextContent(/Ware freigegeben|Goods released/i);
-    expect(goodsCard).toHaveTextContent(/Provisionally checked|Vorläufig geprüft/i);
     expect(screen.queryByTestId('merchant-approve-btn')).not.toBeInTheDocument();
   });
 

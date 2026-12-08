@@ -4488,7 +4488,7 @@ async fn k2_post_precommit_green_checkout_establishes_pool2_l2_finalized_hops() 
         finalized
             .as_ref()
             .and_then(|m| m.get(&target_slot_hex))
-            .map(String::as_str),
+            .map(|e| e.child_lock.as_str()),
         Some(target_child_hex.as_str()),
         "PoST receive must record Pool-2 Green finality in l2_finalized_hops"
     );

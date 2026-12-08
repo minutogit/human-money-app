@@ -251,12 +251,6 @@ export function ReceiveSuccessView({ payload, pendingCommit, launchItem, onFinis
         checkoutVerdict?.canReleaseGoodsAutomatically === true &&
         outcome === 'Confirmed';
     const isConfirmed = isLiveConfirmed && !isReplay && !isQuarantined;
-    const isProvisional =
-        outcome === 'Provisional' &&
-        checkoutVerdict?.isGoodsReleaseAuthorized === true &&
-        checkoutVerdict?.canReleaseGoodsAutomatically === true &&
-        !isReplay &&
-        !isQuarantined;
     const isOfflineOnly = outcome === 'OfflineOnly';
     const isYellow = Boolean(outcome && outcome.startsWith('Yellow'));
     const isMultiVoucherYellow = outcome === 'Yellow:MultiVoucherManualApproval';
@@ -309,13 +303,11 @@ export function ReceiveSuccessView({ payload, pendingCommit, launchItem, onFinis
                   activeNodesCount: activePayload.l2Quorum?.activeNodesCount,
                   details: t('transfer.l2.finalHint'),
               }
-            : isProvisional
-                ? { status: 'provisional', details: t('transfer.l2.provisionalHint') }
-                : isYellow
-                    ? { status: 'yellow', details: localizeMerchantWarning(checkoutVerdict?.merchantWarning, t('transfer.l2.yellowHint')) }
-                    : isOfflineOnly
-                        ? { status: 'offline_only', details: localizeMerchantWarning(checkoutVerdict?.merchantWarning, t('transfer.l2.offlineOnlyHint')) }
-                        : { status: 'unverified' };
+            : isYellow
+                ? { status: 'yellow', details: localizeMerchantWarning(checkoutVerdict?.merchantWarning, t('transfer.l2.yellowHint')) }
+                : isOfflineOnly
+                    ? { status: 'offline_only', details: localizeMerchantWarning(checkoutVerdict?.merchantWarning, t('transfer.l2.offlineOnlyHint')) }
+                    : { status: 'unverified' };
 
     return (
         <div ref={rootRef} className="flex flex-col items-center justify-center min-h-[80vh] py-12 px-4 animate-in fade-in zoom-in-95 duration-500">
@@ -503,7 +495,7 @@ export function ReceiveSuccessView({ payload, pendingCommit, launchItem, onFinis
                                                     : 'text-emerald-950'
                                             }`}
                                         >
-                                            {isConfirmed || isProvisional
+                                            {isConfirmed
                                                 ? t('transfer.receiveSuccess.simpleVerifiedTitle', 'Gutscheine geprüft & geschützt')
                                                 : t('transfer.receiveSuccess.simpleOfflineTitle', 'Gutscheine echt & sicher erfasst')}
                                         </p>
@@ -514,7 +506,7 @@ export function ReceiveSuccessView({ payload, pendingCommit, launchItem, onFinis
                                                     : 'text-emerald-800'
                                             }`}
                                         >
-                                            {isConfirmed || isProvisional
+                                            {isConfirmed
                                                 ? t('transfer.receiveSuccess.simpleVerifiedDesc', 'Online gegen Doppelausgabe bestätigt und im Profil gespeichert.')
                                                 : t('transfer.receiveSuccess.simpleOfflineDesc', 'Mathematisch geprüft und vollständig in dein Profil übernommen.')}
                                         </p>
@@ -570,7 +562,7 @@ export function ReceiveSuccessView({ payload, pendingCommit, launchItem, onFinis
                         {/* Säule 2: Online-Schutz */}
                         <L2QuorumBadge
                             quorum={l2Quorum}
-                            isVerifiedCheckout={Boolean(isLiveConfirmed || isProvisional)}
+                            isVerifiedCheckout={Boolean(isLiveConfirmed)}
                             pillarLabel={t('transfer.pillars.l2Prefix')}
                             reducedGuarantorProtection={checkoutVerdict?.reducedGuarantorProtection}
                         />
@@ -718,24 +710,6 @@ export function ReceiveSuccessView({ payload, pendingCommit, launchItem, onFinis
                                         <span className="text-[11px] font-mono font-bold bg-emerald-200/70 text-emerald-900 px-3 py-1.5 rounded-full uppercase tracking-wider shrink-0 flex items-center gap-1.5">
                                             <span className="text-emerald-600 font-mono">●●</span>
                                             {t('transfer.checkout.level2Tag', 'Stufe 2')}
-                                        </span>
-                                    </div>
-                                ) : isProvisional ? (
-                                    <div data-testid="goods-release-card" className="p-5 bg-emerald-50/80 border-2 border-emerald-200 rounded-[28px] flex items-center justify-between gap-3 shadow-sm">
-                                        <div className="flex items-center gap-3">
-                                            <CheckCircle2 className="text-emerald-600 shrink-0" size={28} />
-                                            <div>
-                                                <h3 className="text-sm font-black text-emerald-950 uppercase tracking-wider">
-                                                    {t('transfer.checkout.goodsReleasedProvisional', 'Ware freigegeben')}
-                                                </h3>
-                                                <p className="text-xs text-emerald-800 font-medium leading-relaxed break-words">
-                                                    {t('transfer.checkout.goodsReleasedProvisionalDesc', 'Zahlung durch deine Online-Schutzdienste gegen Doppelausgabe gesichert.')}
-                                                </p>
-                                            </div>
-                                        </div>
-                                        <span className="text-[11px] font-mono font-bold bg-emerald-200/50 text-emerald-900 px-3 py-1.5 rounded-full uppercase tracking-wider shrink-0 flex items-center gap-1.5">
-                                            <span className="text-emerald-600 font-mono">●○</span>
-                                            {t('transfer.checkout.level1Tag', 'Stufe 1')}
                                         </span>
                                     </div>
                                 ) : null}

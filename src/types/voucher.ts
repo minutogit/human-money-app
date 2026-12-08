@@ -271,11 +271,10 @@ export interface SignatureImpact {
     gentleHints: string[];
 }
 
-export type L2VerdictState = 'final' | 'provisional' | 'yellow' | 'conflict' | 'offline' | 'offline_only' | 'unverified';
+export type L2VerdictState = 'final' | 'yellow' | 'conflict' | 'offline' | 'offline_only' | 'unverified';
 
 export interface L2QuorumInfo {
     status: L2VerdictState;
-    shardId?: number;
     signerCount?: number;
     activeNodesCount?: number;
     details?: string;

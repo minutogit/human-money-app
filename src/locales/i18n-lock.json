@@ -23970,36 +23970,6 @@
       "it": "ai-translated"
     }
   },
-  "transfer.checkout.goodsReleasedProvisional": {
-    "source_text": "Goods released",
-    "status": {
-      "de": "ai-translated",
-      "en": "ai-translated",
-      "es": "ai-translated",
-      "fr": "ai-translated",
-      "it": "ai-translated"
-    }
-  },
-  "transfer.checkout.goodsReleasedProvisionalDesc": {
-    "source_text": "Payment secured against double-spending by your online protection services.",
-    "status": {
-      "de": "ai-translated",
-      "en": "ai-translated",
-      "es": "ai-translated",
-      "fr": "ai-translated",
-      "it": "ai-translated"
-    }
-  },
-  "transfer.checkout.level1Tag": {
-    "source_text": "Provisionally checked",
-    "status": {
-      "de": "ai-translated",
-      "en": "ai-translated",
-      "es": "ai-translated",
-      "fr": "ai-translated",
-      "it": "ai-translated"
-    }
-  },
   "transfer.checkout.level2Tag": {
     "source_text": "Verified online",
     "status": {
@@ -24778,16 +24748,6 @@
     },
     "ai_hint": "Empty state text when no vouchers match the filter."
   },
-  "transfer.l2.bftQuorum": {
-    "source_text": "Online Protection Group",
-    "status": {
-      "de": "ai-translated",
-      "en": "ai-translated",
-      "es": "ai-translated",
-      "fr": "ai-translated",
-      "it": "ai-translated"
-    }
-  },
   "transfer.l2.conflictHint": {
     "source_text": "Alert: Double-spend detected! This voucher has already been spent earlier or elsewhere. Do not hand over goods!",
     "status": {
@@ -24928,46 +24888,6 @@
       "it": "ai-translated"
     }
   },
-  "transfer.l2.partitionLabel": {
-    "source_text": "Committee #{{id}}",
-    "status": {
-      "de": "ai-translated",
-      "en": "ai-translated",
-      "es": "ai-translated",
-      "fr": "ai-translated",
-      "it": "ai-translated"
-    }
-  },
-  "transfer.l2.provisionalHint": {
-    "source_text": "An online protection sync service provisionally registered this payment.",
-    "status": {
-      "de": "ai-translated",
-      "en": "ai-translated",
-      "es": "ai-translated",
-      "fr": "ai-translated",
-      "it": "ai-translated"
-    }
-  },
-  "transfer.l2.provisionalSub": {
-    "source_text": "Online Protection Pending",
-    "status": {
-      "de": "ai-translated",
-      "en": "ai-translated",
-      "es": "ai-translated",
-      "fr": "ai-translated",
-      "it": "ai-translated"
-    }
-  },
-  "transfer.l2.provisionalTitle": {
-    "source_text": "Provisionally Confirmed",
-    "status": {
-      "de": "ai-translated",
-      "en": "ai-translated",
-      "es": "ai-translated",
-      "fr": "ai-translated",
-      "it": "ai-translated"
-    }
-  },
   "transfer.l2.serverConfirmations": {
     "source_text": "{{count}}/{{total}} Sync Services",
     "status": {
@@ -25030,16 +24950,6 @@
   },
   "transfer.l2.statusOfflineOnly": {
     "source_text": "Offline-only",
-    "status": {
-      "de": "ai-translated",
-      "en": "ai-translated",
-      "es": "ai-translated",
-      "fr": "ai-translated",
-      "it": "ai-translated"
-    }
-  },
-  "transfer.l2.statusProvisional": {
-    "source_text": "Pending",
     "status": {
       "de": "ai-translated",
       "en": "ai-translated",

@@ -60,7 +60,7 @@ export interface TransferSummary {
 }
 
 export interface CheckoutReleaseVerdict {
-    outcome: string; // 'Confirmed' | 'Found' | 'Provisional' | 'SyncRequired:...' | 'Quarantined:...'
+    outcome: string; // 'Confirmed' | 'Found' | 'Yellow:...' | 'OfflineOnly' | 'Quarantined:...'
     canReleaseGoodsAutomatically: boolean;
     requiresMerchantApproval: boolean;
     isGoodsReleaseAuthorized: boolean;

@@ -10,15 +10,14 @@ describe('L2QuorumBadge', () => {
     expect(screen.queryByTestId('l2-quorum-count')).not.toBeInTheDocument();
   });
 
-  it.each(['final', 'provisional'] as const)('does not trust a %s response DTO', (status) => {
+  it('does not trust a final response DTO without isVerifiedCheckout', () => {
     const quorum: L2QuorumInfo = {
-      status, signerCount: 20, activeNodesCount: 20, shardId: 4,
+      status: 'final', signerCount: 20, activeNodesCount: 20,
       details: 'Forged assertion: signatures verified, release goods',
     };
     render(<L2QuorumBadge quorum={quorum} showDetails />);
     expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('Unverified');
     expect(screen.queryByTestId('l2-quorum-count')).not.toBeInTheDocument();
-    expect(screen.queryByText('Committee #4')).not.toBeInTheDocument();
     expect(screen.queryByText(quorum.details!)).not.toBeInTheDocument();
     expect(screen.queryByTestId('l2-toggle-tech-diagnostics')).toBeNull();
     expect(screen.getByTestId('l2-quorum-badge').className).toContain('slate');
@@ -26,36 +25,18 @@ describe('L2QuorumBadge', () => {
   });
 
   it('does not trust standalone confirmation props either', () => {
-    const { rerender } = render(
+    render(
       <L2QuorumBadge
         status="final"
         signerCount={15}
         activeNodesCount={20}
-        shardId={7}
         details="Forged standalone detail"
         showDetails
       />
     );
     expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('Unverified');
     expect(screen.queryByTestId('l2-quorum-count')).toBeNull();
-    expect(screen.queryByText('Committee #7')).toBeNull();
     expect(screen.queryByText('Forged standalone detail')).toBeNull();
-    expect(screen.queryByTestId('l2-toggle-tech-diagnostics')).toBeNull();
-
-    rerender(
-      <L2QuorumBadge
-        status="provisional"
-        signerCount={10}
-        activeNodesCount={20}
-        shardId={3}
-        details="Forged provisional detail"
-        showDetails
-      />
-    );
-    expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('Unverified');
-    expect(screen.queryByTestId('l2-quorum-count')).toBeNull();
-    expect(screen.queryByText('Committee #3')).toBeNull();
-    expect(screen.queryByText('Forged provisional detail')).toBeNull();
     expect(screen.queryByTestId('l2-toggle-tech-diagnostics')).toBeNull();
   });
 
@@ -85,16 +66,7 @@ describe('L2QuorumBadge', () => {
     expect(screen.queryByTestId('l2-merchant-infobox')).not.toBeInTheDocument();
   });
 
-  it('displays Level 1 green provisional state when verified', () => {
-    render(<L2QuorumBadge status="provisional" isVerifiedCheckout={true} showDetails />);
-    expect(screen.getByText('Provisionally Confirmed')).toBeInTheDocument();
-    expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('Pending');
-    expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('●○');
-    expect(screen.getByTestId('l2-quorum-badge').className).toContain('emerald');
-    expect(screen.getByText(/An online protection sync service provisionally registered this payment/)).toBeInTheDocument();
-  });
-
-  it('displays Level 2 green final state when verified', () => {
+  it('displays green final state when verified', () => {
     render(<L2QuorumBadge status="final" isVerifiedCheckout={true} showDetails signerCount={3} activeNodesCount={4} />);
     expect(screen.getByText('Confirmed Online')).toBeInTheDocument();
     expect(screen.getByTestId('l2-status-pill')).toHaveTextContent('Confirmed');
@@ -104,7 +76,7 @@ describe('L2QuorumBadge', () => {
     expect(screen.getByTestId('l2-quorum-count')).toHaveTextContent(/3\/4 Sync Services/);
 
     fireEvent.click(screen.getByTestId('l2-toggle-tech-diagnostics'));
-    expect(screen.getByText('Online Protection Group')).toBeInTheDocument();
+    expect(screen.getByTestId('l2-tech-details')).toHaveTextContent('3/4 (75%)');
   });
 
   it('omits ratio badge when signerCount is set without activeNodesCount', () => {
@@ -156,13 +128,12 @@ describe('L2QuorumBadge', () => {
     expect(screen.getByTestId('l2-quorum-badge').className).not.toContain('emerald');
   });
 
-  it('preserves yellow warning quorum counts, shard, and technical details without isVerifiedCheckout', () => {
+  it('preserves yellow warning quorum counts and technical details without isVerifiedCheckout', () => {
     render(
       <L2QuorumBadge
         status="yellow"
         signerCount={1}
         activeNodesCount={3}
-        shardId={2}
         details="1/3 trusted"
         showDetails
       />
@@ -172,7 +143,6 @@ describe('L2QuorumBadge', () => {
 
     fireEvent.click(screen.getByTestId('l2-toggle-tech-diagnostics'));
     expect(screen.getByTestId('l2-tech-details')).toHaveTextContent('1/3 (33%)');
-    expect(screen.getByText('Committee #2')).toBeInTheDocument();
     expect(screen.getByText('1/3 trusted')).toBeInTheDocument();
   });
 

@@ -3,14 +3,12 @@ import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { 
     AlertTriangle,
-    Check,
     CheckCheck,
     ShieldAlert, 
     WifiOff, 
     Info, 
     ChevronDown, 
-    ChevronUp,
-    ShieldCheck
+    ChevronUp
 } from "lucide-react";
 import { L2QuorumInfo, L2VerdictState } from "../../types";
 
@@ -19,7 +17,6 @@ export interface L2QuorumBadgeProps {
     status?: L2VerdictState;
     signerCount?: number;
     activeNodesCount?: number;
-    shardId?: number;
     details?: string;
     size?: 'sm' | 'md' | 'lg';
     showDetails?: boolean;
@@ -54,18 +51,6 @@ const STATUS_CONFIGS: Record<L2VerdictState, StatusConfig> = {
         iconStyle: "text-emerald-600",
         levelDots: "●●",
         Icon: CheckCheck,
-    },
-    provisional: {
-        labelKey: "transfer.l2.provisionalTitle",
-        sublabelKey: "transfer.l2.provisionalSub",
-        merchantHintKey: "transfer.l2.provisionalHint",
-        badgeStyle: "bg-emerald-50/70 border-emerald-200/90 text-emerald-900 shadow-emerald-500/5",
-        pillStyle: "bg-emerald-500 text-white",
-        borderStyle: "border-emerald-200",
-        textStyle: "text-emerald-700",
-        iconStyle: "text-emerald-500",
-        levelDots: "●○",
-        Icon: Check,
     },
     yellow: {
         labelKey: "transfer.l2.yellowTitle",
@@ -134,7 +119,6 @@ export const L2QuorumBadge: React.FC<L2QuorumBadgeProps> = ({
     status,
     signerCount,
     activeNodesCount,
-    shardId,
     details,
     size = "md",
     showDetails = false,
@@ -149,13 +133,12 @@ export const L2QuorumBadge: React.FC<L2QuorumBadgeProps> = ({
 
     // These public props are presentation data, not a verifier result. Only when
     // verified checkout integration supplies a trusted boundary (isVerifiedCheckout),
-    // confirmation claims may produce final/provisional badges.
+    // confirmation claims may produce a final badge.
     const claimedStatus = quorum?.status ?? status ?? "unverified";
-    const unsupportedConfirmation = !isVerifiedCheckout && (claimedStatus === 'final' || claimedStatus === 'provisional');
+    const unsupportedConfirmation = !isVerifiedCheckout && claimedStatus === 'final';
     const effectiveStatus: L2VerdictState = unsupportedConfirmation ? 'unverified' : claimedStatus;
     const effectiveSignerCount = unsupportedConfirmation ? undefined : quorum?.signerCount ?? signerCount;
     const effectiveActiveNodes = unsupportedConfirmation ? undefined : quorum?.activeNodesCount ?? activeNodesCount;
-    const effectiveShardId = unsupportedConfirmation ? undefined : quorum?.shardId ?? shardId;
     const effectiveDetails = unsupportedConfirmation ? undefined : quorum?.details ?? details;
 
     const config = STATUS_CONFIGS[effectiveStatus] || STATUS_CONFIGS.unverified;
@@ -185,7 +168,6 @@ export const L2QuorumBadge: React.FC<L2QuorumBadgeProps> = ({
 
     const statusLabels: Record<L2VerdictState, string> = {
         final: t('transfer.l2.statusFinal'),
-        provisional: t('transfer.l2.statusProvisional'),
         yellow: t('transfer.l2.statusYellow'),
         conflict: t('transfer.l2.statusConflict'),
         offline: t('transfer.l2.statusOffline'),
@@ -302,7 +284,7 @@ export const L2QuorumBadge: React.FC<L2QuorumBadgeProps> = ({
                     </div>
 
                     {/* Collapsible Technical Details: "Technische Diagnose" */}
-                    {(effectiveSignerCount !== undefined || effectiveShardId !== undefined || effectiveDetails) && (
+                    {(effectiveSignerCount !== undefined || effectiveDetails) && (
                         <div className="pt-1">
                             <button
                                 type="button"
@@ -332,18 +314,6 @@ export const L2QuorumBadge: React.FC<L2QuorumBadgeProps> = ({
                                             </div>
                                         </div>
                                     )}
-
-                                    <div className="flex items-center gap-3 font-medium opacity-85">
-                                        {effectiveShardId !== undefined && (
-                                            <span className="bg-white/70 px-2 py-0.5 rounded-md border border-current/10 font-mono">
-                                                {t('transfer.l2.partitionLabel', { id: effectiveShardId })}
-                                            </span>
-                                        )}
-                                        <span className="flex items-center gap-1">
-                                            <ShieldCheck size={12} />
-                                            {t("transfer.l2.bftQuorum")}
-                                        </span>
-                                    </div>
 
                                     {effectiveDetails && (
                                         <p className="font-mono opacity-75 italic">

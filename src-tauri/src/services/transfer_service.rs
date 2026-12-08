@@ -495,42 +495,34 @@ pub async fn create_transfer_bundle_impl(
 }
 
 struct ReceivedVoucherMarkers {
-    prev_hashes: std::collections::HashSet<String>,
-    tx_ids: std::collections::HashSet<String>,
-    trap_tags: std::collections::HashSet<String>,
+    fork_keys: std::collections::HashSet<human_money_core::ForkKey>,
+    tx_ids: std::collections::HashSet<(String, bool)>,
 }
 
 fn collect_received_voucher_markers(
     received_vouchers: &[human_money_core::Voucher],
 ) -> ReceivedVoucherMarkers {
-    let mut prev_hashes = std::collections::HashSet::<String>::new();
-    let mut tx_ids = std::collections::HashSet::<String>::new();
-    let mut trap_tags = std::collections::HashSet::<String>::new();
+    let mut fork_keys = std::collections::HashSet::<human_money_core::ForkKey>::new();
+    let mut tx_ids = std::collections::HashSet::<(String, bool)>::new();
     for voucher in received_vouchers {
+        let is_test = voucher.non_redeemable_test_voucher;
         for tx in &voucher.transactions {
-            if !tx.prev_hash.is_empty() {
-                prev_hashes.insert(tx.prev_hash.clone());
-            }
             if !tx.t_id.is_empty() {
-                tx_ids.insert(tx.t_id.clone());
+                tx_ids.insert((tx.t_id.clone(), is_test));
             }
-            if let Some(ref trap) = tx.trap_data {
-                if !trap.ds_tag.is_empty() {
-                    trap_tags.insert(trap.ds_tag.clone());
-                }
+            if let Some(fk) = human_money_core::services::conflict_manager::fork_key_for_transaction(
+                tx, is_test,
+            ) {
+                fork_keys.insert(fk);
             }
         }
     }
-    ReceivedVoucherMarkers {
-        prev_hashes,
-        tx_ids,
-        trap_tags,
-    }
+    ReceivedVoucherMarkers { fork_keys, tx_ids }
 }
 
 /// Filters wallet-wide double-spend conflicts down to conflicts belonging to the received
-/// vouchers, while counting unrelated unresolved conflicts separately so clean payments
-/// are never falsely flagged.
+/// vouchers using indivisible `ForkKey` + realm matching (#6), while counting unrelated
+/// unresolved conflicts separately so clean payments are never falsely flagged.
 pub(crate) fn filter_conflicts_for_received_vouchers(
     service: &human_money_core::app_service::AppService,
     received_vouchers: &[human_money_core::Voucher],
@@ -551,23 +543,27 @@ pub(crate) fn filter_conflicts_for_received_vouchers(
     let mut unrelated_open = 0usize;
 
     for summary in all_conflicts {
-        let mut is_match = markers.prev_hashes.contains(&summary.fork_point_prev_hash);
+        let mut is_match = false;
 
-        if !is_match {
-            if let Ok(full) = service.get_proof_of_double_spend(&summary.proof_id) {
-                is_match = markers.trap_tags.contains(&full.ds_tag)
-                    || full.conflicting_transactions.iter().any(|ct| {
-                        markers.tx_ids.contains(&ct.t_id)
-                            || markers.prev_hashes.contains(&ct.prev_hash)
-                            || ct
-                                .trap_data
-                                .as_ref()
-                                .is_some_and(|t| markers.trap_tags.contains(&t.ds_tag))
-                    })
-                    || full.fingerprints.iter().any(|fp| {
-                        markers.tx_ids.contains(&fp.t_id) || markers.trap_tags.contains(&fp.ds_tag)
-                    });
-            }
+        if let Ok(full) = service.get_proof_of_double_spend(&summary.proof_id) {
+            let proof_is_test = full.non_redeemable_test_voucher;
+            is_match = received_vouchers.iter().any(|v| {
+                v.transactions.iter().any(|tx| {
+                    human_money_core::services::conflict_manager::tx_matches_proof_fork(
+                        tx,
+                        v.non_redeemable_test_voucher,
+                        &full,
+                    )
+                })
+            }) || full.conflicting_transactions.iter().any(|ct| {
+                markers.tx_ids.contains(&(ct.t_id.clone(), proof_is_test))
+            }) || full.fingerprints.iter().any(|fp| {
+                markers
+                    .tx_ids
+                    .contains(&(fp.t_id.clone(), fp.non_redeemable_test_voucher))
+                    || human_money_core::services::conflict_manager::fork_key_for_fingerprint(fp)
+                        .is_some_and(|fk| markers.fork_keys.contains(&fk))
+            });
         }
 
         if is_match {
@@ -617,13 +613,11 @@ pub(crate) fn build_receive_success_payload_from_result(
     password: Option<&str>,
 ) -> Result<ReceiveSuccessPayload, FrontendError> {
     let conflict_count = result.check_result.verifiable_conflicts.len();
-    let warning_count = result.check_result.unverifiable_warnings.len();
 
-    if conflict_count > 0 || warning_count > 0 {
+    if conflict_count > 0 {
         log::warn!(
-            "Fraud detection during bundle import: confirmed_conflicts={}, gossip_warnings={}",
-            conflict_count,
-            warning_count
+            "Fraud detection during bundle import: confirmed_conflicts={}",
+            conflict_count
         );
     }
 
@@ -727,26 +721,22 @@ pub(crate) fn build_receive_success_payload_from_result(
     let (conflict_summaries, unrelated_open_conflicts_count) =
         filter_conflicts_for_received_vouchers(service, &opened_vouchers)?;
     let markers = collect_received_voucher_markers(&opened_vouchers);
-    let verifiable_conflicts: HashMap<String, Vec<crate::models::FrontendTransactionFingerprint>> =
-        result
-            .check_result
-            .verifiable_conflicts
-            .into_iter()
-            .filter(|(k, fps)| {
-                markers.prev_hashes.contains(k)
-                    || fps.iter().any(|fp| {
-                        markers.tx_ids.contains(&fp.t_id) || markers.trap_tags.contains(&fp.ds_tag)
-                    })
+    let mut verifiable_conflicts: HashMap<String, Vec<crate::models::FrontendTransactionFingerprint>> =
+        HashMap::new();
+    for (fk, fps) in result.check_result.verifiable_conflicts {
+        if markers.fork_keys.contains(&fk)
+            || fps.iter().any(|fp| {
+                markers
+                    .tx_ids
+                    .contains(&(fp.t_id.clone(), fp.non_redeemable_test_voucher))
             })
-            .map(|(k, fps)| {
-                (
-                    k,
-                    fps.into_iter()
-                        .map(crate::models::FrontendTransactionFingerprint::from)
-                        .collect(),
-                )
-            })
-            .collect();
+        {
+            verifiable_conflicts
+                .entry(fk.ds_tag)
+                .or_default()
+                .extend(fps.into_iter().map(crate::models::FrontendTransactionFingerprint::from));
+        }
+    }
 
     let any_quarantined_or_upstream_conflict = service
         .with_wallet(|w| {
@@ -1868,33 +1858,36 @@ mod offline_and_degraded_transfer_tests {
         let mut ct_tid_only = clean_voucher.transactions.last().unwrap().clone();
         ct_tid_only.prev_hash = "aa".repeat(32);
         ct_tid_only.trap_data = None;
-        let mut ct_ds_only = clean_voucher
+        let clean_trap_tx = clean_voucher
             .transactions
             .iter()
             .rev()
             .find(|t| t.trap_data.is_some())
-            .expect("clean voucher has tx with trap_data")
-            .clone();
+            .expect("clean voucher has tx with trap_data");
+        let mut ct_ds_only = clean_trap_tx.clone();
         ct_ds_only.t_id.clear();
         ct_ds_only.prev_hash = "aa".repeat(32);
-        let clean_ds_tag = clean_voucher
-            .transactions
-            .iter()
-            .find_map(|t| t.trap_data.as_ref().map(|d| d.ds_tag.clone()))
-            .expect("clean transfer transaction must carry trap_data.ds_tag");
+        let clean_trap = clean_trap_tx.trap_data.as_ref().unwrap();
+        let clean_ds_tag = clean_trap.ds_tag.clone();
+        let clean_eph = clean_trap_tx.sender_ephemeral_pub.clone().unwrap_or_default();
+        let clean_c = clean_trap.commitment_c.clone();
         let deep_cases = [
-            ("proof-deep-ct-tid", vec![ct_tid_only], Vec::new()),
-            ("proof-deep-ct-ds", vec![ct_ds_only], Vec::new()),
+            ("proof-deep-ct-tid", "11".repeat(32), vec![ct_tid_only], Vec::new()),
+            ("proof-deep-ct-ds", clean_ds_tag.clone(), vec![ct_ds_only], Vec::new()),
             (
                 "proof-deep-fp-ds",
+                clean_ds_tag.clone(),
                 Vec::new(),
                 vec![human_money_core::models::conflict::TransactionFingerprint {
-                    ds_tag: clean_ds_tag,
+                    ds_tag: clean_ds_tag.clone(),
+                    sender_ephemeral_pub: clean_eph,
+                    commitment_c: clean_c,
+                    non_redeemable_test_voucher: clean_voucher.non_redeemable_test_voucher,
                     ..Default::default()
                 }],
             ),
         ];
-        for (proof_id, conflicting_transactions, fingerprints) in deep_cases {
+        for (proof_id, proof_ds_tag, conflicting_transactions, fingerprints) in deep_cases {
             service
                 .get_unlocked_mut_for_test()
                 .0
@@ -1907,7 +1900,7 @@ mod offline_and_degraded_transfer_tests {
                             proof_id: proof_id.to_string(),
                             offender_id: did.to_string(),
                             fork_point_prev_hash: "ff".repeat(32),
-                            ds_tag: "11".repeat(32),
+                            ds_tag: proof_ds_tag,
                             conflicting_transactions,
                             fingerprints,
                             relay_evidence: None,
@@ -1918,7 +1911,7 @@ mod offline_and_degraded_transfer_tests {
                             affected_voucher_name: None,
                             voucher_standard_uuid: None,
                             resolutions: None,
-                            non_redeemable_test_voucher: false,
+                            non_redeemable_test_voucher: clean_voucher.non_redeemable_test_voucher,
                         },
                         local_override: false,
                         local_note: None,
@@ -1934,7 +1927,7 @@ mod offline_and_degraded_transfer_tests {
             assert_eq!(
                 matched.len(),
                 1,
-                "{proof_id} must match via deep inspection"
+                "{proof_id} must match via exact ForkKey deep inspection"
             );
             assert_eq!(matched[0].proof_id, proof_id);
             assert_eq!(unrelated, None);
@@ -1945,6 +1938,59 @@ mod offline_and_degraded_transfer_tests {
                 .proofs
                 .remove(proof_id);
         }
+
+        // Negative control (#6): decoy proof sharing ds_tag with mismatched (E, C) must NOT match.
+        service
+            .get_unlocked_mut_for_test()
+            .0
+            .proof_store
+            .proofs
+            .insert(
+                "proof-decoy-ec".to_string(),
+                human_money_core::models::conflict::ProofStoreEntry {
+                    proof: human_money_core::models::conflict::ProofOfDoubleSpend {
+                        proof_id: "proof-decoy-ec".to_string(),
+                        offender_id: did.to_string(),
+                        fork_point_prev_hash: "ff".repeat(32),
+                        ds_tag: clean_ds_tag.clone(),
+                        conflicting_transactions: Vec::new(),
+                        fingerprints: vec![human_money_core::models::conflict::TransactionFingerprint {
+                            ds_tag: clean_ds_tag,
+                            sender_ephemeral_pub: "decoy_eph".to_string(),
+                            commitment_c: "decoy_c".to_string(),
+                            non_redeemable_test_voucher: clean_voucher.non_redeemable_test_voucher,
+                            ..Default::default()
+                        }],
+                        relay_evidence: None,
+                        deletable_at: "2099-01-01T00:00:00Z".to_string(),
+                        reporter_id: did.to_string(),
+                        report_timestamp: "2026-01-01T00:00:00Z".to_string(),
+                        reporter_signature: "sig".to_string(),
+                        affected_voucher_name: None,
+                        voucher_standard_uuid: None,
+                        resolutions: None,
+                        non_redeemable_test_voucher: clean_voucher.non_redeemable_test_voucher,
+                    },
+                    local_override: false,
+                    local_note: None,
+                    conflict_role: human_money_core::models::conflict::ConflictRole::default(),
+                    origin: Default::default(),
+                },
+            );
+        let (decoy_matched, decoy_unrelated) =
+            filter_conflicts_for_received_vouchers(service, std::slice::from_ref(clean_voucher))
+                .unwrap();
+        assert!(
+            decoy_matched.is_empty(),
+            "#6: Decoy (E, C) under same ds_tag must NEVER match clean voucher"
+        );
+        assert_eq!(decoy_unrelated, Some(1));
+        service
+            .get_unlocked_mut_for_test()
+            .0
+            .proof_store
+            .proofs
+            .remove("proof-decoy-ec");
     }
 
     #[tokio::test]
