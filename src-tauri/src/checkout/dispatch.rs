@@ -50,9 +50,6 @@ pub(super) struct CommitteeCheckoutDispatch {
     pub(super) active_lifecycle: InternalLifecycleState,
     pub(super) vouchers: Vec<VoucherDispatchResult>,
     pub(super) all_receipts: Vec<human_money_core::humoco_proto::types::LockReceipt>,
-    pub(super) base_trusted_keys: Vec<LockPubKey>,
-    pub(super) independently_pinned_creator_keys: Vec<LockPubKey>,
-    pub(super) trusted_guarantor_ids: Vec<String>,
     pub(super) all_competing_entries: Vec<human_money_core::models::layer2_api::LockEntry>,
     pub(super) all_receipts_for_equiv: Vec<human_money_core::humoco_proto::types::LockReceipt>,
 }
@@ -477,9 +474,6 @@ pub(super) async fn dispatch_checkout_with_upgrade_and_equivocation(
         .collect();
 
     let mut all_receipts = Vec::new();
-    let mut base_trusted_set: HashSet<LockPubKey> = HashSet::new();
-    let mut creator_pinned_set: HashSet<LockPubKey> = HashSet::new();
-    let mut guarantor_set: HashSet<String> = HashSet::new();
     for res in &mut results {
         let admin_by_lock: HashMap<LockPubKey, [u8; 32]> = res
             .context
@@ -501,18 +495,12 @@ pub(super) async fn dispatch_checkout_with_upgrade_and_equivocation(
             res.independently_pinned_creator_keys.retain(keep_key);
         }
         merge_receipts_dedup(&mut all_receipts, res.receipts.clone());
-        base_trusted_set.extend(res.base_trusted_keys.iter().copied());
-        creator_pinned_set.extend(res.independently_pinned_creator_keys.iter().copied());
-        guarantor_set.extend(res.trusted_guarantor_ids.iter().cloned());
     }
 
     Ok(CommitteeCheckoutDispatch {
         active_lifecycle,
         vouchers: results,
         all_receipts,
-        base_trusted_keys: base_trusted_set.into_iter().collect(),
-        independently_pinned_creator_keys: creator_pinned_set.into_iter().collect(),
-        trusted_guarantor_ids: guarantor_set.into_iter().collect(),
         all_competing_entries,
         all_receipts_for_equiv,
     })

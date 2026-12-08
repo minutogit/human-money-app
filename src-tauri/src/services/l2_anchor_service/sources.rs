@@ -462,32 +462,23 @@ pub(crate) fn tiered_committee_size_and_threshold(candidate_count: usize) -> Opt
     }
 }
 
-/// Splits Sybil-independent ordered candidates into active committee (`servers`, capped at 5)
-/// plus up to 2 standby `successors` with distinct `admin_pub` and `lock_pub`.
-pub(crate) fn split_active_and_successors<T>(
-    mut candidates: Vec<T>,
-    get_keys: impl Fn(&T) -> ([u8; 32], [u8; 32]),
-) -> Option<(Vec<T>, Vec<T>, u8)> {
+/// Selects the active committee (`servers`, capped at 5) and quorum threshold from ordered
+/// Sybil-independent candidates (Law 3: zero standby `successors`).
+pub(crate) fn select_active_committee<T>(mut candidates: Vec<T>) -> Option<(Vec<T>, u8)> {
     let (active_n, threshold) = tiered_committee_size_and_threshold(candidates.len())?;
-    let rest = candidates.split_off(active_n);
-    let mut used_admins: HashSet<[u8; 32]> = HashSet::with_capacity(active_n);
-    let mut used_locks: HashSet<[u8; 32]> = HashSet::with_capacity(active_n);
-    for c in &candidates {
-        let (adm, lp) = get_keys(c);
-        used_admins.insert(adm);
-        used_locks.insert(lp);
-    }
-    let mut successors = Vec::with_capacity(2);
-    for cand in rest {
-        if successors.len() >= 2 {
-            break;
-        }
-        let (adm, lp) = get_keys(&cand);
-        if used_admins.insert(adm) && used_locks.insert(lp) {
-            successors.push(cand);
-        }
-    }
-    Some((candidates, successors, threshold))
+    candidates.truncate(active_n);
+    Some((candidates, threshold))
+}
+
+/// App-level co-signer server selection priority (Law 3): guarantors (`role == "guarantor"`)
+/// sort ahead of other co-signer roles (`witness`, `notary`, `approver`, etc.) without any
+/// wire-protocol role branching in `humoco-proto` / `humoco-sync`.
+#[allow(dead_code)]
+pub(crate) fn sort_cosigner_entries_guarantor_first<T>(
+    entries: &mut [T],
+    is_guarantor: impl Fn(&T) -> bool,
+) {
+    entries.sort_by_key(|item| if is_guarantor(item) { 0u8 } else { 1u8 });
 }
 
 pub(crate) const SERIES_BUCKET_REUSE_THRESHOLD_PCT: u32 = 80;

@@ -1470,7 +1470,6 @@ mod offline_and_degraded_transfer_tests {
                 sk.verifying_key().to_bytes(),
                 NominatedBy::Creator,
             )],
-            successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub: mig_pub,
                 cosigner_mig_pubs: vec![],
@@ -1628,7 +1627,6 @@ mod offline_and_degraded_transfer_tests {
                 sk1.verifying_key().to_bytes(),
                 NominatedBy::Creator,
             )],
-            successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub: mig_sk.verifying_key().to_bytes(),
                 cosigner_mig_pubs: vec![],
@@ -1653,7 +1651,6 @@ mod offline_and_degraded_transfer_tests {
             &manifest_rev1,
             2,
             new_servers,
-            Vec::new(),
             1_760_000_020,
             mig_sk,
         )

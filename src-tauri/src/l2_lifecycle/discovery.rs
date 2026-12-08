@@ -434,7 +434,7 @@ pub async fn discover_anchor_manifest(
         }
     }
     if let Some(ref m) = best_manifest {
-        for srv in m.servers.iter().chain(m.successors.iter()) {
+        for srv in &m.servers {
             if is_server_key_revoked(&offenders, &srv.lock_pub, Some(&srv.admin_pub)) {
                 for raw in [&srv.read_url, &srv.write_url] {
                     let key = raw.trim().trim_end_matches('/').to_string();
@@ -638,18 +638,15 @@ mod tests {
             to_rev: 2,
             new_threshold: 2,
             new_servers: base.servers.clone(),
-            new_successors: vec![],
             retain_until_quarter: retain_q,
             proposed_at,
             initiator: human_money_core::humoco_proto::ProposalInitiator::Creator,
-            proposer_sig: None,
+            proposer_sig: [0u8; 64],
             cosigner_cosigs: vec![],
         };
-        proposal.proposer_sig = Some(
-            creator_mig_sk
-                .sign(&proposal.core_digest().unwrap())
-                .to_bytes(),
-        );
+        proposal.proposer_sig = creator_mig_sk
+            .sign(&proposal.core_digest().unwrap())
+            .to_bytes();
         let imported_state_hash = [0x33u8; 32];
         let prop_hash = proposal.core_digest().unwrap();
         let import_acks: Vec<_> = [sk1, sk2]
@@ -794,7 +791,6 @@ mod tests {
                     NominatedBy::Creator,
                 ),
             ],
-            successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub: creator_mig_sk.verifying_key().to_bytes(),
                 cosigner_mig_pubs: vec![],

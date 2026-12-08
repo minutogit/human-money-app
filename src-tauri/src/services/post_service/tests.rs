@@ -463,7 +463,6 @@ fn build_test_anchor_manifest_and_probe_cache() -> (
                 NominatedBy::Cosigner(0),
             ),
         ],
-        successors: vec![],
         authority: AnchorAuthority {
             creator_mig_pub: creator_mig_sk.verifying_key().to_bytes(),
             cosigner_mig_pubs: vec![guar_mig_sk.verifying_key().to_bytes()],

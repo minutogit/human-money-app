@@ -1055,7 +1055,6 @@ mod tests {
                 sk1.verifying_key().to_bytes(),
                 NominatedBy::Creator,
             )],
-            successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub: mig_pub,
                 cosigner_mig_pubs: vec![],

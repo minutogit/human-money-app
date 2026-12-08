@@ -262,7 +262,6 @@ fn make_rev1_manifest_and_tickets(
         revision: 1,
         threshold,
         servers,
-        successors: vec![],
         authority: AnchorAuthority {
             creator_mig_pub,
             cosigner_mig_pubs,
@@ -323,7 +322,6 @@ fn make_rev1_to_rev2_migration(
         revision: 1,
         threshold: 1,
         servers: vec![srv1],
-        successors: vec![srv2.clone()],
         authority: AnchorAuthority {
             creator_mig_pub: creator_mig_sk.verifying_key().to_bytes(),
             cosigner_mig_pubs: vec![],
@@ -349,18 +347,15 @@ fn make_rev1_to_rev2_migration(
         to_rev: 2,
         new_threshold: 1,
         new_servers: vec![srv2],
-        new_successors: vec![],
         retain_until_quarter: retain_q,
         proposed_at: 1_760_050_000,
         initiator: ProposalInitiator::Creator,
-        proposer_sig: None,
+        proposer_sig: [0u8; 64],
         cosigner_cosigs: vec![],
     };
-    proposal.proposer_sig = Some(
-        creator_mig_sk
-            .sign(&proposal.core_digest().unwrap())
-            .to_bytes(),
-    );
+    proposal.proposer_sig = creator_mig_sk
+        .sign(&proposal.core_digest().unwrap())
+        .to_bytes();
     let imported_state_hash = [0x33u8; 32];
     let prop_hash = proposal.core_digest().unwrap();
     let mut ack2 = ImportAck {
@@ -1532,7 +1527,6 @@ fn make_manifest_from_entries(retain_q: u16, servers: Vec<ServerEntry>) -> Ancho
         revision: 1,
         threshold: 1,
         servers,
-        successors: vec![],
         authority: AnchorAuthority {
             creator_mig_pub: [8u8; 32],
             cosigner_mig_pubs: vec![[9u8; 32]],
@@ -2470,7 +2464,6 @@ async fn plan04_phase_b_410_creator_redeem_yields_yellow_without_discovery_and_b
             sk1.verifying_key().to_bytes(),
             NominatedBy::Cosigner(0),
         )],
-        successors: vec![],
         authority: AnchorAuthority {
             creator_mig_pub,
             cosigner_mig_pubs: vec![g_mig_sk.verifying_key().to_bytes()],
@@ -2727,7 +2720,6 @@ async fn setup_phase_b_2of3_quorum_with_single_410() -> (
                 NominatedBy::Creator,
             ),
         ],
-        successors: vec![],
         authority: AnchorAuthority {
             creator_mig_pub,
             cosigner_mig_pubs: vec![
@@ -2963,7 +2955,6 @@ fn ws7_summarize_marks_non_expired_l2_past_retention_without_expired_redeem() {
             s1_sk.verifying_key().to_bytes(),
             NominatedBy::Creator,
         )],
-        successors: vec![],
         authority: AnchorAuthority {
             creator_mig_pub: creator_sk.verifying_key().to_bytes(),
             cosigner_mig_pubs: vec![],
@@ -3053,7 +3044,6 @@ fn test_checkout_hop0_catchup_prioritizes_verified_profile_qc_over_forged_bundle
             s1_sk.verifying_key().to_bytes(),
             NominatedBy::Creator,
         )],
-        successors: vec![],
         authority: AnchorAuthority {
             creator_mig_pub: creator_mig_sk.verifying_key().to_bytes(),
             cosigner_mig_pubs: vec![],
@@ -3198,7 +3188,6 @@ fn build_checkout_hop0_catchup_retains_historical_threshold2_qcs() {
                 NominatedBy::Cosigner(0),
             ),
         ],
-        successors: vec![],
         authority: AnchorAuthority {
             creator_mig_pub: creator_sk.verifying_key().to_bytes(),
             cosigner_mig_pubs: vec![cosigner_sk.verifying_key().to_bytes()],
@@ -3221,20 +3210,17 @@ fn build_checkout_hop0_catchup_retains_historical_threshold2_qcs() {
                 NominatedBy::Cosigner(0),
             ),
         ],
-        new_successors: vec![],
         retain_until_quarter: future_q,
         proposed_at: 1_760_000_100,
         initiator: human_money_core::humoco_proto::ProposalInitiator::Cosigner {
             cosigner_index: 0,
         },
-        proposer_sig: None,
+        proposer_sig: [0u8; 64],
         cosigner_cosigs: vec![],
     };
-    signed_prop.proposer_sig = Some(
-        cosigner_sk
-            .sign(&signed_prop.core_digest().unwrap())
-            .to_bytes(),
-    );
+    signed_prop.proposer_sig = cosigner_sk
+        .sign(&signed_prop.core_digest().unwrap())
+        .to_bytes();
     let prop_hash = signed_prop.core_digest().unwrap();
     let imp_hash = [0x33u8; 32];
     let mk_ack = |sk: &SigningKey| {
@@ -3578,7 +3564,7 @@ fn make_redeem_bundle_for_manifest(
         .unwrap();
 
     let init_t_id = redeem_v.transactions[0].t_id.clone();
-    let batch = l2_gateway::build_voucher_lock_batch_prefer_hop0(
+    let batch = l2_gateway::build_voucher_lock_batch(
         &redeem_v,
         0,
         &causal_all,
@@ -3647,7 +3633,6 @@ async fn b3_3_precommit_active_creator_redeem_succeeds_when_ancestor_qc_cached()
             sk1.verifying_key().to_bytes(),
             NominatedBy::Creator,
         )],
-        successors: vec![],
         authority: AnchorAuthority {
             creator_mig_pub,
             cosigner_mig_pubs: vec![],
@@ -3756,7 +3741,6 @@ async fn b3_3_precommit_2of3_quorum_with_prior_ancestor_qc_merges_lagging_server
                 NominatedBy::Creator,
             ),
         ],
-        successors: vec![],
         authority: AnchorAuthority {
             creator_mig_pub,
             cosigner_mig_pubs: vec![],
@@ -3883,7 +3867,6 @@ async fn setup_mixed_phase_ab_redeem_fixture() -> MixedPhaseAbFixture {
             sk.verifying_key().to_bytes(),
             NominatedBy::Creator,
         )],
-        successors: vec![],
         authority: AnchorAuthority {
             creator_mig_pub,
             cosigner_mig_pubs: vec![],
@@ -4057,16 +4040,22 @@ async fn setup_past_grace_redeem_fixture() -> PastGraceRedeemFixture {
     }
     let _reset = MockTimeReset;
 
-    // Issue voucher at now - 565d with P1Y -> valid_until is ~200d before wall-clock now (past 180d grace).
+    // Issue voucher at now - 800d with P1Y -> valid_until is ~435d ago and init.deletable_at
+    // (+180d grace) is ~255d ago, so old_q covers both at mint time yet is past retention+30d now.
     let wall_now = chrono::Utc::now();
-    let mint_time = wall_now - chrono::Duration::days(565);
+    let mint_time = wall_now - chrono::Duration::days(800);
     human_money_core::services::utils::set_mock_time(Some(
         mint_time.to_rfc3339_opts(chrono::SecondsFormat::Micros, true),
     ));
 
     let mut env = TwoPartyEnv::new("e1-past-grace-redeem");
     let sk = SigningKey::from_bytes(&[191u8; 32]);
-    let old_q = encode_quarter(2020, 1).unwrap();
+    let deletable_dt = mint_time + chrono::Duration::days(550);
+    let old_q = encode_quarter(
+        u16::try_from(chrono::Datelike::year(&deletable_dt)).unwrap(),
+        u8::try_from((chrono::Datelike::month0(&deletable_dt) / 3) + 1).unwrap(),
+    )
+    .unwrap();
     let (port, _, srv) = spawn_mock_signed_lock_server(sk.clone(), old_q, true).await;
     let nonce = b"e1-past-grace-anchor";
     let cmig = env
@@ -4087,7 +4076,6 @@ async fn setup_past_grace_redeem_fixture() -> PastGraceRedeemFixture {
         revision: 1,
         threshold: 1,
         servers: vec![se],
-        successors: vec![],
         authority: AnchorAuthority {
             creator_mig_pub: cmig,
             cosigner_mig_pubs: vec![],
@@ -4289,7 +4277,6 @@ fn m1_resolve_trusted_guarantor_ids_gates_cosigner_seat_and_excludes_offender() 
                 NominatedBy::Cosigner(0),
             ),
         ],
-        successors: vec![],
         authority: human_money_core::humoco_proto::manifest::AnchorAuthority {
             creator_mig_pub: [1u8; 32],
             cosigner_mig_pubs: vec![[2u8; 32]],
@@ -4438,8 +4425,12 @@ async fn k2_post_precommit_green_checkout_establishes_pool2_l2_finalized_hops() 
                 green_checkouts,
             } => {
                 assert_eq!(green_checkouts.len(), 1);
-                let s_hex = hex::encode(green_checkouts[0].target_slot);
-                let c_hex = hex::encode(green_checkouts[0].target_child_lock);
+                let tip_receipt = green_checkouts[0]
+                    .receipts
+                    .last()
+                    .expect("green checkout must include tip hop receipt");
+                let s_hex = hex::encode(tip_receipt.slot);
+                let c_hex = hex::encode(tip_receipt.child_lock);
                 (
                     crate::state::StoredPrecommitL2Evidence {
                         quorum_certificates,

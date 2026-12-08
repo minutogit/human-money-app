@@ -885,7 +885,6 @@ mod tests {
                 lock_bytes,
                 NominatedBy::Creator,
             )],
-            successors: vec![],
             authority: human_money_core::humoco_proto::manifest::AnchorAuthority {
                 creator_mig_pub: [0x11u8; 32],
                 cosigner_mig_pubs: vec![],
@@ -1100,7 +1099,6 @@ mod tests {
             revision: 0,
             threshold: 1,
             servers: vec![manifest_entry.clone()],
-            successors: vec![],
             authority: human_money_core::humoco_proto::manifest::AnchorAuthority {
                 creator_mig_pub: [0x11u8; 32],
                 cosigner_mig_pubs: vec![],

@@ -221,9 +221,7 @@ fn resolve_expected_committee_preview(
             let mut pks: Vec<String> = m.servers.iter().map(|s| hex::encode(s.lock_pub)).collect();
             pks.sort();
             (pks, m.threshold, "live".to_string())
-        } else if let Some((active, _succ, thr)) =
-            split_active_and_successors(live_expected, |(s, _)| (s.admin_pub, s.lock_pub))
-        {
+        } else if let Some((active, thr)) = select_active_committee(live_expected) {
             let mut pks: Vec<String> = active
                 .iter()
                 .map(|(s, _)| hex::encode(s.lock_pub))

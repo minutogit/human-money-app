@@ -163,15 +163,12 @@ pub(super) async fn mint_and_register_committee(
 
     let now_secs = sync_client::current_unix_timestamp();
     let try_batch = |subset: &[(ServerEntry, LockTicketAuth, bool, u32)]| {
-        let (active, succ, threshold) =
-            split_active_and_successors(subset.to_vec(), |(s, _, _, _)| (s.admin_pub, s.lock_pub))?;
+        let (active, threshold) = select_active_committee(subset.to_vec())?;
         let servers: Vec<ServerEntry> = active.iter().map(|(s, _, _, _)| s.clone()).collect();
-        let successors: Vec<ServerEntry> = succ.into_iter().map(|(s, _, _, _)| s).collect();
         let manifest = AnchorManifest {
             revision: 1,
             threshold,
             servers,
-            successors,
             authority: AnchorAuthority {
                 creator_mig_pub,
                 cosigner_mig_pubs: Vec::new(),
@@ -842,9 +839,7 @@ pub(crate) async fn assemble_bound_cosigner_committee_manifest(
     }
     ordered.extend(remaining_creator);
 
-    let Some((servers, successors, final_threshold)) =
-        split_active_and_successors(ordered, |s| (s.admin_pub, s.lock_pub))
-    else {
+    let Some((servers, final_threshold)) = select_active_committee(ordered) else {
         return Ok(None);
     };
     let creator_nominated_in_active = servers
@@ -860,7 +855,6 @@ pub(crate) async fn assemble_bound_cosigner_committee_manifest(
         revision: 1,
         threshold: final_threshold,
         servers,
-        successors,
         authority: AnchorAuthority {
             creator_mig_pub,
             cosigner_mig_pubs,

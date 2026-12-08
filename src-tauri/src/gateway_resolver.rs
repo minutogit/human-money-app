@@ -1830,7 +1830,6 @@ mod tests {
             revision: 1,
             threshold: 1,
             servers: vec![srv.clone()],
-            successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub: creator_mig_sk.verifying_key().to_bytes(),
                 cosigner_mig_pubs: vec![],

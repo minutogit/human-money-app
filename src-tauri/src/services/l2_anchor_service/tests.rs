@@ -216,7 +216,6 @@ fn make_rev1_manifest_and_tickets(
         revision: 1,
         threshold,
         servers,
-        successors: vec![],
         authority: AnchorAuthority {
             creator_mig_pub,
             cosigner_mig_pubs,
@@ -1342,7 +1341,6 @@ async fn test_s05_f5_check_voucher_l2_status_discovers_missing_manifest() {
             lock_pub,
             NominatedBy::Creator,
         )],
-        successors: vec![],
         authority: AnchorAuthority {
             creator_mig_pub,
             cosigner_mig_pubs: vec![],
@@ -1432,7 +1430,7 @@ async fn test_s05_f5_check_voucher_l2_status_discovers_missing_manifest() {
 }
 
 #[test]
-fn test_tiered_committee_sizing_and_successors_distribution() {
+fn test_tiered_committee_sizing_and_guarantor_priority_sorting() {
     assert_eq!(tiered_committee_size_and_threshold(0), None);
     assert_eq!(tiered_committee_size_and_threshold(1), Some((1, 1)));
     assert_eq!(tiered_committee_size_and_threshold(2), Some((2, 2)));
@@ -1441,17 +1439,22 @@ fn test_tiered_committee_sizing_and_successors_distribution() {
     assert_eq!(tiered_committee_size_and_threshold(5), Some((5, 4)));
     assert_eq!(tiered_committee_size_and_threshold(8), Some((5, 4)));
 
-    // 7 distinct candidates -> 5 active servers (threshold 4) + 2 standby successors
+    // 8 distinct candidates -> capped at 5 active servers (threshold 4), zero standby successors
     let candidates: Vec<(u8, [u8; 32], [u8; 32])> = (1u8..=8)
         .map(|i| (i, [i; 32], [i.saturating_add(100); 32]))
         .collect();
-    let (active, successors, threshold) =
-        split_active_and_successors(candidates, |c| (c.1, c.2)).unwrap();
+    let (active, threshold) = select_active_committee(candidates).unwrap();
     assert_eq!(active.len(), 5);
     assert_eq!(threshold, 4);
-    assert_eq!(successors.len(), 2);
-    assert_eq!(successors[0].0, 6);
-    assert_eq!(successors[1].0, 7);
+    assert_eq!(active[4].0, 5);
+
+    // Law 3 app-level sorting rule: guarantors precede witness/notary co-signers stably
+    let mut cosigners = vec![("witness", 1), ("guarantor", 2), ("notary", 3), ("guarantor", 4)];
+    sort_cosigner_entries_guarantor_first(&mut cosigners, |(role, _)| *role == "guarantor");
+    assert_eq!(
+        cosigners,
+        vec![("guarantor", 2), ("guarantor", 4), ("witness", 1), ("notary", 3)]
+    );
 }
 
 #[test]
@@ -1511,7 +1514,6 @@ fn test_online_reuse_first_boundary_capacity_and_507_exclusion() {
                 NominatedBy::Creator,
             ),
         ],
-        successors: vec![],
         authority: AnchorAuthority {
             creator_mig_pub,
             cosigner_mig_pubs: vec![],

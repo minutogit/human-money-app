@@ -35,26 +35,7 @@ pub(crate) fn select_rotation_proposal(
         return None;
     }
 
-    // 1. Try authority-free HolderStandby promotion if standby pool covers all failed seats
-    // and every promoted standby successor is non-revoked and locally trusted.
-    let existing_pubs: HashSet<LockPubKey> = manifest.servers.iter().map(|s| s.lock_pub).collect();
-    let failed_vec: Vec<LockPubKey> = failed_lock_pubs.iter().copied().collect();
-    if let Ok(prop) =
-        l2_rotation::build_holder_standby_proposal(anchor_id, manifest, &failed_vec, now_secs)
-    {
-        let promoted_ok = prop.new_servers.iter().all(|s| {
-            existing_pubs.contains(&s.lock_pub)
-                || (!is_server_key_revoked(offenders, &s.lock_pub, Some(&s.admin_pub))
-                    && is_lock_admin_trusted(security_policy, &hex::encode(s.admin_pub)))
-        });
-        if promoted_ok {
-            return Some(prop);
-        }
-    }
-
-    // Preserve all declared successors initially so non-signing nominators' FIFO standby lists
-    // remain intact for `humoco-proto::verify_nomination_binding`.
-    let mut remaining_successors: Vec<ServerEntry> = manifest.successors.clone();
+    // Law 3 / B3: Only Creator and active Cosigners may mutate committees (zero HolderStandby/successors).
     let mut new_servers: Vec<ServerEntry> = Vec::with_capacity(manifest.servers.len());
     let mut used_lock_pubs: HashSet<LockPubKey> = manifest
         .servers
@@ -78,17 +59,10 @@ pub(crate) fn select_rotation_proposal(
         })
         .collect();
 
-    let is_role_signed = |role: NominatedBy| match role {
-        NominatedBy::Creator => creator_mig_sk.is_some(),
-        NominatedBy::Cosigner(g_idx) => guarantor_auth
-            .as_ref()
-            .is_some_and(|(auth_idx, _, _)| *auth_idx == g_idx),
-    };
-    let is_successor_eligible = |s: &ServerEntry, used: &HashSet<LockPubKey>| {
-        !used.contains(&s.lock_pub)
-            && !failed_lock_pubs.contains(&s.lock_pub)
-            && !is_server_key_revoked(offenders, &s.lock_pub, Some(&s.admin_pub))
-            && is_lock_admin_trusted(security_policy, &hex::encode(s.admin_pub))
+    let cosigner_takeover_idx: Option<u8> = if creator_mig_sk.is_none() {
+        guarantor_auth.as_ref().map(|(g_idx, _, _)| *g_idx)
+    } else {
+        None
     };
 
     for srv in &manifest.servers {
@@ -96,33 +70,23 @@ pub(crate) fn select_rotation_proposal(
             new_servers.push(srv.clone());
             continue;
         }
-        let can_pick_probe = is_role_signed(srv.nominated_by);
-        let promoted_pos = if can_pick_probe {
-            remaining_successors.iter().position(|c| {
-                c.nominated_by == srv.nominated_by && is_successor_eligible(c, &used_lock_pubs)
-            })
-        } else {
-            // Non-signing nominator: strictly respect FIFO head without dropping/skipping successors.
-            remaining_successors
-                .iter()
-                .position(|c| c.nominated_by == srv.nominated_by)
-                .filter(|&pos| is_successor_eligible(&remaining_successors[pos], &used_lock_pubs))
+        // Creator can replace its own failed seats; during 30d cosigner takeover, an active cosigner
+        // can replace both its own seats AND dead Creator seats as NominatedBy::Cosigner(g_idx)
+        // to preserve 2-of-3 reserve (Law 3 / B3).
+        let replacement_role: Option<NominatedBy> = match srv.nominated_by {
+            NominatedBy::Creator if creator_mig_sk.is_some() => Some(NominatedBy::Creator),
+            NominatedBy::Creator => cosigner_takeover_idx.map(NominatedBy::Cosigner),
+            NominatedBy::Cosigner(g_idx)
+                if guarantor_auth
+                    .as_ref()
+                    .is_some_and(|(auth_idx, _, _)| *auth_idx == g_idx) =>
+            {
+                Some(NominatedBy::Cosigner(g_idx))
+            }
+            NominatedBy::Cosigner(_) => None,
         };
-        if let Some(pos) = promoted_pos {
-            let succ = remaining_successors.remove(pos);
-            let (resolved_w, _) = resolve_server_locator(&succ, &lifecycle.l2_probe_cache);
-            used_lock_pubs.insert(succ.lock_pub);
-            sybil_existing.push(SybilServerCandidate {
-                write_url: resolved_w,
-                lock_pub: succ.lock_pub,
-                admin_pub: Some(succ.admin_pub),
-                asn: None,
-            });
-            new_servers.push(succ);
-            continue;
-        }
 
-        if can_pick_probe {
+        if let Some(target_role) = replacement_role {
             let mut picked: Option<ServerEntry> = None;
             for probe in lifecycle.l2_probe_cache.values() {
                 if !probe.passed
@@ -143,7 +107,7 @@ pub(crate) fn select_rotation_proposal(
                 {
                     continue;
                 }
-                let Some(rep_srv) = probe.to_server_entry(srv.nominated_by) else {
+                let Some(rep_srv) = probe.to_server_entry(target_role) else {
                     continue;
                 };
                 let cand = SybilServerCandidate {
@@ -166,7 +130,7 @@ pub(crate) fn select_rotation_proposal(
                 continue;
             }
         }
-        // Otherwise shrink dead slot cleanly (Concept §5.4: never fill a guarantor seat with creator server).
+        // Otherwise shrink dead slot cleanly (Law 3: never fill a cosigner seat with creator server).
     }
 
     let same_committee = new_servers.len() == manifest.servers.len()
@@ -191,7 +155,6 @@ pub(crate) fn select_rotation_proposal(
             manifest,
             new_threshold,
             new_servers.clone(),
-            remaining_successors.clone(),
             now_secs,
             c_sk,
         ) {
@@ -205,7 +168,6 @@ pub(crate) fn select_rotation_proposal(
             manifest,
             new_threshold,
             new_servers,
-            remaining_successors,
             now_secs,
             g_idx,
             g_sk,
@@ -340,7 +302,6 @@ pub(crate) fn select_auto_growth_proposal(
         manifest,
         2,
         new_servers,
-        manifest.successors.clone(),
         now_secs,
         creator_mig_sk,
     )

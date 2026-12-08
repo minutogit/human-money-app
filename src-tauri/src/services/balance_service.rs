@@ -1566,7 +1566,6 @@ mod tests {
                         sk.verifying_key().to_bytes(),
                         NominatedBy::Creator,
                     )],
-                    successors: vec![],
                     authority: AnchorAuthority {
                         creator_mig_pub,
                         cosigner_mig_pubs: vec![],
@@ -1597,7 +1596,7 @@ mod tests {
             };
 
         let anchor_future = register_anchor(&mut svc, 91, 2090);
-        let anchor_past = register_anchor(&mut svc, 92, 2020);
+        let anchor_past = register_anchor(&mut svc, 92, 2022);
         let ft_toml = human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML.clone();
 
         let v_future = svc
@@ -1623,8 +1622,18 @@ mod tests {
             human_money_core::wallet::Wallet::calculate_local_instance_id(&v_future, &user_id)
                 .unwrap();
 
-        let v_past = svc
-            .create_new_voucher(
+        let v_past = {
+            struct MockTimeGuard;
+            impl Drop for MockTimeGuard {
+                fn drop(&mut self) {
+                    human_money_core::services::utils::set_mock_time(None);
+                }
+            }
+            let _mock_time = MockTimeGuard;
+            human_money_core::services::utils::set_mock_time(Some(
+                "2020-02-01T00:00:00.000000Z".to_string(),
+            ));
+            svc.create_new_voucher(
                 &ft_toml,
                 NewVoucherData {
                     creator_profile: PublicProfile {
@@ -1641,7 +1650,8 @@ mod tests {
                 },
                 Some(pw),
             )
-            .unwrap();
+            .unwrap()
+        };
         let lid_past =
             human_money_core::wallet::Wallet::calculate_local_instance_id(&v_past, &user_id)
                 .unwrap();
@@ -2007,7 +2017,6 @@ mod tests {
                 srv_sk.verifying_key().to_bytes(),
                 NominatedBy::Creator,
             )],
-            successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub,
                 cosigner_mig_pubs: vec![],

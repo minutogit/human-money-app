@@ -528,7 +528,6 @@ async fn test_restore_anchored_voucher_offline_sets_pending_l2_reconciliation_an
             sk.verifying_key().to_bytes(),
             NominatedBy::Creator,
         )],
-        successors: vec![],
         authority: AnchorAuthority {
             creator_mig_pub,
             cosigner_mig_pubs: vec![],
@@ -2686,7 +2685,6 @@ async fn s07_f1_reconcile_restored_wallet_blocks_clear_when_fork_alert_with_offl
             lock_pub_bytes,
             NominatedBy::Creator,
         )],
-        successors: vec![],
         authority: AnchorAuthority {
             creator_mig_pub: [0x22u8; 32],
             cosigner_mig_pubs: vec![],
@@ -3533,7 +3531,6 @@ async fn setup_2of3_404_anchored_wallet(
         revision: 1,
         threshold: 2,
         servers: vec![se0.clone(), se1.clone(), se2],
-        successors: vec![],
         authority: AnchorAuthority {
             creator_mig_pub,
             cosigner_mig_pubs: vec![],
@@ -4061,7 +4058,6 @@ async fn setup_post_gc_and_fresh_anchored_wallet(pw: &str) -> PostGcSetup {
             revision: 1,
             threshold: 2,
             servers: servers.clone(),
-            successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub: cmig,
                 cosigner_mig_pubs: vec![],
@@ -4098,12 +4094,22 @@ async fn setup_post_gc_and_fresh_anchored_wallet(pw: &str) -> PostGcSetup {
     };
 
     let (aid_gc, servers_gc, retain_q_gc) =
-        register_anchor(11, b"gc-nonce", encode_quarter(2020, 1).unwrap());
+        register_anchor(11, b"gc-nonce", encode_quarter(2022, 1).unwrap());
     let (aid_fresh, servers_fresh, retain_q_fresh) =
         register_anchor(21, b"fresh-nonce", encode_quarter(2035, 4).unwrap());
 
-    let v_gc = svc
-        .create_new_voucher(
+    let v_gc = {
+        struct MockTimeGuard;
+        impl Drop for MockTimeGuard {
+            fn drop(&mut self) {
+                human_money_core::services::utils::set_mock_time(None);
+            }
+        }
+        let _mock_time = MockTimeGuard;
+        human_money_core::services::utils::set_mock_time(Some(
+            "2020-02-01T00:00:00.000000Z".to_string(),
+        ));
+        svc.create_new_voucher(
             &human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML,
             NewVoucherData {
                 creator_profile: PublicProfile {
@@ -4119,7 +4125,8 @@ async fn setup_post_gc_and_fresh_anchored_wallet(pw: &str) -> PostGcSetup {
             },
             Some(pw),
         )
-        .unwrap();
+        .unwrap()
+    };
     let v_fresh = svc
         .create_new_voucher(
             &human_money_core::test_utils::REGULAR_TEST_STANDARD_TOML,

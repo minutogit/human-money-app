@@ -757,7 +757,6 @@ mod tests {
             revision: 1,
             threshold: 1,
             servers: vec![make_creator_server_entry(addr, sk)],
-            successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub: mig_sk.verifying_key().to_bytes(),
                 cosigner_mig_pubs: vec![],
@@ -829,7 +828,6 @@ mod tests {
             manifest_rev1,
             1,
             vec![make_creator_server_entry(addr2, sk2)],
-            Vec::new(),
             1_760_000_050,
             creator_mig_sk,
         )
@@ -1092,7 +1090,6 @@ mod tests {
             revision: 1,
             threshold,
             servers: vec![mk(1, s1_sk), mk(2, s2_sk), mk(3, s3_sk)],
-            successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub: SigningKey::from_bytes(&[41u8; 32])
                     .verifying_key()

@@ -632,14 +632,24 @@ fn commit_confirmed_checkout(
         .load_history_from_disk(&mut service, password)
         .map_err(FrontendError::from)?;
     let next_history_cell = std::cell::RefCell::new(None::<Vec<crate::models::TransactionRecord>>);
+    let trust_policies: Vec<human_money_core::app_service::VoucherCheckoutTrustPolicy<'_>> =
+        commit_ctx
+            .vouchers
+            .iter()
+            .map(
+                |v| human_money_core::app_service::VoucherCheckoutTrustPolicy {
+                    base_trusted_servers: &v.base_trusted_keys,
+                    independently_pinned_creator_keys: &v.independently_pinned_creator_keys,
+                    trusted_guarantor_ids: &v.trusted_guarantor_ids,
+                },
+            )
+            .collect();
     let completion = service
         .complete_multi_checkout_purchase_with_companions(
             purchase_id,
             bundle,
             &commit_ctx.all_receipts,
-            &commit_ctx.base_trusted_keys,
-            &commit_ctx.independently_pinned_creator_keys,
-            &commit_ctx.trusted_guarantor_ids,
+            &trust_policies,
             standards,
             now()?,
             force_accept_tolerance_bundle,
@@ -859,64 +869,73 @@ pub(crate) async fn checkout_bundle(
     let mut final_outcome: Option<L2ProcessingOutcome> = None;
     let mut force_past_l2_retention = false;
     for v_res in &commit_ctx.vouchers {
-        let eval_receipts: std::borrow::Cow<
-            '_,
-            [human_money_core::humoco_proto::types::LockReceipt],
-        > = if v_res.receipts.iter().any(|r| {
-            r.kind == human_money_core::humoco_proto::types::LockReceiptKind::ConflictSeen
-                && r.slot != v_res.context.target_slot
-        }) {
-            let sidecars = state
-                .with_session(session, |service| {
-                    service
-                        .with_wallet(|w| {
-                            l2_gateway::merge_verified_voucher_l2_sidecars(
-                                &v_res.voucher,
-                                &v_res.anchor_id,
-                                &v_res.context.manifest,
-                                &opened_bundle,
-                                Some(&w.profile),
-                            )
-                        })
-                        .map_err(FrontendError::from)
-                })
-                .ok()
-                .flatten()
-                .unwrap_or_else(|| {
+        let init_tid = v_res
+            .voucher
+            .transactions
+            .first()
+            .map(|t| t.t_id.as_str())
+            .unwrap_or("");
+        let (sidecars, finalized_hops) = state
+            .with_session(session, |service| {
+                service
+                    .with_wallet(|w| {
+                        let sc = l2_gateway::merge_verified_voucher_l2_sidecars(
+                            &v_res.voucher,
+                            &v_res.anchor_id,
+                            &v_res.context.manifest,
+                            &opened_bundle,
+                            Some(&w.profile),
+                        );
+                        let fin = w.profile.l2_finalized_hops.get(init_tid).cloned();
+                        (sc, fin)
+                    })
+                    .map_err(FrontendError::from)
+            })
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| {
+                (
                     l2_gateway::merge_verified_voucher_l2_sidecars(
                         &v_res.voucher,
                         &v_res.anchor_id,
                         &v_res.context.manifest,
                         &opened_bundle,
                         None,
-                    )
-                });
-            let mut combined = v_res.receipts.clone();
-            for qc in sidecars.quorum_certificates {
-                if qc.slot != v_res.context.target_slot {
-                    combined.extend(qc.receipts);
-                }
-            }
-            std::borrow::Cow::Owned(combined)
-        } else {
-            std::borrow::Cow::Borrowed(&v_res.receipts)
-        };
+                    ),
+                    None,
+                )
+            });
 
-        let mut v_outcome = l2_gateway::evaluate_bundle_checkout(
+        let mut combined_receipts = v_res.receipts.clone();
+        for qc in &sidecars.quorum_certificates {
+            if qc.slot != v_res.context.target_slot {
+                combined_receipts.extend(qc.receipts.iter().cloned());
+            }
+        }
+
+        let mut v_outcome = match l2_gateway::compute_voucher_expected_hop_locks(
             &v_res.voucher,
-            &v_res.context.manifest,
-            &v_res.context.target_slot,
-            &v_res.context.target_child_lock,
-            &v_res.context.target_entry_hash,
-            &v_res.context.recipient_nonce,
-            eval_receipts.as_ref(),
-            l2_gateway::CheckoutTrustPolicy {
-                merchant_id: &merchant_id,
-                base_trusted_keys: &v_res.base_trusted_keys,
-                independently_pinned_creator_keys: &v_res.independently_pinned_creator_keys,
-                trusted_guarantor_ids: &v_res.trusted_guarantor_ids,
+            &sidecars.causal_outputs,
+            sidecars.init_mig_sig,
+        ) {
+            Ok(expected_hops) => l2_gateway::evaluate_voucher_chain_checkout(
+                &v_res.voucher,
+                &v_res.context.manifest,
+                &expected_hops,
+                finalized_hops.as_ref(),
+                &v_res.context.recipient_nonce,
+                &combined_receipts,
+                l2_gateway::CheckoutTrustPolicy {
+                    merchant_id: &merchant_id,
+                    base_trusted_keys: &v_res.base_trusted_keys,
+                    independently_pinned_creator_keys: &v_res.independently_pinned_creator_keys,
+                    trusted_guarantor_ids: &v_res.trusted_guarantor_ids,
+                },
+            ),
+            Err(err) => L2ProcessingOutcome::Quarantined {
+                reason: format!("missing or invalid causal outputs for chain checkout: {err}"),
             },
-        );
+        };
         if v_res.had_retention_expired
             && commit_ctx.all_competing_entries.is_empty()
             && l2_gateway::is_creator_redeem_for_recipient(&v_res.voucher, &merchant_id)

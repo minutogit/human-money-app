@@ -118,6 +118,11 @@ pub(crate) fn verify_and_filter_intent_dispatch(
             let Ok(ce_hash) = ce.entry_hash() else {
                 continue;
             };
+            let expected_local_eh = current_intent
+                .entries
+                .iter()
+                .find(|e| e.slot == ce.slot)
+                .and_then(|e| e.entry_hash().ok());
             let valid = voucher.transactions.iter().rev().any(|hop_tx| {
                 let Ok(ds_tag) =
                     human_money_core::services::l2_gateway::derive_challenge_tag_bytes(hop_tx)
@@ -127,19 +132,12 @@ pub(crate) fn verify_and_filter_intent_dispatch(
                 if human_money_core::humoco_proto::derive_slot(anchor_id, &ds_tag) != ce.slot {
                     return false;
                 }
-                let Ok(local_t_id) =
-                    human_money_core::crypto::decode_bs58_fixed::<32>(&hop_tx.t_id, "hop.t_id")
-                else {
-                    return false;
-                };
-                if ce.child_lock == local_t_id {
-                    return false;
-                }
-                human_money_core::services::l2_gateway::verify_competing_entry_and_build_fingerprint(
+                human_money_core::services::l2_gateway::verify_competing_causal_conflict(
                     anchor_id,
                     &ds_tag,
                     ce,
                     voucher,
+                    expected_local_eh.as_ref(),
                     Some(&current_intent.manifest.authority.creator_mig_pub),
                     DEFAULT_LOCK_POW_BASE_BITS,
                 )
@@ -1098,7 +1096,6 @@ mod tests {
                 sk1.verifying_key().to_bytes(),
                 NominatedBy::Creator,
             )],
-            successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub,
                 cosigner_mig_pubs: vec![],
@@ -1391,7 +1388,6 @@ mod tests {
                     )
                 })
                 .collect(),
-            successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub,
                 cosigner_mig_pubs: vec![],
@@ -1966,7 +1962,6 @@ mod tests {
                 lp,
                 NominatedBy::Creator,
             )],
-            successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub: [0x11; 32],
                 cosigner_mig_pubs: vec![],
@@ -2101,7 +2096,6 @@ mod tests {
                 sk1_pub,
                 NominatedBy::Creator,
             )],
-            successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub,
                 cosigner_mig_pubs: vec![],
@@ -2448,7 +2442,6 @@ mod tests {
                 )
             })
             .collect(),
-            successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub,
                 cosigner_mig_pubs: vec![],
@@ -2947,7 +2940,6 @@ mod tests {
                     NominatedBy::Cosigner(0),
                 ),
             ],
-            successors: vec![],
             authority: human_money_core::humoco_proto::AnchorAuthority {
                 creator_mig_pub: creator_mig.verifying_key().to_bytes(),
                 cosigner_mig_pubs: vec![cosigner_mig.verifying_key().to_bytes()],
@@ -3143,7 +3135,6 @@ mod tests {
             revision: 2,
             threshold: 1,
             servers: vec![srv1],
-            successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub: [7u8; 32],
                 cosigner_mig_pubs: vec![],

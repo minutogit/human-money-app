@@ -1427,7 +1427,6 @@ mod tests {
             revision: 1,
             threshold: 2,
             servers: vec![s1, s2],
-            successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub: creator_mig_sk.verifying_key().to_bytes(),
                 cosigner_mig_pubs: vec![guar_mig_sk.verifying_key().to_bytes()],
@@ -1537,16 +1536,15 @@ mod tests {
             to_rev: 2,
             new_threshold: 2,
             new_servers,
-            new_successors: Vec::new(),
             retain_until_quarter: prev_manifest.retain_until_quarter,
             proposed_at: ts,
             initiator: human_money_core::humoco_proto::ProposalInitiator::Creator,
-            proposer_sig: None,
+            proposer_sig: [0u8; 64],
             cosigner_cosigs: Vec::new(),
         };
         let prop_digest = prop.core_digest().unwrap();
         prop.proposer_sig =
-            Some(ed25519_dalek::Signer::sign(creator_mig_sk, &prop_digest).to_bytes());
+            ed25519_dalek::Signer::sign(creator_mig_sk, &prop_digest).to_bytes();
         if let Some(cs_sk) = cosigner_mig_sk {
             prop.cosigner_cosigs
                 .push(human_money_core::humoco_proto::CosignerCosig {
@@ -2102,7 +2100,6 @@ mod tests {
             revision: 1,
             threshold: 1,
             servers: vec![s1.clone()],
-            successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub: creator_mig_sk.verifying_key().to_bytes(),
                 cosigner_mig_pubs: vec![cosigner_mig_sk.verifying_key().to_bytes()],
@@ -2371,7 +2368,6 @@ mod tests {
             revision: 1,
             threshold: 2,
             servers: vec![s1, s2],
-            successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub: creator_mig_sk.verifying_key().to_bytes(),
                 cosigner_mig_pubs: vec![cosigner_mig_sk.verifying_key().to_bytes()],
@@ -3240,7 +3236,6 @@ mod tests {
             revision: 1,
             threshold: 2,
             servers: vec![s1.clone(), s2, s3.clone()],
-            successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub: SigningKey::from_bytes(&[94u8; 32])
                     .verifying_key()
@@ -3364,7 +3359,6 @@ mod tests {
             revision: 1,
             threshold: 2,
             servers: vec![s1, s2],
-            successors: vec![],
             authority: AnchorAuthority {
                 creator_mig_pub: SigningKey::from_bytes(&[103u8; 32])
                     .verifying_key()
@@ -3595,18 +3589,15 @@ mod tests {
                 to_rev: 2,
                 new_threshold: 2,
                 new_servers: base.servers.clone(),
-                new_successors: vec![],
                 retain_until_quarter: retain_q,
                 proposed_at,
                 initiator: human_money_core::humoco_proto::ProposalInitiator::Creator,
-                proposer_sig: None,
+                proposer_sig: [0u8; 64],
                 cosigner_cosigs: vec![],
             };
-            proposal.proposer_sig = Some(
-                creator_mig_sk
-                    .sign(&proposal.core_digest().unwrap())
-                    .to_bytes(),
-            );
+            proposal.proposer_sig = creator_mig_sk
+                .sign(&proposal.core_digest().unwrap())
+                .to_bytes();
             let imported_state_hash = [0x44u8; 32];
             let prop_hash = proposal.core_digest().unwrap();
             let import_acks: Vec<_> = [&sk1, &sk2]
